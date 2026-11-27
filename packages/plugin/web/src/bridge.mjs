@@ -133,3 +133,19 @@ export async function openExternalLink(url) {
   }
   window.open(url, '_blank', 'noopener,noreferrer');
 }
+
+export function canSendMessage() {
+  if (!connected || !appInstance) return false;
+  return Boolean(appInstance.getHostCapabilities?.()?.message);
+}
+
+export async function sendChatMessage(text) {
+  if (!canSendMessage()) {
+    return { sent: false, reason: 'no-conversation-surface' };
+  }
+  await appInstance.sendMessage({
+    role: 'user',
+    content: [{ type: 'text', text: String(text || '') }]
+  });
+  return { sent: true };
+}

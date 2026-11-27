@@ -474,10 +474,15 @@
             <strong data-i18n="settingsNetTitle">多路 GitHub 网络加速设置</strong>
             <label data-i18n="settingsProxyLabel">自定义 HTTPS 代理前缀（例如 https://ghfast.top/）</label>
             <input id="setting-proxy" class="input" data-i18n-placeholder="settingsProxyPlaceholder" placeholder="留空则直连并自动回退内置镜像" />
+            <label data-i18n="settingsMirrorsLabel">内置回退镜像列表（每行一个 https:// 前缀）</label>
+            <textarea id="setting-mirrors" class="textarea" style="min-height:60px;" placeholder="https://ghfast.top/&#10;https://ghproxy.net/"></textarea>
+            <label data-i18n="settingsCatalogUrlLabel">云端索引源（catalog.json URL）</label>
+            <input id="setting-catalog-url" class="input" placeholder="https://github.com/YunzhouLi-hub/agy-market/releases/download/catalog-latest/catalog.json" />
             <label data-i18n="settingsTokenLabel">可选 GitHub PAT（提升侧载更新限额 / Gist 同步，永不导出至清单）</label>
             <input id="setting-token" class="input" type="password" placeholder="ghp_..." />
             <div class="toolbar">
               <button id="btn-save-settings" class="btn btn-primary" data-i18n="btnSaveSettings">保存设置</button>
+              <button id="btn-reset-settings" class="btn" data-i18n="btnResetSettings">恢复默认源</button>
             </div>
           </div>
 
@@ -513,6 +518,11 @@
             <div class="toolbar">
               <strong data-i18n="snapshotsTitle">高危补丁安装前快照（无损回滚）</strong>
               <button id="btn-reload-snaps" class="btn btn-sm" style="margin-left:auto;" data-i18n="btnReloadSnaps">刷新快照</button>
+            </div>
+            <div class="toolbar">
+              <input id="snapshot-plugin-id" class="input" style="min-width:120px;" placeholder="补丁标识（如 zh-cn-patch）" />
+              <input id="snapshot-paths" class="input" placeholder="要保护的文件路径（多个用逗号分隔）" />
+              <button id="btn-create-snap" class="btn btn-sm">新建快照</button>
             </div>
             <div id="snapshots-list" class="code-line" data-i18n="snapshotsEmpty">暂无补丁快照记录。</div>
           </div>
@@ -561,6 +571,11 @@
         </select>
       </div>
       <div id="scan-findings" style="display:flex;flex-direction:column;gap:8px;"></div>
+      <div id="scan-snapshot-row" style="display:none;" class="finding">
+        <strong>高危补丁安装前文件快照（可选）</strong>
+        <div class="code-line">若你将对客户端资源文件打补丁，可输入目标文件绝对路径（逗号或换行分隔），安装前将自动记录 SHA-256 并备份至 ~/.agy-market/snapshots/：</div>
+        <textarea id="scan-snapshot-paths" class="textarea" style="min-height:52px;margin-top:6px;" placeholder="例如：C:\Users\...\app.asar（留空则仅保存补丁源码，不打快照）"></textarea>
+      </div>
       <label id="high-risk-ack-row" style="display:none;gap:8px;align-items:center;font-size:13px;">
         <input id="high-risk-ack" type="checkbox" />
         <span data-i18n="highRiskAck">我已审阅上述高风险特征并自行承担安装后果（安装脚本不会自动执行）</span>
@@ -669,8 +684,11 @@
           settingsNetTitle: '多路 GitHub 网络加速设置',
           settingsProxyLabel: '自定义 HTTPS 代理前缀（例如 https://ghfast.top/）',
           settingsProxyPlaceholder: '留空则直连并自动回退内置镜像',
+          settingsMirrorsLabel: '内置回退镜像列表（每行一个 https:// 前缀）',
+          settingsCatalogUrlLabel: '云端索引源（catalog.json URL）',
           settingsTokenLabel: '可选 GitHub PAT（提升侧载更新限额 / Gist 同步，永不导出至清单）',
           btnSaveSettings: '保存设置',
+          btnResetSettings: '恢复默认源',
           backupTitle: '备份导出与 Dry-Run 恢复',
           btnExportBackup: '导出 JSON 清单',
           btnImportDryRun: '执行导入差异预览',
@@ -740,8 +758,11 @@
           settingsNetTitle: 'Multi-Route GitHub Acceleration',
           settingsProxyLabel: 'Custom HTTPS Proxy Prefix (e.g. https://ghfast.top/)',
           settingsProxyPlaceholder: 'Leave empty for direct + built-in mirror fallback',
+          settingsMirrorsLabel: 'Built-in Fallback Mirrors (one https:// prefix per line)',
+          settingsCatalogUrlLabel: 'Remote Catalog URL (catalog.json)',
           settingsTokenLabel: 'Optional GitHub PAT (Higher API limit / Gist sync, never exported)',
           btnSaveSettings: 'Save Settings',
+          btnResetSettings: 'Reset Defaults',
           backupTitle: 'Backup Export & Dry-Run Restore',
           btnExportBackup: 'Export JSON Manifest',
           btnImportDryRun: 'Dry-Run Import Preview',
@@ -1305,6 +1326,9 @@
           const ackRow = document.getElementById('high-risk-ack-row');
           document.getElementById('high-risk-ack').checked = false;
           ackRow.style.display = report.requiresExplicitRiskAck ? 'flex' : 'none';
+          const snapRow = document.getElementById('scan-snapshot-row');
+          document.getElementById('scan-snapshot-paths').value = '';
+          snapRow.style.display = prep.detectedType === 'patch' ? 'block' : 'none';
           openModal('scan-modal');
         } catch (err) {
           showToast(`扫描准备失败：${err.message}`, 'error');
@@ -1331,6 +1355,8 @@
       async function loadSettingsUI() {
         const s = await callAppTool('settings_get', {});
         document.getElementById('setting-proxy').value = s.proxyPrefix || '';
+        document.getElementById('setting-mirrors').value = Array.isArray(s.mirrors) ? s.mirrors.join('\n') : '';
+        document.getElementById('setting-catalog-url').value = s.catalogUrl || '';
         document.getElementById('setting-token').value = s.githubToken || '';
         if (s.language) {
           lang = s.language;
@@ -1349,8 +1375,30 @@
         const pill = document.getElementById('ai-search-toggle');
         pill.classList.toggle('on', e.target.checked);
         if (e.target.checked) {
-          showToast('已开启 AI 语义搜索模式：建议在对话中使用 /find-plugin <自然语言描述> 触发智能推荐（消耗 Token）；关闭此开关即保持 0 Token 纯本地检索。');
+          const msg = window.AgyMarketBridge.canSendMessage()
+            ? '已开启 AI 语义搜索：在搜索框输入自然语言并按回车，将直接发送 /find-plugin 至当前对话（消耗 Token）。'
+            : '已开启 AI 语义搜索提示：当前为独立全屏视图（无绑定对话），请在搜索框按回车复制 /find-plugin 指令或在辅助栏中使用。';
+          showToast(msg);
         }
+      });
+
+      document.getElementById('search-input').addEventListener('keydown', async (e) => {
+        if (e.key !== 'Enter') return;
+        if (!document.getElementById('ai-search-check').checked) return;
+        const q = e.target.value.trim();
+        if (!q) return;
+        const cmd = `/find-plugin ${q}`;
+        try {
+          const res = await window.AgyMarketBridge.sendChatMessage(cmd);
+          if (res.sent) {
+            showToast(`已发送至对话：${cmd}`, 'success');
+            return;
+          }
+        } catch {
+          // fallback to clipboard
+        }
+        navigator.clipboard?.writeText(cmd).catch(() => {});
+        showToast(`当前视图无关联对话，已复制指令：${cmd}`, 'info');
       });
 
       document.getElementById('btn-exit-inline').addEventListener('click', () => switchTab('discover'));
@@ -1423,13 +1471,21 @@
           ? document.getElementById('conflict-policy').value
           : 'abort';
         try {
+          const rawSnap = document.getElementById('scan-snapshot-paths').value.trim();
+          const snapshotPaths = rawSnap
+            ? rawSnap.split(/[\r\n,]+/).map((s) => s.trim()).filter(Boolean)
+            : [];
           const res = await callAppTool('install_commit', {
             jobId: activeJob.jobId,
             acceptRisk,
-            conflictPolicy
+            conflictPolicy,
+            snapshotPaths
           });
           closeModal('scan-modal');
           activeJob = null;
+          if (res.snapshotId) {
+            showToast(`已创建安装前快照：${res.snapshotId}`, 'success');
+          }
           showActivationModal(res.activationGuide);
           await loadInstalled();
           renderCatalog();
@@ -1518,12 +1574,107 @@
       });
 
       document.getElementById('btn-save-settings').addEventListener('click', async () => {
+        const mirrors = document.getElementById('setting-mirrors').value
+          .split(/\r?\n/)
+          .map((s) => s.trim())
+          .filter(Boolean);
         await callAppTool('settings_set', {
           proxyPrefix: document.getElementById('setting-proxy').value.trim(),
+          mirrors,
+          catalogUrl: document.getElementById('setting-catalog-url').value.trim(),
           githubToken: document.getElementById('setting-token').value.trim()
         });
         showToast('设置已保存至 ~/.agy-market/settings.json', 'success');
       });
+
+      document.getElementById('btn-reset-settings').addEventListener('click', async () => {
+        await callAppTool('settings_set', { resetDefaults: true });
+        await loadSettingsUI();
+        showToast('已恢复默认镜像列表与目录源', 'success');
+      });
+
+      document.getElementById('btn-create-snap').addEventListener('click', async () => {
+        const pluginId = document.getElementById('snapshot-plugin-id').value.trim() || 'manual-patch';
+        const paths = document.getElementById('snapshot-paths').value
+          .split(/[\r\n,]+/)
+          .map((s) => s.trim())
+          .filter(Boolean);
+        if (paths.length === 0) {
+          showToast('请输入至少一个本机文件绝对路径', 'error');
+          return;
+        }
+        try {
+          const meta = await callAppTool('snapshot_create', { pluginId, paths });
+          document.getElementById('snapshot-paths').value = '';
+          showToast(`已创建快照 ${meta.snapshotId}（${meta.entries.length} 文件）`, 'success');
+          await loadSnapshots();
+        } catch (err) {
+          showToast(`创建快照失败：${err.message}`, 'error');
+        }
+      });
+
+      let lastDryRunPlan = null;
+
+      function renderDryRunResult(plan, label = 'Dry-Run 预览') {
+        lastDryRunPlan = plan;
+        const box = document.getElementById('dryrun-result');
+        const pendingItems = [...(plan.toInstall || []), ...(plan.toUpdate || [])];
+        box.innerHTML =
+          `<span>${escapeHtml(label)}：待安装 ${plan.toInstall.length} 项 ｜ 待更新 ${plan.toUpdate.length} 项 ｜ 已一致跳过 ${plan.skipped.length} 项</span>` +
+          (pendingItems.length > 0
+            ? ` <button id="btn-run-restore" class="btn btn-primary btn-sm" style="margin-left:8px;">一键执行恢复队列 (${pendingItems.length})</button>`
+            : '');
+
+        const runBtn = document.getElementById('btn-run-restore');
+        if (runBtn) {
+          runBtn.addEventListener('click', async () => {
+            runBtn.disabled = true;
+            let ok = 0;
+            let skipped = 0;
+            for (let i = 0; i < pendingItems.length; i += 1) {
+              const item = pendingItems[i];
+              const source = item.repoUrl || item.id;
+              runBtn.textContent = `恢复中 (${i + 1}/${pendingItems.length})...`;
+              try {
+                const prep = await callAppTool('install_prepare', { source });
+                if (prep.scanReport?.requiresExplicitRiskAck || prep.scanReport?.riskLevel === 'high' || prep.hasUnmanagedConflict) {
+                  await callAppTool('install_cancel', { jobId: prep.jobId }).catch(() => {});
+                  const go = await showConfirm(
+                    `恢复项 ${item.id} 检测到 ${prep.scanReport?.riskLevel} 风险或目录冲突，请单独打开体检弹窗确认后再继续。是否现在打开？`,
+                    '备份恢复安全拦截'
+                  );
+                  if (go) {
+                    await startInstallPrepare(source);
+                    break;
+                  }
+                  skipped += 1;
+                  continue;
+                }
+                await callAppTool('install_commit', {
+                  jobId: prep.jobId,
+                  acceptRisk: false,
+                  conflictPolicy: 'abort'
+                });
+                ok += 1;
+              } catch (err) {
+                showToast(`恢复 ${item.id} 失败：${err.message}`, 'error');
+              }
+            }
+            showToast(`恢复队列执行完成：自动安装 ${ok} 项，需人工处理/跳过 ${skipped} 项`, 'success');
+            await loadInstalled();
+            renderCatalog();
+            const manifestEl = document.getElementById('backup-json').value.trim();
+            if (manifestEl) {
+              try {
+                const updatedPlan = await callAppTool('backup_import_dry_run', { manifest: JSON.parse(manifestEl) });
+                renderDryRunResult(updatedPlan, '恢复后复核');
+              } catch {
+                // ignore
+              }
+            }
+          });
+        }
+      }
 
       document.getElementById('btn-export-backup').addEventListener('click', async () => {
         const manifest = await callAppTool('backup_export', {});
@@ -1534,8 +1685,7 @@
         try {
           const manifest = JSON.parse(document.getElementById('backup-json').value);
           const plan = await callAppTool('backup_import_dry_run', { manifest });
-          document.getElementById('dryrun-result').textContent =
-            `Dry-Run 预览：待安装 ${plan.toInstall.length} 项 ｜ 待更新 ${plan.toUpdate.length} 项 ｜ 已一致跳过 ${plan.skipped.length} 项`;
+          renderDryRunResult(plan, 'Dry-Run 预览');
         } catch (err) {
           showToast(`解析失败：${err.message}`, 'error');
         }
@@ -1559,8 +1709,7 @@
             gistId: document.getElementById('gist-id').value.trim()
           });
           document.getElementById('backup-json').value = JSON.stringify(r.manifest, null, 2);
-          document.getElementById('dryrun-result').textContent =
-            `Gist 拉取预览：待安装 ${r.dryRun.toInstall.length} ｜ 待更新 ${r.dryRun.toUpdate.length} ｜ 跳过 ${r.dryRun.skipped.length}`;
+          renderDryRunResult(r.dryRun, 'Gist 拉取预览');
         } catch (err) {
           showToast(err.message, 'error');
         }
@@ -1587,8 +1736,7 @@
             password: document.getElementById('webdav-pass').value
           });
           document.getElementById('backup-json').value = JSON.stringify(r.manifest, null, 2);
-          document.getElementById('dryrun-result').textContent =
-            `WebDAV 拉取预览：待安装 ${r.dryRun.toInstall.length} ｜ 待更新 ${r.dryRun.toUpdate.length} ｜ 跳过 ${r.dryRun.skipped.length}`;
+          renderDryRunResult(r.dryRun, 'WebDAV 拉取预览');
         } catch (err) {
           showToast(err.message, 'error');
         }

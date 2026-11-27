@@ -13,6 +13,10 @@ const BUNDLED_CANDIDATES = [
 
 let memoryCatalog = null;
 
+export function invalidateCatalogMemoryCache() {
+  memoryCatalog = null;
+}
+
 export async function loadBundledSeedCatalog() {
   for (const candidate of BUNDLED_CANDIDATES) {
     try {

@@ -153,6 +153,38 @@ test('listPatchSnapshots lists created snapshots and dryRunImportManifest classi
       items: [{ id: 'new__plugin', repoUrl: 'https://github.com/a/b' }]
     });
     assert.equal(dryRun.toInstall.length, 1);
+
+    // Test snapshot_create and settings_set with mirrors/catalogUrl/resetDefaults via RPC
+    const snapRpc = await handleRpcMessage({
+      jsonrpc: '2.0',
+      id: 21,
+      method: 'tools/call',
+      params: { name: 'snapshot_create', arguments: { pluginId: 'rpc-patch', paths: [f] } }
+    });
+    assert.ok(snapRpc.result.structuredContent.snapshotId.startsWith('rpc-patch_'));
+
+    const setRes = await handleRpcMessage({
+      jsonrpc: '2.0',
+      id: 22,
+      method: 'tools/call',
+      params: {
+        name: 'settings_set',
+        arguments: {
+          mirrors: ['https://custom-mirror.example/'],
+          catalogUrl: 'https://custom.example/catalog.json'
+        }
+      }
+    });
+    assert.deepEqual(setRes.result.structuredContent.mirrors, ['https://custom-mirror.example/']);
+    assert.equal(setRes.result.structuredContent.catalogUrl, 'https://custom.example/catalog.json');
+
+    const resetRes = await handleRpcMessage({
+      jsonrpc: '2.0',
+      id: 23,
+      method: 'tools/call',
+      params: { name: 'settings_set', arguments: { resetDefaults: true } }
+    });
+    assert.ok(resetRes.result.structuredContent.mirrors.length >= 2);
   } finally {
     if (prevHome === undefined) delete process.env.AGY_MARKET_HOME_OVERRIDE;
     else process.env.AGY_MARKET_HOME_OVERRIDE = prevHome;

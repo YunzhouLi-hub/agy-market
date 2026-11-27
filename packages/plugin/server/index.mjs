@@ -6,6 +6,7 @@ import readline from 'node:readline';
 import { fileURLToPath } from 'node:url';
 import { listInstalledExtensions, probeAgyCli } from './agy-bridge.mjs';
 import {
+  createPatchSnapshot,
   dryRunImportManifest,
   exportBackupManifest,
   listPatchSnapshots,
@@ -15,10 +16,10 @@ import {
   syncBackupToGist,
   syncBackupToWebDav
 } from './backup.mjs';
-import { fetchReadme, filterCatalogItems, getCatalog } from './catalog.mjs';
+import { fetchReadme, filterCatalogItems, getCatalog, invalidateCatalogMemoryCache } from './catalog.mjs';
 import { installCancel, installCommit, installPrepare, uninstallItem } from './installer.mjs';
 import { proxyAssetAsDataUri } from './network.mjs';
-import { cleanupStaleTmpDirs, loadSettings, saveSettings } from './state.mjs';
+import { cleanupStaleTmpDirs, DEFAULT_SETTINGS, loadSettings, saveSettings } from './state.mjs';
 import { checkUpdates, planBatchUpdates } from './updater.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -141,7 +142,8 @@ export const TOOL_DEFINITIONS = [
       properties: {
         jobId: { type: 'string' },
         acceptRisk: { type: 'boolean' },
-        conflictPolicy: { type: 'string', enum: ['abort', 'backup-and-overwrite'] }
+        conflictPolicy: { type: 'string', enum: ['abort', 'backup-and-overwrite'] },
+        snapshotPaths: { type: 'array', items: { type: 'string' } }
       }
     },
     _meta: { ui: { visibility: ['app'] } }
@@ -250,6 +252,19 @@ export const TOOL_DEFINITIONS = [
     _meta: { ui: { visibility: ['app'] } }
   },
   {
+    name: 'snapshot_create',
+    description: '为指定的本机文件创建补丁前快照（App-only）',
+    inputSchema: {
+      type: 'object',
+      required: ['pluginId', 'paths'],
+      properties: {
+        pluginId: { type: 'string' },
+        paths: { type: 'array', items: { type: 'string' } }
+      }
+    },
+    _meta: { ui: { visibility: ['app'] } }
+  },
+  {
     name: 'snapshot_restore',
     description: '还原高危补丁安装前快照（App-only）',
     inputSchema: {
@@ -276,8 +291,10 @@ export const TOOL_DEFINITIONS = [
       properties: {
         proxyPrefix: { type: 'string' },
         mirrors: { type: 'array', items: { type: 'string' } },
+        catalogUrl: { type: 'string' },
         language: { type: 'string', enum: ['zh-CN', 'en'] },
-        githubToken: { type: 'string' }
+        githubToken: { type: 'string' },
+        resetDefaults: { type: 'boolean' }
       }
     },
     _meta: { ui: { visibility: ['app'] } }
@@ -372,12 +389,39 @@ export async function handleToolCall(name, args = {}) {
       return pullBackupFromWebDav(args);
     case 'snapshots_list':
       return { snapshots: await listPatchSnapshots() };
+    case 'snapshot_create':
+      return createPatchSnapshot(
+        String(args.pluginId || 'manual-patch').trim() || 'manual-patch',
+        (args.paths || []).map((p) => String(p || '').trim()).filter(Boolean)
+      );
     case 'snapshot_restore':
       return restorePatchSnapshot(args.snapshotId, { force: Boolean(args.force) });
     case 'settings_get':
       return loadSettings();
-    case 'settings_set':
-      return saveSettings(args);
+    case 'settings_set': {
+      if (args.resetDefaults) {
+        invalidateCatalogMemoryCache();
+        return saveSettings({
+          proxyPrefix: '',
+          mirrors: DEFAULT_SETTINGS.mirrors,
+          catalogUrl: DEFAULT_SETTINGS.catalogUrl
+        });
+      }
+      const patch = { ...args };
+      delete patch.resetDefaults;
+      if (patch.catalogUrl !== undefined) {
+        const cleanUrl = String(patch.catalogUrl).trim();
+        if (cleanUrl && !/^https?:\/\//i.test(cleanUrl)) {
+          throw new Error('catalogUrl 必须以 http:// 或 https:// 开头');
+        }
+        patch.catalogUrl = cleanUrl || DEFAULT_SETTINGS.catalogUrl;
+        invalidateCatalogMemoryCache();
+      }
+      if (Array.isArray(patch.mirrors)) {
+        patch.mirrors = patch.mirrors.map((m) => String(m || '').trim()).filter((m) => /^https?:\/\//i.test(m));
+      }
+      return saveSettings(patch);
+    }
     default:
       throw new Error(`Unknown tool: ${name}`);
   }

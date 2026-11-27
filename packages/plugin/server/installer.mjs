@@ -3,6 +3,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { parseGitHubUrl, sanitizeDirName } from '../../shared/src/index.mjs';
 import { buildActivationGuide } from './agy-bridge.mjs';
+import { createPatchSnapshot } from './backup.mjs';
 import { getCatalog } from './catalog.mjs';
 import { convertIfNeeded } from './converter.mjs';
 import { fetchWithFallback } from './network.mjs';
@@ -243,7 +244,8 @@ async function loadPendingJob(jobId) {
 export async function installCommit({
   jobId,
   acceptRisk = false,
-  conflictPolicy = 'abort' // 'abort' | 'backup-and-overwrite'
+  conflictPolicy = 'abort', // 'abort' | 'backup-and-overwrite'
+  snapshotPaths = []
 }) {
   const job = await loadPendingJob(jobId);
   if (!job) {
@@ -258,6 +260,15 @@ export async function installCommit({
     throw new Error(
       `目标目录已存在手动安装的扩展（${job.targetPath}），请选择备份后覆盖或取消安装`
     );
+  }
+
+  let createdSnapshotId = null;
+  if (Array.isArray(snapshotPaths) && snapshotPaths.length > 0) {
+    const cleanPaths = snapshotPaths.map((p) => String(p || '').trim()).filter(Boolean);
+    if (cleanPaths.length > 0) {
+      const snap = await createPatchSnapshot(job.sourceMeta.id, cleanPaths);
+      createdSnapshotId = snap.snapshotId;
+    }
   }
 
   const parentDir = path.dirname(job.targetPath);
@@ -297,7 +308,7 @@ export async function installCommit({
       },
       convertedFrom: job.conversionReport?.sourceFormat || null,
       lastScanRisk: job.scanReport.riskLevel,
-      snapshotId: null,
+      snapshotId: createdSnapshotId || state.records[job.sourceMeta.id]?.snapshotId || null,
       installedAt: state.records[job.sourceMeta.id]?.installedAt || now,
       updatedAt: now
     };
@@ -313,6 +324,7 @@ export async function installCommit({
       success: true,
       id: job.sourceMeta.id,
       targetPath: job.targetPath,
+      snapshotId: createdSnapshotId,
       backupExistingPath: job.hasUnmanagedConflict ? backupExistingPath : '',
       activationGuide
     };

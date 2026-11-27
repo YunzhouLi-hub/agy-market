@@ -53,6 +53,25 @@ test('installer prepare -> commit -> conflict protection -> uninstall works in i
       () => installCommit({ jobId: prep2.jobId, conflictPolicy: 'abort' }),
       /已存在手动安装的扩展/
     );
+
+    // Pre-patch snapshotPaths integration in installCommit
+    const targetToProtect = path.join(fakeHome, 'client-app.asar');
+    await fs.writeFile(targetToProtect, 'original-asar-bytes', 'utf8');
+    const patchTar = createTarGzBuffer([
+      { path: 'repo-main/install.sh', content: '#!/bin/sh\necho patch\n' }
+    ]);
+    const prep3 = await installPrepare({
+      source: 'https://github.com/org/demo-patch',
+      archiveBuffer: patchTar
+    });
+    const commit3 = await installCommit({
+      jobId: prep3.jobId,
+      acceptRisk: true,
+      snapshotPaths: [targetToProtect]
+    });
+    assert.ok(commit3.snapshotId);
+    const snapMeta = path.join(fakeHome, '.agy-market', 'snapshots', commit3.snapshotId, 'snapshot-meta.json');
+    await fs.access(snapMeta);
   } finally {
     if (prevHome === undefined) delete process.env.AGY_MARKET_HOME_OVERRIDE;
     else process.env.AGY_MARKET_HOME_OVERRIDE = prevHome;
