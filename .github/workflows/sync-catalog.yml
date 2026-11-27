@@ -1,0 +1,31 @@
+name: Sync Catalog
+
+on:
+  schedule:
+    - cron: '0 2 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-and-publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - name: Build catalog
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: npm run build:catalog
+      - name: Upload catalog artifacts to latest release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: catalog-latest
+          name: AGY Market Catalog (Latest)
+          files: |
+            packages/registry/data/catalog.json
+            packages/registry/data/catalog.min.json
+            packages/registry/data/sha256sums.txt

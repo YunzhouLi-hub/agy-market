@@ -1,0 +1,87 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import { convertIfNeeded } from '../server/converter.mjs';
+import { handleRpcMessage, TOOL_DEFINITIONS } from '../server/index.mjs';
+import { fetchWithFallback, resetCircuitBreakers } from '../server/network.mjs';
+
+test('network fallback rejects HTTP 200 HTML hijack and succeeds on next mirror', async () => {
+  resetCircuitBreakers();
+  let calls = 0;
+  const mockFetch = async (url) => {
+    calls += 1;
+    if (url.startsWith('https://raw.githubusercontent.com')) {
+      return {
+        ok: true,
+        headers: { get: () => 'text/html' },
+        arrayBuffer: async () => Buffer.from('<html>Proxy Error</html>')
+      };
+    }
+    return {
+      ok: true,
+      headers: { get: () => 'application/json' },
+      arrayBuffer: async () => Buffer.from(JSON.stringify({ ok: true }))
+    };
+  };
+
+  const res = await fetchWithFallback('https://raw.githubusercontent.com/a/b/main/x.json', {
+    expect: 'json',
+    settings: { proxyPrefix: '', mirrors: ['https://mirror.example/'] },
+    fetchImpl: mockFetch
+  });
+  assert.equal(res.data.ok, true);
+  assert.equal(res.sourceKey, 'mirror:https://mirror.example/');
+  assert.equal(calls, 2);
+});
+
+test('converter translates Claude Code plugin to Antigravity plugin.json + mcp_config.json', async () => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'agy-conv-'));
+  try {
+    await fs.mkdir(path.join(dir, '.claude-plugin'), { recursive: true });
+    await fs.mkdir(path.join(dir, 'hooks'), { recursive: true });
+    await fs.writeFile(
+      path.join(dir, '.claude-plugin', 'plugin.json'),
+      JSON.stringify({ name: 'claude-demo', version: '1.0.0' }),
+      'utf8'
+    );
+    await fs.writeFile(path.join(dir, 'hooks', 'hooks.json'), JSON.stringify({ hooks: [] }), 'utf8');
+    await fs.writeFile(
+      path.join(dir, '.mcp.json'),
+      JSON.stringify({ mcpServers: { demo: { command: 'node', args: ['${CLAUDE_PLUGIN_ROOT}/index.js'] } } }),
+      'utf8'
+    );
+
+    const report = await convertIfNeeded(dir, 'claude-plugin');
+    assert.ok(report);
+    assert.equal(report.converted.length, 3);
+    assert.ok(report.incompatible.length >= 1);
+
+    const mcpText = await fs.readFile(path.join(dir, 'mcp_config.json'), 'utf8');
+    assert.ok(mcpText.includes('${PLUGIN_ROOT}/index.js'));
+  } finally {
+    await fs.rm(dir, { recursive: true, force: true });
+  }
+});
+
+test('MCP Server enforces app-only tool visibility and serves ui://market/app.html', async () => {
+  const appOnly = TOOL_DEFINITIONS.filter(
+    (t) => JSON.stringify(t._meta?.ui?.visibility) === JSON.stringify(['app'])
+  );
+  const modelVisible = TOOL_DEFINITIONS.filter((t) =>
+    t._meta?.ui?.visibility?.includes('model')
+  );
+
+  assert.equal(modelVisible.length, 2); // open_market + search_catalog_for_agent
+  assert.ok(appOnly.some((t) => t.name === 'install_commit'));
+  assert.ok(appOnly.some((t) => t.name === 'catalog_list'));
+
+  const res = await handleRpcMessage({
+    jsonrpc: '2.0',
+    id: 1,
+    method: 'resources/read',
+    params: { uri: 'ui://market/app.html' }
+  });
+  assert.ok(res.result.contents[0].text.includes('AGY Market'));
+});

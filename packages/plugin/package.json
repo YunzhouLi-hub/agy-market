@@ -1,0 +1,11 @@
+{
+  "name": "@agy-market/plugin",
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "start": "node server/index.mjs",
+    "build:ui": "node web/build-singlefile.mjs",
+    "validate": "node scripts/validate-plugin.mjs",
+    "test": "node --test test/*.test.mjs"
+  }
+}

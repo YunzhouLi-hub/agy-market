@@ -1,0 +1,11 @@
+{
+  "mcpServers": {
+    "agy-market": {
+      "command": "node",
+      "args": ["${PLUGIN_ROOT}/server/index.mjs"],
+      "env": {
+        "AGY_MARKET_CATALOG_URL": "https://github.com/YunzhouLi-hub/agy-market/releases/download/catalog-latest/catalog.json"
+      }
+    }
+  }
+}

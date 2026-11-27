@@ -1,0 +1,25 @@
+{
+  "name": "agy-market-monorepo",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Google Antigravity 应用内社区插件市场（MCP App + Node.js MCP Server + 伴生 Skill）",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/YunzhouLi-hub/agy-market.git"
+  },
+  "license": "MIT",
+  "engines": {
+    "node": ">=18.18.0"
+  },
+  "workspaces": [
+    "packages/*"
+  ],
+  "scripts": {
+    "build": "npm run build:ui && npm run build:catalog:offline",
+    "build:ui": "node packages/plugin/web/build-singlefile.mjs",
+    "build:catalog": "node packages/registry/scripts/build-catalog.mjs",
+    "build:catalog:offline": "node packages/registry/scripts/build-catalog.mjs --offline",
+    "test": "node --test packages/shared/test/*.test.mjs packages/registry/test/*.test.mjs packages/plugin/test/*.test.mjs",
+    "validate": "node packages/plugin/scripts/validate-plugin.mjs"
+  }
+}

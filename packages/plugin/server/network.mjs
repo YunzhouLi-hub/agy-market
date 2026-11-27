@@ -1,0 +1,209 @@
+import crypto from 'node:crypto';
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import { ensureMarketDirs, loadSettings } from './state.mjs';
+
+const FAILURE_THRESHOLD = 3;
+const COOLDOWN_MS = 10 * 60 * 1000;
+const ASSET_CACHE_MAX_BYTES = 50 * 1024 * 1024; // 50 MiB
+
+const circuitState = new Map();
+
+export function resetCircuitBreakers() {
+  circuitState.clear();
+}
+
+function isSourceInCooldown(key) {
+  const entry = circuitState.get(key);
+  if (!entry) return false;
+  if (entry.cooldownUntil && Date.now() < entry.cooldownUntil) {
+    return true;
+  }
+  if (entry.cooldownUntil && Date.now() >= entry.cooldownUntil) {
+    circuitState.delete(key);
+  }
+  return false;
+}
+
+function recordFailure(key) {
+  const entry = circuitState.get(key) || { failures: 0, cooldownUntil: 0 };
+  entry.failures += 1;
+  if (entry.failures >= FAILURE_THRESHOLD) {
+    entry.cooldownUntil = Date.now() + COOLDOWN_MS;
+  }
+  circuitState.set(key, entry);
+}
+
+function recordSuccess(key) {
+  circuitState.delete(key);
+}
+
+export function buildCandidateUrls(targetUrl, settings) {
+  const candidates = [];
+  const prefix = (settings.proxyPrefix || '').trim();
+  if (prefix) {
+    const normalized = prefix.endsWith('/') ? prefix : `${prefix}/`;
+    candidates.push({ key: `proxy:${normalized}`, url: `${normalized}${targetUrl}` });
+  }
+  candidates.push({ key: 'direct', url: targetUrl });
+
+  for (const mirror of settings.mirrors || []) {
+    const normalized = mirror.endsWith('/') ? mirror : `${mirror}/`;
+    candidates.push({ key: `mirror:${normalized}`, url: `${normalized}${targetUrl}` });
+  }
+
+  // jsDelivr fallback for raw.githubusercontent.com static files
+  const rawMatch = targetUrl.match(
+    /^https:\/\/raw\.githubusercontent\.com\/([^/]+)\/([^/]+)\/([^/]+)\/(.+)$/
+  );
+  if (rawMatch) {
+    const [, owner, repo, branch, filePath] = rawMatch;
+    candidates.push({
+      key: 'jsdelivr',
+      url: `https://cdn.jsdelivr.net/gh/${owner}/${repo}@${branch}/${filePath}`
+    });
+  }
+
+  return candidates;
+}
+
+export function isValidArchiveMagic(buf) {
+  if (!buf || buf.length < 4) return false;
+  const isGzip = buf[0] === 0x1f && buf[1] === 0x8b;
+  const isZip = buf[0] === 0x50 && buf[1] === 0x4b && buf[2] === 0x03 && buf[3] === 0x04;
+  return isGzip || isZip;
+}
+
+export function looksLikeHtmlErrorPage(buf, contentType = '') {
+  if (/text\/html/i.test(contentType)) return true;
+  const head = buf.subarray(0, 256).toString('utf8').trimStart().toLowerCase();
+  return head.startsWith('<!doctype html') || head.startsWith('<html');
+}
+
+export async function fetchWithFallback(
+  targetUrl,
+  {
+    expect = 'text', // 'json' | 'archive' | 'text' | 'binary'
+    timeoutMs = 20000,
+    headers = {},
+    settings: customSettings,
+    fetchImpl = globalThis.fetch
+  } = {}
+) {
+  const settings = customSettings || (await loadSettings());
+  const candidates = buildCandidateUrls(targetUrl, settings);
+  const errors = [];
+
+  for (const candidate of candidates) {
+    if (isSourceInCooldown(candidate.key)) {
+      errors.push(`${candidate.key}: skipped (cooldown)`);
+      continue;
+    }
+
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    try {
+      const res = await fetchImpl(candidate.url, {
+        headers: {
+          'User-Agent': 'agy-market/0.1.0',
+          ...headers
+        },
+        signal: controller.signal
+      });
+      if (!res.ok) {
+        throw new Error(`HTTP ${res.status}`);
+      }
+      const contentType = res.headers?.get?.('content-type') || '';
+      const arrBuf = await res.arrayBuffer();
+      const buf = Buffer.from(arrBuf);
+
+      if (expect === 'json') {
+        if (looksLikeHtmlErrorPage(buf, contentType)) {
+          throw new Error('Rejected HTML response disguised as HTTP 200 JSON');
+        }
+        const parsed = JSON.parse(buf.toString('utf8'));
+        recordSuccess(candidate.key);
+        return { data: parsed, buffer: buf, sourceKey: candidate.key, contentType };
+      }
+
+      if (expect === 'archive') {
+        if (looksLikeHtmlErrorPage(buf, contentType) || !isValidArchiveMagic(buf)) {
+          throw new Error('Invalid archive magic bytes (possible proxy hijack HTML page)');
+        }
+        recordSuccess(candidate.key);
+        return { data: buf, buffer: buf, sourceKey: candidate.key, contentType };
+      }
+
+      if (expect === 'text') {
+        recordSuccess(candidate.key);
+        return { data: buf.toString('utf8'), buffer: buf, sourceKey: candidate.key, contentType };
+      }
+
+      recordSuccess(candidate.key);
+      return { data: buf, buffer: buf, sourceKey: candidate.key, contentType };
+    } catch (err) {
+      recordFailure(candidate.key);
+      errors.push(`${candidate.key}: ${err.message}`);
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  throw new Error(`All network sources failed for ${targetUrl}:\n${errors.join('\n')}`);
+}
+
+export async function proxyAssetAsDataUri(url, opts = {}) {
+  const p = await ensureMarketDirs();
+  const hash = crypto.createHash('sha256').update(url).digest('hex');
+  const cachePath = path.join(p.assetsCacheDir, `${hash}.json`);
+
+  try {
+    const cached = JSON.parse(await fs.readFile(cachePath, 'utf8'));
+    // Touch mtime for LRU
+    const now = new Date();
+    await fs.utimes(cachePath, now, now).catch(() => {});
+    return cached;
+  } catch {
+    // cache miss
+  }
+
+  const { buffer, contentType } = await fetchWithFallback(url, {
+    expect: 'binary',
+    timeoutMs: 10000,
+    ...opts
+  });
+
+  const mimeType = (contentType.split(';')[0] || 'image/png').trim();
+  const payload = {
+    dataUri: `data:${mimeType};base64,${buffer.toString('base64')}`,
+    mimeType,
+    bytes: buffer.length
+  };
+  await fs.writeFile(cachePath, JSON.stringify(payload), 'utf8');
+  await enforceAssetCacheLimit(p.assetsCacheDir);
+  return payload;
+}
+
+async function enforceAssetCacheLimit(dir) {
+  try {
+    const entries = await fs.readdir(dir, { withFileTypes: true });
+    const stats = [];
+    let total = 0;
+    for (const entry of entries) {
+      if (!entry.isFile()) continue;
+      const full = path.join(dir, entry.name);
+      const st = await fs.stat(full);
+      total += st.size;
+      stats.push({ full, size: st.size, mtimeMs: st.mtimeMs });
+    }
+    if (total <= ASSET_CACHE_MAX_BYTES) return;
+    stats.sort((a, b) => a.mtimeMs - b.mtimeMs);
+    for (const item of stats) {
+      if (total <= ASSET_CACHE_MAX_BYTES) break;
+      await fs.rm(item.full, { force: true });
+      total -= item.size;
+    }
+  } catch {
+    // non-fatal
+  }
+}

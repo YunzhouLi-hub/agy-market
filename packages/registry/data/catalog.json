@@ -1,0 +1,313 @@
+{
+  "schemaVersion": "1.0.0",
+  "generatedAt": "2026-11-27T06:13:48.691Z",
+  "itemCount": 6,
+  "items": [
+    {
+      "id": "community__context-quota-hud",
+      "name": "context-quota-hud",
+      "displayName": {
+        "zh-CN": "上下文与配额监控面板（精选）",
+        "en": "Context & Quota HUD (Featured)"
+      },
+      "summary": {
+        "zh-CN": "在右侧辅助栏实时展示当前会话的上下文 Token 占用、模型配额余量与会话耗时。",
+        "en": "Real-time context window usage, quota balance, and session latency HUD in the auxiliary pane."
+      },
+      "category": "monitor",
+      "type": "sidecar",
+      "sourceFormat": "antigravity",
+      "repo": {
+        "owner": "antigravity-community",
+        "name": "context-quota-hud",
+        "defaultBranch": "main",
+        "subdir": "",
+        "url": "https://github.com/antigravity-community/context-quota-hud"
+      },
+      "latest": {
+        "version": "1.2.0",
+        "tag": "v1.2.0",
+        "commitSha": "9f8e7d6c5b4a3210fedcba9876543210abcdef12",
+        "publishedAt": "2026-11-18T08:30:00Z"
+      },
+      "platforms": [
+        "windows",
+        "macos",
+        "linux"
+      ],
+      "tags": [
+        "hud",
+        "quota",
+        "context",
+        "sidecar"
+      ],
+      "iconUrl": "",
+      "readmeUrl": "https://raw.githubusercontent.com/antigravity-community/context-quota-hud/main/README.md",
+      "stats": {
+        "stars": 486,
+        "forks": 42
+      },
+      "riskHint": "medium",
+      "capabilities": [
+        "sidecar"
+      ],
+      "status": "active",
+      "featuredWeight": 110
+    },
+    {
+      "id": "community__pdf-doc-previewer",
+      "name": "pdf-doc-previewer",
+      "displayName": {
+        "zh-CN": "文档与 PDF 极速预览器",
+        "en": "PDF & Document Previewer"
+      },
+      "summary": {
+        "zh-CN": "支持在工作区内快速预览 PDF、Markdown 架构图与 Office 文档，无需切出客户端。",
+        "en": "Fast in-app preview for PDFs, Markdown diagrams, and Office documents without leaving Antigravity."
+      },
+      "category": "workflow",
+      "type": "plugin",
+      "sourceFormat": "antigravity",
+      "repo": {
+        "owner": "antigravity-community",
+        "name": "pdf-doc-previewer",
+        "defaultBranch": "main",
+        "subdir": "",
+        "url": "https://github.com/antigravity-community/pdf-doc-previewer"
+      },
+      "latest": {
+        "version": "0.9.4",
+        "tag": "v0.9.4",
+        "commitSha": "11223344556677889900aabbccddeeff00112233",
+        "publishedAt": "2026-11-15T14:20:00Z"
+      },
+      "platforms": [
+        "windows",
+        "macos",
+        "linux"
+      ],
+      "tags": [
+        "pdf",
+        "preview",
+        "workflow",
+        "docs"
+      ],
+      "iconUrl": "",
+      "readmeUrl": "https://raw.githubusercontent.com/antigravity-community/pdf-doc-previewer/main/README.md",
+      "stats": {
+        "stars": 362,
+        "forks": 29
+      },
+      "riskHint": "medium",
+      "capabilities": [
+        "mcp"
+      ],
+      "status": "active",
+      "featuredWeight": 95
+    },
+    {
+      "id": "community__git-commit-skill",
+      "name": "git-commit-skill",
+      "displayName": {
+        "zh-CN": "规范化 Git Commit 助手",
+        "en": "Conventional Git Commit Skill"
+      },
+      "summary": {
+        "zh-CN": "纯 SKILL.md 提示词技能，自动按 Conventional Commits 规范生成中英文提交信息与变更日志。",
+        "en": "Pure SKILL.md skill that drafts Conventional Commits messages and structured changelogs."
+      },
+      "category": "skills-mcp",
+      "type": "skill",
+      "sourceFormat": "skill-md",
+      "repo": {
+        "owner": "antigravity-community",
+        "name": "git-commit-skill",
+        "defaultBranch": "main",
+        "subdir": "",
+        "url": "https://github.com/antigravity-community/git-commit-skill"
+      },
+      "latest": {
+        "version": "1.0.2",
+        "tag": "v1.0.2",
+        "commitSha": "223344556677889900aabbccddeeff1122334455",
+        "publishedAt": "2026-11-12T10:00:00Z"
+      },
+      "platforms": [
+        "windows",
+        "macos",
+        "linux"
+      ],
+      "tags": [
+        "git",
+        "skill",
+        "commit",
+        "safe"
+      ],
+      "iconUrl": "",
+      "readmeUrl": "https://raw.githubusercontent.com/antigravity-community/git-commit-skill/main/README.md",
+      "stats": {
+        "stars": 524,
+        "forks": 61
+      },
+      "riskHint": "low",
+      "capabilities": [
+        "skill"
+      ],
+      "status": "active",
+      "featuredWeight": 90
+    },
+    {
+      "id": "community__sqlite-postgres-mcp",
+      "name": "sqlite-postgres-mcp",
+      "displayName": {
+        "zh-CN": "SQLite & PostgreSQL 只读查询 MCP",
+        "en": "SQLite & PostgreSQL Inspector MCP"
+      },
+      "summary": {
+        "zh-CN": "连接本地 SQLite 或开发库 PostgreSQL，提供表结构浏览、索引分析与安全只读 SQL 查询。",
+        "en": "Inspect schemas, analyze indexes, and run read-only SQL queries against local SQLite or PostgreSQL."
+      },
+      "category": "skills-mcp",
+      "type": "mcp",
+      "sourceFormat": "antigravity",
+      "repo": {
+        "owner": "antigravity-community",
+        "name": "sqlite-postgres-mcp",
+        "defaultBranch": "main",
+        "subdir": "",
+        "url": "https://github.com/antigravity-community/sqlite-postgres-mcp"
+      },
+      "latest": {
+        "version": "2.1.0",
+        "tag": "v2.1.0",
+        "commitSha": "3344556677889900aabbccddeeff112233445566",
+        "publishedAt": "2026-11-21T16:45:00Z"
+      },
+      "platforms": [
+        "windows",
+        "macos",
+        "linux"
+      ],
+      "tags": [
+        "database",
+        "sql",
+        "mcp",
+        "postgres"
+      ],
+      "iconUrl": "",
+      "readmeUrl": "https://raw.githubusercontent.com/antigravity-community/sqlite-postgres-mcp/main/README.md",
+      "stats": {
+        "stars": 612,
+        "forks": 74
+      },
+      "riskHint": "medium",
+      "capabilities": [
+        "mcp"
+      ],
+      "status": "active",
+      "featuredWeight": 88
+    },
+    {
+      "id": "community__multi-profile-switcher",
+      "name": "multi-profile-switcher",
+      "displayName": {
+        "zh-CN": "多账号与环境切换工具",
+        "en": "Multi-Profile & Env Switcher"
+      },
+      "summary": {
+        "zh-CN": "在工作/个人多套环境变量与代理配置之间快速切换，支持 CLI 与快捷面板联动。",
+        "en": "Switch cleanly between work and personal environment profiles and proxy configurations."
+      },
+      "category": "account-env",
+      "type": "plugin",
+      "sourceFormat": "antigravity",
+      "repo": {
+        "owner": "antigravity-community",
+        "name": "multi-profile-switcher",
+        "defaultBranch": "main",
+        "subdir": "",
+        "url": "https://github.com/antigravity-community/multi-profile-switcher"
+      },
+      "latest": {
+        "version": "1.1.0",
+        "tag": "v1.1.0",
+        "commitSha": "556677889900aabbccddeeff1122334455667788",
+        "publishedAt": "2026-11-10T11:00:00Z"
+      },
+      "platforms": [
+        "windows",
+        "macos",
+        "linux"
+      ],
+      "tags": [
+        "account",
+        "env",
+        "cli",
+        "proxy"
+      ],
+      "iconUrl": "",
+      "readmeUrl": "https://raw.githubusercontent.com/antigravity-community/multi-profile-switcher/main/README.md",
+      "stats": {
+        "stars": 295,
+        "forks": 18
+      },
+      "riskHint": "medium",
+      "capabilities": [
+        "mcp"
+      ],
+      "status": "active",
+      "featuredWeight": 82
+    },
+    {
+      "id": "community__zh-cn-ui-patch",
+      "name": "zh-cn-ui-patch",
+      "displayName": {
+        "zh-CN": "Antigravity 界面汉化补丁（高风险）",
+        "en": "Antigravity Chinese UI Patch (High Risk)"
+      },
+      "summary": {
+        "zh-CN": "社区维护的界面中文化资源补丁。涉及客户端资源目录修改，安装前将强制执行快照备份与风险确认。",
+        "en": "Community Chinese localization patch. Modifies client resources; requires pre-install snapshot and explicit confirmation."
+      },
+      "category": "theme-patch",
+      "type": "patch",
+      "sourceFormat": "patch-script",
+      "repo": {
+        "owner": "antigravity-community",
+        "name": "zh-cn-ui-patch",
+        "defaultBranch": "main",
+        "subdir": "",
+        "url": "https://github.com/antigravity-community/zh-cn-ui-patch"
+      },
+      "latest": {
+        "version": "0.5.1",
+        "tag": "v0.5.1",
+        "commitSha": "44556677889900aabbccddeeff11223344556677",
+        "publishedAt": "2026-11-22T09:10:00Z"
+      },
+      "platforms": [
+        "windows",
+        "macos"
+      ],
+      "tags": [
+        "i18n",
+        "zh-CN",
+        "patch",
+        "theme"
+      ],
+      "iconUrl": "",
+      "readmeUrl": "https://raw.githubusercontent.com/antigravity-community/zh-cn-ui-patch/main/README.md",
+      "stats": {
+        "stars": 780,
+        "forks": 92
+      },
+      "riskHint": "high",
+      "capabilities": [
+        "patch",
+        "install-script"
+      ],
+      "status": "active",
+      "featuredWeight": 80
+    }
+  ]
+}

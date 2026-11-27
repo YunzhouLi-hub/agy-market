@@ -1,0 +1,714 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>AGY Market — Antigravity 社区插件市场</title>
+  <style>
+    :root {
+      --bg: #f8fafc;
+      --surface: #ffffff;
+      --surface-alt: #f1f5f9;
+      --border: #e2e8f0;
+      --text: #0f172a;
+      --text-muted: #475569;
+      --primary: #1d4ed8;
+      --primary-hover: #1e40af;
+      --low-bg: #ecfdf5;
+      --low-fg: #047857;
+      --med-bg: #fffbeb;
+      --med-fg: #b45309;
+      --high-bg: #fef2f2;
+      --high-fg: #b91c1c;
+      --radius: 10px;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #0b1120;
+        --surface: #111827;
+        --surface-alt: #1e293b;
+        --border: #334155;
+        --text: #f1f5f9;
+        --text-muted: #94a3b8;
+        --primary: #3b82f6;
+        --primary-hover: #2563eb;
+        --low-bg: #064e3b;
+        --low-fg: #6ee7b7;
+        --med-bg: #78350f;
+        --med-fg: #fcd34d;
+        --high-bg: #7f1d1d;
+        --high-fg: #fca5a5;
+      }
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      font-size: 14px;
+      line-height: 1.5;
+    }
+    .app-shell {
+      display: grid;
+      grid-template-columns: 220px 1fr;
+      min-height: 100vh;
+    }
+    .sidebar {
+      border-right: 1px solid var(--border);
+      background: var(--surface);
+      padding: 16px 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 4px 8px 14px;
+      border-bottom: 1px solid var(--border);
+      margin-bottom: 8px;
+    }
+    .brand-title { font-weight: 700; font-size: 15px; }
+    .brand-sub { font-size: 11px; color: var(--text-muted); }
+    .nav-btn {
+      width: 100%;
+      text-align: left;
+      border: none;
+      background: transparent;
+      color: var(--text);
+      padding: 8px 10px;
+      border-radius: 8px;
+      cursor: pointer;
+      font-size: 13px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+    .nav-btn:hover { background: var(--surface-alt); }
+    .nav-btn.active { background: var(--primary); color: #fff; font-weight: 600; }
+    .nav-section {
+      font-size: 11px;
+      font-weight: 600;
+      color: var(--text-muted);
+      padding: 10px 10px 4px;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+    }
+    .main {
+      padding: 18px 22px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+      min-width: 0;
+    }
+    .toolbar {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      align-items: center;
+    }
+    .input, .select {
+      background: var(--surface);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 7px 10px;
+      font-size: 13px;
+    }
+    .input { flex: 1; min-width: 180px; }
+    .btn {
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--text);
+      border-radius: 8px;
+      padding: 7px 12px;
+      cursor: pointer;
+      font-size: 13px;
+      font-weight: 500;
+    }
+    .btn:hover { background: var(--surface-alt); }
+    .btn-primary {
+      background: var(--primary);
+      border-color: var(--primary);
+      color: #fff;
+    }
+    .btn-primary:hover { background: var(--primary-hover); }
+    .btn-danger {
+      background: var(--high-bg);
+      border-color: var(--high-fg);
+      color: var(--high-fg);
+    }
+    .banner {
+      padding: 10px 14px;
+      border-radius: 8px;
+      background: var(--med-bg);
+      color: var(--med-fg);
+      font-size: 12px;
+      display: none;
+    }
+    .banner.show { display: block; }
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(270px, 1fr));
+      gap: 12px;
+    }
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .card-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: 8px;
+    }
+    .card-title { font-weight: 600; font-size: 14px; }
+    .card-summary {
+      font-size: 12px;
+      color: var(--text-muted);
+      display: -webkit-box;
+      -webkit-line-clamp: 2;
+      -webkit-box-orient: vertical;
+      overflow: hidden;
+    }
+    .badges { display: flex; flex-wrap: wrap; gap: 5px; }
+    .badge {
+      font-size: 11px;
+      padding: 2px 7px;
+      border-radius: 999px;
+      background: var(--surface-alt);
+      color: var(--text-muted);
+      font-weight: 500;
+    }
+    .badge-low { background: var(--low-bg); color: var(--low-fg); }
+    .badge-medium { background: var(--med-bg); color: var(--med-fg); }
+    .badge-high { background: var(--high-bg); color: var(--high-fg); }
+    .card-foot {
+      margin-top: auto;
+      padding-top: 8px;
+      border-top: 1px solid var(--border);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 12px;
+      color: var(--text-muted);
+    }
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(15, 23, 42, 0.55);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 16px;
+      z-index: 50;
+    }
+    .modal-backdrop.open { display: flex; }
+    .modal {
+      width: min(640px, 100%);
+      max-height: 85vh;
+      overflow: auto;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 18px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+    .finding {
+      border: 1px solid var(--border);
+      border-left: 4px solid var(--high-fg);
+      border-radius: 6px;
+      padding: 8px 10px;
+      font-size: 12px;
+      background: var(--surface-alt);
+    }
+    .finding.medium { border-left-color: var(--med-fg); }
+    .code-line {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 11px;
+      word-break: break-all;
+      color: var(--text-muted);
+    }
+    .panel {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+    /* Responsive aux_pane mode (< 900px) */
+    @media (max-width: 899px) {
+      .app-shell { grid-template-columns: 1fr; }
+      .sidebar {
+        border-right: none;
+        border-bottom: 1px solid var(--border);
+        flex-direction: row;
+        flex-wrap: wrap;
+        padding: 10px;
+      }
+      .brand, .nav-section { display: none; }
+      .nav-btn { width: auto; padding: 6px 10px; }
+      .main { padding: 12px; }
+      .grid { grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+  <div class="app-shell">
+    <aside class="sidebar">
+      <div class="brand">
+        <div>
+          <div class="brand-title">AGY Market</div>
+          <div class="brand-sub">社区插件市场 · 0 Token</div>
+        </div>
+      </div>
+      <button class="nav-btn active" data-tab="discover">发现插件</button>
+      <button class="nav-btn" data-tab="installed">已安装</button>
+      <button class="nav-btn" data-tab="updates">更新中心</button>
+      <button class="nav-btn" data-tab="settings">网络与备份</button>
+
+      <div class="nav-section">分类筛选</div>
+      <button class="nav-btn cat-btn active" data-cat="all">全部分类</button>
+      <button class="nav-btn cat-btn" data-cat="monitor">监控与面板</button>
+      <button class="nav-btn cat-btn" data-cat="workflow">效率与工作流</button>
+      <button class="nav-btn cat-btn" data-cat="skills-mcp">Skills & MCP</button>
+      <button class="nav-btn cat-btn" data-cat="account-env">账号与环境</button>
+      <button class="nav-btn cat-btn" data-cat="theme-patch">主题与汉化（高风险）</button>
+    </aside>
+
+    <main class="main">
+      <div id="stale-banner" class="banner"></div>
+
+      <section id="view-discover">
+        <div class="toolbar">
+          <input id="search-input" class="input" placeholder="本地秒搜插件名称、作者或标签（0 Token）..." />
+          <select id="type-filter" class="select">
+            <option value="all">全部形态</option>
+            <option value="plugin">Plugin</option>
+            <option value="sidecar">Sidecar</option>
+            <option value="skill">Skill</option>
+            <option value="mcp">MCP</option>
+            <option value="patch">Patch</option>
+          </select>
+          <select id="sort-select" class="select">
+            <option value="featured">综合推荐</option>
+            <option value="stars">按 Star 排序</option>
+            <option value="recent">最近更新</option>
+          </select>
+          <button id="btn-sideload" class="btn">GitHub URL 侧载</button>
+          <button id="btn-refresh" class="btn">刷新目录</button>
+        </div>
+        <div id="catalog-grid" class="grid" style="margin-top: 12px;"></div>
+      </section>
+
+      <section id="view-installed" style="display:none;">
+        <div class="toolbar">
+          <strong>本机已安装扩展（严格只读盘点，不修改 config.json）</strong>
+          <button id="btn-reload-installed" class="btn" style="margin-left:auto;">重新扫描</button>
+        </div>
+        <div id="installed-list" class="grid" style="margin-top: 12px;"></div>
+      </section>
+
+      <section id="view-updates" style="display:none;">
+        <div class="toolbar">
+          <strong>统一更新中心</strong>
+          <button id="btn-check-updates" class="btn btn-primary" style="margin-left:auto;">一键检查更新</button>
+        </div>
+        <div id="updates-list" class="panel" style="margin-top: 12px;">点击右上角按钮检查所有已装社区扩展更新。</div>
+      </section>
+
+      <section id="view-settings" style="display:none;">
+        <div class="panel">
+          <strong>多路 GitHub 网络加速</strong>
+          <label>自定义 HTTPS 代理前缀（例如 https://ghfast.top/）</label>
+          <input id="setting-proxy" class="input" placeholder="留空则优先直连后自动回退内置镜像" />
+          <label>可选 GitHub Token（仅用于提升侧载更新检测限额，不导出至备份清单）</label>
+          <input id="setting-token" class="input" type="password" placeholder="ghp_..." />
+          <div class="toolbar">
+            <button id="btn-save-settings" class="btn btn-primary">保存设置</button>
+            <button id="btn-export-backup" class="btn">导出已装清单 JSON</button>
+          </div>
+          <pre id="backup-output" class="code-line" style="display:none;max-height:200px;overflow:auto;"></pre>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- Security Scan Confirmation Modal -->
+  <div id="scan-modal" class="modal-backdrop">
+    <div class="modal">
+      <div class="card-head">
+        <strong id="scan-title">安装前静态安全体检报告</strong>
+        <span id="scan-badge" class="badge"></span>
+      </div>
+      <div id="scan-summary" class="code-line"></div>
+      <div id="scan-findings" style="display:flex;flex-direction:column;gap:8px;"></div>
+      <label id="high-risk-ack-row" style="display:none;gap:8px;align-items:center;font-size:13px;">
+        <input id="high-risk-ack" type="checkbox" />
+        我已审阅上述高风险特征并自行承担安装后果（安装脚本不会自动执行）
+      </label>
+      <div class="toolbar" style="justify-content:flex-end;">
+        <button id="btn-scan-cancel" class="btn">取消</button>
+        <button id="btn-scan-confirm" class="btn btn-primary">确认落盘安装</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Sideload Modal -->
+  <div id="sideload-modal" class="modal-backdrop">
+    <div class="modal">
+      <strong>通过 GitHub URL 侧载安装</strong>
+      <div class="code-line">支持 https://github.com/owner/repo、owner/repo 或带 /tree/branch/subdir 的子目录链接</div>
+      <input id="sideload-url" class="input" placeholder="https://github.com/owner/repo" />
+      <div class="toolbar" style="justify-content:flex-end;">
+        <button id="btn-sideload-cancel" class="btn">取消</button>
+        <button id="btn-sideload-go" class="btn btn-primary">下载并安全扫描</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    (function () {
+      let rpcId = 1;
+      const pending = new Map();
+      let currentTab = 'discover';
+      let currentCategory = 'all';
+      let catalogItems = [];
+      let installedIds = new Set();
+      let activeJob = null;
+
+      // Listen for MCP App host JSON-RPC responses & host theme style tokens
+      window.addEventListener('message', (event) => {
+        const msg = event.data;
+        if (!msg || typeof msg !== 'object') return;
+        if (msg.type === 'host-styles' && msg.variables) {
+          for (const [k, v] of Object.entries(msg.variables)) {
+            document.documentElement.style.setProperty(k, v);
+          }
+          return;
+        }
+        if (msg.id && pending.has(msg.id)) {
+          const { resolve, reject } = pending.get(msg.id);
+          pending.delete(msg.id);
+          if (msg.error) reject(new Error(msg.error.message || 'RPC Error'));
+          else resolve(msg.result?.structuredContent || msg.result);
+        }
+      });
+
+      function callAppTool(name, args = {}) {
+        if (window.parent === window) {
+          return Promise.resolve(mockFallback(name));
+        }
+        return new Promise((resolve, reject) => {
+          const id = rpcId++;
+          pending.set(id, { resolve, reject });
+          window.parent.postMessage(
+            { jsonrpc: '2.0', id, method: 'tools/call', params: { name, arguments: args } },
+            '*'
+          );
+          setTimeout(() => {
+            if (pending.has(id)) {
+              pending.delete(id);
+              reject(new Error('MCP Host 调用超时'));
+            }
+          }, 30000);
+        });
+      }
+
+      function mockFallback(name) {
+        if (name === 'catalog_list') {
+          return {
+            items: [],
+            staleWarning: '独立浏览器预览模式：请在 Antigravity 中加载本插件以连接本地 MCP Server。'
+          };
+        }
+        if (name === 'installed_list') return { items: [] };
+        if (name === 'settings_get') return { proxyPrefix: '', githubToken: '' };
+        return {};
+      }
+
+      function riskLabel(level) {
+        if (level === 'low') return '安全 (Low)';
+        if (level === 'medium') return '中风险 (Medium)';
+        return '高风险 (High)';
+      }
+
+      function escapeHtml(str) {
+        return String(str || '')
+          .replace(/&/g, '&amp;')
+          .replace(/</g, '&lt;')
+          .replace(/>/g, '&gt;')
+          .replace(/"/g, '&quot;');
+      }
+
+      function renderCatalog() {
+        const q = document.getElementById('search-input').value.trim().toLowerCase();
+        const typeFilter = document.getElementById('type-filter').value;
+        const sort = document.getElementById('sort-select').value;
+
+        let list = catalogItems.filter((item) => {
+          if (currentCategory !== 'all' && item.category !== currentCategory) return false;
+          if (typeFilter !== 'all' && item.type !== typeFilter) return false;
+          if (!q) return true;
+          const hay = [
+            item.name,
+            item.displayName?.['zh-CN'],
+            item.displayName?.en,
+            item.summary?.['zh-CN'],
+            item.repo?.owner,
+            ...(item.tags || [])
+          ].join(' ').toLowerCase();
+          return hay.includes(q);
+        });
+
+        if (sort === 'stars') list.sort((a, b) => (b.stats?.stars || 0) - (a.stats?.stars || 0));
+        else if (sort === 'recent') {
+          list.sort((a, b) => String(b.latest?.publishedAt || '').localeCompare(String(a.latest?.publishedAt || '')));
+        }
+
+        const grid = document.getElementById('catalog-grid');
+        if (list.length === 0) {
+          grid.innerHTML = '<div class="panel">未找到匹配的社区插件，可尝试切换分类或使用 GitHub URL 侧载。</div>';
+          return;
+        }
+
+        grid.innerHTML = list.map((item) => {
+          const isInstalled = installedIds.has(item.id);
+          const title = escapeHtml(item.displayName?.['zh-CN'] || item.name);
+          const summary = escapeHtml(item.summary?.['zh-CN'] || item.summary?.en || '');
+          const risk = item.riskHint || 'medium';
+          return `
+            <article class="card">
+              <div class="card-head">
+                <div class="card-title">${title}</div>
+                <span class="badge badge-${risk}">${riskLabel(risk)}</span>
+              </div>
+              <div class="badges">
+                <span class="badge">${escapeHtml(item.type)}</span>
+                <span class="badge">★ ${item.stats?.stars || 0}</span>
+                <span class="badge">${escapeHtml((item.platforms || []).join('/'))}</span>
+              </div>
+              <div class="card-summary">${summary}</div>
+              <div class="card-foot">
+                <span>@${escapeHtml(item.repo?.owner || 'community')}</span>
+                <button class="btn ${isInstalled ? '' : 'btn-primary'}" data-install="${escapeHtml(item.id)}">
+                  ${isInstalled ? '重新扫描/覆盖' : '扫描并安装'}
+                </button>
+              </div>
+            </article>
+          `;
+        }).join('');
+
+        grid.querySelectorAll('[data-install]').forEach((btn) => {
+          btn.addEventListener('click', () => startInstallPrepare(btn.getAttribute('data-install')));
+        });
+      }
+
+      async function loadCatalog(forceRefresh = false) {
+        const res = await callAppTool('catalog_list', { forceRefresh });
+        catalogItems = res.items || [];
+        const banner = document.getElementById('stale-banner');
+        if (res.staleWarning) {
+          banner.textContent = res.staleWarning;
+          banner.classList.add('show');
+        } else {
+          banner.classList.remove('show');
+        }
+        renderCatalog();
+      }
+
+      async function loadInstalled() {
+        const res = await callAppTool('installed_list', {});
+        const items = res.items || [];
+        installedIds = new Set(items.filter((i) => i.managed).map((i) => i.id));
+        const box = document.getElementById('installed-list');
+        if (items.length === 0) {
+          box.innerHTML = '<div class="panel">暂未发现已安装扩展。</div>';
+          return;
+        }
+        box.innerHTML = items.map((item) => `
+          <article class="card">
+            <div class="card-head">
+              <div class="card-title">${escapeHtml(item.displayName || item.installDirName)}</div>
+              <span class="badge">${item.managed ? 'AGY Market 纳管' : '外部手动安装'}</span>
+            </div>
+            <div class="code-line">${escapeHtml(item.targetPath)}</div>
+            <div class="card-foot">
+              <span>类型: ${escapeHtml(item.type)}</span>
+              ${item.managed
+                ? `<button class="btn btn-danger" data-uninstall="${escapeHtml(item.id)}">卸载</button>`
+                : '<span>只读展示</span>'}
+            </div>
+          </article>
+        `).join('');
+
+        box.querySelectorAll('[data-uninstall]').forEach((btn) => {
+          btn.addEventListener('click', async () => {
+            await callAppTool('uninstall_item', { id: btn.getAttribute('data-uninstall') });
+            await loadInstalled();
+            renderCatalog();
+          });
+        });
+      }
+
+      async function startInstallPrepare(source) {
+        try {
+          const prep = await callAppTool('install_prepare', { source });
+          activeJob = prep;
+          const report = prep.scanReport;
+          document.getElementById('scan-title').textContent = `安全体检：${prep.installDirName}`;
+          const badge = document.getElementById('scan-badge');
+          badge.className = `badge badge-${report.riskLevel}`;
+          badge.textContent = riskLabel(report.riskLevel);
+          document.getElementById('scan-summary').textContent =
+            `目标路径：${prep.targetPath} ｜ 文件数：${report.fileCount} ｜ 形态：${prep.detectedType}`;
+
+          const findingsEl = document.getElementById('scan-findings');
+          if (!report.findings || report.findings.length === 0) {
+            findingsEl.innerHTML = '<div class="badge badge-low">未检出脚本、钩子或敏感路径风险特征</div>';
+          } else {
+            findingsEl.innerHTML = report.findings.map((f) => `
+              <div class="finding ${f.severity}">
+                <strong>[${escapeHtml(f.ruleId)}] ${escapeHtml(f.category)}</strong>
+                <div>${escapeHtml(f.explanation)}</div>
+                <div class="code-line">${escapeHtml(f.file)}:${f.line} — ${escapeHtml(f.snippet)}</div>
+              </div>
+            `).join('');
+          }
+
+          const ackRow = document.getElementById('high-risk-ack-row');
+          const ackBox = document.getElementById('high-risk-ack');
+          ackBox.checked = false;
+          ackRow.style.display = report.requiresExplicitRiskAck ? 'flex' : 'none';
+          document.getElementById('scan-modal').classList.add('open');
+        } catch (err) {
+          alert(`扫描准备失败：${err.message}`);
+        }
+      }
+
+      function switchTab(tab) {
+        currentTab = tab;
+        document.querySelectorAll('[data-tab]').forEach((b) =>
+          b.classList.toggle('active', b.getAttribute('data-tab') === tab)
+        );
+        ['discover', 'installed', 'updates', 'settings'].forEach((t) => {
+          document.getElementById(`view-${t}`).style.display = t === tab ? 'block' : 'none';
+        });
+        if (tab === 'installed') loadInstalled();
+        if (tab === 'settings') loadSettingsUI();
+      }
+
+      async function loadSettingsUI() {
+        const s = await callAppTool('settings_get', {});
+        document.getElementById('setting-proxy').value = s.proxyPrefix || '';
+        document.getElementById('setting-token').value = s.githubToken || '';
+      }
+
+      // Wire events
+      document.querySelectorAll('[data-tab]').forEach((b) =>
+        b.addEventListener('click', () => switchTab(b.getAttribute('data-tab')))
+      );
+      document.querySelectorAll('.cat-btn').forEach((b) =>
+        b.addEventListener('click', () => {
+          currentCategory = b.getAttribute('data-cat');
+          document.querySelectorAll('.cat-btn').forEach((x) => x.classList.toggle('active', x === b));
+          switchTab('discover');
+          renderCatalog();
+        })
+      );
+      ['search-input', 'type-filter', 'sort-select'].forEach((id) =>
+        document.getElementById(id).addEventListener('input', renderCatalog)
+      );
+      document.getElementById('btn-refresh').addEventListener('click', () => loadCatalog(true));
+      document.getElementById('btn-reload-installed').addEventListener('click', loadInstalled);
+
+      document.getElementById('btn-sideload').addEventListener('click', () => {
+        document.getElementById('sideload-url').value = '';
+        document.getElementById('sideload-modal').classList.add('open');
+      });
+      document.getElementById('btn-sideload-cancel').addEventListener('click', () =>
+        document.getElementById('sideload-modal').classList.remove('open')
+      );
+      document.getElementById('btn-sideload-go').addEventListener('click', () => {
+        const url = document.getElementById('sideload-url').value.trim();
+        if (!url) return;
+        document.getElementById('sideload-modal').classList.remove('open');
+        startInstallPrepare(url);
+      });
+
+      document.getElementById('btn-scan-cancel').addEventListener('click', async () => {
+        if (activeJob) await callAppTool('install_cancel', { jobId: activeJob.jobId });
+        activeJob = null;
+        document.getElementById('scan-modal').classList.remove('open');
+      });
+      document.getElementById('btn-scan-confirm').addEventListener('click', async () => {
+        if (!activeJob) return;
+        const acceptRisk = !activeJob.scanReport.requiresExplicitRiskAck ||
+          document.getElementById('high-risk-ack').checked;
+        if (!acceptRisk) {
+          alert('请先勾选高风险确认框');
+          return;
+        }
+        try {
+          const res = await callAppTool('install_commit', {
+            jobId: activeJob.jobId,
+            acceptRisk,
+            conflictPolicy: activeJob.hasUnmanagedConflict ? 'backup-and-overwrite' : 'abort'
+          });
+          document.getElementById('scan-modal').classList.remove('open');
+          activeJob = null;
+          alert(res.activationGuide?.message || '安装成功');
+          await loadInstalled();
+          renderCatalog();
+        } catch (err) {
+          alert(`安装失败：${err.message}`);
+        }
+      });
+
+      document.getElementById('btn-check-updates').addEventListener('click', async () => {
+        const res = await callAppTool('updates_check', {});
+        const box = document.getElementById('updates-list');
+        if (!res.updates || res.updates.length === 0) {
+          box.textContent = `已检查 ${res.checkedCount || 0} 项扩展，当前均为最新版本。`;
+          return;
+        }
+        box.innerHTML = res.updates.map((u) => `
+          <div class="finding ${u.riskEscalated ? '' : 'medium'}">
+            <strong>${escapeHtml(u.name)}</strong>（${escapeHtml(u.currentVersion)} → ${escapeHtml(u.latestVersion)}）
+            ${u.riskEscalated ? '<span class="badge badge-high">风险等级上升</span>' : ''}
+          </div>
+        `).join('');
+      });
+
+      document.getElementById('btn-save-settings').addEventListener('click', async () => {
+        await callAppTool('settings_set', {
+          proxyPrefix: document.getElementById('setting-proxy').value.trim(),
+          githubToken: document.getElementById('setting-token').value.trim()
+        });
+        alert('设置已保存至 ~/.agy-market/settings.json');
+      });
+
+      document.getElementById('btn-export-backup').addEventListener('click', async () => {
+        const manifest = await callAppTool('backup_export', {});
+        const pre = document.getElementById('backup-output');
+        pre.style.display = 'block';
+        pre.textContent = JSON.stringify(manifest, null, 2);
+      });
+
+      // Init
+      Promise.all([loadInstalled(), loadCatalog(false)]).catch(() => {});
+    })();
+  </script>
+</body>
+</html>

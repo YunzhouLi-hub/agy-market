@@ -1,0 +1,327 @@
+import crypto from 'node:crypto';
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import { parseGitHubUrl, sanitizeDirName } from '../../shared/src/index.mjs';
+import { buildActivationGuide } from './agy-bridge.mjs';
+import { getCatalog } from './catalog.mjs';
+import { convertIfNeeded } from './converter.mjs';
+import { fetchWithFallback } from './network.mjs';
+import { scanDirectory } from './scanner.mjs';
+import {
+  ensureMarketDirs,
+  getMarketPaths,
+  loadInstalledState,
+  saveInstalledState
+} from './state.mjs';
+import { safeExtractTarGz } from './tar.mjs';
+
+const pendingJobs = new Map();
+
+function sleep(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+async function copyDirRecursive(src, dest) {
+  await fs.mkdir(dest, { recursive: true });
+  const entries = await fs.readdir(src, { withFileTypes: true });
+  for (const entry of entries) {
+    const s = path.join(src, entry.name);
+    const d = path.join(dest, entry.name);
+    if (entry.isDirectory()) {
+      await copyDirRecursive(s, d);
+    } else if (entry.isFile()) {
+      await fs.copyFile(s, d);
+    }
+  }
+}
+
+async function removeWithRetry(targetPath, retries = 3) {
+  let lastErr;
+  for (let i = 0; i < retries; i += 1) {
+    try {
+      await fs.rm(targetPath, { recursive: true, force: true });
+      return;
+    } catch (err) {
+      lastErr = err;
+      if (err.code === 'EBUSY' || err.code === 'EPERM' || err.code === 'EACCES') {
+        await sleep(250 * (i + 1));
+        continue;
+      }
+      throw err;
+    }
+  }
+  const wrapped = new Error(
+    `无法删除目录 ${targetPath}（文件可能正被 Antigravity 进程占用，请先停用插件或重启客户端后重试）：${lastErr?.message}`
+  );
+  wrapped.code = lastErr?.code;
+  throw wrapped;
+}
+
+async function resolveTargetDir(type, stagingDir, fallbackName) {
+  const p = getMarketPaths();
+  let preferredName = fallbackName;
+  try {
+    const manifest = JSON.parse(await fs.readFile(path.join(stagingDir, 'plugin.json'), 'utf8'));
+    if (manifest.name) preferredName = manifest.name;
+  } catch {
+    // ignore
+  }
+  const dirName = sanitizeDirName(preferredName);
+  const baseMap = {
+    plugin: p.geminiPluginsDir,
+    mcp: p.geminiPluginsDir,
+    skill: p.geminiSkillsDir,
+    sidecar: p.geminiSidecarsDir,
+    patch: p.patchesDir
+  };
+  const parentDir = baseMap[type] || p.geminiPluginsDir;
+  return { dirName, targetPath: path.join(parentDir, dirName) };
+}
+
+async function dirExists(p) {
+  try {
+    await fs.access(p);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Phase 1 of installation: download tarball to isolated tmp/, safely extract, convert if needed, and scan.
+ * Never touches ~/.gemini/config/ until installCommit() is called.
+ */
+export async function installPrepare({
+  source, // catalog item ID or GitHub URL
+  archiveBuffer = null, // optional pre-fetched buffer for tests/offline
+  fetchImpl
+}) {
+  const p = await ensureMarketDirs();
+  const jobId = `job_${Date.now()}_${crypto.randomBytes(4).toString('hex')}`;
+  const jobRoot = path.join(p.tmpDir, jobId);
+  const extractedDir = path.join(jobRoot, 'extracted');
+
+  try {
+    let sourceMeta;
+    let forcePatchHighRisk = false;
+
+    const { catalog } = await getCatalog({ fetchImpl });
+    const catalogMatch = catalog.items.find((i) => i.id === source);
+
+    if (catalogMatch) {
+      sourceMeta = {
+        type: 'catalog',
+        id: catalogMatch.id,
+        name: catalogMatch.name,
+        repoUrl: catalogMatch.repo.url,
+        owner: catalogMatch.repo.owner,
+        repoName: catalogMatch.repo.name,
+        branch: catalogMatch.repo.defaultBranch || 'main',
+        subdir: catalogMatch.repo.subdir || '',
+        version: catalogMatch.latest?.version || '',
+        commitSha: catalogMatch.latest?.commitSha || ''
+      };
+      forcePatchHighRisk = catalogMatch.type === 'patch' || catalogMatch.category === 'theme-patch';
+    } else {
+      const parsed = parseGitHubUrl(source);
+      sourceMeta = {
+        type: 'sideload',
+        id: `${parsed.owner}__${parsed.name}${parsed.subdir ? `__${sanitizeDirName(parsed.subdir)}` : ''}`,
+        name: parsed.subdir ? path.basename(parsed.subdir) : parsed.name,
+        repoUrl: parsed.url,
+        owner: parsed.owner,
+        repoName: parsed.name,
+        branch: parsed.branch,
+        subdir: parsed.subdir,
+        version: parsed.branch,
+        commitSha: ''
+      };
+    }
+
+    let tarball = archiveBuffer;
+    if (!tarball) {
+      const tarballUrl = `https://codeload.github.com/${sourceMeta.owner}/${sourceMeta.repoName}/tar.gz/${sourceMeta.branch}`;
+      const res = await fetchWithFallback(tarballUrl, {
+        expect: 'archive',
+        timeoutMs: 30000,
+        fetchImpl
+      });
+      tarball = res.buffer;
+    }
+
+    await safeExtractTarGz(tarball, extractedDir, { stripComponents: 1 });
+
+    const stagingDir = sourceMeta.subdir
+      ? path.resolve(extractedDir, sourceMeta.subdir)
+      : extractedDir;
+    if (!(await dirExists(stagingDir))) {
+      throw new Error(`仓库中未找到指定子目录: ${sourceMeta.subdir}`);
+    }
+
+    const preScan = await scanDirectory(stagingDir, { forcePatchHighRisk });
+    const conversionReport = await convertIfNeeded(stagingDir, preScan.sourceFormat);
+    const scanReport = conversionReport
+      ? await scanDirectory(stagingDir, { forcePatchHighRisk })
+      : preScan;
+
+    const { dirName, targetPath } = await resolveTargetDir(
+      scanReport.detectedType,
+      stagingDir,
+      sourceMeta.name
+    );
+
+    const state = await loadInstalledState();
+    const isManaged = Boolean(state.records?.[sourceMeta.id]);
+    const hasUnmanagedConflict = !isManaged && (await dirExists(targetPath));
+
+    const job = {
+      jobId,
+      jobRoot,
+      stagingDir,
+      sourceMeta,
+      conversionReport,
+      scanReport,
+      installDirName: dirName,
+      targetPath,
+      hasUnmanagedConflict,
+      createdAt: Date.now()
+    };
+    pendingJobs.set(jobId, job);
+
+    return {
+      jobId,
+      id: sourceMeta.id,
+      detectedType: scanReport.detectedType,
+      installDirName: dirName,
+      targetPath,
+      hasUnmanagedConflict,
+      conversionReport,
+      scanReport
+    };
+  } catch (err) {
+    await fs.rm(jobRoot, { recursive: true, force: true }).catch(() => {});
+    throw err;
+  }
+}
+
+export async function installCommit({
+  jobId,
+  acceptRisk = false,
+  conflictPolicy = 'abort' // 'abort' | 'backup-and-overwrite'
+}) {
+  const job = pendingJobs.get(jobId);
+  if (!job) {
+    throw new Error(`安装任务不存在或已过期: ${jobId}`);
+  }
+
+  if (job.scanReport.requiresExplicitRiskAck && !acceptRisk) {
+    throw new Error('高风险扩展必须勾选明确风险确认（acceptRisk=true）后方可安装');
+  }
+
+  if (job.hasUnmanagedConflict && conflictPolicy !== 'backup-and-overwrite') {
+    throw new Error(
+      `目标目录已存在手动安装的扩展（${job.targetPath}），请选择备份后覆盖或取消安装`
+    );
+  }
+
+  const parentDir = path.dirname(job.targetPath);
+  await fs.mkdir(parentDir, { recursive: true });
+  const samePartitionTmp = path.join(parentDir, `.${job.installDirName}.agymarket-${Date.now()}.tmp`);
+  let backupExistingPath = '';
+
+  try {
+    await copyDirRecursive(job.stagingDir, samePartitionTmp);
+
+    if (await dirExists(job.targetPath)) {
+      backupExistingPath = `${job.targetPath}.bak-${Date.now()}`;
+      await fs.rename(job.targetPath, backupExistingPath);
+    }
+
+    await fs.rename(samePartitionTmp, job.targetPath);
+
+    // Clean old backup if this was a managed upgrade; preserve if user asked backup-and-overwrite
+    if (backupExistingPath && !job.hasUnmanagedConflict) {
+      await removeWithRetry(backupExistingPath).catch(() => {});
+    }
+
+    const state = await loadInstalledState();
+    const now = new Date().toISOString();
+    state.records[job.sourceMeta.id] = {
+      id: job.sourceMeta.id,
+      installDirName: job.installDirName,
+      targetPath: job.targetPath,
+      type: job.scanReport.detectedType,
+      source: {
+        type: job.sourceMeta.type,
+        repoUrl: job.sourceMeta.repoUrl,
+        branch: job.sourceMeta.branch,
+        subdir: job.sourceMeta.subdir,
+        installedVersion: job.sourceMeta.version,
+        installedCommitSha: job.sourceMeta.commitSha
+      },
+      convertedFrom: job.conversionReport?.sourceFormat || null,
+      lastScanRisk: job.scanReport.riskLevel,
+      snapshotId: null,
+      installedAt: state.records[job.sourceMeta.id]?.installedAt || now,
+      updatedAt: now
+    };
+    await saveInstalledState(state);
+
+    const activationGuide = await buildActivationGuide(
+      job.scanReport.detectedType,
+      job.installDirName,
+      job.targetPath
+    );
+
+    return {
+      success: true,
+      id: job.sourceMeta.id,
+      targetPath: job.targetPath,
+      backupExistingPath: job.hasUnmanagedConflict ? backupExistingPath : '',
+      activationGuide
+    };
+  } catch (err) {
+    // Rollback on failure
+    await fs.rm(samePartitionTmp, { recursive: true, force: true }).catch(() => {});
+    if (backupExistingPath && !(await dirExists(job.targetPath))) {
+      await fs.rename(backupExistingPath, job.targetPath).catch(() => {});
+    }
+    throw err;
+  } finally {
+    pendingJobs.delete(jobId);
+    await fs.rm(job.jobRoot, { recursive: true, force: true }).catch(() => {});
+  }
+}
+
+export async function installCancel(jobId) {
+  const job = pendingJobs.get(jobId);
+  if (!job) return { cleaned: true };
+  pendingJobs.delete(jobId);
+  await fs.rm(job.jobRoot, { recursive: true, force: true }).catch(() => {});
+  return { cleaned: true };
+}
+
+export async function uninstallItem({ id }) {
+  const state = await loadInstalledState();
+  const record = state.records?.[id];
+  if (!record) {
+    throw new Error(`未找到由 AGY Market 纳管的安装记录: ${id}`);
+  }
+
+  if (await dirExists(record.targetPath)) {
+    await removeWithRetry(record.targetPath);
+  }
+
+  delete state.records[id];
+  await saveInstalledState(state);
+
+  return {
+    success: true,
+    id,
+    removedPath: record.targetPath,
+    activationGuide: {
+      mode: 'restart-if-needed',
+      message: '已卸载并清理目录。若该插件包含 MCP 或 Sidecar，请重启 Antigravity 释放残留进程。'
+    }
+  };
+}

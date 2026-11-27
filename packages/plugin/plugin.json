@@ -1,0 +1,13 @@
+{
+  "name": "agy-market",
+  "displayName": "AGY Market（社区插件市场）",
+  "version": "0.1.0",
+  "description": "Google Antigravity 应用内社区插件市场：支持安全体检、多路加速下载、一键安装更新与快照回滚。",
+  "author": "YunzhouLi-hub",
+  "repository": "https://github.com/YunzhouLi-hub/agy-market",
+  "logo": "assets/logo.svg",
+  "suggestedPrompts": [
+    "打开 AGY Market 浏览社区插件",
+    "/find-plugin 帮我找一个监控上下文 Token 和预览 PDF 的插件"
+  ]
+}

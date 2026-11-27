@@ -1,0 +1,129 @@
+import fs from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+
+export function getHomeDir() {
+  return process.env.AGY_MARKET_HOME_OVERRIDE || os.homedir();
+}
+
+export function getMarketPaths() {
+  const home = getHomeDir();
+  const root = path.join(home, '.agy-market');
+  const geminiConfig = path.join(home, '.gemini', 'config');
+  return {
+    root,
+    settingsFile: path.join(root, 'settings.json'),
+    installedFile: path.join(root, 'installed.json'),
+    cacheDir: path.join(root, 'cache'),
+    catalogCacheFile: path.join(root, 'cache', 'catalog.json'),
+    catalogMetaFile: path.join(root, 'cache', 'catalog.meta.json'),
+    assetsCacheDir: path.join(root, 'cache', 'assets'),
+    snapshotsDir: path.join(root, 'snapshots'),
+    patchesDir: path.join(root, 'patches'),
+    tmpDir: path.join(root, 'tmp'),
+    // Antigravity target directories (NEVER write config.json!)
+    geminiConfigDir: geminiConfig,
+    geminiPluginsDir: path.join(geminiConfig, 'plugins'),
+    geminiSkillsDir: path.join(geminiConfig, 'skills'),
+    geminiSidecarsDir: path.join(geminiConfig, 'sidecars')
+  };
+}
+
+export const DEFAULT_SETTINGS = {
+  schemaVersion: '1.0.0',
+  language: 'zh-CN',
+  proxyPrefix: '',
+  mirrors: [
+    'https://ghfast.top/',
+    'https://ghproxy.net/'
+  ],
+  githubToken: '',
+  catalogUrl:
+    process.env.AGY_MARKET_CATALOG_URL ||
+    'https://github.com/YunzhouLi-hub/agy-market/releases/download/catalog-latest/catalog.json'
+};
+
+export async function ensureMarketDirs() {
+  const p = getMarketPaths();
+  await Promise.all([
+    fs.mkdir(p.root, { recursive: true }),
+    fs.mkdir(p.cacheDir, { recursive: true }),
+    fs.mkdir(p.assetsCacheDir, { recursive: true }),
+    fs.mkdir(p.snapshotsDir, { recursive: true }),
+    fs.mkdir(p.patchesDir, { recursive: true }),
+    fs.mkdir(p.tmpDir, { recursive: true })
+  ]);
+  return p;
+}
+
+export async function atomicWriteJson(filePath, data) {
+  await fs.mkdir(path.dirname(filePath), { recursive: true });
+  const tmpPath = `${filePath}.${process.pid}.${Date.now()}.tmp`;
+  await fs.writeFile(tmpPath, JSON.stringify(data, null, 2) + '\n', 'utf8');
+  await fs.rename(tmpPath, filePath);
+}
+
+export async function readJsonSafe(filePath, fallback) {
+  try {
+    const raw = await fs.readFile(filePath, 'utf8');
+    return JSON.parse(raw);
+  } catch (err) {
+    if (err.code === 'ENOENT') return fallback;
+    throw err;
+  }
+}
+
+export async function loadSettings() {
+  const p = await ensureMarketDirs();
+  const saved = await readJsonSafe(p.settingsFile, {});
+  return { ...DEFAULT_SETTINGS, ...saved };
+}
+
+export async function saveSettings(patch) {
+  const p = await ensureMarketDirs();
+  const current = await loadSettings();
+  const next = {
+    ...current,
+    ...patch,
+    schemaVersion: '1.0.0'
+  };
+  await atomicWriteJson(p.settingsFile, next);
+  return next;
+}
+
+export async function loadInstalledState() {
+  const p = await ensureMarketDirs();
+  return readJsonSafe(p.installedFile, {
+    schemaVersion: '1.0.0',
+    records: {}
+  });
+}
+
+export async function saveInstalledState(state) {
+  const p = await ensureMarketDirs();
+  await atomicWriteJson(p.installedFile, {
+    schemaVersion: '1.0.0',
+    records: state.records || {}
+  });
+}
+
+export async function cleanupStaleTmpDirs(maxAgeMs = 60 * 60 * 1000) {
+  const p = await ensureMarketDirs();
+  const now = Date.now();
+  try {
+    const entries = await fs.readdir(p.tmpDir, { withFileTypes: true });
+    for (const entry of entries) {
+      const full = path.join(p.tmpDir, entry.name);
+      try {
+        const stat = await fs.stat(full);
+        if (now - stat.mtimeMs > maxAgeMs) {
+          await fs.rm(full, { recursive: true, force: true });
+        }
+      } catch {
+        // ignore transient cleanup errors
+      }
+    }
+  } catch {
+    // ignore
+  }
+}

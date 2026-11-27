@@ -1,0 +1,409 @@
+#!/usr/bin/env node
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import readline from 'node:readline';
+import { fileURLToPath } from 'node:url';
+import { listInstalledExtensions } from './agy-bridge.mjs';
+import { dryRunImportManifest, exportBackupManifest, restorePatchSnapshot } from './backup.mjs';
+import { fetchReadme, filterCatalogItems, getCatalog } from './catalog.mjs';
+import { installCancel, installCommit, installPrepare, uninstallItem } from './installer.mjs';
+import { proxyAssetAsDataUri } from './network.mjs';
+import { cleanupStaleTmpDirs, loadSettings, saveSettings } from './state.mjs';
+import { checkUpdates } from './updater.mjs';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const APP_HTML_PATH = path.resolve(__dirname, '../web/dist/app.html');
+const UI_RESOURCE_URI = 'ui://market/app.html';
+
+export const TOOL_DEFINITIONS = [
+  {
+    name: 'open_market',
+    description: '打开 AGY Market 社区插件市场（支持左侧全屏与右侧辅助栏）',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        tab: { type: 'string', enum: ['discover', 'installed', 'updates', 'settings'] },
+        query: { type: 'string' },
+        category: { type: 'string' }
+      }
+    },
+    _meta: {
+      'com.google.antigravity/ui': {
+        resourceUri: UI_RESOURCE_URI,
+        entrypoints: ['global', 'aux_pane']
+      },
+      ui: {
+        resourceUri: UI_RESOURCE_URI,
+        visibility: ['model', 'app']
+      }
+    }
+  },
+  {
+    name: 'search_catalog_for_agent',
+    description: '按关键词搜索 Antigravity 社区插件目录并返回精简候选与内联推荐卡片（仅在用户主动找插件时调用）',
+    inputSchema: {
+      type: 'object',
+      required: ['query'],
+      properties: {
+        query: { type: 'string' },
+        category: { type: 'string' },
+        limit: { type: 'number', minimum: 1, maximum: 8 }
+      }
+    },
+    _meta: {
+      'com.google.antigravity/ui': {
+        resourceUri: UI_RESOURCE_URI,
+        entrypoints: ['inline']
+      },
+      ui: {
+        resourceUri: UI_RESOURCE_URI,
+        visibility: ['model', 'app']
+      }
+    }
+  },
+  {
+    name: 'catalog_list',
+    description: '获取社区插件目录（App-only，不消耗模型 Token）',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        forceRefresh: { type: 'boolean' },
+        query: { type: 'string' },
+        category: { type: 'string' },
+        type: { type: 'string' },
+        platform: { type: 'string' },
+        riskHint: { type: 'string' },
+        sort: { type: 'string' }
+      }
+    },
+    _meta: { ui: { visibility: ['app'] } }
+  },
+  {
+    name: 'catalog_readme',
+    description: '拉取并清洗插件 README（App-only）',
+    inputSchema: {
+      type: 'object',
+      required: ['readmeUrl'],
+      properties: { readmeUrl: { type: 'string' } }
+    },
+    _meta: { ui: { visibility: ['app'] } }
+  },
+  {
+    name: 'asset_proxy',
+    description: '代理并缓存外部图片为 Data URI（App-only）',
+    inputSchema: {
+      type: 'object',
+      required: ['url'],
+      properties: { url: { type: 'string' } }
+    },
+    _meta: { ui: { visibility: ['app'] } }
+  },
+  {
+    name: 'installed_list',
+    description: '只读盘点本机已安装插件与扩展（App-only）',
+    inputSchema: { type: 'object', properties: {} },
+    _meta: { ui: { visibility: ['app'] } }
+  },
+  {
+    name: 'install_prepare',
+    description: '下载至临时沙箱目录并执行静态安全扫描（App-only）',
+    inputSchema: {
+      type: 'object',
+      required: ['source'],
+      properties: { source: { type: 'string' } }
+    },
+    _meta: { ui: { visibility: ['app'] } }
+  },
+  {
+    name: 'install_commit',
+    description: '用户确认安全扫描报告后原子落盘安装（App-only）',
+    inputSchema: {
+      type: 'object',
+      required: ['jobId'],
+      properties: {
+        jobId: { type: 'string' },
+        acceptRisk: { type: 'boolean' },
+        conflictPolicy: { type: 'string', enum: ['abort', 'backup-and-overwrite'] }
+      }
+    },
+    _meta: { ui: { visibility: ['app'] } }
+  },
+  {
+    name: 'install_cancel',
+    description: '取消待确认安装并清理临时目录（App-only）',
+    inputSchema: {
+      type: 'object',
+      required: ['jobId'],
+      properties: { jobId: { type: 'string' } }
+    },
+    _meta: { ui: { visibility: ['app'] } }
+  },
+  {
+    name: 'uninstall_item',
+    description: '卸载由市场纳管的扩展（App-only）',
+    inputSchema: {
+      type: 'object',
+      required: ['id'],
+      properties: { id: { type: 'string' } }
+    },
+    _meta: { ui: { visibility: ['app'] } }
+  },
+  {
+    name: 'updates_check',
+    description: '检查所有已装社区扩展的可用更新（App-only）',
+    inputSchema: {
+      type: 'object',
+      properties: { ids: { type: 'array', items: { type: 'string' } } }
+    },
+    _meta: { ui: { visibility: ['app'] } }
+  },
+  {
+    name: 'backup_export',
+    description: '导出已安装插件清单（App-only）',
+    inputSchema: { type: 'object', properties: {} },
+    _meta: { ui: { visibility: ['app'] } }
+  },
+  {
+    name: 'backup_import_dry_run',
+    description: '对备份清单执行导入差异预览（App-only）',
+    inputSchema: {
+      type: 'object',
+      required: ['manifest'],
+      properties: { manifest: { type: 'object' } }
+    },
+    _meta: { ui: { visibility: ['app'] } }
+  },
+  {
+    name: 'snapshot_restore',
+    description: '还原高危补丁安装前快照（App-only）',
+    inputSchema: {
+      type: 'object',
+      required: ['snapshotId'],
+      properties: {
+        snapshotId: { type: 'string' },
+        force: { type: 'boolean' }
+      }
+    },
+    _meta: { ui: { visibility: ['app'] } }
+  },
+  {
+    name: 'settings_get',
+    description: '读取市场本地配置（App-only）',
+    inputSchema: { type: 'object', properties: {} },
+    _meta: { ui: { visibility: ['app'] } }
+  },
+  {
+    name: 'settings_set',
+    description: '保存市场本地配置（App-only）',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        proxyPrefix: { type: 'string' },
+        mirrors: { type: 'array', items: { type: 'string' } },
+        language: { type: 'string', enum: ['zh-CN', 'en'] },
+        githubToken: { type: 'string' }
+      }
+    },
+    _meta: { ui: { visibility: ['app'] } }
+  }
+];
+
+export async function handleToolCall(name, args = {}) {
+  switch (name) {
+    case 'open_market': {
+      const { catalog, source, syncedAt } = await getCatalog();
+      return {
+        ui: {
+          mode: 'market',
+          initialTab: args.tab || 'discover',
+          initialQuery: args.query || '',
+          initialCategory: args.category || 'all'
+        },
+        itemCount: catalog.itemCount,
+        source,
+        syncedAt
+      };
+    }
+    case 'search_catalog_for_agent': {
+      const { catalog } = await getCatalog();
+      const limit = Math.min(Math.max(Number(args.limit) || 5, 1), 8);
+      const matches = filterCatalogItems(catalog.items, {
+        query: args.query || '',
+        category: args.category || 'all'
+      })
+        .slice(0, limit)
+        .map((item) => ({
+          id: item.id,
+          displayName: item.displayName,
+          summary: item.summary,
+          category: item.category,
+          type: item.type,
+          riskHint: item.riskHint,
+          stars: item.stats?.stars || 0,
+          repoUrl: item.repo.url
+        }));
+      return { query: args.query || '', count: matches.length, matches };
+    }
+    case 'catalog_list': {
+      const res = await getCatalog({ forceRefresh: Boolean(args.forceRefresh) });
+      const items = filterCatalogItems(res.catalog.items, args);
+      return {
+        ...res,
+        items,
+        totalCount: res.catalog.itemCount
+      };
+    }
+    case 'catalog_readme':
+      return fetchReadme(args.readmeUrl);
+    case 'asset_proxy':
+      return proxyAssetAsDataUri(args.url);
+    case 'installed_list':
+      return { items: await listInstalledExtensions() };
+    case 'install_prepare':
+      return installPrepare({ source: args.source });
+    case 'install_commit':
+      return installCommit(args);
+    case 'install_cancel':
+      return installCancel(args.jobId);
+    case 'uninstall_item':
+      return uninstallItem({ id: args.id });
+    case 'updates_check':
+      return checkUpdates({ ids: args.ids || null });
+    case 'backup_export':
+      return exportBackupManifest();
+    case 'backup_import_dry_run':
+      return dryRunImportManifest(args.manifest);
+    case 'snapshot_restore':
+      return restorePatchSnapshot(args.snapshotId, { force: Boolean(args.force) });
+    case 'settings_get':
+      return loadSettings();
+    case 'settings_set':
+      return saveSettings(args);
+    default:
+      throw new Error(`Unknown tool: ${name}`);
+  }
+}
+
+export async function handleRpcMessage(msg) {
+  const { id, method, params } = msg;
+
+  try {
+    if (method === 'initialize') {
+      return {
+        jsonrpc: '2.0',
+        id,
+        result: {
+          protocolVersion: '2024-11-05',
+          serverInfo: { name: 'agy-market', version: '0.1.0' },
+          capabilities: {
+            tools: {},
+            resources: {}
+          }
+        }
+      };
+    }
+
+    if (method === 'notifications/initialized') {
+      return null;
+    }
+
+    if (method === 'tools/list') {
+      return { jsonrpc: '2.0', id, result: { tools: TOOL_DEFINITIONS } };
+    }
+
+    if (method === 'resources/list') {
+      return {
+        jsonrpc: '2.0',
+        id,
+        result: {
+          resources: [
+            {
+              uri: UI_RESOURCE_URI,
+              name: 'AGY Market App',
+              mimeType: 'text/html;profile=mcp-app',
+              _meta: {
+                ui: {
+                  csp: {
+                    resourceDomains: []
+                  }
+                }
+              }
+            }
+          ]
+        }
+      };
+    }
+
+    if (method === 'resources/read') {
+      if (params?.uri !== UI_RESOURCE_URI) {
+        throw new Error(`Resource not found: ${params?.uri}`);
+      }
+      const html = await fs.readFile(APP_HTML_PATH, 'utf8');
+      return {
+        jsonrpc: '2.0',
+        id,
+        result: {
+          contents: [
+            {
+              uri: UI_RESOURCE_URI,
+              mimeType: 'text/html;profile=mcp-app',
+              text: html
+            }
+          ]
+        }
+      };
+    }
+
+    if (method === 'tools/call') {
+      const payload = await handleToolCall(params?.name, params?.arguments || {});
+      return {
+        jsonrpc: '2.0',
+        id,
+        result: {
+          content: [{ type: 'text', text: JSON.stringify(payload) }],
+          structuredContent: payload
+        }
+      };
+    }
+
+    return {
+      jsonrpc: '2.0',
+      id,
+      error: { code: -32601, message: `Method not found: ${method}` }
+    };
+  } catch (err) {
+    return {
+      jsonrpc: '2.0',
+      id,
+      error: { code: -32000, message: err.message || String(err) }
+    };
+  }
+}
+
+export function startStdioServer() {
+  cleanupStaleTmpDirs().catch(() => {});
+  const rl = readline.createInterface({ input: process.stdin, terminal: false });
+  rl.on('line', async (line) => {
+    const trimmed = line.trim();
+    if (!trimmed) return;
+    try {
+      const msg = JSON.parse(trimmed);
+      const reply = await handleRpcMessage(msg);
+      if (reply) {
+        process.stdout.write(JSON.stringify(reply) + '\n');
+      }
+    } catch (err) {
+      process.stdout.write(
+        JSON.stringify({
+          jsonrpc: '2.0',
+          id: null,
+          error: { code: -32700, message: `Parse error: ${err.message}` }
+        }) + '\n'
+      );
+    }
+  });
+}
+
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  startStdioServer();
+}
