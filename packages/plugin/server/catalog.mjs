@@ -6,13 +6,28 @@ import { fetchWithFallback } from './network.mjs';
 import { atomicWriteJson, ensureMarketDirs, loadSettings, readJsonSafe } from './state.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const BUNDLED_CATALOG_PATH = path.resolve(__dirname, '../../registry/data/catalog.json');
+const BUNDLED_CANDIDATES = [
+  path.resolve(__dirname, '../vendor/registry-data/catalog.json'),
+  path.resolve(__dirname, '../../registry/data/catalog.json')
+];
 
 let memoryCatalog = null;
 
 export async function loadBundledSeedCatalog() {
-  const raw = await fs.readFile(BUNDLED_CATALOG_PATH, 'utf8');
-  return JSON.parse(raw);
+  for (const candidate of BUNDLED_CANDIDATES) {
+    try {
+      const raw = await fs.readFile(candidate, 'utf8');
+      return JSON.parse(raw);
+    } catch {
+      // try next path
+    }
+  }
+  return {
+    schemaVersion: '1.0.0',
+    generatedAt: new Date().toISOString(),
+    itemCount: 0,
+    items: []
+  };
 }
 
 export async function getCatalog({ forceRefresh = false, fetchImpl } = {}) {

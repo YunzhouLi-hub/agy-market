@@ -19,7 +19,9 @@
     "build:ui": "node packages/plugin/web/build-singlefile.mjs",
     "build:catalog": "node packages/registry/scripts/build-catalog.mjs",
     "build:catalog:offline": "node packages/registry/scripts/build-catalog.mjs --offline",
+    "install:local": "node scripts/install-local.mjs",
     "test": "node --test packages/shared/test/*.test.mjs packages/registry/test/*.test.mjs packages/plugin/test/*.test.mjs",
-    "validate": "node packages/plugin/scripts/validate-plugin.mjs"
+    "validate": "node packages/plugin/scripts/validate-plugin.mjs",
+    "validate:submission": "node packages/registry/scripts/validate-submission.mjs"
   }
 }

@@ -1,15 +1,25 @@
 #!/usr/bin/env node
 import fs from 'node:fs/promises';
+import os from 'node:os';
 import path from 'node:path';
 import readline from 'node:readline';
 import { fileURLToPath } from 'node:url';
-import { listInstalledExtensions } from './agy-bridge.mjs';
-import { dryRunImportManifest, exportBackupManifest, restorePatchSnapshot } from './backup.mjs';
+import { listInstalledExtensions, probeAgyCli } from './agy-bridge.mjs';
+import {
+  dryRunImportManifest,
+  exportBackupManifest,
+  listPatchSnapshots,
+  pullBackupFromGist,
+  pullBackupFromWebDav,
+  restorePatchSnapshot,
+  syncBackupToGist,
+  syncBackupToWebDav
+} from './backup.mjs';
 import { fetchReadme, filterCatalogItems, getCatalog } from './catalog.mjs';
 import { installCancel, installCommit, installPrepare, uninstallItem } from './installer.mjs';
 import { proxyAssetAsDataUri } from './network.mjs';
 import { cleanupStaleTmpDirs, loadSettings, saveSettings } from './state.mjs';
-import { checkUpdates } from './updater.mjs';
+import { checkUpdates, planBatchUpdates } from './updater.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const APP_HTML_PATH = path.resolve(__dirname, '../web/dist/app.html');
@@ -60,6 +70,12 @@ export const TOOL_DEFINITIONS = [
         visibility: ['model', 'app']
       }
     }
+  },
+  {
+    name: 'host_env_info',
+    description: '读取本机平台与 agy CLI 可用性（App-only）',
+    inputSchema: { type: 'object', properties: {} },
+    _meta: { ui: { visibility: ['app'] } }
   },
   {
     name: 'catalog_list',
@@ -153,7 +169,20 @@ export const TOOL_DEFINITIONS = [
     description: '检查所有已装社区扩展的可用更新（App-only）',
     inputSchema: {
       type: 'object',
-      properties: { ids: { type: 'array', items: { type: 'string' } } }
+      properties: {
+        ids: { type: 'array', items: { type: 'string' } },
+        includeChangelog: { type: 'boolean' }
+      }
+    },
+    _meta: { ui: { visibility: ['app'] } }
+  },
+  {
+    name: 'updates_batch_plan',
+    description: '编排批量更新队列并自动隔离风险上升项（App-only）',
+    inputSchema: {
+      type: 'object',
+      required: ['updates'],
+      properties: { updates: { type: 'array', items: { type: 'object' } } }
     },
     _meta: { ui: { visibility: ['app'] } }
   },
@@ -171,6 +200,51 @@ export const TOOL_DEFINITIONS = [
       required: ['manifest'],
       properties: { manifest: { type: 'object' } }
     },
+    _meta: { ui: { visibility: ['app'] } }
+  },
+  {
+    name: 'backup_gist_push',
+    description: '将已安装清单同步至 GitHub Private Gist（App-only）',
+    inputSchema: {
+      type: 'object',
+      properties: { gistId: { type: 'string' }, token: { type: 'string' } }
+    },
+    _meta: { ui: { visibility: ['app'] } }
+  },
+  {
+    name: 'backup_gist_pull',
+    description: '从 GitHub Gist 拉取备份清单并执行 Dry-Run 预览（App-only）',
+    inputSchema: {
+      type: 'object',
+      required: ['gistId'],
+      properties: { gistId: { type: 'string' }, token: { type: 'string' } }
+    },
+    _meta: { ui: { visibility: ['app'] } }
+  },
+  {
+    name: 'backup_webdav_push',
+    description: '将已安装清单上传至 WebDAV（App-only）',
+    inputSchema: {
+      type: 'object',
+      required: ['url'],
+      properties: { url: { type: 'string' }, username: { type: 'string' }, password: { type: 'string' } }
+    },
+    _meta: { ui: { visibility: ['app'] } }
+  },
+  {
+    name: 'backup_webdav_pull',
+    description: '从 WebDAV 拉取备份清单并执行 Dry-Run 预览（App-only）',
+    inputSchema: {
+      type: 'object',
+      required: ['url'],
+      properties: { url: { type: 'string' }, username: { type: 'string' }, password: { type: 'string' } }
+    },
+    _meta: { ui: { visibility: ['app'] } }
+  },
+  {
+    name: 'snapshots_list',
+    description: '列出所有高危补丁安装前快照（App-only）',
+    inputSchema: { type: 'object', properties: {} },
     _meta: { ui: { visibility: ['app'] } }
   },
   {
@@ -208,6 +282,12 @@ export const TOOL_DEFINITIONS = [
   }
 ];
 
+function detectNormalizedPlatform() {
+  if (process.platform === 'win32') return 'windows';
+  if (process.platform === 'darwin') return 'macos';
+  return 'linux';
+}
+
 export async function handleToolCall(name, args = {}) {
   switch (name) {
     case 'open_market': {
@@ -242,16 +322,21 @@ export async function handleToolCall(name, args = {}) {
           stars: item.stats?.stars || 0,
           repoUrl: item.repo.url
         }));
-      return { query: args.query || '', count: matches.length, matches };
+      return { ui: { mode: 'inline' }, query: args.query || '', count: matches.length, matches };
+    }
+    case 'host_env_info': {
+      const cli = await probeAgyCli();
+      return {
+        platform: detectNormalizedPlatform(),
+        arch: os.arch(),
+        nodeVersion: process.version,
+        agyCli: cli
+      };
     }
     case 'catalog_list': {
       const res = await getCatalog({ forceRefresh: Boolean(args.forceRefresh) });
       const items = filterCatalogItems(res.catalog.items, args);
-      return {
-        ...res,
-        items,
-        totalCount: res.catalog.itemCount
-      };
+      return { ...res, items, totalCount: res.catalog.itemCount };
     }
     case 'catalog_readme':
       return fetchReadme(args.readmeUrl);
@@ -268,11 +353,23 @@ export async function handleToolCall(name, args = {}) {
     case 'uninstall_item':
       return uninstallItem({ id: args.id });
     case 'updates_check':
-      return checkUpdates({ ids: args.ids || null });
+      return checkUpdates({ ids: args.ids || null, includeChangelog: Boolean(args.includeChangelog) });
+    case 'updates_batch_plan':
+      return planBatchUpdates(args.updates || []);
     case 'backup_export':
       return exportBackupManifest();
     case 'backup_import_dry_run':
       return dryRunImportManifest(args.manifest);
+    case 'backup_gist_push':
+      return syncBackupToGist(args);
+    case 'backup_gist_pull':
+      return pullBackupFromGist(args);
+    case 'backup_webdav_push':
+      return syncBackupToWebDav(args);
+    case 'backup_webdav_pull':
+      return pullBackupFromWebDav(args);
+    case 'snapshots_list':
+      return { snapshots: await listPatchSnapshots() };
     case 'snapshot_restore':
       return restorePatchSnapshot(args.snapshotId, { force: Boolean(args.force) });
     case 'settings_get':
@@ -295,17 +392,12 @@ export async function handleRpcMessage(msg) {
         result: {
           protocolVersion: '2024-11-05',
           serverInfo: { name: 'agy-market', version: '0.1.0' },
-          capabilities: {
-            tools: {},
-            resources: {}
-          }
+          capabilities: { tools: {}, resources: {} }
         }
       };
     }
 
-    if (method === 'notifications/initialized') {
-      return null;
-    }
+    if (method === 'notifications/initialized') return null;
 
     if (method === 'tools/list') {
       return { jsonrpc: '2.0', id, result: { tools: TOOL_DEFINITIONS } };
@@ -321,13 +413,7 @@ export async function handleRpcMessage(msg) {
               uri: UI_RESOURCE_URI,
               name: 'AGY Market App',
               mimeType: 'text/html;profile=mcp-app',
-              _meta: {
-                ui: {
-                  csp: {
-                    resourceDomains: []
-                  }
-                }
-              }
+              _meta: { ui: { csp: { resourceDomains: [] } } }
             }
           ]
         }
@@ -343,13 +429,7 @@ export async function handleRpcMessage(msg) {
         jsonrpc: '2.0',
         id,
         result: {
-          contents: [
-            {
-              uri: UI_RESOURCE_URI,
-              mimeType: 'text/html;profile=mcp-app',
-              text: html
-            }
-          ]
+          contents: [{ uri: UI_RESOURCE_URI, mimeType: 'text/html;profile=mcp-app', text: html }]
         }
       };
     }
@@ -389,9 +469,7 @@ export function startStdioServer() {
     try {
       const msg = JSON.parse(trimmed);
       const reply = await handleRpcMessage(msg);
-      if (reply) {
-        process.stdout.write(JSON.stringify(reply) + '\n');
-      }
+      if (reply) process.stdout.write(JSON.stringify(reply) + '\n');
     } catch (err) {
       process.stdout.write(
         JSON.stringify({

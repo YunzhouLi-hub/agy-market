@@ -3,7 +3,48 @@ import { getCatalog } from './catalog.mjs';
 import { fetchWithFallback } from './network.mjs';
 import { loadInstalledState, loadSettings } from './state.mjs';
 
-export async function checkUpdates({ ids = null, fetchImpl } = {}) {
+export async function fetchWhatChanged(owner, repo, { branch = 'main', token = '', fetchImpl } = {}) {
+  const headers = { Accept: 'application/vnd.github+json' };
+  if (token) headers.Authorization = `Bearer ${token}`;
+
+  try {
+    const { data } = await fetchWithFallback(
+      `https://api.github.com/repos/${owner}/${repo}/releases/latest`,
+      { expect: 'json', timeoutMs: 8000, headers, fetchImpl }
+    );
+    if (data?.body || data?.name) {
+      return {
+        source: 'release',
+        title: data.name || data.tag_name || '',
+        summary: String(data.body || '').slice(0, 1200)
+      };
+    }
+  } catch {
+    // fallback to recent commits
+  }
+
+  try {
+    const { data } = await fetchWithFallback(
+      `https://api.github.com/repos/${owner}/${repo}/commits?sha=${encodeURIComponent(branch)}&per_page=10`,
+      { expect: 'json', timeoutMs: 8000, headers, fetchImpl }
+    );
+    if (Array.isArray(data)) {
+      return {
+        source: 'commits',
+        title: `最近 ${data.length} 条提交`,
+        summary: data
+          .map((c) => `- ${String(c.sha || '').slice(0, 7)} ${String(c.commit?.message || '').split('\n')[0]}`)
+          .join('\n')
+      };
+    }
+  } catch {
+    // offline fallback
+  }
+
+  return { source: 'none', title: '', summary: '' };
+}
+
+export async function checkUpdates({ ids = null, includeChangelog = false, fetchImpl } = {}) {
   const state = await loadInstalledState();
   const settings = await loadSettings();
   const { catalog } = await getCatalog({ forceRefresh: false, fetchImpl });
@@ -25,6 +66,14 @@ export async function checkUpdates({ ids = null, fetchImpl } = {}) {
           (latestVersion && rec.source?.installedVersion && latestVersion !== rec.source.installedVersion)
       );
       if (hasUpdate) {
+        const whatChanged = includeChangelog
+          ? await fetchWhatChanged(remote.repo.owner, remote.repo.name, {
+              branch: remote.repo.defaultBranch || 'main',
+              token: settings.githubToken,
+              fetchImpl
+            })
+          : { source: 'deferred', title: '', summary: '' };
+
         updates.push({
           id: rec.id,
           name: remote.displayName?.['zh-CN'] || remote.name,
@@ -33,6 +82,7 @@ export async function checkUpdates({ ids = null, fetchImpl } = {}) {
           riskEscalated: compareRiskLevel(remote.riskHint, rec.lastScanRisk || 'low') > 0,
           previousRisk: rec.lastScanRisk || 'low',
           latestRiskHint: remote.riskHint,
+          whatChanged,
           repoUrl: remote.repo.url,
           source: 'catalog'
         });
@@ -58,7 +108,11 @@ export async function checkUpdates({ ids = null, fetchImpl } = {}) {
             name: rec.installDirName,
             currentVersion: rec.source.installedCommitSha.slice(0, 7),
             latestVersion: data.sha.slice(0, 7),
-            changelog: data.commit?.message || '',
+            whatChanged: {
+              source: 'commits',
+              title: '最新提交',
+              summary: data.commit?.message || ''
+            },
             riskEscalated: false,
             previousRisk: rec.lastScanRisk || 'low',
             latestRiskHint: rec.lastScanRisk || 'low',
@@ -77,5 +131,30 @@ export async function checkUpdates({ ids = null, fetchImpl } = {}) {
     checkedCount: records.length,
     updateCount: updates.length,
     updates
+  };
+}
+
+/**
+ * Splits a list of updates into safe auto-queue vs paused-for-manual-review whenever risk escalates.
+ */
+export function planBatchUpdates(updates = []) {
+  const safeQueue = [];
+  const pausedForReview = [];
+  for (const item of updates) {
+    if (item.riskEscalated || item.latestRiskHint === 'high') {
+      pausedForReview.push({
+        ...item,
+        pauseReason: item.riskEscalated
+          ? `风险等级上升（${item.previousRisk} → ${item.latestRiskHint}），已自动暂停等待人工确认`
+          : '高风险扩展不参与静默批量更新，需人工确认'
+      });
+    } else {
+      safeQueue.push(item);
+    }
+  }
+  return {
+    concurrencyLimit: 2,
+    safeQueue,
+    pausedForReview
   };
 }

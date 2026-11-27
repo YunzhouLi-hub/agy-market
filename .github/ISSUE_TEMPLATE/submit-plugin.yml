@@ -1,0 +1,62 @@
+name: 投稿社区插件 / Skill / Sidecar
+description: 向 AGY Market 目录提交新的 Google Antigravity 社区扩展
+title: "[Submit]: "
+labels: ["plugin-submission"]
+body:
+  - type: input
+    id: repo_url
+    attributes:
+      label: GitHub 仓库地址
+      description: 支持标准仓库 URL 或带 /tree/<branch>/<subdir> 的子目录链接
+      placeholder: https://github.com/owner/repo
+    validations:
+      required: true
+  - type: dropdown
+    id: category
+    attributes:
+      label: 所属分类
+      options:
+        - monitor（监控与面板）
+        - workflow（效率与工作流）
+        - skills-mcp（跨生态 Skills & MCP）
+        - account-env（账号与环境管理）
+        - theme-patch（主题美化与汉化补丁 - 高风险专区）
+    validations:
+      required: true
+  - type: dropdown
+    id: type
+    attributes:
+      label: 扩展形态
+      options:
+        - plugin
+        - sidecar
+        - skill
+        - mcp
+        - patch
+    validations:
+      required: true
+  - type: input
+    id: name_zh
+    attributes:
+      label: 中文展示名称
+      placeholder: 例如：上下文与配额监控面板
+    validations:
+      required: true
+  - type: textarea
+    id: summary_zh
+    attributes:
+      label: 一句话中文简介
+      placeholder: 简明说明核心能力与适用场景（不超过 80 字）
+    validations:
+      required: true
+  - type: checkboxes
+    id: security_checklist
+    attributes:
+      label: 安全自检声明
+      options:
+        - label: 本扩展不直接修改 ~/.gemini/config/config.json
+          required: true
+        - label: 本扩展不包含未声明的敏感凭据读取或隐蔽外传行为
+          required: true
+        - label: 若包含安装脚本或客户端补丁逻辑，已在 README 中明确说明影响范围
+          required: true

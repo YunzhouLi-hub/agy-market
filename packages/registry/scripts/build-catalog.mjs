@@ -3,7 +3,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
-import { validateCatalog } from '../../shared/src/index.mjs';
+import { parseGitHubUrl, sanitizeDirName, validateCatalog } from '../../shared/src/index.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const REGISTRY_DIR = path.resolve(__dirname, '..');
@@ -19,27 +19,81 @@ function deepMergeOverride(item, override) {
   return {
     ...item,
     ...override,
-    displayName: {
-      ...(item.displayName || {}),
-      ...(override.displayName || {})
-    },
-    summary: {
-      ...(item.summary || {}),
-      ...(override.summary || {})
-    },
-    repo: {
-      ...(item.repo || {}),
-      ...(override.repo || {})
-    },
-    latest: {
-      ...(item.latest || {}),
-      ...(override.latest || {})
-    },
-    stats: {
-      ...(item.stats || {}),
-      ...(override.stats || {})
-    }
+    displayName: { ...(item.displayName || {}), ...(override.displayName || {}) },
+    summary: { ...(item.summary || {}), ...(override.summary || {}) },
+    repo: { ...(item.repo || {}), ...(override.repo || {}) },
+    latest: { ...(item.latest || {}), ...(override.latest || {}) },
+    stats: { ...(item.stats || {}), ...(override.stats || {}) }
   };
+}
+
+/**
+ * Parses awesome-style Markdown lists:
+ * - [Name](https://github.com/owner/repo) - Description text
+ */
+export function parseAwesomeMarkdown(markdown, defaultCategory = 'workflow') {
+  const items = [];
+  const lines = String(markdown || '').split(/\r?\n/);
+  let currentCategory = defaultCategory;
+
+  for (const line of lines) {
+    const heading = line.match(/^#{2,3}\s+(.+)$/);
+    if (heading) {
+      const h = heading[1].toLowerCase();
+      if (/monitor|hud|quota|context|监控|面板/.test(h)) currentCategory = 'monitor';
+      else if (/skill|mcp|database|github/.test(h)) currentCategory = 'skills-mcp';
+      else if (/theme|patch|汉化|主题|补丁/.test(h)) currentCategory = 'theme-patch';
+      else if (/account|env|cli|账号|环境/.test(h)) currentCategory = 'account-env';
+      else currentCategory = 'workflow';
+      continue;
+    }
+
+    const match = line.match(/^\s*[-*]\s+\[([^\]]+)\]\((https:\/\/github\.com\/[^\s)]+)\)\s*(?:[-–—:]\s*(.+))?$/);
+    if (!match) continue;
+    const [, title, url, desc = ''] = match;
+    try {
+      const parsed = parseGitHubUrl(url);
+      const id = `${parsed.owner.toLowerCase()}__${sanitizeDirName(parsed.name)}`;
+      const isPatch = currentCategory === 'theme-patch';
+      items.push({
+        id,
+        name: parsed.name,
+        displayName: { 'zh-CN': title.trim(), en: title.trim() },
+        summary: {
+          'zh-CN': desc.trim() || `${title.trim()} 社区扩展`,
+          en: desc.trim() || `${title.trim()} community extension`
+        },
+        category: currentCategory,
+        type: isPatch ? 'patch' : 'plugin',
+        sourceFormat: isPatch ? 'patch-script' : 'antigravity',
+        repo: {
+          owner: parsed.owner,
+          name: parsed.name,
+          defaultBranch: parsed.branch,
+          subdir: parsed.subdir,
+          url: parsed.url
+        },
+        latest: {
+          version: 'main',
+          tag: '',
+          commitSha: '',
+          publishedAt: new Date().toISOString()
+        },
+        platforms: ['windows', 'macos', 'linux'],
+        tags: [currentCategory],
+        iconUrl: '',
+        readmeUrl: `https://raw.githubusercontent.com/${parsed.owner}/${parsed.name}/${parsed.branch}/README.md`,
+        stats: { stars: 0, forks: 0 },
+        riskHint: isPatch ? 'high' : 'medium',
+        capabilities: [],
+        status: 'active',
+        featuredWeight: 20
+      });
+    } catch {
+      // skip non-repo GitHub links
+    }
+  }
+  return items;
 }
 
 async function loadOverrides(dir = OVERRIDES_DIR) {
@@ -50,9 +104,7 @@ async function loadOverrides(dir = OVERRIDES_DIR) {
       if (!entry.isFile() || !entry.name.endsWith('.json')) continue;
       const raw = await fs.readFile(path.join(dir, entry.name), 'utf8');
       const data = JSON.parse(raw);
-      if (data.id) {
-        map.set(data.id, data);
-      }
+      if (data.id) map.set(data.id, data);
     }
   } catch (err) {
     if (err.code !== 'ENOENT') throw err;
@@ -69,9 +121,7 @@ async function fetchRepoMetadataOnline(item, token) {
 
   const apiUrl = `https://api.github.com/repos/${item.repo.owner}/${item.repo.name}`;
   const res = await fetch(apiUrl, { headers });
-  if (!res.ok) {
-    return item;
-  }
+  if (!res.ok) return item;
   const meta = await res.json();
   return {
     ...item,
@@ -92,12 +142,23 @@ export async function buildCatalog({
   sourcesPath = SOURCES_PATH,
   overridesDir = OVERRIDES_DIR,
   outDir = DATA_DIR,
+  extraMarkdownSources = [],
   githubToken = process.env.GITHUB_TOKEN || ''
 } = {}) {
   const sources = JSON.parse(await fs.readFile(sourcesPath, 'utf8'));
   const overrides = await loadOverrides(overridesDir);
 
+  // Merge priority: curated > community lists, then overrides applied last
   const deduped = new Map();
+
+  for (const md of extraMarkdownSources) {
+    for (const parsedItem of parseAwesomeMarkdown(md)) {
+      if (!deduped.has(parsedItem.id)) {
+        deduped.set(parsedItem.id, parsedItem);
+      }
+    }
+  }
+
   for (const rawItem of sources.curated || []) {
     let item = { ...rawItem };
     if (!offline) {
@@ -107,10 +168,13 @@ export async function buildCatalog({
         // Keep seed metadata when upstream fetch fails
       }
     }
-    if (overrides.has(item.id)) {
-      item = deepMergeOverride(item, overrides.get(item.id));
-    }
     deduped.set(item.id, item);
+  }
+
+  for (const [id, item] of deduped.entries()) {
+    if (overrides.has(id)) {
+      deduped.set(id, deepMergeOverride(item, overrides.get(id)));
+    }
   }
 
   const items = Array.from(deduped.values()).sort((a, b) => {
