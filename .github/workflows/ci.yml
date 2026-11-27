@@ -17,6 +17,9 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '20'
+          cache: 'npm'
+      - name: Install build & SDK dependencies
+        run: npm ci
       - name: Build single-file UI & offline catalog
         run: npm run build
       - name: Validate plugin manifest & bundle size (< 8 MiB)

@@ -140,13 +140,28 @@ export async function installPrepare({
 
     let tarball = archiveBuffer;
     if (!tarball) {
-      const tarballUrl = `https://codeload.github.com/${sourceMeta.owner}/${sourceMeta.repoName}/tar.gz/${sourceMeta.branch}`;
-      const res = await fetchWithFallback(tarballUrl, {
-        expect: 'archive',
-        timeoutMs: 30000,
-        fetchImpl
-      });
-      tarball = res.buffer;
+      const explicitTreeBranch = sourceMeta.type === 'sideload' && /\/tree\//i.test(source);
+      const tryDownloadBranch = async (branchName) => {
+        const tarballUrl = `https://codeload.github.com/${sourceMeta.owner}/${sourceMeta.repoName}/tar.gz/${branchName}`;
+        return fetchWithFallback(tarballUrl, {
+          expect: 'archive',
+          timeoutMs: 30000,
+          fetchImpl
+        });
+      };
+      try {
+        const res = await tryDownloadBranch(sourceMeta.branch);
+        tarball = res.buffer;
+      } catch (err) {
+        if (sourceMeta.type === 'sideload' && !explicitTreeBranch && sourceMeta.branch === 'main') {
+          const res = await tryDownloadBranch('master');
+          sourceMeta.branch = 'master';
+          if (sourceMeta.version === 'main') sourceMeta.version = 'master';
+          tarball = res.buffer;
+        } else {
+          throw err;
+        }
+      }
     }
 
     await safeExtractTarGz(tarball, extractedDir, { stripComponents: 1 });
@@ -187,6 +202,7 @@ export async function installPrepare({
       createdAt: Date.now()
     };
     pendingJobs.set(jobId, job);
+    await fs.writeFile(path.join(jobRoot, '.job.json'), JSON.stringify(job), 'utf8');
 
     return {
       jobId,
@@ -204,12 +220,32 @@ export async function installPrepare({
   }
 }
 
+async function loadPendingJob(jobId) {
+  if (!/^job_[a-z0-9_]+$/i.test(String(jobId || ''))) {
+    return null;
+  }
+  const inMemory = pendingJobs.get(jobId);
+  if (inMemory) return inMemory;
+  try {
+    const p = getMarketPaths();
+    const raw = await fs.readFile(path.join(p.tmpDir, jobId, '.job.json'), 'utf8');
+    const parsed = JSON.parse(raw);
+    if (parsed?.jobId === jobId && parsed.stagingDir) {
+      pendingJobs.set(jobId, parsed);
+      return parsed;
+    }
+  } catch {
+    // not found on disk
+  }
+  return null;
+}
+
 export async function installCommit({
   jobId,
   acceptRisk = false,
   conflictPolicy = 'abort' // 'abort' | 'backup-and-overwrite'
 }) {
-  const job = pendingJobs.get(jobId);
+  const job = await loadPendingJob(jobId);
   if (!job) {
     throw new Error(`安装任务不存在或已过期: ${jobId}`);
   }
@@ -294,10 +330,14 @@ export async function installCommit({
 }
 
 export async function installCancel(jobId) {
-  const job = pendingJobs.get(jobId);
-  if (!job) return { cleaned: true };
+  const job = await loadPendingJob(jobId);
   pendingJobs.delete(jobId);
-  await fs.rm(job.jobRoot, { recursive: true, force: true }).catch(() => {});
+  if (job?.jobRoot) {
+    await fs.rm(job.jobRoot, { recursive: true, force: true }).catch(() => {});
+  } else if (/^job_[a-z0-9_]+$/i.test(String(jobId || ''))) {
+    const p = getMarketPaths();
+    await fs.rm(path.join(p.tmpDir, jobId), { recursive: true, force: true }).catch(() => {});
+  }
   return { cleaned: true };
 }
 

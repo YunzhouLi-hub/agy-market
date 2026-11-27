@@ -1,34 +1,34 @@
 {
   "schemaVersion": "1.0.0",
-  "generatedAt": "2026-11-27T06:28:31.327Z",
-  "itemCount": 6,
+  "generatedAt": "2026-11-27T10:34:00.696Z",
+  "itemCount": 128,
   "items": [
     {
-      "id": "community__context-quota-hud",
-      "name": "context-quota-hud",
+      "id": "arthurcavallari__antigravity-hangar",
+      "name": "antigravity-hangar",
       "displayName": {
-        "zh-CN": "上下文与配额监控面板（精选）",
-        "en": "Context & Quota HUD (Featured)"
+        "zh-CN": "Hangar 辅助栏多标签宿主（精选）",
+        "en": "Antigravity Hangar (Featured)"
       },
       "summary": {
-        "zh-CN": "在右侧辅助栏实时展示当前会话的上下文 Token 占用、模型配额余量与会话耗时。",
-        "en": "Real-time context window usage, quota balance, and session latency HUD in the auxiliary pane."
+        "zh-CN": "在右侧辅助栏提供项目感知的 Chrome 风格多标签页复用、分屏遥测面板与 Sidecar 扩展管理器。",
+        "en": "Project-aware Chrome-style tab multiplexer, split-pane telemetry host, and sidecar extension manager."
       },
       "category": "monitor",
       "type": "sidecar",
       "sourceFormat": "antigravity",
       "repo": {
-        "owner": "antigravity-community",
-        "name": "context-quota-hud",
+        "owner": "arthurcavallari",
+        "name": "antigravity-hangar",
         "defaultBranch": "main",
         "subdir": "",
-        "url": "https://github.com/antigravity-community/context-quota-hud"
+        "url": "https://github.com/arthurcavallari/antigravity-hangar"
       },
       "latest": {
-        "version": "1.2.0",
-        "tag": "v1.2.0",
-        "commitSha": "9f8e7d6c5b4a3210fedcba9876543210abcdef12",
-        "publishedAt": "2026-11-18T08:30:00Z"
+        "version": "main",
+        "tag": "",
+        "commitSha": "",
+        "publishedAt": "2026-11-20T00:00:00Z"
       },
       "platforms": [
         "windows",
@@ -36,16 +36,16 @@
         "linux"
       ],
       "tags": [
-        "hud",
-        "quota",
-        "context",
-        "sidecar"
+        "sidecar",
+        "tabs",
+        "workspace",
+        "telemetry"
       ],
       "iconUrl": "",
-      "readmeUrl": "https://raw.githubusercontent.com/antigravity-community/context-quota-hud/main/README.md",
+      "readmeUrl": "https://raw.githubusercontent.com/arthurcavallari/antigravity-hangar/main/README.md",
       "stats": {
-        "stars": 486,
-        "forks": 42
+        "stars": 1,
+        "forks": 0
       },
       "riskHint": "medium",
       "capabilities": [
@@ -55,31 +55,82 @@
       "featuredWeight": 110
     },
     {
-      "id": "community__pdf-doc-previewer",
-      "name": "pdf-doc-previewer",
+      "id": "ink-q__agy-fast",
+      "name": "agy-fast",
       "displayName": {
-        "zh-CN": "文档与 PDF 极速预览器",
-        "en": "PDF & Document Previewer"
+        "zh-CN": "AGY Fast · 非侵入式 MCP 加速插件",
+        "en": "AGY Fast MCP Accelerator"
       },
       "summary": {
-        "zh-CN": "支持在工作区内快速预览 PDF、Markdown 架构图与 Office 文档，无需切出客户端。",
-        "en": "Fast in-app preview for PDFs, Markdown diagrams, and Office documents without leaving Antigravity."
+        "zh-CN": "非侵入式 MCP 加速插件（CLI/Desktop/IDE），不破坏原生 UI 与 Diff，显著减少冗余轮次与 Token 消耗。",
+        "en": "Non-invasive MCP accelerator plugin for Antigravity cutting LLM turns, token quota, and upload traffic."
       },
       "category": "workflow",
       "type": "plugin",
       "sourceFormat": "antigravity",
       "repo": {
-        "owner": "antigravity-community",
-        "name": "pdf-doc-previewer",
+        "owner": "INK-Q",
+        "name": "agy-fast",
         "defaultBranch": "main",
         "subdir": "",
-        "url": "https://github.com/antigravity-community/pdf-doc-previewer"
+        "url": "https://github.com/INK-Q/agy-fast"
       },
       "latest": {
-        "version": "0.9.4",
-        "tag": "v0.9.4",
-        "commitSha": "11223344556677889900aabbccddeeff00112233",
-        "publishedAt": "2026-11-15T14:20:00Z"
+        "version": "main",
+        "tag": "",
+        "commitSha": "",
+        "publishedAt": "2026-11-20T00:00:00Z"
+      },
+      "platforms": [
+        "windows",
+        "macos",
+        "linux"
+      ],
+      "tags": [
+        "mcp",
+        "accelerator",
+        "token",
+        "workflow"
+      ],
+      "iconUrl": "",
+      "readmeUrl": "https://raw.githubusercontent.com/INK-Q/agy-fast/main/README.md",
+      "stats": {
+        "stars": 1768,
+        "forks": 0
+      },
+      "riskHint": "medium",
+      "capabilities": [
+        "mcp"
+      ],
+      "status": "active",
+      "featuredWeight": 98
+    },
+    {
+      "id": "burnerous__antigravity-sidecar-studio",
+      "name": "antigravity-sidecar-studio",
+      "displayName": {
+        "zh-CN": "Sidecar Studio · PDF/Office 与文件树工作台",
+        "en": "Antigravity Sidecar Studio"
+      },
+      "summary": {
+        "zh-CN": "三合一辅助栏工作台：项目文件树、离线高保真 PDF/Word/Excel/PPT 预览编辑、划词引用与轨迹查看。",
+        "en": "Three-in-one Auxiliary Pane workspace with file tree, offline PDF/Word/Excel/PPT preview, and trajectory viewer."
+      },
+      "category": "workflow",
+      "type": "sidecar",
+      "sourceFormat": "antigravity",
+      "repo": {
+        "owner": "burnerous",
+        "name": "antigravity-sidecar-studio",
+        "defaultBranch": "main",
+        "subdir": "",
+        "url": "https://github.com/burnerous/antigravity-sidecar-studio"
+      },
+      "latest": {
+        "version": "main",
+        "tag": "",
+        "commitSha": "",
+        "publishedAt": "2026-11-20T00:00:00Z"
       },
       "platforms": [
         "windows",
@@ -88,49 +139,50 @@
       ],
       "tags": [
         "pdf",
+        "office",
         "preview",
-        "workflow",
-        "docs"
+        "sidecar",
+        "file-tree"
       ],
       "iconUrl": "",
-      "readmeUrl": "https://raw.githubusercontent.com/antigravity-community/pdf-doc-previewer/main/README.md",
+      "readmeUrl": "https://raw.githubusercontent.com/burnerous/antigravity-sidecar-studio/main/README.md",
       "stats": {
-        "stars": 362,
-        "forks": 29
+        "stars": 50,
+        "forks": 0
       },
       "riskHint": "medium",
       "capabilities": [
-        "mcp"
+        "sidecar"
       ],
       "status": "active",
       "featuredWeight": 95
     },
     {
-      "id": "community__git-commit-skill",
-      "name": "git-commit-skill",
+      "id": "yuhuan-dev__antigravity-usage-monitor",
+      "name": "antigravity-usage-monitor",
       "displayName": {
-        "zh-CN": "规范化 Git Commit 助手",
-        "en": "Conventional Git Commit Skill"
+        "zh-CN": "Antigravity 实时用量与配额监控",
+        "en": "Antigravity Usage Monitor"
       },
       "summary": {
-        "zh-CN": "纯 SKILL.md 提示词技能，自动按 Conventional Commits 规范生成中英文提交信息与变更日志。",
-        "en": "Pure SKILL.md skill that drafts Conventional Commits messages and structured changelogs."
+        "zh-CN": "实时监控 Token 消耗、上下文窗口占用、模型额度、生成速度（TPS）、TTFT 与子代理遥测。",
+        "en": "Real-time monitor for token usage, context windows, quotas, TPS, TTFT, and subagent analytics."
       },
-      "category": "skills-mcp",
-      "type": "skill",
-      "sourceFormat": "skill-md",
+      "category": "monitor",
+      "type": "plugin",
+      "sourceFormat": "antigravity",
       "repo": {
-        "owner": "antigravity-community",
-        "name": "git-commit-skill",
+        "owner": "yuhuan-dev",
+        "name": "antigravity-usage-monitor",
         "defaultBranch": "main",
         "subdir": "",
-        "url": "https://github.com/antigravity-community/git-commit-skill"
+        "url": "https://github.com/yuhuan-dev/antigravity-usage-monitor"
       },
       "latest": {
-        "version": "1.0.2",
-        "tag": "v1.0.2",
-        "commitSha": "223344556677889900aabbccddeeff1122334455",
-        "publishedAt": "2026-11-12T10:00:00Z"
+        "version": "main",
+        "tag": "",
+        "commitSha": "",
+        "publishedAt": "2026-11-20T00:00:00Z"
       },
       "platforms": [
         "windows",
@@ -138,50 +190,102 @@
         "linux"
       ],
       "tags": [
-        "git",
-        "skill",
-        "commit",
-        "safe"
+        "monitor",
+        "quota",
+        "token",
+        "tps"
       ],
       "iconUrl": "",
-      "readmeUrl": "https://raw.githubusercontent.com/antigravity-community/git-commit-skill/main/README.md",
+      "readmeUrl": "https://raw.githubusercontent.com/yuhuan-dev/antigravity-usage-monitor/main/README.md",
       "stats": {
-        "stars": 524,
-        "forks": 61
+        "stars": 574,
+        "forks": 0
       },
-      "riskHint": "low",
+      "riskHint": "medium",
       "capabilities": [
-        "skill"
+        "sidecar"
+      ],
+      "status": "active",
+      "featuredWeight": 94
+    },
+    {
+      "id": "roundpilot__superpowers-antigravity",
+      "name": "superpowers-antigravity",
+      "displayName": {
+        "zh-CN": "Superpowers 工程技能体系",
+        "en": "Superpowers for Antigravity"
+      },
+      "summary": {
+        "zh-CN": "原生适配 Antigravity 的软件工程技能体系，涵盖结构化头脑风暴、实施规划、TDD 与子代理驱动开发。",
+        "en": "Software engineering skills suite with structured brainstorming, planning, TDD, and subagent workflows."
+      },
+      "category": "skills-mcp",
+      "type": "plugin",
+      "sourceFormat": "antigravity",
+      "repo": {
+        "owner": "roundpilot",
+        "name": "superpowers-antigravity",
+        "defaultBranch": "main",
+        "subdir": "",
+        "url": "https://github.com/roundpilot/superpowers-antigravity"
+      },
+      "latest": {
+        "version": "main",
+        "tag": "",
+        "commitSha": "",
+        "publishedAt": "2026-11-20T00:00:00Z"
+      },
+      "platforms": [
+        "windows",
+        "macos",
+        "linux"
+      ],
+      "tags": [
+        "skills",
+        "tdd",
+        "planning",
+        "subagents"
+      ],
+      "iconUrl": "",
+      "readmeUrl": "https://raw.githubusercontent.com/roundpilot/superpowers-antigravity/main/README.md",
+      "stats": {
+        "stars": 120,
+        "forks": 0
+      },
+      "riskHint": "medium",
+      "capabilities": [
+        "skill",
+        "hooks"
       ],
       "status": "active",
       "featuredWeight": 90
     },
     {
-      "id": "community__sqlite-postgres-mcp",
-      "name": "sqlite-postgres-mcp",
+      "id": "yiheng8023__antigravity-chinese",
+      "name": "antigravity-chinese",
       "displayName": {
-        "zh-CN": "SQLite & PostgreSQL 只读查询 MCP",
-        "en": "SQLite & PostgreSQL Inspector MCP"
+        "zh-CN": "Antigravity 全生态中文本地化套件（高风险补丁）",
+        "en": "Antigravity Chinese Localization Suite (Patch)"
       },
       "summary": {
-        "zh-CN": "连接本地 SQLite 或开发库 PostgreSQL，提供表结构浏览、索引分析与安全只读 SQL 查询。",
-        "en": "Inspect schemas, analyze indexes, and run read-only SQL queries against local SQLite or PostgreSQL."
+        "zh-CN": "覆盖 Desktop 2.0、IDE 扩展、CLI 与插件市场简介的汉化套件，内置签名恢复与备份还原；涉及客户端修改需快照确认。",
+        "en": "Chinese localization suite for Desktop 2.0, IDE, CLI & Marketplace with backup/restore; modifies client files."
       },
-      "category": "skills-mcp",
-      "type": "mcp",
-      "sourceFormat": "antigravity",
+      "category": "theme-patch",
+      "type": "patch",
+      "sourceFormat": "patch-script",
       "repo": {
-        "owner": "antigravity-community",
-        "name": "sqlite-postgres-mcp",
+        "owner": "yiheng8023",
+        "name": "antigravity-chinese",
         "defaultBranch": "main",
         "subdir": "",
-        "url": "https://github.com/antigravity-community/sqlite-postgres-mcp"
+        "url": "https://github.com/yiheng8023/antigravity-chinese"
       },
       "latest": {
-        "version": "2.1.0",
-        "tag": "v2.1.0",
-        "commitSha": "3344556677889900aabbccddeeff112233445566",
-        "publishedAt": "2026-11-21T16:45:00Z"
+        "version": "main",
+        "tag": "",
+        "commitSha": "",
+        "publishedAt": "2026-11-20T00:00:00Z"
       },
       "platforms": [
         "windows",
@@ -189,50 +293,51 @@
         "linux"
       ],
       "tags": [
-        "database",
-        "sql",
-        "mcp",
-        "postgres"
+        "i18n",
+        "zh-CN",
+        "patch",
+        "localization"
       ],
       "iconUrl": "",
-      "readmeUrl": "https://raw.githubusercontent.com/antigravity-community/sqlite-postgres-mcp/main/README.md",
+      "readmeUrl": "https://raw.githubusercontent.com/yiheng8023/antigravity-chinese/main/README.md",
       "stats": {
-        "stars": 612,
-        "forks": 74
+        "stars": 311,
+        "forks": 0
       },
-      "riskHint": "medium",
+      "riskHint": "high",
       "capabilities": [
-        "mcp"
+        "patch",
+        "install-script"
       ],
       "status": "active",
-      "featuredWeight": 88
+      "featuredWeight": 85
     },
     {
-      "id": "community__multi-profile-switcher",
-      "name": "multi-profile-switcher",
+      "id": "aklkbqx__agy-swap",
+      "name": "agy-swap",
       "displayName": {
-        "zh-CN": "多账号与环境切换工具",
-        "en": "Multi-Profile & Env Switcher"
+        "zh-CN": "AGY Swap · 多账号切换与配额查看",
+        "en": "AGY Swap Multi-Account Manager"
       },
       "summary": {
-        "zh-CN": "在工作/个人多套环境变量与代理配置之间快速切换，支持 CLI 与快捷面板联动。",
-        "en": "Switch cleanly between work and personal environment profiles and proxy configurations."
+        "zh-CN": "跨平台 Go 语言 TUI/CLI 工具，用于在 Antigravity CLI 与 Desktop/IDE 间安全切换多账号并查看模型剩余额度。",
+        "en": "Cross-platform Go TUI & CLI for switching Google accounts and monitoring live model quotas."
       },
       "category": "account-env",
       "type": "plugin",
       "sourceFormat": "antigravity",
       "repo": {
-        "owner": "antigravity-community",
-        "name": "multi-profile-switcher",
+        "owner": "aklkbqx",
+        "name": "agy-swap",
         "defaultBranch": "main",
         "subdir": "",
-        "url": "https://github.com/antigravity-community/multi-profile-switcher"
+        "url": "https://github.com/aklkbqx/agy-swap"
       },
       "latest": {
-        "version": "1.1.0",
-        "tag": "v1.1.0",
-        "commitSha": "556677889900aabbccddeeff1122334455667788",
-        "publishedAt": "2026-11-10T11:00:00Z"
+        "version": "main",
+        "tag": "",
+        "commitSha": "",
+        "publishedAt": "2026-11-20T00:00:00Z"
       },
       "platforms": [
         "windows",
@@ -241,15 +346,15 @@
       ],
       "tags": [
         "account",
-        "env",
-        "cli",
-        "proxy"
+        "quota",
+        "tui",
+        "cli"
       ],
       "iconUrl": "",
-      "readmeUrl": "https://raw.githubusercontent.com/antigravity-community/multi-profile-switcher/main/README.md",
+      "readmeUrl": "https://raw.githubusercontent.com/aklkbqx/agy-swap/main/README.md",
       "stats": {
-        "stars": 295,
-        "forks": 18
+        "stars": 40,
+        "forks": 0
       },
       "riskHint": "medium",
       "capabilities": [
@@ -259,55 +364,5710 @@
       "featuredWeight": 82
     },
     {
-      "id": "community__zh-cn-ui-patch",
-      "name": "zh-cn-ui-patch",
+      "id": "lbjlaq__antigravity-manager",
+      "name": "Antigravity-Manager",
       "displayName": {
-        "zh-CN": "Antigravity 界面汉化补丁（高风险）",
-        "en": "Antigravity Chinese UI Patch (High Risk)"
+        "zh-CN": "Antigravity Manager",
+        "en": "Antigravity Manager"
       },
       "summary": {
-        "zh-CN": "社区维护的界面中文化资源补丁。涉及客户端资源目录修改，安装前将强制执行快照备份与风险确认。",
-        "en": "Community Chinese localization patch. Modifies client resources; requires pre-install snapshot and explicit confirmation."
+        "zh-CN": "专业级 Antigravity 多账号管理与一键无缝切换工具，基于 Tauri v2 + React 构建。",
+        "en": "Professional Antigravity Account Manager & Switcher built with Tauri v2 + React."
+      },
+      "category": "workflow",
+      "type": "plugin",
+      "sourceFormat": "antigravity",
+      "repo": {
+        "owner": "lbjlaq",
+        "name": "Antigravity-Manager",
+        "defaultBranch": "main",
+        "subdir": "",
+        "url": "https://github.com/lbjlaq/Antigravity-Manager"
+      },
+      "latest": {
+        "version": "main",
+        "tag": "",
+        "commitSha": "",
+        "publishedAt": "2026-11-16T00:00:00.000Z"
+      },
+      "platforms": [
+        "windows",
+        "macos",
+        "linux"
+      ],
+      "tags": [
+        "account",
+        "switcher",
+        "tauri"
+      ],
+      "iconUrl": "",
+      "readmeUrl": "https://raw.githubusercontent.com/lbjlaq/Antigravity-Manager/main/README.md",
+      "stats": {
+        "stars": 33151,
+        "forks": 0
+      },
+      "riskHint": "medium",
+      "capabilities": [],
+      "status": "active",
+      "featuredWeight": 65
+    },
+    {
+      "id": "n2ns__antigravity-panel",
+      "name": "antigravity-panel",
+      "displayName": {
+        "zh-CN": "Antigravity Panel",
+        "en": "Antigravity Panel"
+      },
+      "summary": {
+        "zh-CN": "多模型额度与周限额监控、消耗预测、会话上下文窗口监控及 Brain 缓存清理，支持 15 种语言。",
+        "en": "Quota monitor & cache manager for Antigravity IDE: Gemini/Claude/GPT limits, runway prediction, context window monitor & cache cleanup."
+      },
+      "category": "monitor",
+      "type": "plugin",
+      "sourceFormat": "antigravity",
+      "repo": {
+        "owner": "n2ns",
+        "name": "antigravity-panel",
+        "defaultBranch": "main",
+        "subdir": "",
+        "url": "https://github.com/n2ns/antigravity-panel"
+      },
+      "latest": {
+        "version": "main",
+        "tag": "",
+        "commitSha": "",
+        "publishedAt": "2026-11-16T00:00:00.000Z"
+      },
+      "platforms": [
+        "windows",
+        "macos",
+        "linux"
+      ],
+      "tags": [
+        "quota",
+        "context",
+        "cache"
+      ],
+      "iconUrl": "",
+      "readmeUrl": "https://raw.githubusercontent.com/n2ns/antigravity-panel/main/README.md",
+      "stats": {
+        "stars": 842,
+        "forks": 0
+      },
+      "riskHint": "medium",
+      "capabilities": [],
+      "status": "active",
+      "featuredWeight": 65
+    },
+    {
+      "id": "yuexps__antigravity-hans",
+      "name": "Antigravity-Hans",
+      "displayName": {
+        "zh-CN": "Antigravity-Hans 一键汉化",
+        "en": "Antigravity-Hans 一键汉化"
+      },
+      "summary": {
+        "zh-CN": "目前 Star 最高的 Google Antigravity 与 Antigravity IDE 中文汉化工具，覆盖原生菜单。",
+        "en": "Most popular Simplified Chinese localization tool for Google Antigravity & Antigravity IDE."
       },
       "category": "theme-patch",
       "type": "patch",
       "sourceFormat": "patch-script",
       "repo": {
-        "owner": "antigravity-community",
-        "name": "zh-cn-ui-patch",
+        "owner": "yuexps",
+        "name": "Antigravity-Hans",
         "defaultBranch": "main",
         "subdir": "",
-        "url": "https://github.com/antigravity-community/zh-cn-ui-patch"
+        "url": "https://github.com/yuexps/Antigravity-Hans"
       },
       "latest": {
-        "version": "0.5.1",
-        "tag": "v0.5.1",
-        "commitSha": "44556677889900aabbccddeeff11223344556677",
-        "publishedAt": "2026-11-22T09:10:00Z"
+        "version": "main",
+        "tag": "",
+        "commitSha": "",
+        "publishedAt": "2026-11-16T00:00:00.000Z"
       },
       "platforms": [
         "windows",
-        "macos"
+        "macos",
+        "linux"
       ],
       "tags": [
-        "i18n",
-        "zh-CN",
-        "patch",
+        "zh-cn",
+        "ide",
+        "desktop"
+      ],
+      "iconUrl": "",
+      "readmeUrl": "https://raw.githubusercontent.com/yuexps/Antigravity-Hans/main/README.md",
+      "stats": {
+        "stars": 350,
+        "forks": 0
+      },
+      "riskHint": "high",
+      "capabilities": [],
+      "status": "active",
+      "featuredWeight": 65
+    },
+    {
+      "id": "elviscjn-cjn__antigravity-context-viewer",
+      "name": "antigravity-context-viewer",
+      "displayName": {
+        "zh-CN": "Antigravity Context Viewer",
+        "en": "Antigravity Context Viewer"
+      },
+      "summary": {
+        "zh-CN": "Antigravity 2.x 上下文与用量看板，查看额度、生成速度、Token 用量，支持按模型设置上下文与汉化。",
+        "en": "Context & usage viewer for Antigravity 2.x: quotas, generation speed, Desktop & CLI token usage, per-model context settings."
+      },
+      "category": "monitor",
+      "type": "plugin",
+      "sourceFormat": "antigravity",
+      "repo": {
+        "owner": "elviscjn-cjn",
+        "name": "antigravity-context-viewer",
+        "defaultBranch": "main",
+        "subdir": "",
+        "url": "https://github.com/elviscjn-cjn/antigravity-context-viewer"
+      },
+      "latest": {
+        "version": "main",
+        "tag": "",
+        "commitSha": "",
+        "publishedAt": "2026-11-16T00:00:00.000Z"
+      },
+      "platforms": [
+        "windows",
+        "macos",
+        "linux"
+      ],
+      "tags": [
+        "2.x",
+        "context",
+        "speed"
+      ],
+      "iconUrl": "",
+      "readmeUrl": "https://raw.githubusercontent.com/elviscjn-cjn/antigravity-context-viewer/main/README.md",
+      "stats": {
+        "stars": 328,
+        "forks": 0
+      },
+      "riskHint": "medium",
+      "capabilities": [],
+      "status": "active",
+      "featuredWeight": 65
+    },
+    {
+      "id": "anarcadia__chuanban-antigravity-theme-patch",
+      "name": "chuanban-antigravity-theme-patch",
+      "displayName": {
+        "zh-CN": "川版 Antigravity 美化与补丁",
+        "en": "川版 Antigravity 美化与补丁"
+      },
+      "summary": {
+        "zh-CN": "暖纸配色三预设 + 更纱/Anthropic 字体 + 局部汉化 + 设置死锁修复，CDP 无侵入运行时注入。",
+        "en": "Warm paper themes, custom fonts, partial localization and settings deadlock fix via non-invasive CDP injection."
+      },
+      "category": "theme-patch",
+      "type": "patch",
+      "sourceFormat": "patch-script",
+      "repo": {
+        "owner": "Anarcadia",
+        "name": "chuanban-antigravity-theme-patch",
+        "defaultBranch": "main",
+        "subdir": "",
+        "url": "https://github.com/Anarcadia/chuanban-antigravity-theme-patch"
+      },
+      "latest": {
+        "version": "main",
+        "tag": "",
+        "commitSha": "",
+        "publishedAt": "2026-11-16T00:00:00.000Z"
+      },
+      "platforms": [
+        "windows",
+        "macos",
+        "linux"
+      ],
+      "tags": [
+        "warm theme",
+        "fonts",
+        "cdp"
+      ],
+      "iconUrl": "",
+      "readmeUrl": "https://raw.githubusercontent.com/Anarcadia/chuanban-antigravity-theme-patch/main/README.md",
+      "stats": {
+        "stars": 293,
+        "forks": 0
+      },
+      "riskHint": "high",
+      "capabilities": [],
+      "status": "active",
+      "featuredWeight": 65
+    },
+    {
+      "id": "shubzkothekar__antigravity-acp",
+      "name": "antigravity-acp",
+      "displayName": {
+        "zh-CN": "Antigravity ACP Server",
+        "en": "Antigravity ACP Server"
+      },
+      "summary": {
+        "zh-CN": "基于 Bun 的 agy CLI 标准 ACP 服务端，让任何兼容 ACP 的编辑器都能实时流式驱动反重力。",
+        "en": "ACP server for Google Antigravity's agy CLI built on Bun, supporting live streaming and history replay."
+      },
+      "category": "skills-mcp",
+      "type": "plugin",
+      "sourceFormat": "antigravity",
+      "repo": {
+        "owner": "shubzkothekar",
+        "name": "antigravity-acp",
+        "defaultBranch": "main",
+        "subdir": "",
+        "url": "https://github.com/shubzkothekar/antigravity-acp"
+      },
+      "latest": {
+        "version": "main",
+        "tag": "",
+        "commitSha": "",
+        "publishedAt": "2026-11-16T00:00:00.000Z"
+      },
+      "platforms": [
+        "windows",
+        "macos",
+        "linux"
+      ],
+      "tags": [
+        "acp",
+        "bun",
+        "streaming"
+      ],
+      "iconUrl": "",
+      "readmeUrl": "https://raw.githubusercontent.com/shubzkothekar/antigravity-acp/main/README.md",
+      "stats": {
+        "stars": 84,
+        "forks": 0
+      },
+      "riskHint": "medium",
+      "capabilities": [],
+      "status": "active",
+      "featuredWeight": 65
+    },
+    {
+      "id": "wycocoyu__agy-context-dashboard",
+      "name": "agy-context-dashboard",
+      "displayName": {
+        "zh-CN": "AGY Context Dashboard",
+        "en": "AGY Context Dashboard"
+      },
+      "summary": {
+        "zh-CN": "Antigravity 上下文窗口、Token 用量、缓存命中率与模型额度实时监控面板。",
+        "en": "Antigravity (agy) context window, token usage, cache hit & quota dashboard (MIT)."
+      },
+      "category": "monitor",
+      "type": "plugin",
+      "sourceFormat": "antigravity",
+      "repo": {
+        "owner": "wycocoyu",
+        "name": "agy-context-dashboard",
+        "defaultBranch": "main",
+        "subdir": "",
+        "url": "https://github.com/wycocoyu/agy-context-dashboard"
+      },
+      "latest": {
+        "version": "main",
+        "tag": "",
+        "commitSha": "",
+        "publishedAt": "2026-11-16T00:00:00.000Z"
+      },
+      "platforms": [
+        "windows",
+        "macos",
+        "linux"
+      ],
+      "tags": [
+        "context",
+        "token",
+        "quota"
+      ],
+      "iconUrl": "",
+      "readmeUrl": "https://raw.githubusercontent.com/wycocoyu/agy-context-dashboard/main/README.md",
+      "stats": {
+        "stars": 17,
+        "forks": 0
+      },
+      "riskHint": "medium",
+      "capabilities": [],
+      "status": "active",
+      "featuredWeight": 65
+    },
+    {
+      "id": "wycocoyu__agy-project-sidebar",
+      "name": "agy-project-sidebar",
+      "displayName": {
+        "zh-CN": "AGY Project Sidebar",
+        "en": "AGY Project Sidebar"
+      },
+      "summary": {
+        "zh-CN": "为 Antigravity 桌面端注入持久化项目、需求与会话树侧边栏，告别长会话散乱。",
+        "en": "Persistent Project, Requirement & Session tree sidebar plugin for Antigravity via Sidecar + CDP runtime injection."
+      },
+      "category": "workflow",
+      "type": "patch",
+      "sourceFormat": "patch-script",
+      "repo": {
+        "owner": "wycocoyu",
+        "name": "agy-project-sidebar",
+        "defaultBranch": "main",
+        "subdir": "",
+        "url": "https://github.com/wycocoyu/agy-project-sidebar"
+      },
+      "latest": {
+        "version": "main",
+        "tag": "",
+        "commitSha": "",
+        "publishedAt": "2026-11-16T00:00:00.000Z"
+      },
+      "platforms": [
+        "windows",
+        "macos",
+        "linux"
+      ],
+      "tags": [
+        "sidebar",
+        "cdp",
+        "session tree"
+      ],
+      "iconUrl": "",
+      "readmeUrl": "https://raw.githubusercontent.com/wycocoyu/agy-project-sidebar/main/README.md",
+      "stats": {
+        "stars": 1,
+        "forks": 0
+      },
+      "riskHint": "high",
+      "capabilities": [],
+      "status": "active",
+      "featuredWeight": 65
+    },
+    {
+      "id": "colbymchenry__codegraph",
+      "name": "codegraph",
+      "displayName": {
+        "zh-CN": "CodeGraph",
+        "en": "CodeGraph"
+      },
+      "summary": {
+        "zh-CN": "100% 本地代码知识图谱索引，随代码改动自动同步，帮 Antigravity 显著减少无效探索与 Token 消耗。",
+        "en": "Pre-indexed local code knowledge graph that auto-syncs on code changes for Antigravity and other coding agents."
+      },
+      "category": "workflow",
+      "type": "mcp",
+      "sourceFormat": "antigravity",
+      "repo": {
+        "owner": "colbymchenry",
+        "name": "codegraph",
+        "defaultBranch": "main",
+        "subdir": "",
+        "url": "https://github.com/colbymchenry/codegraph"
+      },
+      "latest": {
+        "version": "main",
+        "tag": "",
+        "commitSha": "",
+        "publishedAt": "2026-11-16T00:00:00.000Z"
+      },
+      "platforms": [
+        "windows",
+        "macos",
+        "linux"
+      ],
+      "tags": [
+        "knowledge graph",
+        "local",
+        "mcp"
+      ],
+      "iconUrl": "",
+      "readmeUrl": "https://raw.githubusercontent.com/colbymchenry/codegraph/main/README.md",
+      "stats": {
+        "stars": 77691,
+        "forks": 0
+      },
+      "riskHint": "medium",
+      "capabilities": [],
+      "status": "active",
+      "featuredWeight": 40
+    },
+    {
+      "id": "jlcodes99__cockpit-tools",
+      "name": "cockpit-tools",
+      "displayName": {
+        "zh-CN": "Cockpit Tools",
+        "en": "Cockpit Tools"
+      },
+      "summary": {
+        "zh-CN": "通用 AI IDE 账号与多开管理工具，支持 Antigravity 配额监控、自动唤醒与多实例隔离。",
+        "en": "Universal AI IDE account manager for Antigravity with quota monitoring, wake-up automation and multi-instance support."
+      },
+      "category": "workflow",
+      "type": "plugin",
+      "sourceFormat": "antigravity",
+      "repo": {
+        "owner": "jlcodes99",
+        "name": "cockpit-tools",
+        "defaultBranch": "main",
+        "subdir": "",
+        "url": "https://github.com/jlcodes99/cockpit-tools"
+      },
+      "latest": {
+        "version": "main",
+        "tag": "",
+        "commitSha": "",
+        "publishedAt": "2026-11-16T00:00:00.000Z"
+      },
+      "platforms": [
+        "windows",
+        "macos",
+        "linux"
+      ],
+      "tags": [
+        "multi-instance",
+        "quota",
+        "manager"
+      ],
+      "iconUrl": "",
+      "readmeUrl": "https://raw.githubusercontent.com/jlcodes99/cockpit-tools/main/README.md",
+      "stats": {
+        "stars": 20027,
+        "forks": 0
+      },
+      "riskHint": "medium",
+      "capabilities": [],
+      "status": "active",
+      "featuredWeight": 40
+    },
+    {
+      "id": "google__elephant-goldfish-model",
+      "name": "elephant-goldfish-model",
+      "displayName": {
+        "zh-CN": "Elephant Goldfish Model",
+        "en": "Elephant Goldfish Model"
+      },
+      "summary": {
+        "zh-CN": "Google 开源的软件设计与代码审查插件，强化 Agent 架构规划与评审工作流。",
+        "en": "Google open-source plugin for designing and reviewing software with coding agents."
+      },
+      "category": "workflow",
+      "type": "plugin",
+      "sourceFormat": "antigravity",
+      "repo": {
+        "owner": "google",
+        "name": "elephant-goldfish-model",
+        "defaultBranch": "main",
+        "subdir": "",
+        "url": "https://github.com/google/elephant-goldfish-model"
+      },
+      "latest": {
+        "version": "main",
+        "tag": "",
+        "commitSha": "",
+        "publishedAt": "2026-11-16T00:00:00.000Z"
+      },
+      "platforms": [
+        "windows",
+        "macos",
+        "linux"
+      ],
+      "tags": [
+        "google",
+        "design",
+        "review"
+      ],
+      "iconUrl": "",
+      "readmeUrl": "https://raw.githubusercontent.com/google/elephant-goldfish-model/main/README.md",
+      "stats": {
+        "stars": 19976,
+        "forks": 0
+      },
+      "riskHint": "medium",
+      "capabilities": [],
+      "status": "active",
+      "featuredWeight": 40
+    },
+    {
+      "id": "simplybychris__antigravity-plugin-cc",
+      "name": "antigravity-plugin-cc",
+      "displayName": {
+        "zh-CN": "Antigravity for Claude Code",
+        "en": "Antigravity for Claude Code"
+      },
+      "summary": {
+        "zh-CN": "在 Claude Code 内部直接调用 Antigravity CLI (agy)，实现任务委派、快速提问与跨模型 Code Review。",
+        "en": "Use Google Antigravity CLI (agy) from inside Claude Code to delegate tasks or review code."
+      },
+      "category": "skills-mcp",
+      "type": "plugin",
+      "sourceFormat": "antigravity",
+      "repo": {
+        "owner": "simplybychris",
+        "name": "antigravity-plugin-cc",
+        "defaultBranch": "main",
+        "subdir": "",
+        "url": "https://github.com/simplybychris/antigravity-plugin-cc"
+      },
+      "latest": {
+        "version": "main",
+        "tag": "",
+        "commitSha": "",
+        "publishedAt": "2026-11-16T00:00:00.000Z"
+      },
+      "platforms": [
+        "windows",
+        "macos",
+        "linux"
+      ],
+      "tags": [
+        "claude code",
+        "bridge",
+        "review"
+      ],
+      "iconUrl": "",
+      "readmeUrl": "https://raw.githubusercontent.com/simplybychris/antigravity-plugin-cc/main/README.md",
+      "stats": {
+        "stars": 84,
+        "forks": 0
+      },
+      "riskHint": "medium",
+      "capabilities": [],
+      "status": "active",
+      "featuredWeight": 40
+    },
+    {
+      "id": "cshitian__antigravity_chinese",
+      "name": "antigravity_chinese",
+      "displayName": {
+        "zh-CN": "Antigravity Chinese",
+        "en": "Antigravity Chinese"
+      },
+      "summary": {
+        "zh-CN": "老牌 Antigravity 简体中文汉化方案，轻量直接。",
+        "en": "Simplified Chinese localization pack for Antigravity."
+      },
+      "category": "theme-patch",
+      "type": "patch",
+      "sourceFormat": "patch-script",
+      "repo": {
+        "owner": "cshitian",
+        "name": "antigravity_chinese",
+        "defaultBranch": "main",
+        "subdir": "",
+        "url": "https://github.com/cshitian/antigravity_chinese"
+      },
+      "latest": {
+        "version": "main",
+        "tag": "",
+        "commitSha": "",
+        "publishedAt": "2026-11-16T00:00:00.000Z"
+      },
+      "platforms": [
+        "windows",
+        "macos",
+        "linux"
+      ],
+      "tags": [
+        "zh-cn",
+        "simple"
+      ],
+      "iconUrl": "",
+      "readmeUrl": "https://raw.githubusercontent.com/cshitian/antigravity_chinese/main/README.md",
+      "stats": {
+        "stars": 82,
+        "forks": 0
+      },
+      "riskHint": "high",
+      "capabilities": [],
+      "status": "active",
+      "featuredWeight": 40
+    },
+    {
+      "id": "zacbemis__pi-antigravity-acp-provider",
+      "name": "pi-antigravity-acp-provider",
+      "displayName": {
+        "zh-CN": "Pi Antigravity ACP Provider",
+        "en": "Pi Antigravity ACP Provider"
+      },
+      "summary": {
+        "zh-CN": "把 Antigravity ACP 接入 Pi Agent，支持额度查看与模型切换（注：个人订阅账号第三方接入需留意官方合规策略）。",
+        "en": "Google Antigravity ACP provider for Pi. Note: check Google ToS before using personal subscriptions with third-party agents."
+      },
+      "category": "skills-mcp",
+      "type": "plugin",
+      "sourceFormat": "antigravity",
+      "repo": {
+        "owner": "zacbemis",
+        "name": "pi-antigravity-acp-provider",
+        "defaultBranch": "main",
+        "subdir": "",
+        "url": "https://github.com/zacbemis/pi-antigravity-acp-provider"
+      },
+      "latest": {
+        "version": "main",
+        "tag": "",
+        "commitSha": "",
+        "publishedAt": "2026-11-16T00:00:00.000Z"
+      },
+      "platforms": [
+        "windows",
+        "macos",
+        "linux"
+      ],
+      "tags": [
+        "acp",
+        "pi",
+        "tos notice"
+      ],
+      "iconUrl": "",
+      "readmeUrl": "https://raw.githubusercontent.com/zacbemis/pi-antigravity-acp-provider/main/README.md",
+      "stats": {
+        "stars": 74,
+        "forks": 0
+      },
+      "riskHint": "medium",
+      "capabilities": [],
+      "status": "active",
+      "featuredWeight": 40
+    },
+    {
+      "id": "sakibsadmanshajib__antigravity-plugin",
+      "name": "antigravity-plugin",
+      "displayName": {
+        "zh-CN": "Antigravity Multi-Host Plugin",
+        "en": "Antigravity Multi-Host Plugin"
+      },
+      "summary": {
+        "zh-CN": "跨 Claude Code、Codex CLI 与 agy 本身的通用多端协同与审查插件，支持 npx 直跑。",
+        "en": "Multi-host plugin for delegating tasks and code reviews to agy across Claude Code, Codex CLI and standalone npx."
+      },
+      "category": "skills-mcp",
+      "type": "plugin",
+      "sourceFormat": "antigravity",
+      "repo": {
+        "owner": "sakibsadmanshajib",
+        "name": "antigravity-plugin",
+        "defaultBranch": "main",
+        "subdir": "",
+        "url": "https://github.com/sakibsadmanshajib/antigravity-plugin"
+      },
+      "latest": {
+        "version": "main",
+        "tag": "",
+        "commitSha": "",
+        "publishedAt": "2026-11-16T00:00:00.000Z"
+      },
+      "platforms": [
+        "windows",
+        "macos",
+        "linux"
+      ],
+      "tags": [
+        "multi-host",
+        "npx",
+        "review"
+      ],
+      "iconUrl": "",
+      "readmeUrl": "https://raw.githubusercontent.com/sakibsadmanshajib/antigravity-plugin/main/README.md",
+      "stats": {
+        "stars": 24,
+        "forks": 0
+      },
+      "riskHint": "medium",
+      "capabilities": [],
+      "status": "active",
+      "featuredWeight": 40
+    },
+    {
+      "id": "ace2025001__antigravity-desktop-zhcn",
+      "name": "antigravity-desktop-zhcn",
+      "displayName": {
+        "zh-CN": "Antigravity Desktop zh-CN",
+        "en": "Antigravity Desktop zh-CN"
+      },
+      "summary": {
+        "zh-CN": "支持 Windows & macOS 一键汉化、离线运行、自动跟进更新与一键恢复英文。",
+        "en": "Cross-platform offline zh-CN localization for Windows & macOS with one-click English restore."
+      },
+      "category": "theme-patch",
+      "type": "patch",
+      "sourceFormat": "patch-script",
+      "repo": {
+        "owner": "Ace2025001",
+        "name": "antigravity-desktop-zhcn",
+        "defaultBranch": "main",
+        "subdir": "",
+        "url": "https://github.com/Ace2025001/antigravity-desktop-zhcn"
+      },
+      "latest": {
+        "version": "main",
+        "tag": "",
+        "commitSha": "",
+        "publishedAt": "2026-11-16T00:00:00.000Z"
+      },
+      "platforms": [
+        "windows",
+        "macos",
+        "linux"
+      ],
+      "tags": [
+        "macos",
+        "windows",
+        "offline"
+      ],
+      "iconUrl": "",
+      "readmeUrl": "https://raw.githubusercontent.com/Ace2025001/antigravity-desktop-zhcn/main/README.md",
+      "stats": {
+        "stars": 21,
+        "forks": 0
+      },
+      "riskHint": "high",
+      "capabilities": [],
+      "status": "active",
+      "featuredWeight": 40
+    },
+    {
+      "id": "simonepri__refined-antigravity-acp",
+      "name": "refined-antigravity-acp",
+      "displayName": {
+        "zh-CN": "Refined Antigravity ACP",
+        "en": "Refined Antigravity ACP"
+      },
+      "summary": {
+        "zh-CN": "精简修整过的 Google Antigravity ACP 二进制封装，开箱即用。",
+        "en": "A refined Google Antigravity ACP binary wrapper that works out of the box."
+      },
+      "category": "skills-mcp",
+      "type": "plugin",
+      "sourceFormat": "antigravity",
+      "repo": {
+        "owner": "simonepri",
+        "name": "refined-antigravity-acp",
+        "defaultBranch": "main",
+        "subdir": "",
+        "url": "https://github.com/simonepri/refined-antigravity-acp"
+      },
+      "latest": {
+        "version": "main",
+        "tag": "",
+        "commitSha": "",
+        "publishedAt": "2026-11-16T00:00:00.000Z"
+      },
+      "platforms": [
+        "windows",
+        "macos",
+        "linux"
+      ],
+      "tags": [
+        "acp",
+        "binary"
+      ],
+      "iconUrl": "",
+      "readmeUrl": "https://raw.githubusercontent.com/simonepri/refined-antigravity-acp/main/README.md",
+      "stats": {
+        "stars": 21,
+        "forks": 0
+      },
+      "riskHint": "medium",
+      "capabilities": [],
+      "status": "active",
+      "featuredWeight": 40
+    },
+    {
+      "id": "giakiet22102006__antigravity-custom-theme-skill",
+      "name": "antigravity-custom-theme-skill",
+      "displayName": {
+        "zh-CN": "Custom Glassmorphic Theme",
+        "en": "Custom Glassmorphic Theme"
+      },
+      "summary": {
+        "zh-CN": "把任意壁纸或视觉风格变成 60fps 毛玻璃质感的 Antigravity 实时主题。",
+        "en": "Turn any wallpaper or aesthetic mood into a live 60fps glassmorphic Antigravity theme via CDP daemon."
+      },
+      "category": "theme-patch",
+      "type": "patch",
+      "sourceFormat": "patch-script",
+      "repo": {
+        "owner": "giakiet22102006",
+        "name": "antigravity-custom-theme-skill",
+        "defaultBranch": "main",
+        "subdir": "",
+        "url": "https://github.com/giakiet22102006/antigravity-custom-theme-skill"
+      },
+      "latest": {
+        "version": "main",
+        "tag": "",
+        "commitSha": "",
+        "publishedAt": "2026-11-16T00:00:00.000Z"
+      },
+      "platforms": [
+        "windows",
+        "macos",
+        "linux"
+      ],
+      "tags": [
+        "glassmorphic",
+        "wallpaper",
         "theme"
       ],
       "iconUrl": "",
-      "readmeUrl": "https://raw.githubusercontent.com/antigravity-community/zh-cn-ui-patch/main/README.md",
+      "readmeUrl": "https://raw.githubusercontent.com/giakiet22102006/antigravity-custom-theme-skill/main/README.md",
       "stats": {
-        "stars": 780,
-        "forks": 92
+        "stars": 11,
+        "forks": 0
       },
       "riskHint": "high",
-      "capabilities": [
-        "patch",
-        "install-script"
-      ],
+      "capabilities": [],
       "status": "active",
-      "featuredWeight": 80
+      "featuredWeight": 40
+    },
+    {
+      "id": "materialwebunofficial__antigravity-themes",
+      "name": "antigravity-themes",
+      "displayName": {
+        "zh-CN": "Antigravity Themes Pack",
+        "en": "Antigravity Themes Pack"
+      },
+      "summary": {
+        "zh-CN": "非官方 Antigravity 桌面端多套配色主题合集。",
+        "en": "Unofficial custom themes collection for Antigravity Desktop app."
+      },
+      "category": "theme-patch",
+      "type": "patch",
+      "sourceFormat": "patch-script",
+      "repo": {
+        "owner": "materialwebunofficial",
+        "name": "antigravity-themes",
+        "defaultBranch": "main",
+        "subdir": "",
+        "url": "https://github.com/materialwebunofficial/antigravity-themes"
+      },
+      "latest": {
+        "version": "main",
+        "tag": "",
+        "commitSha": "",
+        "publishedAt": "2026-11-16T00:00:00.000Z"
+      },
+      "platforms": [
+        "windows",
+        "macos",
+        "linux"
+      ],
+      "tags": [
+        "themes",
+        "desktop"
+      ],
+      "iconUrl": "",
+      "readmeUrl": "https://raw.githubusercontent.com/materialwebunofficial/antigravity-themes/main/README.md",
+      "stats": {
+        "stars": 7,
+        "forks": 0
+      },
+      "riskHint": "high",
+      "capabilities": [],
+      "status": "active",
+      "featuredWeight": 40
+    },
+    {
+      "id": "yunjuanyunshu114-byte__antigravity-zh-plugin",
+      "name": "antigravity-zh-plugin",
+      "displayName": {
+        "zh-CN": "Antigravity 汉化插件",
+        "en": "Antigravity 汉化插件"
+      },
+      "summary": {
+        "zh-CN": "桌面客户端中文界面插件，解压双击即装，客户端升级后支持一键恢复。",
+        "en": "Easy-to-install Chinese UI plugin for Antigravity Desktop with post-update restore."
+      },
+      "category": "theme-patch",
+      "type": "patch",
+      "sourceFormat": "patch-script",
+      "repo": {
+        "owner": "yunjuanyunshu114-byte",
+        "name": "antigravity-zh-plugin",
+        "defaultBranch": "main",
+        "subdir": "",
+        "url": "https://github.com/yunjuanyunshu114-byte/antigravity-zh-plugin"
+      },
+      "latest": {
+        "version": "main",
+        "tag": "",
+        "commitSha": "",
+        "publishedAt": "2026-11-16T00:00:00.000Z"
+      },
+      "platforms": [
+        "windows",
+        "macos",
+        "linux"
+      ],
+      "tags": [
+        "zh-cn",
+        "one-click"
+      ],
+      "iconUrl": "",
+      "readmeUrl": "https://raw.githubusercontent.com/yunjuanyunshu114-byte/antigravity-zh-plugin/main/README.md",
+      "stats": {
+        "stars": 5,
+        "forks": 0
+      },
+      "riskHint": "high",
+      "capabilities": [],
+      "status": "active",
+      "featuredWeight": 40
+    },
+    {
+      "id": "joker124zx__antigravity-full-zh-theme-skill",
+      "name": "antigravity-full-zh-theme-skill",
+      "displayName": {
+        "zh-CN": "全域汉化与 Claude 暖色主题",
+        "en": "全域汉化与 Claude 暖色主题"
+      },
+      "summary": {
+        "zh-CN": "2200+ 词条全域汉化 + Claude 暖色主题 + 原生右键与三点菜单翻译 + 长历史防卡顿。",
+        "en": "Full Simplified Chinese localization (2200+ terms) + Claude warm theme + anti-lag for long histories."
+      },
+      "category": "theme-patch",
+      "type": "patch",
+      "sourceFormat": "patch-script",
+      "repo": {
+        "owner": "joker124zx",
+        "name": "antigravity-full-zh-theme-skill",
+        "defaultBranch": "main",
+        "subdir": "",
+        "url": "https://github.com/joker124zx/antigravity-full-zh-theme-skill"
+      },
+      "latest": {
+        "version": "main",
+        "tag": "",
+        "commitSha": "",
+        "publishedAt": "2026-11-16T00:00:00.000Z"
+      },
+      "platforms": [
+        "windows",
+        "macos",
+        "linux"
+      ],
+      "tags": [
+        "warm theme",
+        "zh-cn",
+        "skill"
+      ],
+      "iconUrl": "",
+      "readmeUrl": "https://raw.githubusercontent.com/joker124zx/antigravity-full-zh-theme-skill/main/README.md",
+      "stats": {
+        "stars": 3,
+        "forks": 0
+      },
+      "riskHint": "high",
+      "capabilities": [],
+      "status": "active",
+      "featuredWeight": 40
+    },
+    {
+      "id": "areset01__antigravity-theme",
+      "name": "antigravity-theme",
+      "displayName": {
+        "zh-CN": "Pixel / P5 / Matcha 主题包",
+        "en": "Pixel / P5 / Matcha 主题包"
+      },
+      "summary": {
+        "zh-CN": "包含像素风、女神异闻录 P5 怪盗团、抹茶绿与涂鸦风的个性客户端主题包。",
+        "en": "Antigravity Client Themes & Beautification Pack (Pixel, Persona 5 Phantom, Matcha, Doodle)."
+      },
+      "category": "theme-patch",
+      "type": "patch",
+      "sourceFormat": "patch-script",
+      "repo": {
+        "owner": "AreSet01",
+        "name": "antigravity-theme",
+        "defaultBranch": "main",
+        "subdir": "",
+        "url": "https://github.com/AreSet01/antigravity-theme"
+      },
+      "latest": {
+        "version": "main",
+        "tag": "",
+        "commitSha": "",
+        "publishedAt": "2026-11-16T00:00:00.000Z"
+      },
+      "platforms": [
+        "windows",
+        "macos",
+        "linux"
+      ],
+      "tags": [
+        "pixel",
+        "persona 5",
+        "matcha"
+      ],
+      "iconUrl": "",
+      "readmeUrl": "https://raw.githubusercontent.com/AreSet01/antigravity-theme/main/README.md",
+      "stats": {
+        "stars": 2,
+        "forks": 0
+      },
+      "riskHint": "high",
+      "capabilities": [],
+      "status": "active",
+      "featuredWeight": 40
+    },
+    {
+      "id": "coffeefreehans__antigravity-metrics-capsule",
+      "name": "antigravity-metrics-capsule",
+      "displayName": {
+        "zh-CN": "Antigravity Metrics Capsule",
+        "en": "Antigravity Metrics Capsule"
+      },
+      "summary": {
+        "zh-CN": "独立悬浮性能与上下文指标胶囊，从川版补丁中拆出的轻量实时状态条。",
+        "en": "Standalone real-time performance metrics capsule for Antigravity."
+      },
+      "category": "monitor",
+      "type": "patch",
+      "sourceFormat": "patch-script",
+      "repo": {
+        "owner": "coffeefreehans",
+        "name": "antigravity-metrics-capsule",
+        "defaultBranch": "main",
+        "subdir": "",
+        "url": "https://github.com/coffeefreehans/antigravity-metrics-capsule"
+      },
+      "latest": {
+        "version": "main",
+        "tag": "",
+        "commitSha": "",
+        "publishedAt": "2026-11-16T00:00:00.000Z"
+      },
+      "platforms": [
+        "windows",
+        "macos",
+        "linux"
+      ],
+      "tags": [
+        "metrics",
+        "lightweight",
+        "cdp"
+      ],
+      "iconUrl": "",
+      "readmeUrl": "https://raw.githubusercontent.com/coffeefreehans/antigravity-metrics-capsule/main/README.md",
+      "stats": {
+        "stars": 1,
+        "forks": 0
+      },
+      "riskHint": "high",
+      "capabilities": [],
+      "status": "active",
+      "featuredWeight": 40
+    },
+    {
+      "id": "bitq-m__agy-floating-hud",
+      "name": "agy-floating-hud",
+      "displayName": {
+        "zh-CN": "AGY Floating HUD",
+        "en": "AGY Floating HUD"
+      },
+      "summary": {
+        "zh-CN": "专为 Antigravity 2.0 Desktop (macOS) 打造的全屏置顶**双灵动岛与多形态进度悬浮窗（`NSPanel`）**：自动适配 MacBook 原生刘海 G1 融黑（`e05`）与外接显示器悬浮黑曜胶囊（`island`，支持跨屏拖拽摘下与磁吸归位），内置 12 款「进行中 × 已完成」双态微缩信标（`E01`–`E10`）、120Hz 单壳体液态变形物理引擎（`M1`–`M4`）、3 大展开风格 × 5 款液态玻璃主题、SQLite WAL 毫秒级多会话监控、`<5ms` 点击直达对应会话标签页及右侧可视化控制中心与 `floating-hud` Skill。",
+        "en": "专为 Antigravity 2.0 Desktop (macOS) 打造的全屏置顶**双灵动岛与多形态进度悬浮窗（`NSPanel`）**：自动适配 MacBook 原生刘海 G1 融黑（`e05`）与外接显示器悬浮黑曜胶囊（`island`，支持跨屏拖拽摘下与磁吸归位），内置 12 款「进行中 × 已完成」双态微缩信标（`E01`–`E10`）、120Hz 单壳体液态变形物理引擎（`M1`–`M4`）、3 大展开风格 × 5 款液态玻璃主题、SQLite WAL 毫秒级多会话监控、`<5ms` 点击直达对应会话标签页及右侧可视化控制中心与 `floating-hud` Skill。"
+      },
+      "category": "monitor",
+      "type": "patch",
+      "sourceFormat": "patch-script",
+      "repo": {
+        "owner": "biTQ-m",
+        "name": "agy-floating-hud",
+        "defaultBranch": "main",
+        "subdir": "",
+        "url": "https://github.com/biTQ-m/agy-floating-hud"
+      },
+      "latest": {
+        "version": "main",
+        "tag": "",
+        "commitSha": "",
+        "publishedAt": "2026-11-27T10:34:00.172Z"
+      },
+      "platforms": [
+        "windows",
+        "macos",
+        "linux"
+      ],
+      "tags": [
+        "monitor",
+        "patch"
+      ],
+      "iconUrl": "",
+      "readmeUrl": "https://raw.githubusercontent.com/biTQ-m/agy-floating-hud/main/README.md",
+      "stats": {
+        "stars": 0,
+        "forks": 0
+      },
+      "riskHint": "high",
+      "capabilities": [],
+      "status": "active",
+      "featuredWeight": 35
+    },
+    {
+      "id": "bitq-m__agy-pin-projects",
+      "name": "agy-pin-projects",
+      "displayName": {
+        "zh-CN": "Project Pinboard",
+        "en": "Project Pinboard"
+      },
+      "summary": {
+        "zh-CN": "Antigravity 2.0 **置顶项目启动台与四合一自定义图标工坊**（同时支持右侧辅助栏 `AUX_PANE` 与左侧导航栏 `SIDEBAR`）：只读聚合本地会话库工作区或手动添加目录，支持可视化折叠项目分组、跨组拖拽排序与列表/宫格双视图，内置 32 款开发矢量图标、Emoji/字母徽章、图片粘贴上传与仓库 Logo 自动嗅探，点击卡片 `<5ms` 切入活跃会话并与 `pin-projects` Skill 双向联动。",
+        "en": "Antigravity 2.0 **置顶项目启动台与四合一自定义图标工坊**（同时支持右侧辅助栏 `AUX_PANE` 与左侧导航栏 `SIDEBAR`）：只读聚合本地会话库工作区或手动添加目录，支持可视化折叠项目分组、跨组拖拽排序与列表/宫格双视图，内置 32 款开发矢量图标、Emoji/字母徽章、图片粘贴上传与仓库 Logo 自动嗅探，点击卡片 `<5ms` 切入活跃会话并与 `pin-projects` Skill 双向联动。"
+      },
+      "category": "monitor",
+      "type": "sidecar",
+      "sourceFormat": "antigravity",
+      "repo": {
+        "owner": "biTQ-m",
+        "name": "agy-pin-projects",
+        "defaultBranch": "main",
+        "subdir": "",
+        "url": "https://github.com/biTQ-m/agy-pin-projects"
+      },
+      "latest": {
+        "version": "main",
+        "tag": "",
+        "commitSha": "",
+        "publishedAt": "2026-11-27T10:34:00.173Z"
+      },
+      "platforms": [
+        "windows",
+        "macos",
+        "linux"
+      ],
+      "tags": [
+        "monitor",
+        "sidecar"
+      ],
+      "iconUrl": "",
+      "readmeUrl": "https://raw.githubusercontent.com/biTQ-m/agy-pin-projects/main/README.md",
+      "stats": {
+        "stars": 0,
+        "forks": 0
+      },
+      "riskHint": "medium",
+      "capabilities": [],
+      "status": "active",
+      "featuredWeight": 35
+    },
+    {
+      "id": "bitq-m__agy-voice-reader",
+      "name": "agy-voice-reader",
+      "displayName": {
+        "zh-CN": "Voice Reader",
+        "en": "Voice Reader"
+      },
+      "summary": {
+        "zh-CN": "Antigravity 2.0 极速发音与**沉浸式双语词汇工作台（macOS）**：选中文本连按两下 `⌥` 或深按触摸板（Force Click）即刻朗读，内置 ~120ms 真人词典热通道 + 微软 Edge 高清神经人声流式混读；启用插件即通过 `rules/AGENTS.md` 自动注入目标词汇量与中英混排提示词闭环，并在侧边栏自动提炼重点词汇卡片与双语场景例句抽屉。",
+        "en": "Antigravity 2.0 极速发音与**沉浸式双语词汇工作台（macOS）**：选中文本连按两下 `⌥` 或深按触摸板（Force Click）即刻朗读，内置 ~120ms 真人词典热通道 + 微软 Edge 高清神经人声流式混读；启用插件即通过 `rules/AGENTS.md` 自动注入目标词汇量与中英混排提示词闭环，并在侧边栏自动提炼重点词汇卡片与双语场景例句抽屉。"
+      },
+      "category": "monitor",
+      "type": "sidecar",
+      "sourceFormat": "antigravity",
+      "repo": {
+        "owner": "biTQ-m",
+        "name": "agy-voice-reader",
+        "defaultBranch": "main",
+        "subdir": "",
+        "url": "https://github.com/biTQ-m/agy-voice-reader"
+      },
+      "latest": {
+        "version": "main",
+        "tag": "",
+        "commitSha": "",
+        "publishedAt": "2026-11-27T10:34:00.173Z"
+      },
+      "platforms": [
+        "windows",
+        "macos",
+        "linux"
+      ],
+      "tags": [
+        "monitor",
+        "sidecar"
+      ],
+      "iconUrl": "",
+      "readmeUrl": "https://raw.githubusercontent.com/biTQ-m/agy-voice-reader/main/README.md",
+      "stats": {
+        "stars": 0,
+        "forks": 0
+      },
+      "riskHint": "medium",
+      "capabilities": [],
+      "status": "active",
+      "featuredWeight": 35
+    },
+    {
+      "id": "rmqg__antigravity-voice-wake",
+      "name": "antigravity-voice-wake",
+      "displayName": {
+        "zh-CN": "Voice Wake",
+        "en": "Voice Wake"
+      },
+      "summary": {
+        "zh-CN": "macOS 本地离线语音唤醒与全局快捷键插件：支持英文短语识别（`sherpa-onnx` Zipformer）与录制个人语音样本匹配（`EfficientWord-Net` INT8 ONNX），默认仅使用内置麦克风保护蓝牙音质，自动切项目/选模型并拉起听写、停顿自动发送，内置跟随系统语言的中英双语三标签侧边栏面板。",
+        "en": "macOS 本地离线语音唤醒与全局快捷键插件：支持英文短语识别（`sherpa-onnx` Zipformer）与录制个人语音样本匹配（`EfficientWord-Net` INT8 ONNX），默认仅使用内置麦克风保护蓝牙音质，自动切项目/选模型并拉起听写、停顿自动发送，内置跟随系统语言的中英双语三标签侧边栏面板。"
+      },
+      "category": "monitor",
+      "type": "sidecar",
+      "sourceFormat": "antigravity",
+      "repo": {
+        "owner": "rmqg",
+        "name": "antigravity-voice-wake",
+        "defaultBranch": "main",
+        "subdir": "",
+        "url": "https://github.com/rmqg/antigravity-voice-wake"
+      },
+      "latest": {
+        "version": "main",
+        "tag": "",
+        "commitSha": "",
+        "publishedAt": "2026-11-27T10:34:00.173Z"
+      },
+      "platforms": [
+        "windows",
+        "macos",
+        "linux"
+      ],
+      "tags": [
+        "monitor",
+        "sidecar"
+      ],
+      "iconUrl": "",
+      "readmeUrl": "https://raw.githubusercontent.com/rmqg/antigravity-voice-wake/main/README.md",
+      "stats": {
+        "stars": 0,
+        "forks": 0
+      },
+      "riskHint": "medium",
+      "capabilities": [],
+      "status": "active",
+      "featuredWeight": 35
+    },
+    {
+      "id": "wlaeg__antigravity-pet",
+      "name": "antigravity-pet",
+      "displayName": {
+        "zh-CN": "Antigravity Pet",
+        "en": "Antigravity Pet"
+      },
+      "summary": {
+        "zh-CN": "零第三方运行时依赖的 Windows & macOS 原生像素桌面宠物插件，内置 8 款动画角色（含 Android Bugdroid 与 Flutter Dash）、实时 Agent 状态气泡与点击互动。",
+        "en": "零第三方运行时依赖的 Windows & macOS 原生像素桌面宠物插件，内置 8 款动画角色（含 Android Bugdroid 与 Flutter Dash）、实时 Agent 状态气泡与点击互动。"
+      },
+      "category": "monitor",
+      "type": "plugin",
+      "sourceFormat": "antigravity",
+      "repo": {
+        "owner": "Wlaeg",
+        "name": "antigravity-pet",
+        "defaultBranch": "main",
+        "subdir": "",
+        "url": "https://github.com/Wlaeg/antigravity-pet"
+      },
+      "latest": {
+        "version": "main",
+        "tag": "",
+        "commitSha": "",
+        "publishedAt": "2026-11-27T10:34:00.173Z"
+      },
+      "platforms": [
+        "windows",
+        "macos",
+        "linux"
+      ],
+      "tags": [
+        "monitor",
+        "plugin"
+      ],
+      "iconUrl": "",
+      "readmeUrl": "https://raw.githubusercontent.com/Wlaeg/antigravity-pet/main/README.md",
+      "stats": {
+        "stars": 0,
+        "forks": 0
+      },
+      "riskHint": "medium",
+      "capabilities": [],
+      "status": "active",
+      "featuredWeight": 35
+    },
+    {
+      "id": "bitq-m__agy-postman",
+      "name": "agy-postman",
+      "displayName": {
+        "zh-CN": "Postman Studio",
+        "en": "Postman Studio"
+      },
+      "summary": {
+        "zh-CN": "Antigravity 右侧辅助栏原生可视化 **HTTP / REST / SSE 接口调试工作台**：零第三方 npm 依赖，内置零 CORS 本地 Node 代理、DNS/TCP/TLS/TTFB 耗时瀑布图、`transcript.jsonl` 对话流接口/cURL 自动嗅探、Postman Collection v2.1 导入导出、迷你并发压测与 AI Skill 双向互通。",
+        "en": "Antigravity 右侧辅助栏原生可视化 **HTTP / REST / SSE 接口调试工作台**：零第三方 npm 依赖，内置零 CORS 本地 Node 代理、DNS/TCP/TLS/TTFB 耗时瀑布图、`transcript.jsonl` 对话流接口/cURL 自动嗅探、Postman Collection v2.1 导入导出、迷你并发压测与 AI Skill 双向互通。"
+      },
+      "category": "monitor",
+      "type": "sidecar",
+      "sourceFormat": "antigravity",
+      "repo": {
+        "owner": "biTQ-m",
+        "name": "agy-postman",
+        "defaultBranch": "main",
+        "subdir": "",
+        "url": "https://github.com/biTQ-m/agy-postman"
+      },
+      "latest": {
+        "version": "main",
+        "tag": "",
+        "commitSha": "",
+        "publishedAt": "2026-11-27T10:34:00.173Z"
+      },
+      "platforms": [
+        "windows",
+        "macos",
+        "linux"
+      ],
+      "tags": [
+        "monitor",
+        "sidecar"
+      ],
+      "iconUrl": "",
+      "readmeUrl": "https://raw.githubusercontent.com/biTQ-m/agy-postman/main/README.md",
+      "stats": {
+        "stars": 0,
+        "forks": 0
+      },
+      "riskHint": "medium",
+      "capabilities": [],
+      "status": "active",
+      "featuredWeight": 35
+    },
+    {
+      "id": "cl-ask47__antigravity-doc-preview",
+      "name": "antigravity-doc-preview",
+      "displayName": {
+        "zh-CN": "Antigravity Doc Preview",
+        "en": "Antigravity Doc Preview"
+      },
+      "summary": {
+        "zh-CN": "在 Antigravity 侧边栏与内联聊天中直接预览 PDF、Word、PowerPoint 和 Excel 文档。",
+        "en": "在 Antigravity 侧边栏与内联聊天中直接预览 PDF、Word、PowerPoint 和 Excel 文档。"
+      },
+      "category": "monitor",
+      "type": "sidecar",
+      "sourceFormat": "antigravity",
+      "repo": {
+        "owner": "Cl-Ask47",
+        "name": "antigravity-doc-preview",
+        "defaultBranch": "main",
+        "subdir": "",
+        "url": "https://github.com/Cl-Ask47/antigravity-doc-preview"
+      },
+      "latest": {
+        "version": "main",
+        "tag": "",
+        "commitSha": "",
+        "publishedAt": "2026-11-27T10:34:00.173Z"
+      },
+      "platforms": [
+        "windows",
+        "macos",
+        "linux"
+      ],
+      "tags": [
+        "monitor",
+        "sidecar"
+      ],
+      "iconUrl": "",
+      "readmeUrl": "https://raw.githubusercontent.com/Cl-Ask47/antigravity-doc-preview/main/README.md",
+      "stats": {
+        "stars": 0,
+        "forks": 0
+      },
+      "riskHint": "medium",
+      "capabilities": [],
+      "status": "active",
+      "featuredWeight": 35
+    },
+    {
+      "id": "mustafaakben__antigravity-inline-editor",
+      "name": "antigravity-inline-editor",
+      "displayName": {
+        "zh-CN": "Antigravity Inline Editor",
+        "en": "Antigravity Inline Editor"
+      },
+      "summary": {
+        "zh-CN": "为 Antigravity 桌面端提供带自动保存、查找替换、批注与引用功能的内联编辑标签页。",
+        "en": "为 Antigravity 桌面端提供带自动保存、查找替换、批注与引用功能的内联编辑标签页。"
+      },
+      "category": "monitor",
+      "type": "sidecar",
+      "sourceFormat": "antigravity",
+      "repo": {
+        "owner": "mustafaakben",
+        "name": "antigravity-inline-editor",
+        "defaultBranch": "main",
+        "subdir": "",
+        "url": "https://github.com/mustafaakben/antigravity-inline-editor"
+      },
+      "latest": {
+        "version": "main",
+        "tag": "",
+        "commitSha": "",
+        "publishedAt": "2026-11-27T10:34:00.173Z"
+      },
+      "platforms": [
+        "windows",
+        "macos",
+        "linux"
+      ],
+      "tags": [
+        "monitor",
+        "sidecar"
+      ],
+      "iconUrl": "",
+      "readmeUrl": "https://raw.githubusercontent.com/mustafaakben/antigravity-inline-editor/main/README.md",
+      "stats": {
+        "stars": 0,
+        "forks": 0
+      },
+      "riskHint": "medium",
+      "capabilities": [],
+      "status": "active",
+      "featuredWeight": 35
+    },
+    {
+      "id": "jinxingtaire__finder-explorer",
+      "name": "finder-explorer",
+      "displayName": {
+        "zh-CN": "Finder Explorer",
+        "en": "Finder Explorer"
+      },
+      "summary": {
+        "zh-CN": "零外部依赖的 macOS 原生 MCP App 插件：提供对话流内联文件卡片与右侧 `aux_pane` 目录浏览器，支持双击一键唤起 macOS 访达（`open -R`）高亮定位工作区或 `.gemini` 产物文件。",
+        "en": "零外部依赖的 macOS 原生 MCP App 插件：提供对话流内联文件卡片与右侧 `aux_pane` 目录浏览器，支持双击一键唤起 macOS 访达（`open -R`）高亮定位工作区或 `.gemini` 产物文件。"
+      },
+      "category": "monitor",
+      "type": "mcp",
+      "sourceFormat": "antigravity",
+      "repo": {
+        "owner": "jinxingtaire",
+        "name": "finder-explorer",
+        "defaultBranch": "main",
+        "subdir": "",
+        "url": "https://github.com/jinxingtaire/finder-explorer"
+      },
+      "latest": {
+        "version": "main",
+        "tag": "",
+        "commitSha": "",
+        "publishedAt": "2026-11-27T10:34:00.173Z"
+      },
+      "platforms": [
+        "windows",
+        "macos",
+        "linux"
+      ],
+      "tags": [
+        "monitor",
+        "mcp"
+      ],
+      "iconUrl": "",
+      "readmeUrl": "https://raw.githubusercontent.com/jinxingtaire/finder-explorer/main/README.md",
+      "stats": {
+        "stars": 0,
+        "forks": 0
+      },
+      "riskHint": "medium",
+      "capabilities": [],
+      "status": "active",
+      "featuredWeight": 35
+    },
+    {
+      "id": "lyl101010__antigravity-codex-monitor",
+      "name": "antigravity-codex-monitor",
+      "displayName": {
+        "zh-CN": "Antigravity Codex Monitor",
+        "en": "Antigravity Codex Monitor"
+      },
+      "summary": {
+        "zh-CN": "面向本地官方 OpenAI Codex CLI（`codex exec`）的原生 MCP App 右侧栏实时监控与跨平台 `codex-worker` 派单套件：每 0.8s 纯本地只读轮询直播命令、语法高亮 Diff 与 Token/缓存命中率（零额外 LLM 消耗），内置 Git `--worktree` 隔离与无工作区自动落盘，零 `.asar`/CDP 侵入。",
+        "en": "面向本地官方 OpenAI Codex CLI（`codex exec`）的原生 MCP App 右侧栏实时监控与跨平台 `codex-worker` 派单套件：每 0.8s 纯本地只读轮询直播命令、语法高亮 Diff 与 Token/缓存命中率（零额外 LLM 消耗），内置 Git `--worktree` 隔离与无工作区自动落盘，零 `.asar`/CDP 侵入。"
+      },
+      "category": "monitor",
+      "type": "patch",
+      "sourceFormat": "patch-script",
+      "repo": {
+        "owner": "Lyl101010",
+        "name": "antigravity-codex-monitor",
+        "defaultBranch": "main",
+        "subdir": "",
+        "url": "https://github.com/Lyl101010/antigravity-codex-monitor"
+      },
+      "latest": {
+        "version": "main",
+        "tag": "",
+        "commitSha": "",
+        "publishedAt": "2026-11-27T10:34:00.173Z"
+      },
+      "platforms": [
+        "windows",
+        "macos",
+        "linux"
+      ],
+      "tags": [
+        "monitor",
+        "patch"
+      ],
+      "iconUrl": "",
+      "readmeUrl": "https://raw.githubusercontent.com/Lyl101010/antigravity-codex-monitor/main/README.md",
+      "stats": {
+        "stars": 0,
+        "forks": 0
+      },
+      "riskHint": "high",
+      "capabilities": [],
+      "status": "active",
+      "featuredWeight": 35
+    },
+    {
+      "id": "wangbingnan136__agy-max",
+      "name": "agy-max",
+      "displayName": {
+        "zh-CN": "Antigravity Max",
+        "en": "Antigravity Max"
+      },
+      "summary": {
+        "zh-CN": "面向 Antigravity 2.0 的综合工作台增强插件：集成可开关的 `agy-fast` 加速引擎、辅助栏文件树、类 Codex 搜索/Git/目标工程流、Prism 光学美化、上下文与额度看板及多账号切换。",
+        "en": "面向 Antigravity 2.0 的综合工作台增强插件：集成可开关的 `agy-fast` 加速引擎、辅助栏文件树、类 Codex 搜索/Git/目标工程流、Prism 光学美化、上下文与额度看板及多账号切换。"
+      },
+      "category": "workflow",
+      "type": "sidecar",
+      "sourceFormat": "antigravity",
+      "repo": {
+        "owner": "wangbingnan136",
+        "name": "agy-max",
+        "defaultBranch": "main",
+        "subdir": "",
+        "url": "https://github.com/wangbingnan136/agy-max"
+      },
+      "latest": {
+        "version": "main",
+        "tag": "",
+        "commitSha": "",
+        "publishedAt": "2026-11-27T10:34:00.173Z"
+      },
+      "platforms": [
+        "windows",
+        "macos",
+        "linux"
+      ],
+      "tags": [
+        "workflow",
+        "sidecar"
+      ],
+      "iconUrl": "",
+      "readmeUrl": "https://raw.githubusercontent.com/wangbingnan136/agy-max/main/README.md",
+      "stats": {
+        "stars": 0,
+        "forks": 0
+      },
+      "riskHint": "medium",
+      "capabilities": [],
+      "status": "active",
+      "featuredWeight": 35
+    },
+    {
+      "id": "whitebr1ck__agy-powertools",
+      "name": "agy-powertools",
+      "displayName": {
+        "zh-CN": "AGY Powertools",
+        "en": "AGY Powertools"
+      },
+      "summary": {
+        "zh-CN": "Antigravity 2.0 原生界面增强套件：支持类 Codex 紧凑排版与阶段汇报、上下文与缓存监控、会话分支及本地用量面板。",
+        "en": "Antigravity 2.0 原生界面增强套件：支持类 Codex 紧凑排版与阶段汇报、上下文与缓存监控、会话分支及本地用量面板。"
+      },
+      "category": "workflow",
+      "type": "plugin",
+      "sourceFormat": "antigravity",
+      "repo": {
+        "owner": "WhiteBr1ck",
+        "name": "agy-powertools",
+        "defaultBranch": "main",
+        "subdir": "",
+        "url": "https://github.com/WhiteBr1ck/agy-powertools"
+      },
+      "latest": {
+        "version": "main",
+        "tag": "",
+        "commitSha": "",
+        "publishedAt": "2026-11-27T10:34:00.173Z"
+      },
+      "platforms": [
+        "windows",
+        "macos",
+        "linux"
+      ],
+      "tags": [
+        "workflow",
+        "plugin"
+      ],
+      "iconUrl": "",
+      "readmeUrl": "https://raw.githubusercontent.com/WhiteBr1ck/agy-powertools/main/README.md",
+      "stats": {
+        "stars": 0,
+        "forks": 0
+      },
+      "riskHint": "medium",
+      "capabilities": [],
+      "status": "active",
+      "featuredWeight": 35
+    },
+    {
+      "id": "rmvdesi__obsidian-prism",
+      "name": "obsidian-prism",
+      "displayName": {
+        "zh-CN": "Obsidian Prism（黑曜棱镜）",
+        "en": "Obsidian Prism（黑曜棱镜）"
+      },
+      "summary": {
+        "zh-CN": "面向 Google Antigravity 的原生光学界面套件：包含四套深浅配色、阻尼弹簧动效、会呼吸的 512K 上下文试管、推理等级滑块、像素伙伴与双对话模式。",
+        "en": "面向 Google Antigravity 的原生光学界面套件：包含四套深浅配色、阻尼弹簧动效、会呼吸的 512K 上下文试管、推理等级滑块、像素伙伴与双对话模式。"
+      },
+      "category": "workflow",
+      "type": "plugin",
+      "sourceFormat": "antigravity",
+      "repo": {
+        "owner": "RMvdesi",
+        "name": "obsidian-prism",
+        "defaultBranch": "main",
+        "subdir": "",
+        "url": "https://github.com/RMvdesi/obsidian-prism"
+      },
+      "latest": {
+        "version": "main",
+        "tag": "",
+        "commitSha": "",
+        "publishedAt": "2026-11-27T10:34:00.173Z"
+      },
+      "platforms": [
+        "windows",
+        "macos",
+        "linux"
+      ],
+      "tags": [
+        "workflow",
+        "plugin"
+      ],
+      "iconUrl": "",
+      "readmeUrl": "https://raw.githubusercontent.com/RMvdesi/obsidian-prism/main/README.md",
+      "stats": {
+        "stars": 0,
+        "forks": 0
+      },
+      "riskHint": "medium",
+      "capabilities": [],
+      "status": "active",
+      "featuredWeight": 35
+    },
+    {
+      "id": "aishadiaodeqishui__agy-monitor",
+      "name": "agy-monitor",
+      "displayName": {
+        "zh-CN": "AGY Console（AGY 控制台 / `agy-monitor`）",
+        "en": "AGY Console（AGY 控制台 / `agy-monitor`）"
+      },
+      "summary": {
+        "zh-CN": "零依赖、零侵入的侧边栏控制台插件：集实时上下文与配额遥测、多 Agent 协作拓扑与类 Codex 历程追踪、输入框圆环 HUD / 整机壁纸美化以及可插拔 AI 桌宠工作室于一体。",
+        "en": "零依赖、零侵入的侧边栏控制台插件：集实时上下文与配额遥测、多 Agent 协作拓扑与类 Codex 历程追踪、输入框圆环 HUD / 整机壁纸美化以及可插拔 AI 桌宠工作室于一体。"
+      },
+      "category": "workflow",
+      "type": "sidecar",
+      "sourceFormat": "antigravity",
+      "repo": {
+        "owner": "aishadiaodeqishui",
+        "name": "agy-monitor",
+        "defaultBranch": "main",
+        "subdir": "",
+        "url": "https://github.com/aishadiaodeqishui/agy-monitor"
+      },
+      "latest": {
+        "version": "main",
+        "tag": "",
+        "commitSha": "",
+        "publishedAt": "2026-11-27T10:34:00.173Z"
+      },
+      "platforms": [
+        "windows",
+        "macos",
+        "linux"
+      ],
+      "tags": [
+        "workflow",
+        "sidecar"
+      ],
+      "iconUrl": "",
+      "readmeUrl": "https://raw.githubusercontent.com/aishadiaodeqishui/agy-monitor/main/README.md",
+      "stats": {
+        "stars": 0,
+        "forks": 0
+      },
+      "riskHint": "medium",
+      "capabilities": [],
+      "status": "active",
+      "featuredWeight": 35
+    },
+    {
+      "id": "0dnancy__agy-claude-style",
+      "name": "agy-claude-style",
+      "displayName": {
+        "zh-CN": "AGY Claude Style",
+        "en": "AGY Claude Style"
+      },
+      "summary": {
+        "zh-CN": "支持 Windows / macOS / Linux 的一体化界面重塑、多语言本地化、Token HUD 遥测增强与可交互像素小螃蟹桌宠（`Clawd`）插件。",
+        "en": "支持 Windows / macOS / Linux 的一体化界面重塑、多语言本地化、Token HUD 遥测增强与可交互像素小螃蟹桌宠（`Clawd`）插件。"
+      },
+      "category": "workflow",
+      "type": "sidecar",
+      "sourceFormat": "antigravity",
+      "repo": {
+        "owner": "0DNANCY",
+        "name": "agy-claude-style",
+        "defaultBranch": "main",
+        "subdir": "",
+        "url": "https://github.com/0DNANCY/agy-claude-style"
+      },
+      "latest": {
+        "version": "main",
+        "tag": "",
+        "commitSha": "",
+        "publishedAt": "2026-11-27T10:34:00.173Z"
+      },
+      "platforms": [
+        "windows",
+        "macos",
+        "linux"
+      ],
+      "tags": [
+        "workflow",
+        "sidecar"
+      ],
+      "iconUrl": "",
+      "readmeUrl": "https://raw.githubusercontent.com/0DNANCY/agy-claude-style/main/README.md",
+      "stats": {
+        "stars": 0,
+        "forks": 0
+      },
+      "riskHint": "medium",
+      "capabilities": [],
+      "status": "active",
+      "featuredWeight": 35
+    },
+    {
+      "id": "yangyu2004__antigravity-pulse",
+      "name": "antigravity-pulse",
+      "displayName": {
+        "zh-CN": "Antigravity Pulse",
+        "en": "Antigravity Pulse"
+      },
+      "summary": {
+        "zh-CN": "提供 Claude 风格内联步骤卡片、生命周期卡死监测与实时 Token 吞吐量仪表盘。",
+        "en": "提供 Claude 风格内联步骤卡片、生命周期卡死监测与实时 Token 吞吐量仪表盘。"
+      },
+      "category": "workflow",
+      "type": "plugin",
+      "sourceFormat": "antigravity",
+      "repo": {
+        "owner": "yangyu2004",
+        "name": "antigravity-pulse",
+        "defaultBranch": "main",
+        "subdir": "",
+        "url": "https://github.com/yangyu2004/antigravity-pulse"
+      },
+      "latest": {
+        "version": "main",
+        "tag": "",
+        "commitSha": "",
+        "publishedAt": "2026-11-27T10:34:00.173Z"
+      },
+      "platforms": [
+        "windows",
+        "macos",
+        "linux"
+      ],
+      "tags": [
+        "workflow",
+        "plugin"
+      ],
+      "iconUrl": "",
+      "readmeUrl": "https://raw.githubusercontent.com/yangyu2004/antigravity-pulse/main/README.md",
+      "stats": {
+        "stars": 0,
+        "forks": 0
+      },
+      "riskHint": "medium",
+      "capabilities": [],
+      "status": "active",
+      "featuredWeight": 35
+    },
+    {
+      "id": "hongqi7__anti-claude",
+      "name": "Anti-Claude",
+      "displayName": {
+        "zh-CN": "Anti-Claude",
+        "en": "Anti-Claude"
+      },
+      "summary": {
+        "zh-CN": "通过零改包运行时 CDP 注入，将 Claude.app 风格的边做边说节奏、实时 `TodoWrite` 进度卡片与界面质感引入 Antigravity 桌面端。",
+        "en": "通过零改包运行时 CDP 注入，将 Claude.app 风格的边做边说节奏、实时 `TodoWrite` 进度卡片与界面质感引入 Antigravity 桌面端。"
+      },
+      "category": "workflow",
+      "type": "patch",
+      "sourceFormat": "patch-script",
+      "repo": {
+        "owner": "hongqi7",
+        "name": "Anti-Claude",
+        "defaultBranch": "main",
+        "subdir": "",
+        "url": "https://github.com/hongqi7/Anti-Claude"
+      },
+      "latest": {
+        "version": "main",
+        "tag": "",
+        "commitSha": "",
+        "publishedAt": "2026-11-27T10:34:00.173Z"
+      },
+      "platforms": [
+        "windows",
+        "macos",
+        "linux"
+      ],
+      "tags": [
+        "workflow",
+        "patch"
+      ],
+      "iconUrl": "",
+      "readmeUrl": "https://raw.githubusercontent.com/hongqi7/Anti-Claude/main/README.md",
+      "stats": {
+        "stars": 0,
+        "forks": 0
+      },
+      "riskHint": "high",
+      "capabilities": [],
+      "status": "active",
+      "featuredWeight": 35
+    },
+    {
+      "id": "2fa0__agy-vitals",
+      "name": "agy-vitals",
+      "displayName": {
+        "zh-CN": "AGY Vitals",
+        "en": "AGY Vitals"
+      },
+      "summary": {
+        "zh-CN": "零外部依赖、纯本地只读的状态监控套件（原 `agy-statusline`）：同时集成 macOS 刘海 HUD、桌面端右侧常驻面板 `AGY Desktop Status` 与基于 Zig 构建的极速 CLI `statusLine`，实时展示输出速度（`tok/s`）、上下文曲线、Prompt 缓存命中率与配额重置倒计时。",
+        "en": "零外部依赖、纯本地只读的状态监控套件（原 `agy-statusline`）：同时集成 macOS 刘海 HUD、桌面端右侧常驻面板 `AGY Desktop Status` 与基于 Zig 构建的极速 CLI `statusLine`，实时展示输出速度（`tok/s`）、上下文曲线、Prompt 缓存命中率与配额重置倒计时。"
+      },
+      "category": "monitor",
+      "type": "sidecar",
+      "sourceFormat": "antigravity",
+      "repo": {
+        "owner": "2fa0",
+        "name": "agy-vitals",
+        "defaultBranch": "main",
+        "subdir": "",
+        "url": "https://github.com/2fa0/agy-vitals"
+      },
+      "latest": {
+        "version": "main",
+        "tag": "",
+        "commitSha": "",
+        "publishedAt": "2026-11-27T10:34:00.173Z"
+      },
+      "platforms": [
+        "windows",
+        "macos",
+        "linux"
+      ],
+      "tags": [
+        "monitor",
+        "sidecar"
+      ],
+      "iconUrl": "",
+      "readmeUrl": "https://raw.githubusercontent.com/2fa0/agy-vitals/main/README.md",
+      "stats": {
+        "stars": 0,
+        "forks": 0
+      },
+      "riskHint": "medium",
+      "capabilities": [],
+      "status": "active",
+      "featuredWeight": 35
+    },
+    {
+      "id": "staaaying__ag-vario",
+      "name": "ag-vario",
+      "displayName": {
+        "zh-CN": "ag-vario",
+        "en": "ag-vario"
+      },
+      "summary": {
+        "zh-CN": "面向 macOS Antigravity 2.0 桌面端的零依赖、纯只读观测 HUD：支持在 2/3/4 分屏各窗格输入栏独立展示会话 Token、5 类上下文构成与子代理状态，顶栏提供 `5h`/`7d` 额度圆环与 30 天用量热力图，自带原版备份与一键无损还原。",
+        "en": "面向 macOS Antigravity 2.0 桌面端的零依赖、纯只读观测 HUD：支持在 2/3/4 分屏各窗格输入栏独立展示会话 Token、5 类上下文构成与子代理状态，顶栏提供 `5h`/`7d` 额度圆环与 30 天用量热力图，自带原版备份与一键无损还原。"
+      },
+      "category": "monitor",
+      "type": "sidecar",
+      "sourceFormat": "antigravity",
+      "repo": {
+        "owner": "Staaaying",
+        "name": "ag-vario",
+        "defaultBranch": "main",
+        "subdir": "",
+        "url": "https://github.com/Staaaying/ag-vario"
+      },
+      "latest": {
+        "version": "main",
+        "tag": "",
+        "commitSha": "",
+        "publishedAt": "2026-11-27T10:34:00.173Z"
+      },
+      "platforms": [
+        "windows",
+        "macos",
+        "linux"
+      ],
+      "tags": [
+        "monitor",
+        "sidecar"
+      ],
+      "iconUrl": "",
+      "readmeUrl": "https://raw.githubusercontent.com/Staaaying/ag-vario/main/README.md",
+      "stats": {
+        "stars": 0,
+        "forks": 0
+      },
+      "riskHint": "medium",
+      "capabilities": [],
+      "status": "active",
+      "featuredWeight": 35
+    },
+    {
+      "id": "qufulabs__qufu-antigravity-monitor",
+      "name": "qufu-antigravity-monitor",
+      "displayName": {
+        "zh-CN": "Qufu Antigravity Monitor",
+        "en": "Qufu Antigravity Monitor"
+      },
+      "summary": {
+        "zh-CN": "面向 Antigravity 2.0 桌面端的零 Token、零遥测本地模型配额监控插件：通过官方 `agy -p \"/usage\"` 实时追踪 Gemini 与 Claude/GPT 的 5 小时及每周剩余额度与每秒重置倒计时，包含跨平台 `aux_pane` + `global` 原生 MCP App 以及自动同步宿主主题配色的 Windows 置顶无边框迷你栏。",
+        "en": "面向 Antigravity 2.0 桌面端的零 Token、零遥测本地模型配额监控插件：通过官方 `agy -p \"/usage\"` 实时追踪 Gemini 与 Claude/GPT 的 5 小时及每周剩余额度与每秒重置倒计时，包含跨平台 `aux_pane` + `global` 原生 MCP App 以及自动同步宿主主题配色的 Windows 置顶无边框迷你栏。"
+      },
+      "category": "monitor",
+      "type": "patch",
+      "sourceFormat": "patch-script",
+      "repo": {
+        "owner": "QufuLabs",
+        "name": "qufu-antigravity-monitor",
+        "defaultBranch": "main",
+        "subdir": "",
+        "url": "https://github.com/QufuLabs/qufu-antigravity-monitor"
+      },
+      "latest": {
+        "version": "main",
+        "tag": "",
+        "commitSha": "",
+        "publishedAt": "2026-11-27T10:34:00.173Z"
+      },
+      "platforms": [
+        "windows",
+        "macos",
+        "linux"
+      ],
+      "tags": [
+        "monitor",
+        "patch"
+      ],
+      "iconUrl": "",
+      "readmeUrl": "https://raw.githubusercontent.com/QufuLabs/qufu-antigravity-monitor/main/README.md",
+      "stats": {
+        "stars": 0,
+        "forks": 0
+      },
+      "riskHint": "high",
+      "capabilities": [],
+      "status": "active",
+      "featuredWeight": 35
+    },
+    {
+      "id": "qiudai0627__agy-usage",
+      "name": "agy-usage",
+      "displayName": {
+        "zh-CN": "AGY Usage",
+        "en": "AGY Usage"
+      },
+      "summary": {
+        "zh-CN": "零第三方依赖、100% 纯本地运行的实时额度与 Token 用量监控套件：集成 macOS 原生防刘海半透明悬浮胶囊（`Swift`）、Windows 任务栏迷你小组件、CLI `statusLine` 四格彩色进度条与 11 国语言网页监控台（支持浅色/通透/深色三套主题、Gemini 与 Claude/GPT 双池独立倒计时及一键脱敏战报卡）。",
+        "en": "零第三方依赖、100% 纯本地运行的实时额度与 Token 用量监控套件：集成 macOS 原生防刘海半透明悬浮胶囊（`Swift`）、Windows 任务栏迷你小组件、CLI `statusLine` 四格彩色进度条与 11 国语言网页监控台（支持浅色/通透/深色三套主题、Gemini 与 Claude/GPT 双池独立倒计时及一键脱敏战报卡）。"
+      },
+      "category": "monitor",
+      "type": "patch",
+      "sourceFormat": "patch-script",
+      "repo": {
+        "owner": "qiudai0627",
+        "name": "agy-usage",
+        "defaultBranch": "main",
+        "subdir": "",
+        "url": "https://github.com/qiudai0627/agy-usage"
+      },
+      "latest": {
+        "version": "main",
+        "tag": "",
+        "commitSha": "",
+        "publishedAt": "2026-11-27T10:34:00.173Z"
+      },
+      "platforms": [
+        "windows",
+        "macos",
+        "linux"
+      ],
+      "tags": [
+        "monitor",
+        "patch"
+      ],
+      "iconUrl": "",
+      "readmeUrl": "https://raw.githubusercontent.com/qiudai0627/agy-usage/main/README.md",
+      "stats": {
+        "stars": 0,
+        "forks": 0
+      },
+      "riskHint": "high",
+      "capabilities": [],
+      "status": "active",
+      "featuredWeight": 35
+    },
+    {
+      "id": "aqua5230__usage",
+      "name": "usage",
+      "displayName": {
+        "zh-CN": "usage",
+        "en": "usage"
+      },
+      "summary": {
+        "zh-CN": "纯本地无遥测的 macOS 顶部菜单栏与 Windows 系统托盘小工具，将 Antigravity、Claude Code、Codex 与 Grok CLI 的 5 小时/周配额、消耗速率与 HTML 成本报告固定在屏幕角落（内置 16 套主题）。",
+        "en": "纯本地无遥测的 macOS 顶部菜单栏与 Windows 系统托盘小工具，将 Antigravity、Claude Code、Codex 与 Grok CLI 的 5 小时/周配额、消耗速率与 HTML 成本报告固定在屏幕角落（内置 16 套主题）。"
+      },
+      "category": "monitor",
+      "type": "patch",
+      "sourceFormat": "patch-script",
+      "repo": {
+        "owner": "aqua5230",
+        "name": "usage",
+        "defaultBranch": "main",
+        "subdir": "",
+        "url": "https://github.com/aqua5230/usage"
+      },
+      "latest": {
+        "version": "main",
+        "tag": "",
+        "commitSha": "",
+        "publishedAt": "2026-11-27T10:34:00.173Z"
+      },
+      "platforms": [
+        "windows",
+        "macos",
+        "linux"
+      ],
+      "tags": [
+        "monitor",
+        "patch"
+      ],
+      "iconUrl": "",
+      "readmeUrl": "https://raw.githubusercontent.com/aqua5230/usage/main/README.md",
+      "stats": {
+        "stars": 0,
+        "forks": 0
+      },
+      "riskHint": "high",
+      "capabilities": [],
+      "status": "active",
+      "featuredWeight": 35
+    },
+    {
+      "id": "eatingdream-antigravity-plugins__contextradar",
+      "name": "ContextRadar",
+      "displayName": {
+        "zh-CN": "ContextRadar",
+        "en": "ContextRadar"
+      },
+      "summary": {
+        "zh-CN": "基于原生 Rust 构建的上下文遥测 MCP App，支持三路冷缓存归因分析、前缀安全切片蒸馏与受控 `/compact` 及 `target:new` 跨会话接力。",
+        "en": "基于原生 Rust 构建的上下文遥测 MCP App，支持三路冷缓存归因分析、前缀安全切片蒸馏与受控 `/compact` 及 `target:new` 跨会话接力。"
+      },
+      "category": "monitor",
+      "type": "mcp",
+      "sourceFormat": "antigravity",
+      "repo": {
+        "owner": "eatingDream-antigravity-plugins",
+        "name": "ContextRadar",
+        "defaultBranch": "main",
+        "subdir": "",
+        "url": "https://github.com/eatingDream-antigravity-plugins/ContextRadar"
+      },
+      "latest": {
+        "version": "main",
+        "tag": "",
+        "commitSha": "",
+        "publishedAt": "2026-11-27T10:34:00.173Z"
+      },
+      "platforms": [
+        "windows",
+        "macos",
+        "linux"
+      ],
+      "tags": [
+        "monitor",
+        "mcp"
+      ],
+      "iconUrl": "",
+      "readmeUrl": "https://raw.githubusercontent.com/eatingDream-antigravity-plugins/ContextRadar/main/README.md",
+      "stats": {
+        "stars": 0,
+        "forks": 0
+      },
+      "riskHint": "medium",
+      "capabilities": [],
+      "status": "active",
+      "featuredWeight": 35
+    },
+    {
+      "id": "lumidarin__agy-capsule",
+      "name": "agy-capsule",
+      "displayName": {
+        "zh-CN": "AGY Capsule",
+        "en": "AGY Capsule"
+      },
+      "summary": {
+        "zh-CN": "直接在 Antigravity 输入框（Composer）内嵌展示上下文占用、模型配额、Token 细分与生成速率指标。",
+        "en": "直接在 Antigravity 输入框（Composer）内嵌展示上下文占用、模型配额、Token 细分与生成速率指标。"
+      },
+      "category": "monitor",
+      "type": "sidecar",
+      "sourceFormat": "antigravity",
+      "repo": {
+        "owner": "Lumidarin",
+        "name": "agy-capsule",
+        "defaultBranch": "main",
+        "subdir": "",
+        "url": "https://github.com/Lumidarin/agy-capsule"
+      },
+      "latest": {
+        "version": "main",
+        "tag": "",
+        "commitSha": "",
+        "publishedAt": "2026-11-27T10:34:00.173Z"
+      },
+      "platforms": [
+        "windows",
+        "macos",
+        "linux"
+      ],
+      "tags": [
+        "monitor",
+        "sidecar"
+      ],
+      "iconUrl": "",
+      "readmeUrl": "https://raw.githubusercontent.com/Lumidarin/agy-capsule/main/README.md",
+      "stats": {
+        "stars": 0,
+        "forks": 0
+      },
+      "riskHint": "medium",
+      "capabilities": [],
+      "status": "active",
+      "featuredWeight": 35
+    },
+    {
+      "id": "agi-is-going-to-arrive__antigravity-context-window-monitor",
+      "name": "Antigravity-Context-Window-Monitor",
+      "displayName": {
+        "zh-CN": "Antigravity Context Window Monitor",
+        "en": "Antigravity Context Window Monitor"
+      },
+      "summary": {
+        "zh-CN": "实时监测会话上下文构成比例、双水位线预警（`Compaction` 与 `200k` 档位）以及主从角色路由计价归因。",
+        "en": "实时监测会话上下文构成比例、双水位线预警（`Compaction` 与 `200k` 档位）以及主从角色路由计价归因。"
+      },
+      "category": "monitor",
+      "type": "plugin",
+      "sourceFormat": "antigravity",
+      "repo": {
+        "owner": "AGI-is-going-to-arrive",
+        "name": "Antigravity-Context-Window-Monitor",
+        "defaultBranch": "main",
+        "subdir": "",
+        "url": "https://github.com/AGI-is-going-to-arrive/Antigravity-Context-Window-Monitor"
+      },
+      "latest": {
+        "version": "main",
+        "tag": "",
+        "commitSha": "",
+        "publishedAt": "2026-11-27T10:34:00.173Z"
+      },
+      "platforms": [
+        "windows",
+        "macos",
+        "linux"
+      ],
+      "tags": [
+        "monitor",
+        "plugin"
+      ],
+      "iconUrl": "",
+      "readmeUrl": "https://raw.githubusercontent.com/AGI-is-going-to-arrive/Antigravity-Context-Window-Monitor/main/README.md",
+      "stats": {
+        "stars": 0,
+        "forks": 0
+      },
+      "riskHint": "medium",
+      "capabilities": [],
+      "status": "active",
+      "featuredWeight": 35
+    },
+    {
+      "id": "domush__antigravity-plugin-context-mode",
+      "name": "antigravity-plugin-context-mode",
+      "displayName": {
+        "zh-CN": "Antigravity Context Mode",
+        "en": "Antigravity Context Mode"
+      },
+      "summary": {
+        "zh-CN": "本地优先的上下文窗口保护插件，拦截超长终端输出、构建日志与大文件刷屏，可削减 90%+ 无效上下文膨胀。",
+        "en": "本地优先的上下文窗口保护插件，拦截超长终端输出、构建日志与大文件刷屏，可削减 90%+ 无效上下文膨胀。"
+      },
+      "category": "monitor",
+      "type": "plugin",
+      "sourceFormat": "antigravity",
+      "repo": {
+        "owner": "Domush",
+        "name": "antigravity-plugin-context-mode",
+        "defaultBranch": "main",
+        "subdir": "",
+        "url": "https://github.com/Domush/antigravity-plugin-context-mode"
+      },
+      "latest": {
+        "version": "main",
+        "tag": "",
+        "commitSha": "",
+        "publishedAt": "2026-11-27T10:34:00.173Z"
+      },
+      "platforms": [
+        "windows",
+        "macos",
+        "linux"
+      ],
+      "tags": [
+        "monitor",
+        "plugin"
+      ],
+      "iconUrl": "",
+      "readmeUrl": "https://raw.githubusercontent.com/Domush/antigravity-plugin-context-mode/main/README.md",
+      "stats": {
+        "stars": 0,
+        "forks": 0
+      },
+      "riskHint": "medium",
+      "capabilities": [],
+      "status": "active",
+      "featuredWeight": 35
+    },
+    {
+      "id": "dimitr-io__antigravity-desktop-context",
+      "name": "antigravity-desktop-context",
+      "displayName": {
+        "zh-CN": "Antigravity Desktop Context",
+        "en": "Antigravity Desktop Context"
+      },
+      "summary": {
+        "zh-CN": "面向 Antigravity 2.0 桌面端的实时 `/context` 侧边栏透视面板。",
+        "en": "面向 Antigravity 2.0 桌面端的实时 `/context` 侧边栏透视面板。"
+      },
+      "category": "monitor",
+      "type": "sidecar",
+      "sourceFormat": "antigravity",
+      "repo": {
+        "owner": "dimitr-io",
+        "name": "antigravity-desktop-context",
+        "defaultBranch": "main",
+        "subdir": "",
+        "url": "https://github.com/dimitr-io/antigravity-desktop-context"
+      },
+      "latest": {
+        "version": "main",
+        "tag": "",
+        "commitSha": "",
+        "publishedAt": "2026-11-27T10:34:00.173Z"
+      },
+      "platforms": [
+        "windows",
+        "macos",
+        "linux"
+      ],
+      "tags": [
+        "monitor",
+        "sidecar"
+      ],
+      "iconUrl": "",
+      "readmeUrl": "https://raw.githubusercontent.com/dimitr-io/antigravity-desktop-context/main/README.md",
+      "stats": {
+        "stars": 0,
+        "forks": 0
+      },
+      "riskHint": "medium",
+      "capabilities": [],
+      "status": "active",
+      "featuredWeight": 35
+    },
+    {
+      "id": "shzbz__antigravity-dashboard",
+      "name": "antigravity-dashboard",
+      "displayName": {
+        "zh-CN": "Antigravity Dashboard",
+        "en": "Antigravity Dashboard"
+      },
+      "summary": {
+        "zh-CN": "支持 Desktop、IDE 与 CLI 的实时 Token 遥测与 Rust 加速本地用量账本。",
+        "en": "支持 Desktop、IDE 与 CLI 的实时 Token 遥测与 Rust 加速本地用量账本。"
+      },
+      "category": "monitor",
+      "type": "sidecar",
+      "sourceFormat": "antigravity",
+      "repo": {
+        "owner": "ShZbz",
+        "name": "antigravity-dashboard",
+        "defaultBranch": "main",
+        "subdir": "",
+        "url": "https://github.com/ShZbz/antigravity-dashboard"
+      },
+      "latest": {
+        "version": "main",
+        "tag": "",
+        "commitSha": "",
+        "publishedAt": "2026-11-27T10:34:00.173Z"
+      },
+      "platforms": [
+        "windows",
+        "macos",
+        "linux"
+      ],
+      "tags": [
+        "monitor",
+        "sidecar"
+      ],
+      "iconUrl": "",
+      "readmeUrl": "https://raw.githubusercontent.com/ShZbz/antigravity-dashboard/main/README.md",
+      "stats": {
+        "stars": 0,
+        "forks": 0
+      },
+      "riskHint": "medium",
+      "capabilities": [],
+      "status": "active",
+      "featuredWeight": 35
+    },
+    {
+      "id": "ahmetdotsh__agy-context",
+      "name": "agy-context",
+      "displayName": {
+        "zh-CN": "AGY Context",
+        "en": "AGY Context"
+      },
+      "summary": {
+        "zh-CN": "原生 Sidecar 插件，用于查看实时上下文窗口构成、Prompt 缓存效率与单轮 Token 明细。",
+        "en": "原生 Sidecar 插件，用于查看实时上下文窗口构成、Prompt 缓存效率与单轮 Token 明细。"
+      },
+      "category": "monitor",
+      "type": "sidecar",
+      "sourceFormat": "antigravity",
+      "repo": {
+        "owner": "ahmetdotsh",
+        "name": "agy-context",
+        "defaultBranch": "main",
+        "subdir": "",
+        "url": "https://github.com/ahmetdotsh/agy-context"
+      },
+      "latest": {
+        "version": "main",
+        "tag": "",
+        "commitSha": "",
+        "publishedAt": "2026-11-27T10:34:00.173Z"
+      },
+      "platforms": [
+        "windows",
+        "macos",
+        "linux"
+      ],
+      "tags": [
+        "monitor",
+        "sidecar"
+      ],
+      "iconUrl": "",
+      "readmeUrl": "https://raw.githubusercontent.com/ahmetdotsh/agy-context/main/README.md",
+      "stats": {
+        "stars": 0,
+        "forks": 0
+      },
+      "riskHint": "medium",
+      "capabilities": [],
+      "status": "active",
+      "featuredWeight": 35
+    },
+    {
+      "id": "ahmetdotsh__agy-usage",
+      "name": "agy-usage",
+      "displayName": {
+        "zh-CN": "AGY Usage",
+        "en": "AGY Usage"
+      },
+      "summary": {
+        "zh-CN": "原生 Sidecar 插件，统计历史 Token 用量、API 等价成本估算与缓存节省金额。",
+        "en": "原生 Sidecar 插件，统计历史 Token 用量、API 等价成本估算与缓存节省金额。"
+      },
+      "category": "monitor",
+      "type": "sidecar",
+      "sourceFormat": "antigravity",
+      "repo": {
+        "owner": "ahmetdotsh",
+        "name": "agy-usage",
+        "defaultBranch": "main",
+        "subdir": "",
+        "url": "https://github.com/ahmetdotsh/agy-usage"
+      },
+      "latest": {
+        "version": "main",
+        "tag": "",
+        "commitSha": "",
+        "publishedAt": "2026-11-27T10:34:00.173Z"
+      },
+      "platforms": [
+        "windows",
+        "macos",
+        "linux"
+      ],
+      "tags": [
+        "monitor",
+        "sidecar"
+      ],
+      "iconUrl": "",
+      "readmeUrl": "https://raw.githubusercontent.com/ahmetdotsh/agy-usage/main/README.md",
+      "stats": {
+        "stars": 0,
+        "forks": 0
+      },
+      "riskHint": "medium",
+      "capabilities": [],
+      "status": "active",
+      "featuredWeight": 35
+    },
+    {
+      "id": "xukp20__agy-lens",
+      "name": "agy-lens",
+      "displayName": {
+        "zh-CN": "AGY Lens",
+        "en": "AGY Lens"
+      },
+      "summary": {
+        "zh-CN": "本地只读桌面端遥测 Sidecar，内置 Prompt 缓存观测台、长上下文成本分析与日历热力图。",
+        "en": "本地只读桌面端遥测 Sidecar，内置 Prompt 缓存观测台、长上下文成本分析与日历热力图。"
+      },
+      "category": "monitor",
+      "type": "sidecar",
+      "sourceFormat": "antigravity",
+      "repo": {
+        "owner": "xukp20",
+        "name": "agy-lens",
+        "defaultBranch": "main",
+        "subdir": "",
+        "url": "https://github.com/xukp20/agy-lens"
+      },
+      "latest": {
+        "version": "main",
+        "tag": "",
+        "commitSha": "",
+        "publishedAt": "2026-11-27T10:34:00.173Z"
+      },
+      "platforms": [
+        "windows",
+        "macos",
+        "linux"
+      ],
+      "tags": [
+        "monitor",
+        "sidecar"
+      ],
+      "iconUrl": "",
+      "readmeUrl": "https://raw.githubusercontent.com/xukp20/agy-lens/main/README.md",
+      "stats": {
+        "stars": 0,
+        "forks": 0
+      },
+      "riskHint": "medium",
+      "capabilities": [],
+      "status": "active",
+      "featuredWeight": 35
+    },
+    {
+      "id": "rimenine__antigravity-status-monitor",
+      "name": "antigravity-status-monitor",
+      "displayName": {
+        "zh-CN": "Antigravity Status Monitor",
+        "en": "Antigravity Status Monitor"
+      },
+      "summary": {
+        "zh-CN": "实时追踪 Agent 执行阶段、Lifecycle Hooks 与上游连通性的 Sidecar，快速区分正常思考与静默卡顿。",
+        "en": "实时追踪 Agent 执行阶段、Lifecycle Hooks 与上游连通性的 Sidecar，快速区分正常思考与静默卡顿。"
+      },
+      "category": "monitor",
+      "type": "sidecar",
+      "sourceFormat": "antigravity",
+      "repo": {
+        "owner": "rimenine",
+        "name": "antigravity-status-monitor",
+        "defaultBranch": "main",
+        "subdir": "",
+        "url": "https://github.com/rimenine/antigravity-status-monitor"
+      },
+      "latest": {
+        "version": "main",
+        "tag": "",
+        "commitSha": "",
+        "publishedAt": "2026-11-27T10:34:00.173Z"
+      },
+      "platforms": [
+        "windows",
+        "macos",
+        "linux"
+      ],
+      "tags": [
+        "monitor",
+        "sidecar"
+      ],
+      "iconUrl": "",
+      "readmeUrl": "https://raw.githubusercontent.com/rimenine/antigravity-status-monitor/main/README.md",
+      "stats": {
+        "stars": 0,
+        "forks": 0
+      },
+      "riskHint": "medium",
+      "capabilities": [],
+      "status": "active",
+      "featuredWeight": 35
+    },
+    {
+      "id": "jlcodes99__vscode-antigravity-cockpit",
+      "name": "vscode-antigravity-cockpit",
+      "displayName": {
+        "zh-CN": "Antigravity Cockpit",
+        "en": "Antigravity Cockpit"
+      },
+      "summary": {
+        "zh-CN": "高人气 Antigravity IDE / VS Code 配额监控扩展，内置可视化 Webview 仪表盘、QuickPick 快捷状态栏与模型额度分组。",
+        "en": "高人气 Antigravity IDE / VS Code 配额监控扩展，内置可视化 Webview 仪表盘、QuickPick 快捷状态栏与模型额度分组。"
+      },
+      "category": "monitor",
+      "type": "plugin",
+      "sourceFormat": "antigravity",
+      "repo": {
+        "owner": "jlcodes99",
+        "name": "vscode-antigravity-cockpit",
+        "defaultBranch": "main",
+        "subdir": "",
+        "url": "https://github.com/jlcodes99/vscode-antigravity-cockpit"
+      },
+      "latest": {
+        "version": "main",
+        "tag": "",
+        "commitSha": "",
+        "publishedAt": "2026-11-27T10:34:00.173Z"
+      },
+      "platforms": [
+        "windows",
+        "macos",
+        "linux"
+      ],
+      "tags": [
+        "monitor",
+        "plugin"
+      ],
+      "iconUrl": "",
+      "readmeUrl": "https://raw.githubusercontent.com/jlcodes99/vscode-antigravity-cockpit/main/README.md",
+      "stats": {
+        "stars": 0,
+        "forks": 0
+      },
+      "riskHint": "medium",
+      "capabilities": [],
+      "status": "active",
+      "featuredWeight": 35
+    },
+    {
+      "id": "wassim-azi__agy-powerline",
+      "name": "agy-powerline",
+      "displayName": {
+        "zh-CN": "AGY Powerline",
+        "en": "AGY Powerline"
+      },
+      "summary": {
+        "zh-CN": "零依赖 `agy` CLI 状态栏，支持 Gemini 与 Claude 额度节奏提示、上下文进度条、Git 状态组件、22 套主题及终端 TUI 与[浏览器](https://agy-powerline.com/configure/)可视化配置器。",
+        "en": "零依赖 `agy` CLI 状态栏，支持 Gemini 与 Claude 额度节奏提示、上下文进度条、Git 状态组件、22 套主题及终端 TUI 与[浏览器](https://agy-powerline.com/configure/)可视化配置器。"
+      },
+      "category": "monitor",
+      "type": "patch",
+      "sourceFormat": "patch-script",
+      "repo": {
+        "owner": "wassim-azi",
+        "name": "agy-powerline",
+        "defaultBranch": "main",
+        "subdir": "",
+        "url": "https://github.com/wassim-azi/agy-powerline"
+      },
+      "latest": {
+        "version": "main",
+        "tag": "",
+        "commitSha": "",
+        "publishedAt": "2026-11-27T10:34:00.173Z"
+      },
+      "platforms": [
+        "windows",
+        "macos",
+        "linux"
+      ],
+      "tags": [
+        "monitor",
+        "patch"
+      ],
+      "iconUrl": "",
+      "readmeUrl": "https://raw.githubusercontent.com/wassim-azi/agy-powerline/main/README.md",
+      "stats": {
+        "stars": 0,
+        "forks": 0
+      },
+      "riskHint": "high",
+      "capabilities": [],
+      "status": "active",
+      "featuredWeight": 35
+    },
+    {
+      "id": "andyawd__antigravity-cli-statusline",
+      "name": "antigravity-cli-statusline",
+      "displayName": {
+        "zh-CN": "Antigravity CLI Statusline",
+        "en": "Antigravity CLI Statusline"
+      },
+      "summary": {
+        "zh-CN": "跨平台多语言 `agy` CLI 状态栏与配套 Skill，集中呈现 API 配额、Token 用量、Git 分支状态与系统资源占用。",
+        "en": "跨平台多语言 `agy` CLI 状态栏与配套 Skill，集中呈现 API 配额、Token 用量、Git 分支状态与系统资源占用。"
+      },
+      "category": "monitor",
+      "type": "skill",
+      "sourceFormat": "skill-md",
+      "repo": {
+        "owner": "AndyAWD",
+        "name": "antigravity-cli-statusline",
+        "defaultBranch": "main",
+        "subdir": "",
+        "url": "https://github.com/AndyAWD/antigravity-cli-statusline"
+      },
+      "latest": {
+        "version": "main",
+        "tag": "",
+        "commitSha": "",
+        "publishedAt": "2026-11-27T10:34:00.173Z"
+      },
+      "platforms": [
+        "windows",
+        "macos",
+        "linux"
+      ],
+      "tags": [
+        "monitor",
+        "skill"
+      ],
+      "iconUrl": "",
+      "readmeUrl": "https://raw.githubusercontent.com/AndyAWD/antigravity-cli-statusline/main/README.md",
+      "stats": {
+        "stars": 0,
+        "forks": 0
+      },
+      "riskHint": "low",
+      "capabilities": [],
+      "status": "active",
+      "featuredWeight": 35
+    },
+    {
+      "id": "weby-homelab__antigravity-cli-statusline",
+      "name": "antigravity-cli-statusline",
+      "displayName": {
+        "zh-CN": "Antigravity CLI Statusline",
+        "en": "Antigravity CLI Statusline"
+      },
+      "summary": {
+        "zh-CN": "响应式高信息密度的 Antigravity CLI（`agy`）终端状态栏插件。",
+        "en": "响应式高信息密度的 Antigravity CLI（`agy`）终端状态栏插件。"
+      },
+      "category": "monitor",
+      "type": "plugin",
+      "sourceFormat": "antigravity",
+      "repo": {
+        "owner": "weby-homelab",
+        "name": "antigravity-cli-statusline",
+        "defaultBranch": "main",
+        "subdir": "",
+        "url": "https://github.com/weby-homelab/antigravity-cli-statusline"
+      },
+      "latest": {
+        "version": "main",
+        "tag": "",
+        "commitSha": "",
+        "publishedAt": "2026-11-27T10:34:00.173Z"
+      },
+      "platforms": [
+        "windows",
+        "macos",
+        "linux"
+      ],
+      "tags": [
+        "monitor",
+        "plugin"
+      ],
+      "iconUrl": "",
+      "readmeUrl": "https://raw.githubusercontent.com/weby-homelab/antigravity-cli-statusline/main/README.md",
+      "stats": {
+        "stars": 0,
+        "forks": 0
+      },
+      "riskHint": "medium",
+      "capabilities": [],
+      "status": "active",
+      "featuredWeight": 35
+    },
+    {
+      "id": "linbo0518__antigravity-hud",
+      "name": "antigravity-hud",
+      "displayName": {
+        "zh-CN": "Statusline HUD",
+        "en": "Statusline HUD"
+      },
+      "summary": {
+        "zh-CN": "基于纯 Bash + `jq` 构建的自适应多行终端 `statusLine` 与交互式 `/hud` 配置插件。",
+        "en": "基于纯 Bash + `jq` 构建的自适应多行终端 `statusLine` 与交互式 `/hud` 配置插件。"
+      },
+      "category": "monitor",
+      "type": "sidecar",
+      "sourceFormat": "antigravity",
+      "repo": {
+        "owner": "linbo0518",
+        "name": "antigravity-hud",
+        "defaultBranch": "main",
+        "subdir": "",
+        "url": "https://github.com/linbo0518/antigravity-hud"
+      },
+      "latest": {
+        "version": "main",
+        "tag": "",
+        "commitSha": "",
+        "publishedAt": "2026-11-27T10:34:00.173Z"
+      },
+      "platforms": [
+        "windows",
+        "macos",
+        "linux"
+      ],
+      "tags": [
+        "monitor",
+        "sidecar"
+      ],
+      "iconUrl": "",
+      "readmeUrl": "https://raw.githubusercontent.com/linbo0518/antigravity-hud/main/README.md",
+      "stats": {
+        "stars": 0,
+        "forks": 0
+      },
+      "riskHint": "medium",
+      "capabilities": [],
+      "status": "active",
+      "featuredWeight": 35
+    },
+    {
+      "id": "franksde__agy-hud",
+      "name": "agy-hud",
+      "displayName": {
+        "zh-CN": "AGY HUD",
+        "en": "AGY HUD"
+      },
+      "summary": {
+        "zh-CN": "轻量级 Antigravity CLI 状态插件，集中展示上下文用量、配额比例、当前模型信息与 Agent 运行态。",
+        "en": "轻量级 Antigravity CLI 状态插件，集中展示上下文用量、配额比例、当前模型信息与 Agent 运行态。"
+      },
+      "category": "monitor",
+      "type": "sidecar",
+      "sourceFormat": "antigravity",
+      "repo": {
+        "owner": "franksde",
+        "name": "agy-hud",
+        "defaultBranch": "main",
+        "subdir": "",
+        "url": "https://github.com/franksde/agy-hud"
+      },
+      "latest": {
+        "version": "main",
+        "tag": "",
+        "commitSha": "",
+        "publishedAt": "2026-11-27T10:34:00.173Z"
+      },
+      "platforms": [
+        "windows",
+        "macos",
+        "linux"
+      ],
+      "tags": [
+        "monitor",
+        "sidecar"
+      ],
+      "iconUrl": "",
+      "readmeUrl": "https://raw.githubusercontent.com/franksde/agy-hud/main/README.md",
+      "stats": {
+        "stars": 0,
+        "forks": 0
+      },
+      "riskHint": "medium",
+      "capabilities": [],
+      "status": "active",
+      "featuredWeight": 35
+    },
+    {
+      "id": "zou172866__antigravity-agy-dart",
+      "name": "Antigravity-agy-dart",
+      "displayName": {
+        "zh-CN": "AGY Dart",
+        "en": "AGY Dart"
+      },
+      "summary": {
+        "zh-CN": "零依赖综合增强插件：融合 KV-Cache 自动保温、本地 SQLite FTS5 上下文配额保护、崩溃会话恢复、批量工具加速与实时 Sidecar 仪表盘。",
+        "en": "零依赖综合增强插件：融合 KV-Cache 自动保温、本地 SQLite FTS5 上下文配额保护、崩溃会话恢复、批量工具加速与实时 Sidecar 仪表盘。"
+      },
+      "category": "workflow",
+      "type": "sidecar",
+      "sourceFormat": "antigravity",
+      "repo": {
+        "owner": "zou172866",
+        "name": "Antigravity-agy-dart",
+        "defaultBranch": "main",
+        "subdir": "",
+        "url": "https://github.com/zou172866/Antigravity-agy-dart"
+      },
+      "latest": {
+        "version": "main",
+        "tag": "",
+        "commitSha": "",
+        "publishedAt": "2026-11-27T10:34:00.173Z"
+      },
+      "platforms": [
+        "windows",
+        "macos",
+        "linux"
+      ],
+      "tags": [
+        "workflow",
+        "sidecar"
+      ],
+      "iconUrl": "",
+      "readmeUrl": "https://raw.githubusercontent.com/zou172866/Antigravity-agy-dart/main/README.md",
+      "stats": {
+        "stars": 0,
+        "forks": 0
+      },
+      "riskHint": "medium",
+      "capabilities": [],
+      "status": "active",
+      "featuredWeight": 35
+    },
+    {
+      "id": "oil-oil__agy-fast-io",
+      "name": "agy-fast-io",
+      "displayName": {
+        "zh-CN": "AGY Fast IO",
+        "en": "AGY Fast IO"
+      },
+      "summary": {
+        "zh-CN": "让 Antigravity 少走冗余回合、减少非必要等待的轻量本地规则插件。",
+        "en": "让 Antigravity 少走冗余回合、减少非必要等待的轻量本地规则插件。"
+      },
+      "category": "workflow",
+      "type": "plugin",
+      "sourceFormat": "antigravity",
+      "repo": {
+        "owner": "oil-oil",
+        "name": "agy-fast-io",
+        "defaultBranch": "main",
+        "subdir": "",
+        "url": "https://github.com/oil-oil/agy-fast-io"
+      },
+      "latest": {
+        "version": "main",
+        "tag": "",
+        "commitSha": "",
+        "publishedAt": "2026-11-27T10:34:00.173Z"
+      },
+      "platforms": [
+        "windows",
+        "macos",
+        "linux"
+      ],
+      "tags": [
+        "workflow",
+        "plugin"
+      ],
+      "iconUrl": "",
+      "readmeUrl": "https://raw.githubusercontent.com/oil-oil/agy-fast-io/main/README.md",
+      "stats": {
+        "stars": 0,
+        "forks": 0
+      },
+      "riskHint": "medium",
+      "capabilities": [],
+      "status": "active",
+      "featuredWeight": 35
+    },
+    {
+      "id": "maxlws__agy-memory",
+      "name": "agy-memory",
+      "displayName": {
+        "zh-CN": "agy-memory",
+        "en": "agy-memory"
+      },
+      "summary": {
+        "zh-CN": "零依赖本地跨对话记忆插件（支持 CLI / Desktop / IDE，与 `AGY Fast` 互补共存）：启动注入只读开场快照，支持中英文全文检索（自动回填 `transcript_full.jsonl` 长回复）、Swarm 倒序装包、文件写读与命令报错回溯（`file_history` / `error_history`）、带修订校验的可编辑 Markdown 笔记以及按需只读查本机 Codex / Claude 会话。",
+        "en": "零依赖本地跨对话记忆插件（支持 CLI / Desktop / IDE，与 `AGY Fast` 互补共存）：启动注入只读开场快照，支持中英文全文检索（自动回填 `transcript_full.jsonl` 长回复）、Swarm 倒序装包、文件写读与命令报错回溯（`file_history` / `error_history`）、带修订校验的可编辑 Markdown 笔记以及按需只读查本机 Codex / Claude 会话。"
+      },
+      "category": "workflow",
+      "type": "mcp",
+      "sourceFormat": "antigravity",
+      "repo": {
+        "owner": "maxLWS",
+        "name": "agy-memory",
+        "defaultBranch": "main",
+        "subdir": "",
+        "url": "https://github.com/maxLWS/agy-memory"
+      },
+      "latest": {
+        "version": "main",
+        "tag": "",
+        "commitSha": "",
+        "publishedAt": "2026-11-27T10:34:00.173Z"
+      },
+      "platforms": [
+        "windows",
+        "macos",
+        "linux"
+      ],
+      "tags": [
+        "workflow",
+        "mcp"
+      ],
+      "iconUrl": "",
+      "readmeUrl": "https://raw.githubusercontent.com/maxLWS/agy-memory/main/README.md",
+      "stats": {
+        "stars": 0,
+        "forks": 0
+      },
+      "riskHint": "medium",
+      "capabilities": [],
+      "status": "active",
+      "featuredWeight": 35
+    },
+    {
+      "id": "falconchen__antigravity-conversation-renamer-mcp",
+      "name": "antigravity-conversation-renamer-mcp",
+      "displayName": {
+        "zh-CN": "Antigravity Conversation Renamer MCP",
+        "en": "Antigravity Conversation Renamer MCP"
+      },
+      "summary": {
+        "zh-CN": "基于 Node.js 内置 `node:sqlite` 的轻量级本地 Stdio MCP 服务（配套 `/rename` 斜杠命令 Skill 与话题偏离自动更新 Rule）：免辅助功能权限、无需重启客户端，在 `.pbtxt` 注解、SQLite 主表与 FTS5 索引及 Protobuf 缓存间原子无损同步重命名当前或历史会话标题。",
+        "en": "基于 Node.js 内置 `node:sqlite` 的轻量级本地 Stdio MCP 服务（配套 `/rename` 斜杠命令 Skill 与话题偏离自动更新 Rule）：免辅助功能权限、无需重启客户端，在 `.pbtxt` 注解、SQLite 主表与 FTS5 索引及 Protobuf 缓存间原子无损同步重命名当前或历史会话标题。"
+      },
+      "category": "workflow",
+      "type": "mcp",
+      "sourceFormat": "antigravity",
+      "repo": {
+        "owner": "falconchen",
+        "name": "antigravity-conversation-renamer-mcp",
+        "defaultBranch": "main",
+        "subdir": "",
+        "url": "https://github.com/falconchen/antigravity-conversation-renamer-mcp"
+      },
+      "latest": {
+        "version": "main",
+        "tag": "",
+        "commitSha": "",
+        "publishedAt": "2026-11-27T10:34:00.173Z"
+      },
+      "platforms": [
+        "windows",
+        "macos",
+        "linux"
+      ],
+      "tags": [
+        "workflow",
+        "mcp"
+      ],
+      "iconUrl": "",
+      "readmeUrl": "https://raw.githubusercontent.com/falconchen/antigravity-conversation-renamer-mcp/main/README.md",
+      "stats": {
+        "stars": 0,
+        "forks": 0
+      },
+      "riskHint": "medium",
+      "capabilities": [],
+      "status": "active",
+      "featuredWeight": 35
+    },
+    {
+      "id": "mikessslxxx__anti-power",
+      "name": "anti-power",
+      "displayName": {
+        "zh-CN": "Anti-Power",
+        "en": "Anti-Power"
+      },
+      "summary": {
+        "zh-CN": "本地会话浏览与清理工具，支持集中查看并按需清理 Antigravity 桌面端与 `agy` CLI 的历史对话数据。",
+        "en": "本地会话浏览与清理工具，支持集中查看并按需清理 Antigravity 桌面端与 `agy` CLI 的历史对话数据。"
+      },
+      "category": "workflow",
+      "type": "plugin",
+      "sourceFormat": "antigravity",
+      "repo": {
+        "owner": "mikessslxxx",
+        "name": "anti-power",
+        "defaultBranch": "main",
+        "subdir": "",
+        "url": "https://github.com/mikessslxxx/anti-power"
+      },
+      "latest": {
+        "version": "main",
+        "tag": "",
+        "commitSha": "",
+        "publishedAt": "2026-11-27T10:34:00.173Z"
+      },
+      "platforms": [
+        "windows",
+        "macos",
+        "linux"
+      ],
+      "tags": [
+        "workflow",
+        "plugin"
+      ],
+      "iconUrl": "",
+      "readmeUrl": "https://raw.githubusercontent.com/mikessslxxx/anti-power/main/README.md",
+      "stats": {
+        "stars": 0,
+        "forks": 0
+      },
+      "riskHint": "medium",
+      "capabilities": [],
+      "status": "active",
+      "featuredWeight": 35
+    },
+    {
+      "id": "gemini-cli-extensions__conductor",
+      "name": "conductor",
+      "displayName": {
+        "zh-CN": "Conductor",
+        "en": "Conductor"
+      },
+      "summary": {
+        "zh-CN": "面向 Antigravity 与 Claude Code 的规范驱动开发（Spec-Driven Development，`Apache-2.0`）插件，引导智能体严格按「需求澄清 → 架构规划 → 分步实现」推进功能开发。",
+        "en": "面向 Antigravity 与 Claude Code 的规范驱动开发（Spec-Driven Development，`Apache-2.0`）插件，引导智能体严格按「需求澄清 → 架构规划 → 分步实现」推进功能开发。"
+      },
+      "category": "workflow",
+      "type": "plugin",
+      "sourceFormat": "antigravity",
+      "repo": {
+        "owner": "gemini-cli-extensions",
+        "name": "conductor",
+        "defaultBranch": "main",
+        "subdir": "",
+        "url": "https://github.com/gemini-cli-extensions/conductor"
+      },
+      "latest": {
+        "version": "main",
+        "tag": "",
+        "commitSha": "",
+        "publishedAt": "2026-11-27T10:34:00.173Z"
+      },
+      "platforms": [
+        "windows",
+        "macos",
+        "linux"
+      ],
+      "tags": [
+        "workflow",
+        "plugin"
+      ],
+      "iconUrl": "",
+      "readmeUrl": "https://raw.githubusercontent.com/gemini-cli-extensions/conductor/main/README.md",
+      "stats": {
+        "stars": 0,
+        "forks": 0
+      },
+      "riskHint": "medium",
+      "capabilities": [],
+      "status": "active",
+      "featuredWeight": 35
+    },
+    {
+      "id": "todd866__antigravity-mission-control",
+      "name": "antigravity-mission-control",
+      "displayName": {
+        "zh-CN": "Mission Control for Antigravity",
+        "en": "Mission Control for Antigravity"
+      },
+      "summary": {
+        "zh-CN": "图形化 Antigravity 多会话控制中心（MCP App）：支持单轮 AI 摘要简报、跨 Mac 会话协同（`agy-status` / `agy-relay`）与 Flash / Carbon / Neon 自适应 AI Commander。",
+        "en": "图形化 Antigravity 多会话控制中心（MCP App）：支持单轮 AI 摘要简报、跨 Mac 会话协同（`agy-status` / `agy-relay`）与 Flash / Carbon / Neon 自适应 AI Commander。"
+      },
+      "category": "workflow",
+      "type": "mcp",
+      "sourceFormat": "antigravity",
+      "repo": {
+        "owner": "todd866",
+        "name": "antigravity-mission-control",
+        "defaultBranch": "main",
+        "subdir": "",
+        "url": "https://github.com/todd866/antigravity-mission-control"
+      },
+      "latest": {
+        "version": "main",
+        "tag": "",
+        "commitSha": "",
+        "publishedAt": "2026-11-27T10:34:00.173Z"
+      },
+      "platforms": [
+        "windows",
+        "macos",
+        "linux"
+      ],
+      "tags": [
+        "workflow",
+        "mcp"
+      ],
+      "iconUrl": "",
+      "readmeUrl": "https://raw.githubusercontent.com/todd866/antigravity-mission-control/main/README.md",
+      "stats": {
+        "stars": 0,
+        "forks": 0
+      },
+      "riskHint": "medium",
+      "capabilities": [],
+      "status": "active",
+      "featuredWeight": 35
+    },
+    {
+      "id": "joonghyun-lee-frieren__oh-my-antigravity",
+      "name": "oh-my-antigravity",
+      "displayName": {
+        "zh-CN": "oh-my-antigravity",
+        "en": "oh-my-antigravity"
+      },
+      "summary": {
+        "zh-CN": "面向 Antigravity CLI（`agy`）的上下文工程与多智能体团队协作工作流套件。",
+        "en": "面向 Antigravity CLI（`agy`）的上下文工程与多智能体团队协作工作流套件。"
+      },
+      "category": "workflow",
+      "type": "plugin",
+      "sourceFormat": "antigravity",
+      "repo": {
+        "owner": "Joonghyun-Lee-Frieren",
+        "name": "oh-my-antigravity",
+        "defaultBranch": "main",
+        "subdir": "",
+        "url": "https://github.com/Joonghyun-Lee-Frieren/oh-my-antigravity"
+      },
+      "latest": {
+        "version": "main",
+        "tag": "",
+        "commitSha": "",
+        "publishedAt": "2026-11-27T10:34:00.173Z"
+      },
+      "platforms": [
+        "windows",
+        "macos",
+        "linux"
+      ],
+      "tags": [
+        "workflow",
+        "plugin"
+      ],
+      "iconUrl": "",
+      "readmeUrl": "https://raw.githubusercontent.com/Joonghyun-Lee-Frieren/oh-my-antigravity/main/README.md",
+      "stats": {
+        "stars": 0,
+        "forks": 0
+      },
+      "riskHint": "medium",
+      "capabilities": [],
+      "status": "active",
+      "featuredWeight": 35
+    },
+    {
+      "id": "wjgoarxiv__litgravity",
+      "name": "litgravity",
+      "displayName": {
+        "zh-CN": "LitGravity",
+        "en": "LitGravity"
+      },
+      "summary": {
+        "zh-CN": "轻量级 `agy` CLI 工程流插件（原 `antigravity-swarm`）：在提示词前加上 `lit`，即可自动串联规划、测试、代码审查与下一轮会话交接单。",
+        "en": "轻量级 `agy` CLI 工程流插件（原 `antigravity-swarm`）：在提示词前加上 `lit`，即可自动串联规划、测试、代码审查与下一轮会话交接单。"
+      },
+      "category": "workflow",
+      "type": "plugin",
+      "sourceFormat": "antigravity",
+      "repo": {
+        "owner": "wjgoarxiv",
+        "name": "litgravity",
+        "defaultBranch": "main",
+        "subdir": "",
+        "url": "https://github.com/wjgoarxiv/litgravity"
+      },
+      "latest": {
+        "version": "main",
+        "tag": "",
+        "commitSha": "",
+        "publishedAt": "2026-11-27T10:34:00.173Z"
+      },
+      "platforms": [
+        "windows",
+        "macos",
+        "linux"
+      ],
+      "tags": [
+        "workflow",
+        "plugin"
+      ],
+      "iconUrl": "",
+      "readmeUrl": "https://raw.githubusercontent.com/wjgoarxiv/litgravity/main/README.md",
+      "stats": {
+        "stars": 0,
+        "forks": 0
+      },
+      "riskHint": "medium",
+      "capabilities": [],
+      "status": "active",
+      "featuredWeight": 35
+    },
+    {
+      "id": "jtaroreh__agystack",
+      "name": "agystack",
+      "displayName": {
+        "zh-CN": "AGYStack",
+        "en": "AGYStack"
+      },
+      "summary": {
+        "zh-CN": "面向 Google Antigravity 的闭环软件工程工作流与多智能体（Swarm）编排插件。",
+        "en": "面向 Google Antigravity 的闭环软件工程工作流与多智能体（Swarm）编排插件。"
+      },
+      "category": "workflow",
+      "type": "plugin",
+      "sourceFormat": "antigravity",
+      "repo": {
+        "owner": "jtaroreh",
+        "name": "agystack",
+        "defaultBranch": "main",
+        "subdir": "",
+        "url": "https://github.com/jtaroreh/agystack"
+      },
+      "latest": {
+        "version": "main",
+        "tag": "",
+        "commitSha": "",
+        "publishedAt": "2026-11-27T10:34:00.173Z"
+      },
+      "platforms": [
+        "windows",
+        "macos",
+        "linux"
+      ],
+      "tags": [
+        "workflow",
+        "plugin"
+      ],
+      "iconUrl": "",
+      "readmeUrl": "https://raw.githubusercontent.com/jtaroreh/agystack/main/README.md",
+      "stats": {
+        "stars": 0,
+        "forks": 0
+      },
+      "riskHint": "medium",
+      "capabilities": [],
+      "status": "active",
+      "featuredWeight": 35
+    },
+    {
+      "id": "zjshen14__agy-hq",
+      "name": "agy-hq",
+      "displayName": {
+        "zh-CN": "agy-hq",
+        "en": "agy-hq"
+      },
+      "summary": {
+        "zh-CN": "轻量级主动式个人智能体操作系统（`Apache-2.0`），将常驻运行的 Mac 或 Linux Antigravity 工作站升级为支持定时巡检与上下文联动的全天候个人助手。",
+        "en": "轻量级主动式个人智能体操作系统（`Apache-2.0`），将常驻运行的 Mac 或 Linux Antigravity 工作站升级为支持定时巡检与上下文联动的全天候个人助手。"
+      },
+      "category": "workflow",
+      "type": "plugin",
+      "sourceFormat": "antigravity",
+      "repo": {
+        "owner": "zjshen14",
+        "name": "agy-hq",
+        "defaultBranch": "main",
+        "subdir": "",
+        "url": "https://github.com/zjshen14/agy-hq"
+      },
+      "latest": {
+        "version": "main",
+        "tag": "",
+        "commitSha": "",
+        "publishedAt": "2026-11-27T10:34:00.174Z"
+      },
+      "platforms": [
+        "windows",
+        "macos",
+        "linux"
+      ],
+      "tags": [
+        "workflow",
+        "plugin"
+      ],
+      "iconUrl": "",
+      "readmeUrl": "https://raw.githubusercontent.com/zjshen14/agy-hq/main/README.md",
+      "stats": {
+        "stars": 0,
+        "forks": 0
+      },
+      "riskHint": "medium",
+      "capabilities": [],
+      "status": "active",
+      "featuredWeight": 35
+    },
+    {
+      "id": "gemini-cli-extensions__sre",
+      "name": "sre",
+      "displayName": {
+        "zh-CN": "SRE Extension",
+        "en": "SRE Extension"
+      },
+      "summary": {
+        "zh-CN": "官方开源（`Apache-2.0`）站点可靠性工程（SRE）扩展，为 `agy` CLI 与 Claude Code 提供云端线上故障排查、可观测性研判与应急诊断工具链。",
+        "en": "官方开源（`Apache-2.0`）站点可靠性工程（SRE）扩展，为 `agy` CLI 与 Claude Code 提供云端线上故障排查、可观测性研判与应急诊断工具链。"
+      },
+      "category": "workflow",
+      "type": "plugin",
+      "sourceFormat": "antigravity",
+      "repo": {
+        "owner": "gemini-cli-extensions",
+        "name": "sre",
+        "defaultBranch": "main",
+        "subdir": "",
+        "url": "https://github.com/gemini-cli-extensions/sre"
+      },
+      "latest": {
+        "version": "main",
+        "tag": "",
+        "commitSha": "",
+        "publishedAt": "2026-11-27T10:34:00.174Z"
+      },
+      "platforms": [
+        "windows",
+        "macos",
+        "linux"
+      ],
+      "tags": [
+        "workflow",
+        "plugin"
+      ],
+      "iconUrl": "",
+      "readmeUrl": "https://raw.githubusercontent.com/gemini-cli-extensions/sre/main/README.md",
+      "stats": {
+        "stars": 0,
+        "forks": 0
+      },
+      "riskHint": "medium",
+      "capabilities": [],
+      "status": "active",
+      "featuredWeight": 35
+    },
+    {
+      "id": "googleads__google-ads-api-developer-assistant",
+      "name": "google-ads-api-developer-assistant",
+      "displayName": {
+        "zh-CN": "Google Ads API Developer Assistant",
+        "en": "Google Ads API Developer Assistant"
+      },
+      "summary": {
+        "zh-CN": "Google Ads 官方开源开发助手（`Apache-2.0`），支持通过自然语言检索文档、生成 GAQL 查询并调试广告 API。",
+        "en": "Google Ads 官方开源开发助手（`Apache-2.0`），支持通过自然语言检索文档、生成 GAQL 查询并调试广告 API。"
+      },
+      "category": "workflow",
+      "type": "plugin",
+      "sourceFormat": "antigravity",
+      "repo": {
+        "owner": "googleads",
+        "name": "google-ads-api-developer-assistant",
+        "defaultBranch": "main",
+        "subdir": "",
+        "url": "https://github.com/googleads/google-ads-api-developer-assistant"
+      },
+      "latest": {
+        "version": "main",
+        "tag": "",
+        "commitSha": "",
+        "publishedAt": "2026-11-27T10:34:00.174Z"
+      },
+      "platforms": [
+        "windows",
+        "macos",
+        "linux"
+      ],
+      "tags": [
+        "workflow",
+        "plugin"
+      ],
+      "iconUrl": "",
+      "readmeUrl": "https://raw.githubusercontent.com/googleads/google-ads-api-developer-assistant/main/README.md",
+      "stats": {
+        "stars": 0,
+        "forks": 0
+      },
+      "riskHint": "medium",
+      "capabilities": [],
+      "status": "active",
+      "featuredWeight": 35
+    },
+    {
+      "id": "ericsk__agy-gcp-companion",
+      "name": "agy-gcp-companion",
+      "displayName": {
+        "zh-CN": "AGY GCP Companion",
+        "en": "AGY GCP Companion"
+      },
+      "summary": {
+        "zh-CN": "在 Antigravity 内直接查看 GCP 项目、账单账户、预算水位与 BigQuery 当月支出。",
+        "en": "在 Antigravity 内直接查看 GCP 项目、账单账户、预算水位与 BigQuery 当月支出。"
+      },
+      "category": "workflow",
+      "type": "mcp",
+      "sourceFormat": "antigravity",
+      "repo": {
+        "owner": "ericsk",
+        "name": "agy-gcp-companion",
+        "defaultBranch": "main",
+        "subdir": "",
+        "url": "https://github.com/ericsk/agy-gcp-companion"
+      },
+      "latest": {
+        "version": "main",
+        "tag": "",
+        "commitSha": "",
+        "publishedAt": "2026-11-27T10:34:00.174Z"
+      },
+      "platforms": [
+        "windows",
+        "macos",
+        "linux"
+      ],
+      "tags": [
+        "workflow",
+        "mcp"
+      ],
+      "iconUrl": "",
+      "readmeUrl": "https://raw.githubusercontent.com/ericsk/agy-gcp-companion/main/README.md",
+      "stats": {
+        "stars": 0,
+        "forks": 0
+      },
+      "riskHint": "medium",
+      "capabilities": [],
+      "status": "active",
+      "featuredWeight": 35
+    },
+    {
+      "id": "google-deepmind__robotics-antigravity-plugin",
+      "name": "robotics-antigravity-plugin",
+      "displayName": {
+        "zh-CN": "GDM Robotics Plugin",
+        "en": "GDM Robotics Plugin"
+      },
+      "summary": {
+        "zh-CN": "Google DeepMind 官方开源机器人插件，涵盖 3D 感知、无碰撞运动规划、视觉伺服、MuJoCo 仿真与真机部署（Sim2Real）。",
+        "en": "Google DeepMind 官方开源机器人插件，涵盖 3D 感知、无碰撞运动规划、视觉伺服、MuJoCo 仿真与真机部署（Sim2Real）。"
+      },
+      "category": "workflow",
+      "type": "sidecar",
+      "sourceFormat": "antigravity",
+      "repo": {
+        "owner": "google-deepmind",
+        "name": "robotics-antigravity-plugin",
+        "defaultBranch": "main",
+        "subdir": "",
+        "url": "https://github.com/google-deepmind/robotics-antigravity-plugin"
+      },
+      "latest": {
+        "version": "main",
+        "tag": "",
+        "commitSha": "",
+        "publishedAt": "2026-11-27T10:34:00.174Z"
+      },
+      "platforms": [
+        "windows",
+        "macos",
+        "linux"
+      ],
+      "tags": [
+        "workflow",
+        "sidecar"
+      ],
+      "iconUrl": "",
+      "readmeUrl": "https://raw.githubusercontent.com/google-deepmind/robotics-antigravity-plugin/main/README.md",
+      "stats": {
+        "stars": 0,
+        "forks": 0
+      },
+      "riskHint": "medium",
+      "capabilities": [],
+      "status": "active",
+      "featuredWeight": 35
+    },
+    {
+      "id": "eust-w__open-robotics-plugin",
+      "name": "open-robotics-plugin",
+      "displayName": {
+        "zh-CN": "Open Robotics Plugin",
+        "en": "Open Robotics Plugin"
+      },
+      "summary": {
+        "zh-CN": "基于 DeepMind 官方机器人套件演进的跨智能体开源适配版（`Apache-2.0`），将 MuJoCo 仿真、3D 感知、运动规划与 Sim2Real 技能及面板打通至 Antigravity、Claude Code、Codex 与 Cursor。",
+        "en": "基于 DeepMind 官方机器人套件演进的跨智能体开源适配版（`Apache-2.0`），将 MuJoCo 仿真、3D 感知、运动规划与 Sim2Real 技能及面板打通至 Antigravity、Claude Code、Codex 与 Cursor。"
+      },
+      "category": "workflow",
+      "type": "sidecar",
+      "sourceFormat": "antigravity",
+      "repo": {
+        "owner": "eust-w",
+        "name": "open-robotics-plugin",
+        "defaultBranch": "main",
+        "subdir": "",
+        "url": "https://github.com/eust-w/open-robotics-plugin"
+      },
+      "latest": {
+        "version": "main",
+        "tag": "",
+        "commitSha": "",
+        "publishedAt": "2026-11-27T10:34:00.174Z"
+      },
+      "platforms": [
+        "windows",
+        "macos",
+        "linux"
+      ],
+      "tags": [
+        "workflow",
+        "sidecar"
+      ],
+      "iconUrl": "",
+      "readmeUrl": "https://raw.githubusercontent.com/eust-w/open-robotics-plugin/main/README.md",
+      "stats": {
+        "stars": 0,
+        "forks": 0
+      },
+      "riskHint": "medium",
+      "capabilities": [],
+      "status": "active",
+      "featuredWeight": 35
+    },
+    {
+      "id": "ultrafastmov__ultrafast",
+      "name": "ultrafast",
+      "displayName": {
+        "zh-CN": "ultrafast",
+        "en": "ultrafast"
+      },
+      "summary": {
+        "zh-CN": "开源（MIT/Apache-2.0）GPU 视频引擎，附带 `agy` 插件：Agent 先将视频编写为 JSON 文档，再通过 20 个本地 MCP 工具检查文档、审阅联系表与精确帧、定位拥挤裁切或重叠文字，并导出 MP4、ProRes、WebM 或 GIF（支持 Linux Vulkan 与 macOS Metal）。",
+        "en": "开源（MIT/Apache-2.0）GPU 视频引擎，附带 `agy` 插件：Agent 先将视频编写为 JSON 文档，再通过 20 个本地 MCP 工具检查文档、审阅联系表与精确帧、定位拥挤裁切或重叠文字，并导出 MP4、ProRes、WebM 或 GIF（支持 Linux Vulkan 与 macOS Metal）。"
+      },
+      "category": "workflow",
+      "type": "mcp",
+      "sourceFormat": "antigravity",
+      "repo": {
+        "owner": "ultrafastmov",
+        "name": "ultrafast",
+        "defaultBranch": "main",
+        "subdir": "",
+        "url": "https://github.com/ultrafastmov/ultrafast"
+      },
+      "latest": {
+        "version": "main",
+        "tag": "",
+        "commitSha": "",
+        "publishedAt": "2026-11-27T10:34:00.174Z"
+      },
+      "platforms": [
+        "windows",
+        "macos",
+        "linux"
+      ],
+      "tags": [
+        "workflow",
+        "mcp"
+      ],
+      "iconUrl": "",
+      "readmeUrl": "https://raw.githubusercontent.com/ultrafastmov/ultrafast/main/README.md",
+      "stats": {
+        "stars": 0,
+        "forks": 0
+      },
+      "riskHint": "medium",
+      "capabilities": [],
+      "status": "active",
+      "featuredWeight": 35
+    },
+    {
+      "id": "andrewmason7__stitch-plugin",
+      "name": "stitch-plugin",
+      "displayName": {
+        "zh-CN": "Google Stitch Plugin",
+        "en": "Google Stitch Plugin"
+      },
+      "summary": {
+        "zh-CN": "面向 Google Stitch 的开源（`Apache-2.0`）UI/UX 原型设计插件：集成 18 个验证级 MCP 工具、17 项设计转代码（Design-to-Code）技能与 `@google/design.md` 设计令牌合成引擎。",
+        "en": "面向 Google Stitch 的开源（`Apache-2.0`）UI/UX 原型设计插件：集成 18 个验证级 MCP 工具、17 项设计转代码（Design-to-Code）技能与 `@google/design.md` 设计令牌合成引擎。"
+      },
+      "category": "workflow",
+      "type": "mcp",
+      "sourceFormat": "antigravity",
+      "repo": {
+        "owner": "AndrewMason7",
+        "name": "stitch-plugin",
+        "defaultBranch": "main",
+        "subdir": "",
+        "url": "https://github.com/AndrewMason7/stitch-plugin"
+      },
+      "latest": {
+        "version": "main",
+        "tag": "",
+        "commitSha": "",
+        "publishedAt": "2026-11-27T10:34:00.174Z"
+      },
+      "platforms": [
+        "windows",
+        "macos",
+        "linux"
+      ],
+      "tags": [
+        "workflow",
+        "mcp"
+      ],
+      "iconUrl": "",
+      "readmeUrl": "https://raw.githubusercontent.com/AndrewMason7/stitch-plugin/main/README.md",
+      "stats": {
+        "stars": 0,
+        "forks": 0
+      },
+      "riskHint": "medium",
+      "capabilities": [],
+      "status": "active",
+      "featuredWeight": 35
+    },
+    {
+      "id": "wezzard__antigravity-flow",
+      "name": "antigravity-flow",
+      "displayName": {
+        "zh-CN": "Antigravity Flow",
+        "en": "Antigravity Flow"
+      },
+      "summary": {
+        "zh-CN": "基于 Antigravity 内置浏览器驱动 Google Flow 视频与创意生成工作流的插件。",
+        "en": "基于 Antigravity 内置浏览器驱动 Google Flow 视频与创意生成工作流的插件。"
+      },
+      "category": "workflow",
+      "type": "skill",
+      "sourceFormat": "skill-md",
+      "repo": {
+        "owner": "WeZZard",
+        "name": "antigravity-flow",
+        "defaultBranch": "main",
+        "subdir": "",
+        "url": "https://github.com/WeZZard/antigravity-flow"
+      },
+      "latest": {
+        "version": "main",
+        "tag": "",
+        "commitSha": "",
+        "publishedAt": "2026-11-27T10:34:00.174Z"
+      },
+      "platforms": [
+        "windows",
+        "macos",
+        "linux"
+      ],
+      "tags": [
+        "workflow",
+        "skill"
+      ],
+      "iconUrl": "",
+      "readmeUrl": "https://raw.githubusercontent.com/WeZZard/antigravity-flow/main/README.md",
+      "stats": {
+        "stars": 0,
+        "forks": 0
+      },
+      "riskHint": "low",
+      "capabilities": [],
+      "status": "active",
+      "featuredWeight": 35
+    },
+    {
+      "id": "jayanyixing__computer-use-agy",
+      "name": "computer-use-agy",
+      "displayName": {
+        "zh-CN": "Computer Use AGY",
+        "en": "Computer Use AGY"
+      },
+      "summary": {
+        "zh-CN": "基于 MIT 协议开源的 macOS Computer Use MCP 服务与 Antigravity 桌面操控插件。",
+        "en": "基于 MIT 协议开源的 macOS Computer Use MCP 服务与 Antigravity 桌面操控插件。"
+      },
+      "category": "workflow",
+      "type": "mcp",
+      "sourceFormat": "antigravity",
+      "repo": {
+        "owner": "Jayanyixing",
+        "name": "computer-use-agy",
+        "defaultBranch": "main",
+        "subdir": "",
+        "url": "https://github.com/Jayanyixing/computer-use-agy"
+      },
+      "latest": {
+        "version": "main",
+        "tag": "",
+        "commitSha": "",
+        "publishedAt": "2026-11-27T10:34:00.174Z"
+      },
+      "platforms": [
+        "windows",
+        "macos",
+        "linux"
+      ],
+      "tags": [
+        "workflow",
+        "mcp"
+      ],
+      "iconUrl": "",
+      "readmeUrl": "https://raw.githubusercontent.com/Jayanyixing/computer-use-agy/main/README.md",
+      "stats": {
+        "stars": 0,
+        "forks": 0
+      },
+      "riskHint": "medium",
+      "capabilities": [],
+      "status": "active",
+      "featuredWeight": 35
+    },
+    {
+      "id": "wezzard__antigravity-cua-driver",
+      "name": "antigravity-cua-driver",
+      "displayName": {
+        "zh-CN": "Antigravity Cua Driver",
+        "en": "Antigravity Cua Driver"
+      },
+      "summary": {
+        "zh-CN": "基于 Cua Driver 的跨平台（macOS / Windows / Linux）后台原生 GUI 自动化插件。",
+        "en": "基于 Cua Driver 的跨平台（macOS / Windows / Linux）后台原生 GUI 自动化插件。"
+      },
+      "category": "workflow",
+      "type": "plugin",
+      "sourceFormat": "antigravity",
+      "repo": {
+        "owner": "WeZZard",
+        "name": "antigravity-cua-driver",
+        "defaultBranch": "main",
+        "subdir": "",
+        "url": "https://github.com/WeZZard/antigravity-cua-driver"
+      },
+      "latest": {
+        "version": "main",
+        "tag": "",
+        "commitSha": "",
+        "publishedAt": "2026-11-27T10:34:00.174Z"
+      },
+      "platforms": [
+        "windows",
+        "macos",
+        "linux"
+      ],
+      "tags": [
+        "workflow",
+        "plugin"
+      ],
+      "iconUrl": "",
+      "readmeUrl": "https://raw.githubusercontent.com/WeZZard/antigravity-cua-driver/main/README.md",
+      "stats": {
+        "stars": 0,
+        "forks": 0
+      },
+      "riskHint": "medium",
+      "capabilities": [],
+      "status": "active",
+      "featuredWeight": 35
+    },
+    {
+      "id": "firecrawl__firecrawl-antigravity-plugin",
+      "name": "firecrawl-antigravity-plugin",
+      "displayName": {
+        "zh-CN": "Firecrawl Antigravity Plugin",
+        "en": "Firecrawl Antigravity Plugin"
+      },
+      "summary": {
+        "zh-CN": "Firecrawl 官方插件，为 Agent 提供高质量网页抓取、整站爬取与结构化 Markdown 提取能力。",
+        "en": "Firecrawl 官方插件，为 Agent 提供高质量网页抓取、整站爬取与结构化 Markdown 提取能力。"
+      },
+      "category": "workflow",
+      "type": "mcp",
+      "sourceFormat": "antigravity",
+      "repo": {
+        "owner": "firecrawl",
+        "name": "firecrawl-antigravity-plugin",
+        "defaultBranch": "main",
+        "subdir": "",
+        "url": "https://github.com/firecrawl/firecrawl-antigravity-plugin"
+      },
+      "latest": {
+        "version": "main",
+        "tag": "",
+        "commitSha": "",
+        "publishedAt": "2026-11-27T10:34:00.174Z"
+      },
+      "platforms": [
+        "windows",
+        "macos",
+        "linux"
+      ],
+      "tags": [
+        "workflow",
+        "mcp"
+      ],
+      "iconUrl": "",
+      "readmeUrl": "https://raw.githubusercontent.com/firecrawl/firecrawl-antigravity-plugin/main/README.md",
+      "stats": {
+        "stars": 0,
+        "forks": 0
+      },
+      "riskHint": "medium",
+      "capabilities": [],
+      "status": "active",
+      "featuredWeight": 35
+    },
+    {
+      "id": "ghsaimo__antigravity-mobile",
+      "name": "antigravity-mobile",
+      "displayName": {
+        "zh-CN": "Multigravity",
+        "en": "Multigravity"
+      },
+      "summary": {
+        "zh-CN": "面向 Google Antigravity IDE/CLI 的开源（MIT）原生 iOS（App Store 已上架）、Android 与 Web PWA 移动伴侣，通过本地 Go 网关（`mgy`）直连本机官方实例：支持实时对话与 `/swarm` 蜂巢监控、灵动岛实时步骤、APNs 锁屏一键审批、5h/7d 额度小组件、20 周 Token/缓存审计与零知识端到端加密（`mgy-e2ee-v1`）。",
+        "en": "面向 Google Antigravity IDE/CLI 的开源（MIT）原生 iOS（App Store 已上架）、Android 与 Web PWA 移动伴侣，通过本地 Go 网关（`mgy`）直连本机官方实例：支持实时对话与 `/swarm` 蜂巢监控、灵动岛实时步骤、APNs 锁屏一键审批、5h/7d 额度小组件、20 周 Token/缓存审计与零知识端到端加密（`mgy-e2ee-v1`）。"
+      },
+      "category": "workflow",
+      "type": "plugin",
+      "sourceFormat": "antigravity",
+      "repo": {
+        "owner": "GHSaiMo",
+        "name": "antigravity-mobile",
+        "defaultBranch": "main",
+        "subdir": "",
+        "url": "https://github.com/GHSaiMo/antigravity-mobile"
+      },
+      "latest": {
+        "version": "main",
+        "tag": "",
+        "commitSha": "",
+        "publishedAt": "2026-11-27T10:34:00.174Z"
+      },
+      "platforms": [
+        "windows",
+        "macos",
+        "linux"
+      ],
+      "tags": [
+        "workflow",
+        "plugin"
+      ],
+      "iconUrl": "",
+      "readmeUrl": "https://raw.githubusercontent.com/GHSaiMo/antigravity-mobile/main/README.md",
+      "stats": {
+        "stars": 0,
+        "forks": 0
+      },
+      "riskHint": "medium",
+      "capabilities": [],
+      "status": "active",
+      "featuredWeight": 35
+    },
+    {
+      "id": "emreturkmencom__antigravity-telegram-suite",
+      "name": "antigravity-telegram-suite",
+      "displayName": {
+        "zh-CN": "Antigravity Telegram Suite",
+        "en": "Antigravity Telegram Suite"
+      },
+      "summary": {
+        "zh-CN": "兼容 Antigravity 桌面独立版与 IDE 的 Telegram 远程控制机器人，支持手机端对话、切换模型与编排多智能体任务。",
+        "en": "兼容 Antigravity 桌面独立版与 IDE 的 Telegram 远程控制机器人，支持手机端对话、切换模型与编排多智能体任务。"
+      },
+      "category": "workflow",
+      "type": "plugin",
+      "sourceFormat": "antigravity",
+      "repo": {
+        "owner": "emreturkmencom",
+        "name": "antigravity-telegram-suite",
+        "defaultBranch": "main",
+        "subdir": "",
+        "url": "https://github.com/emreturkmencom/antigravity-telegram-suite"
+      },
+      "latest": {
+        "version": "main",
+        "tag": "",
+        "commitSha": "",
+        "publishedAt": "2026-11-27T10:34:00.174Z"
+      },
+      "platforms": [
+        "windows",
+        "macos",
+        "linux"
+      ],
+      "tags": [
+        "workflow",
+        "plugin"
+      ],
+      "iconUrl": "",
+      "readmeUrl": "https://raw.githubusercontent.com/emreturkmencom/antigravity-telegram-suite/main/README.md",
+      "stats": {
+        "stars": 0,
+        "forks": 0
+      },
+      "riskHint": "medium",
+      "capabilities": [],
+      "status": "active",
+      "featuredWeight": 35
+    },
+    {
+      "id": "lukeinx__agy-remote-wecom",
+      "name": "agy-remote-wecom",
+      "displayName": {
+        "zh-CN": "agy-remote-wecom",
+        "en": "agy-remote-wecom"
+      },
+      "summary": {
+        "zh-CN": "在手机企业微信里通过出站 WebSocket 长连接（无需公网服务器）远程遥控本机 Antigravity (`agy`) 终端会话与后台 `agy acp` 会话：支持切换/恢复历史会话、收发文字图片与文件、切换模型与权限模式、工具调用卡片审批与产物回传。",
+        "en": "在手机企业微信里通过出站 WebSocket 长连接（无需公网服务器）远程遥控本机 Antigravity (`agy`) 终端会话与后台 `agy acp` 会话：支持切换/恢复历史会话、收发文字图片与文件、切换模型与权限模式、工具调用卡片审批与产物回传。"
+      },
+      "category": "workflow",
+      "type": "plugin",
+      "sourceFormat": "antigravity",
+      "repo": {
+        "owner": "lukeinx",
+        "name": "agy-remote-wecom",
+        "defaultBranch": "main",
+        "subdir": "",
+        "url": "https://github.com/lukeinx/agy-remote-wecom"
+      },
+      "latest": {
+        "version": "main",
+        "tag": "",
+        "commitSha": "",
+        "publishedAt": "2026-11-27T10:34:00.174Z"
+      },
+      "platforms": [
+        "windows",
+        "macos",
+        "linux"
+      ],
+      "tags": [
+        "workflow",
+        "plugin"
+      ],
+      "iconUrl": "",
+      "readmeUrl": "https://raw.githubusercontent.com/lukeinx/agy-remote-wecom/main/README.md",
+      "stats": {
+        "stars": 0,
+        "forks": 0
+      },
+      "riskHint": "medium",
+      "capabilities": [],
+      "status": "active",
+      "featuredWeight": 35
+    },
+    {
+      "id": "fanch-hui__codex-bridge",
+      "name": "codex-bridge",
+      "displayName": {
+        "zh-CN": "Codex Bridge",
+        "en": "Codex Bridge"
+      },
+      "summary": {
+        "zh-CN": "已上架官方 MCP Registry 的自托管桌面应用与桥接服务（`Apache-2.0`）：将 ChatGPT 网页版、OpenAI Dot 与 Gemini 接入本地授权工程，统一调度 `agy`、Codex、Claude Code、OpenCode 与 DeepSeek Harness 并支持审批流与实时会话接管。",
+        "en": "已上架官方 MCP Registry 的自托管桌面应用与桥接服务（`Apache-2.0`）：将 ChatGPT 网页版、OpenAI Dot 与 Gemini 接入本地授权工程，统一调度 `agy`、Codex、Claude Code、OpenCode 与 DeepSeek Harness 并支持审批流与实时会话接管。"
+      },
+      "category": "skills-mcp",
+      "type": "mcp",
+      "sourceFormat": "antigravity",
+      "repo": {
+        "owner": "Fanch-hui",
+        "name": "codex-bridge",
+        "defaultBranch": "main",
+        "subdir": "",
+        "url": "https://github.com/Fanch-hui/codex-bridge"
+      },
+      "latest": {
+        "version": "main",
+        "tag": "",
+        "commitSha": "",
+        "publishedAt": "2026-11-27T10:34:00.174Z"
+      },
+      "platforms": [
+        "windows",
+        "macos",
+        "linux"
+      ],
+      "tags": [
+        "skills-mcp",
+        "mcp"
+      ],
+      "iconUrl": "",
+      "readmeUrl": "https://raw.githubusercontent.com/Fanch-hui/codex-bridge/main/README.md",
+      "stats": {
+        "stars": 0,
+        "forks": 0
+      },
+      "riskHint": "medium",
+      "capabilities": [],
+      "status": "active",
+      "featuredWeight": 35
+    },
+    {
+      "id": "yuting0624__antigravity-for-claude-code",
+      "name": "antigravity-for-claude-code",
+      "displayName": {
+        "zh-CN": "Antigravity for Claude Code",
+        "en": "Antigravity for Claude Code"
+      },
+      "summary": {
+        "zh-CN": "高人气 Claude Code 协同插件：将 `agy` CLI 作为 Gemini 子代理接入，在软件研发全生命周期中执行智能模型路由分工。",
+        "en": "高人气 Claude Code 协同插件：将 `agy` CLI 作为 Gemini 子代理接入，在软件研发全生命周期中执行智能模型路由分工。"
+      },
+      "category": "skills-mcp",
+      "type": "plugin",
+      "sourceFormat": "antigravity",
+      "repo": {
+        "owner": "yuting0624",
+        "name": "antigravity-for-claude-code",
+        "defaultBranch": "main",
+        "subdir": "",
+        "url": "https://github.com/yuting0624/antigravity-for-claude-code"
+      },
+      "latest": {
+        "version": "main",
+        "tag": "",
+        "commitSha": "",
+        "publishedAt": "2026-11-27T10:34:00.174Z"
+      },
+      "platforms": [
+        "windows",
+        "macos",
+        "linux"
+      ],
+      "tags": [
+        "skills-mcp",
+        "plugin"
+      ],
+      "iconUrl": "",
+      "readmeUrl": "https://raw.githubusercontent.com/yuting0624/antigravity-for-claude-code/main/README.md",
+      "stats": {
+        "stars": 0,
+        "forks": 0
+      },
+      "riskHint": "medium",
+      "capabilities": [],
+      "status": "active",
+      "featuredWeight": 35
+    },
+    {
+      "id": "markfulton__claude-antigravity-agents",
+      "name": "claude-antigravity-agents",
+      "displayName": {
+        "zh-CN": "Claude Antigravity Agents",
+        "en": "Claude Antigravity Agents"
+      },
+      "summary": {
+        "zh-CN": "基于 MIT 开源的 Claude Code 编排技能，将编码实现、跨模型审查、代码分析与深度调研任务并行委派给 `agy` CLI 子代理。",
+        "en": "基于 MIT 开源的 Claude Code 编排技能，将编码实现、跨模型审查、代码分析与深度调研任务并行委派给 `agy` CLI 子代理。"
+      },
+      "category": "skills-mcp",
+      "type": "plugin",
+      "sourceFormat": "antigravity",
+      "repo": {
+        "owner": "markfulton",
+        "name": "claude-antigravity-agents",
+        "defaultBranch": "main",
+        "subdir": "",
+        "url": "https://github.com/markfulton/claude-antigravity-agents"
+      },
+      "latest": {
+        "version": "main",
+        "tag": "",
+        "commitSha": "",
+        "publishedAt": "2026-11-27T10:34:00.174Z"
+      },
+      "platforms": [
+        "windows",
+        "macos",
+        "linux"
+      ],
+      "tags": [
+        "skills-mcp",
+        "plugin"
+      ],
+      "iconUrl": "",
+      "readmeUrl": "https://raw.githubusercontent.com/markfulton/claude-antigravity-agents/main/README.md",
+      "stats": {
+        "stars": 0,
+        "forks": 0
+      },
+      "riskHint": "medium",
+      "capabilities": [],
+      "status": "active",
+      "featuredWeight": 35
+    },
+    {
+      "id": "xiaolai__cc-suite",
+      "name": "cc-suite",
+      "displayName": {
+        "zh-CN": "cc-suite",
+        "en": "cc-suite"
+      },
+      "summary": {
+        "zh-CN": "跨智能体一体化同步与互调插件：在同一工程内共享单源 `AGENTS.md` 规则、技能库、镜像 Hooks 与 MCP 服务，打通 Claude Code、Codex CLI 与 `agy` CLI 协同派单。",
+        "en": "跨智能体一体化同步与互调插件：在同一工程内共享单源 `AGENTS.md` 规则、技能库、镜像 Hooks 与 MCP 服务，打通 Claude Code、Codex CLI 与 `agy` CLI 协同派单。"
+      },
+      "category": "skills-mcp",
+      "type": "mcp",
+      "sourceFormat": "antigravity",
+      "repo": {
+        "owner": "xiaolai",
+        "name": "cc-suite",
+        "defaultBranch": "main",
+        "subdir": "",
+        "url": "https://github.com/xiaolai/cc-suite"
+      },
+      "latest": {
+        "version": "main",
+        "tag": "",
+        "commitSha": "",
+        "publishedAt": "2026-11-27T10:34:00.174Z"
+      },
+      "platforms": [
+        "windows",
+        "macos",
+        "linux"
+      ],
+      "tags": [
+        "skills-mcp",
+        "mcp"
+      ],
+      "iconUrl": "",
+      "readmeUrl": "https://raw.githubusercontent.com/xiaolai/cc-suite/main/README.md",
+      "stats": {
+        "stars": 0,
+        "forks": 0
+      },
+      "riskHint": "medium",
+      "capabilities": [],
+      "status": "active",
+      "featuredWeight": 35
+    },
+    {
+      "id": "neerazz__hermes-antigravity-oauth",
+      "name": "hermes-antigravity-oauth",
+      "displayName": {
+        "zh-CN": "Hermes Antigravity OAuth",
+        "en": "Hermes Antigravity OAuth"
+      },
+      "summary": {
+        "zh-CN": "基于官方 `agy` CLI（`npx hermes-antigravity-oauth`，MIT）为 Hermes Agent 接入 Google Antigravity 订阅模型，同时完整保留自定义 `SOUL.md` 人设配置。",
+        "en": "基于官方 `agy` CLI（`npx hermes-antigravity-oauth`，MIT）为 Hermes Agent 接入 Google Antigravity 订阅模型，同时完整保留自定义 `SOUL.md` 人设配置。"
+      },
+      "category": "skills-mcp",
+      "type": "plugin",
+      "sourceFormat": "antigravity",
+      "repo": {
+        "owner": "neerazz",
+        "name": "hermes-antigravity-oauth",
+        "defaultBranch": "main",
+        "subdir": "",
+        "url": "https://github.com/neerazz/hermes-antigravity-oauth"
+      },
+      "latest": {
+        "version": "main",
+        "tag": "",
+        "commitSha": "",
+        "publishedAt": "2026-11-27T10:34:00.174Z"
+      },
+      "platforms": [
+        "windows",
+        "macos",
+        "linux"
+      ],
+      "tags": [
+        "skills-mcp",
+        "plugin"
+      ],
+      "iconUrl": "",
+      "readmeUrl": "https://raw.githubusercontent.com/neerazz/hermes-antigravity-oauth/main/README.md",
+      "stats": {
+        "stars": 0,
+        "forks": 0
+      },
+      "riskHint": "medium",
+      "capabilities": [],
+      "status": "active",
+      "featuredWeight": 35
+    },
+    {
+      "id": "amlyczz__dsh-agy-link",
+      "name": "dsh-agy-link",
+      "displayName": {
+        "zh-CN": "DSH AGY Link",
+        "en": "DSH AGY Link"
+      },
+      "summary": {
+        "zh-CN": "将 Google Antigravity（`agy` CLI 与 `agy acp`）接入 DeepSeek Harness，支持按模型族多账号配额池化、流式思考/工具动态展示与对话内生图。",
+        "en": "将 Google Antigravity（`agy` CLI 与 `agy acp`）接入 DeepSeek Harness，支持按模型族多账号配额池化、流式思考/工具动态展示与对话内生图。"
+      },
+      "category": "skills-mcp",
+      "type": "plugin",
+      "sourceFormat": "antigravity",
+      "repo": {
+        "owner": "amlyczz",
+        "name": "dsh-agy-link",
+        "defaultBranch": "main",
+        "subdir": "",
+        "url": "https://github.com/amlyczz/dsh-agy-link"
+      },
+      "latest": {
+        "version": "main",
+        "tag": "",
+        "commitSha": "",
+        "publishedAt": "2026-11-27T10:34:00.174Z"
+      },
+      "platforms": [
+        "windows",
+        "macos",
+        "linux"
+      ],
+      "tags": [
+        "skills-mcp",
+        "plugin"
+      ],
+      "iconUrl": "",
+      "readmeUrl": "https://raw.githubusercontent.com/amlyczz/dsh-agy-link/main/README.md",
+      "stats": {
+        "stars": 0,
+        "forks": 0
+      },
+      "riskHint": "medium",
+      "capabilities": [],
+      "status": "active",
+      "featuredWeight": 35
+    },
+    {
+      "id": "keli-wen__agy-staff",
+      "name": "agy-staff",
+      "displayName": {
+        "zh-CN": "AGY Staff",
+        "en": "AGY Staff"
+      },
+      "summary": {
+        "zh-CN": "在 Claude Code、OpenAI Codex 等工具中将 `agy` CLI 作为高速子代理调用，分担代码检索、长上下文阅读与交叉代码审查。",
+        "en": "在 Claude Code、OpenAI Codex 等工具中将 `agy` CLI 作为高速子代理调用，分担代码检索、长上下文阅读与交叉代码审查。"
+      },
+      "category": "skills-mcp",
+      "type": "plugin",
+      "sourceFormat": "antigravity",
+      "repo": {
+        "owner": "keli-wen",
+        "name": "agy-staff",
+        "defaultBranch": "main",
+        "subdir": "",
+        "url": "https://github.com/keli-wen/agy-staff"
+      },
+      "latest": {
+        "version": "main",
+        "tag": "",
+        "commitSha": "",
+        "publishedAt": "2026-11-27T10:34:00.174Z"
+      },
+      "platforms": [
+        "windows",
+        "macos",
+        "linux"
+      ],
+      "tags": [
+        "skills-mcp",
+        "plugin"
+      ],
+      "iconUrl": "",
+      "readmeUrl": "https://raw.githubusercontent.com/keli-wen/agy-staff/main/README.md",
+      "stats": {
+        "stars": 0,
+        "forks": 0
+      },
+      "riskHint": "medium",
+      "capabilities": [],
+      "status": "active",
+      "featuredWeight": 35
+    },
+    {
+      "id": "lbc9168__antigravity-codex-worker",
+      "name": "antigravity-codex-worker",
+      "displayName": {
+        "zh-CN": "Antigravity Codex Worker",
+        "en": "Antigravity Codex Worker"
+      },
+      "summary": {
+        "zh-CN": "让 Antigravity 中的 Gemini / Opus 担任首席架构师与审查员，同时调度本机沙箱化 OpenAI Codex CLI（`codex exec`）落地编码的协同 Skill。",
+        "en": "让 Antigravity 中的 Gemini / Opus 担任首席架构师与审查员，同时调度本机沙箱化 OpenAI Codex CLI（`codex exec`）落地编码的协同 Skill。"
+      },
+      "category": "skills-mcp",
+      "type": "skill",
+      "sourceFormat": "skill-md",
+      "repo": {
+        "owner": "lbc9168",
+        "name": "antigravity-codex-worker",
+        "defaultBranch": "main",
+        "subdir": "",
+        "url": "https://github.com/lbc9168/antigravity-codex-worker"
+      },
+      "latest": {
+        "version": "main",
+        "tag": "",
+        "commitSha": "",
+        "publishedAt": "2026-11-27T10:34:00.174Z"
+      },
+      "platforms": [
+        "windows",
+        "macos",
+        "linux"
+      ],
+      "tags": [
+        "skills-mcp",
+        "skill"
+      ],
+      "iconUrl": "",
+      "readmeUrl": "https://raw.githubusercontent.com/lbc9168/antigravity-codex-worker/main/README.md",
+      "stats": {
+        "stars": 0,
+        "forks": 0
+      },
+      "riskHint": "low",
+      "capabilities": [],
+      "status": "active",
+      "featuredWeight": 35
+    },
+    {
+      "id": "sshahzaiib__agy-bridge",
+      "name": "agy-bridge",
+      "displayName": {
+        "zh-CN": "AGY Bridge",
+        "en": "AGY Bridge"
+      },
+      "summary": {
+        "zh-CN": "专为跨 Agent 协同设计的 MCP 桥接服务，支持模型回退路由、会话延续与长输出截断。",
+        "en": "专为跨 Agent 协同设计的 MCP 桥接服务，支持模型回退路由、会话延续与长输出截断。"
+      },
+      "category": "skills-mcp",
+      "type": "mcp",
+      "sourceFormat": "antigravity",
+      "repo": {
+        "owner": "sshahzaiib",
+        "name": "agy-bridge",
+        "defaultBranch": "main",
+        "subdir": "",
+        "url": "https://github.com/sshahzaiib/agy-bridge"
+      },
+      "latest": {
+        "version": "main",
+        "tag": "",
+        "commitSha": "",
+        "publishedAt": "2026-11-27T10:34:00.174Z"
+      },
+      "platforms": [
+        "windows",
+        "macos",
+        "linux"
+      ],
+      "tags": [
+        "skills-mcp",
+        "mcp"
+      ],
+      "iconUrl": "",
+      "readmeUrl": "https://raw.githubusercontent.com/sshahzaiib/agy-bridge/main/README.md",
+      "stats": {
+        "stars": 0,
+        "forks": 0
+      },
+      "riskHint": "medium",
+      "capabilities": [],
+      "status": "active",
+      "featuredWeight": 35
+    },
+    {
+      "id": "boulea7__agy-mcp",
+      "name": "agy-mcp",
+      "displayName": {
+        "zh-CN": "AGY MCP",
+        "en": "AGY MCP"
+      },
+      "summary": {
+        "zh-CN": "将 `agy` 封装为含 10 个强类型工具、支持 Git Worktree 隔离执行的标准 MCP 后端，可供任意 MCP 客户端接入。",
+        "en": "将 `agy` 封装为含 10 个强类型工具、支持 Git Worktree 隔离执行的标准 MCP 后端，可供任意 MCP 客户端接入。"
+      },
+      "category": "skills-mcp",
+      "type": "mcp",
+      "sourceFormat": "antigravity",
+      "repo": {
+        "owner": "Boulea7",
+        "name": "agy-mcp",
+        "defaultBranch": "main",
+        "subdir": "",
+        "url": "https://github.com/Boulea7/agy-mcp"
+      },
+      "latest": {
+        "version": "main",
+        "tag": "",
+        "commitSha": "",
+        "publishedAt": "2026-11-27T10:34:00.174Z"
+      },
+      "platforms": [
+        "windows",
+        "macos",
+        "linux"
+      ],
+      "tags": [
+        "skills-mcp",
+        "mcp"
+      ],
+      "iconUrl": "",
+      "readmeUrl": "https://raw.githubusercontent.com/Boulea7/agy-mcp/main/README.md",
+      "stats": {
+        "stars": 0,
+        "forks": 0
+      },
+      "riskHint": "medium",
+      "capabilities": [],
+      "status": "active",
+      "featuredWeight": 35
+    },
+    {
+      "id": "tphakala__agy-mcp",
+      "name": "agy-mcp",
+      "displayName": {
+        "zh-CN": "agy-mcp",
+        "en": "agy-mcp"
+      },
+      "summary": {
+        "zh-CN": "轻量级 `agy` CLI MCP 封装服务，内置异步任务监管与完成唤醒通知，适配 Claude Code、Cursor 与 Cline。",
+        "en": "轻量级 `agy` CLI MCP 封装服务，内置异步任务监管与完成唤醒通知，适配 Claude Code、Cursor 与 Cline。"
+      },
+      "category": "skills-mcp",
+      "type": "mcp",
+      "sourceFormat": "antigravity",
+      "repo": {
+        "owner": "tphakala",
+        "name": "agy-mcp",
+        "defaultBranch": "main",
+        "subdir": "",
+        "url": "https://github.com/tphakala/agy-mcp"
+      },
+      "latest": {
+        "version": "main",
+        "tag": "",
+        "commitSha": "",
+        "publishedAt": "2026-11-27T10:34:00.174Z"
+      },
+      "platforms": [
+        "windows",
+        "macos",
+        "linux"
+      ],
+      "tags": [
+        "skills-mcp",
+        "mcp"
+      ],
+      "iconUrl": "",
+      "readmeUrl": "https://raw.githubusercontent.com/tphakala/agy-mcp/main/README.md",
+      "stats": {
+        "stars": 0,
+        "forks": 0
+      },
+      "riskHint": "medium",
+      "capabilities": [],
+      "status": "active",
+      "featuredWeight": 35
+    },
+    {
+      "id": "marcosnahuel__antigravity-plugin-cc",
+      "name": "antigravity-plugin-cc",
+      "displayName": {
+        "zh-CN": "NotebookLM via Antigravity",
+        "en": "NotebookLM via Antigravity"
+      },
+      "summary": {
+        "zh-CN": "借助 `agy` 实现本地版 NotebookLM：支持文件夹级文档摘要、相关性索引、带引用的综合问答、音视频转写与 HTML 研究报告导出。",
+        "en": "借助 `agy` 实现本地版 NotebookLM：支持文件夹级文档摘要、相关性索引、带引用的综合问答、音视频转写与 HTML 研究报告导出。"
+      },
+      "category": "skills-mcp",
+      "type": "plugin",
+      "sourceFormat": "antigravity",
+      "repo": {
+        "owner": "MarcosNahuel",
+        "name": "antigravity-plugin-cc",
+        "defaultBranch": "main",
+        "subdir": "",
+        "url": "https://github.com/MarcosNahuel/antigravity-plugin-cc"
+      },
+      "latest": {
+        "version": "main",
+        "tag": "",
+        "commitSha": "",
+        "publishedAt": "2026-11-27T10:34:00.174Z"
+      },
+      "platforms": [
+        "windows",
+        "macos",
+        "linux"
+      ],
+      "tags": [
+        "skills-mcp",
+        "plugin"
+      ],
+      "iconUrl": "",
+      "readmeUrl": "https://raw.githubusercontent.com/MarcosNahuel/antigravity-plugin-cc/main/README.md",
+      "stats": {
+        "stars": 0,
+        "forks": 0
+      },
+      "riskHint": "medium",
+      "capabilities": [],
+      "status": "active",
+      "featuredWeight": 35
+    },
+    {
+      "id": "arthurcavallari__antigravity-sidecar-kit",
+      "name": "antigravity-sidecar-kit",
+      "displayName": {
+        "zh-CN": "Antigravity Sidecar Kit",
+        "en": "Antigravity Sidecar Kit"
+      },
+      "summary": {
+        "zh-CN": "零依赖的 Antigravity 右侧辅助面板（Aux Pane Sidecar）SDK 与命令行脚手架，内置 Connect RPC 客户端、宿主主题与 Tailwind 同步代理及安装器。",
+        "en": "零依赖的 Antigravity 右侧辅助面板（Aux Pane Sidecar）SDK 与命令行脚手架，内置 Connect RPC 客户端、宿主主题与 Tailwind 同步代理及安装器。"
+      },
+      "category": "skills-mcp",
+      "type": "patch",
+      "sourceFormat": "patch-script",
+      "repo": {
+        "owner": "arthurcavallari",
+        "name": "antigravity-sidecar-kit",
+        "defaultBranch": "main",
+        "subdir": "",
+        "url": "https://github.com/arthurcavallari/antigravity-sidecar-kit"
+      },
+      "latest": {
+        "version": "main",
+        "tag": "",
+        "commitSha": "",
+        "publishedAt": "2026-11-27T10:34:00.174Z"
+      },
+      "platforms": [
+        "windows",
+        "macos",
+        "linux"
+      ],
+      "tags": [
+        "skills-mcp",
+        "patch"
+      ],
+      "iconUrl": "",
+      "readmeUrl": "https://raw.githubusercontent.com/arthurcavallari/antigravity-sidecar-kit/main/README.md",
+      "stats": {
+        "stars": 0,
+        "forks": 0
+      },
+      "riskHint": "high",
+      "capabilities": [],
+      "status": "active",
+      "featuredWeight": 35
+    },
+    {
+      "id": "simota__agent-skills",
+      "name": "agent-skills",
+      "displayName": {
+        "zh-CN": "AI Agent Skills",
+        "en": "AI Agent Skills"
+      },
+      "summary": {
+        "zh-CN": "基于 MIT 开源的 90 位专业子代理、49 套编排配方与 11 大领域 `SKILL.md` 技能包（覆盖研发、安全、FinOps、设计、测试与可观测性），兼容 `agy` CLI、Claude Code 与 Codex。",
+        "en": "基于 MIT 开源的 90 位专业子代理、49 套编排配方与 11 大领域 `SKILL.md` 技能包（覆盖研发、安全、FinOps、设计、测试与可观测性），兼容 `agy` CLI、Claude Code 与 Codex。"
+      },
+      "category": "skills-mcp",
+      "type": "skill",
+      "sourceFormat": "skill-md",
+      "repo": {
+        "owner": "simota",
+        "name": "agent-skills",
+        "defaultBranch": "main",
+        "subdir": "",
+        "url": "https://github.com/simota/agent-skills"
+      },
+      "latest": {
+        "version": "main",
+        "tag": "",
+        "commitSha": "",
+        "publishedAt": "2026-11-27T10:34:00.174Z"
+      },
+      "platforms": [
+        "windows",
+        "macos",
+        "linux"
+      ],
+      "tags": [
+        "skills-mcp",
+        "skill"
+      ],
+      "iconUrl": "",
+      "readmeUrl": "https://raw.githubusercontent.com/simota/agent-skills/main/README.md",
+      "stats": {
+        "stars": 0,
+        "forks": 0
+      },
+      "riskHint": "low",
+      "capabilities": [],
+      "status": "active",
+      "featuredWeight": 35
+    },
+    {
+      "id": "rmyndharis__antigravity-skills",
+      "name": "antigravity-skills",
+      "displayName": {
+        "zh-CN": "Antigravity Skills",
+        "en": "Antigravity Skills"
+      },
+      "summary": {
+        "zh-CN": "高人气社区精选 Google Antigravity 技能库，覆盖前后端架构、测试、安全与运维场景。",
+        "en": "高人气社区精选 Google Antigravity 技能库，覆盖前后端架构、测试、安全与运维场景。"
+      },
+      "category": "skills-mcp",
+      "type": "skill",
+      "sourceFormat": "skill-md",
+      "repo": {
+        "owner": "rmyndharis",
+        "name": "antigravity-skills",
+        "defaultBranch": "main",
+        "subdir": "",
+        "url": "https://github.com/rmyndharis/antigravity-skills"
+      },
+      "latest": {
+        "version": "main",
+        "tag": "",
+        "commitSha": "",
+        "publishedAt": "2026-11-27T10:34:00.174Z"
+      },
+      "platforms": [
+        "windows",
+        "macos",
+        "linux"
+      ],
+      "tags": [
+        "skills-mcp",
+        "skill"
+      ],
+      "iconUrl": "",
+      "readmeUrl": "https://raw.githubusercontent.com/rmyndharis/antigravity-skills/main/README.md",
+      "stats": {
+        "stars": 0,
+        "forks": 0
+      },
+      "riskHint": "low",
+      "capabilities": [],
+      "status": "active",
+      "featuredWeight": 35
+    },
+    {
+      "id": "rominirani__antigravity-skills",
+      "name": "antigravity-skills",
+      "displayName": {
+        "zh-CN": "Sample Google Antigravity Skills",
+        "en": "Sample Google Antigravity Skills"
+      },
+      "summary": {
+        "zh-CN": "结构清晰的官方风格 `SKILL.md` 示例集合，适合作为编写自定义技能的入门模板。",
+        "en": "结构清晰的官方风格 `SKILL.md` 示例集合，适合作为编写自定义技能的入门模板。"
+      },
+      "category": "skills-mcp",
+      "type": "skill",
+      "sourceFormat": "skill-md",
+      "repo": {
+        "owner": "rominirani",
+        "name": "antigravity-skills",
+        "defaultBranch": "main",
+        "subdir": "",
+        "url": "https://github.com/rominirani/antigravity-skills"
+      },
+      "latest": {
+        "version": "main",
+        "tag": "",
+        "commitSha": "",
+        "publishedAt": "2026-11-27T10:34:00.174Z"
+      },
+      "platforms": [
+        "windows",
+        "macos",
+        "linux"
+      ],
+      "tags": [
+        "skills-mcp",
+        "skill"
+      ],
+      "iconUrl": "",
+      "readmeUrl": "https://raw.githubusercontent.com/rominirani/antigravity-skills/main/README.md",
+      "stats": {
+        "stars": 0,
+        "forks": 0
+      },
+      "riskHint": "low",
+      "capabilities": [],
+      "status": "active",
+      "featuredWeight": 35
+    },
+    {
+      "id": "buiquangvu235__antigravity-skills-engine",
+      "name": "antigravity-skills-engine",
+      "displayName": {
+        "zh-CN": "Antigravity Skills Engine",
+        "en": "Antigravity Skills Engine"
+      },
+      "summary": {
+        "zh-CN": "按专业工程赛道组织的工业级智能体技能库。",
+        "en": "按专业工程赛道组织的工业级智能体技能库。"
+      },
+      "category": "skills-mcp",
+      "type": "skill",
+      "sourceFormat": "skill-md",
+      "repo": {
+        "owner": "buiquangvu235",
+        "name": "antigravity-skills-engine",
+        "defaultBranch": "main",
+        "subdir": "",
+        "url": "https://github.com/buiquangvu235/antigravity-skills-engine"
+      },
+      "latest": {
+        "version": "main",
+        "tag": "",
+        "commitSha": "",
+        "publishedAt": "2026-11-27T10:34:00.174Z"
+      },
+      "platforms": [
+        "windows",
+        "macos",
+        "linux"
+      ],
+      "tags": [
+        "skills-mcp",
+        "skill"
+      ],
+      "iconUrl": "",
+      "readmeUrl": "https://raw.githubusercontent.com/buiquangvu235/antigravity-skills-engine/main/README.md",
+      "stats": {
+        "stars": 0,
+        "forks": 0
+      },
+      "riskHint": "low",
+      "capabilities": [],
+      "status": "active",
+      "featuredWeight": 35
+    },
+    {
+      "id": "wilkomarketing__antigravity-n8n-skills",
+      "name": "antigravity-n8n-skills",
+      "displayName": {
+        "zh-CN": "Antigravity n8n Skills",
+        "en": "Antigravity n8n Skills"
+      },
+      "summary": {
+        "zh-CN": "专为 n8n 自动化工作流编排、节点参数配置与校验打造的 Antigravity 技能集。",
+        "en": "专为 n8n 自动化工作流编排、节点参数配置与校验打造的 Antigravity 技能集。"
+      },
+      "category": "skills-mcp",
+      "type": "plugin",
+      "sourceFormat": "antigravity",
+      "repo": {
+        "owner": "WilkoMarketing",
+        "name": "antigravity-n8n-skills",
+        "defaultBranch": "main",
+        "subdir": "",
+        "url": "https://github.com/WilkoMarketing/antigravity-n8n-skills"
+      },
+      "latest": {
+        "version": "main",
+        "tag": "",
+        "commitSha": "",
+        "publishedAt": "2026-11-27T10:34:00.174Z"
+      },
+      "platforms": [
+        "windows",
+        "macos",
+        "linux"
+      ],
+      "tags": [
+        "skills-mcp",
+        "plugin"
+      ],
+      "iconUrl": "",
+      "readmeUrl": "https://raw.githubusercontent.com/WilkoMarketing/antigravity-n8n-skills/main/README.md",
+      "stats": {
+        "stars": 0,
+        "forks": 0
+      },
+      "riskHint": "medium",
+      "capabilities": [],
+      "status": "active",
+      "featuredWeight": 35
+    },
+    {
+      "id": "compnew2006__spec-kit-antigravity-skills",
+      "name": "Spec-Kit-Antigravity-Skills",
+      "displayName": {
+        "zh-CN": "Spec-Kit Antigravity Skills",
+        "en": "Spec-Kit Antigravity Skills"
+      },
+      "summary": {
+        "zh-CN": "面向规范驱动开发（Spec-Driven Development）的全流程软件工程技能体系。",
+        "en": "面向规范驱动开发（Spec-Driven Development）的全流程软件工程技能体系。"
+      },
+      "category": "skills-mcp",
+      "type": "plugin",
+      "sourceFormat": "antigravity",
+      "repo": {
+        "owner": "compnew2006",
+        "name": "Spec-Kit-Antigravity-Skills",
+        "defaultBranch": "main",
+        "subdir": "",
+        "url": "https://github.com/compnew2006/Spec-Kit-Antigravity-Skills"
+      },
+      "latest": {
+        "version": "main",
+        "tag": "",
+        "commitSha": "",
+        "publishedAt": "2026-11-27T10:34:00.174Z"
+      },
+      "platforms": [
+        "windows",
+        "macos",
+        "linux"
+      ],
+      "tags": [
+        "skills-mcp",
+        "plugin"
+      ],
+      "iconUrl": "",
+      "readmeUrl": "https://raw.githubusercontent.com/compnew2006/Spec-Kit-Antigravity-Skills/main/README.md",
+      "stats": {
+        "stars": 0,
+        "forks": 0
+      },
+      "riskHint": "medium",
+      "capabilities": [],
+      "status": "active",
+      "featuredWeight": 35
+    },
+    {
+      "id": "zaious__antigravity-skills-chronicle",
+      "name": "Antigravity-Skills-Chronicle",
+      "displayName": {
+        "zh-CN": "Antigravity Skills Chronicle",
+        "en": "Antigravity Skills Chronicle"
+      },
+      "summary": {
+        "zh-CN": "用于可视化浏览、启用与管理本地 Agent Skills、Workflows 和 Rules 的面板扩展。",
+        "en": "用于可视化浏览、启用与管理本地 Agent Skills、Workflows 和 Rules 的面板扩展。"
+      },
+      "category": "skills-mcp",
+      "type": "skill",
+      "sourceFormat": "skill-md",
+      "repo": {
+        "owner": "Zaious",
+        "name": "Antigravity-Skills-Chronicle",
+        "defaultBranch": "main",
+        "subdir": "",
+        "url": "https://github.com/Zaious/Antigravity-Skills-Chronicle"
+      },
+      "latest": {
+        "version": "main",
+        "tag": "",
+        "commitSha": "",
+        "publishedAt": "2026-11-27T10:34:00.174Z"
+      },
+      "platforms": [
+        "windows",
+        "macos",
+        "linux"
+      ],
+      "tags": [
+        "skills-mcp",
+        "skill"
+      ],
+      "iconUrl": "",
+      "readmeUrl": "https://raw.githubusercontent.com/Zaious/Antigravity-Skills-Chronicle/main/README.md",
+      "stats": {
+        "stars": 0,
+        "forks": 0
+      },
+      "riskHint": "low",
+      "capabilities": [],
+      "status": "active",
+      "featuredWeight": 35
+    },
+    {
+      "id": "draculabo__antigravitymanager",
+      "name": "AntigravityManager",
+      "displayName": {
+        "zh-CN": "Antigravity Manager",
+        "en": "Antigravity Manager"
+      },
+      "summary": {
+        "zh-CN": "面向 Antigravity Classic、Antigravity IDE 与 `agy` CLI 的桌面端多 Google 账号管理与配额查看应用。",
+        "en": "面向 Antigravity Classic、Antigravity IDE 与 `agy` CLI 的桌面端多 Google 账号管理与配额查看应用。"
+      },
+      "category": "account-env",
+      "type": "plugin",
+      "sourceFormat": "antigravity",
+      "repo": {
+        "owner": "Draculabo",
+        "name": "AntigravityManager",
+        "defaultBranch": "main",
+        "subdir": "",
+        "url": "https://github.com/Draculabo/AntigravityManager"
+      },
+      "latest": {
+        "version": "main",
+        "tag": "",
+        "commitSha": "",
+        "publishedAt": "2026-11-27T10:34:00.174Z"
+      },
+      "platforms": [
+        "windows",
+        "macos",
+        "linux"
+      ],
+      "tags": [
+        "account-env",
+        "plugin"
+      ],
+      "iconUrl": "",
+      "readmeUrl": "https://raw.githubusercontent.com/Draculabo/AntigravityManager/main/README.md",
+      "stats": {
+        "stars": 0,
+        "forks": 0
+      },
+      "riskHint": "medium",
+      "capabilities": [],
+      "status": "active",
+      "featuredWeight": 35
+    },
+    {
+      "id": "qnix-dev__eligibility-antigravity-patcher",
+      "name": "eligibility-antigravity-patcher",
+      "displayName": {
+        "zh-CN": "agy-manager",
+        "en": "agy-manager"
+      },
+      "summary": {
+        "zh-CN": "跨平台轻量级 Antigravity 环境管理器（支持 `Windows` / `Linux` / `macOS`，兼容 `x64` 与 `arm64`），同时提供交互式 TUI 面板与零依赖 Python 标准库 CLI：支持多账号隔离配置切换（含 macOS 独立桌面实例并行）、实时模型配额监控（5 小时与周维度窗口）以及带自动备份/签名还原的客户端地区可用性（Eligibility）补丁管理。",
+        "en": "跨平台轻量级 Antigravity 环境管理器（支持 `Windows` / `Linux` / `macOS`，兼容 `x64` 与 `arm64`），同时提供交互式 TUI 面板与零依赖 Python 标准库 CLI：支持多账号隔离配置切换（含 macOS 独立桌面实例并行）、实时模型配额监控（5 小时与周维度窗口）以及带自动备份/签名还原的客户端地区可用性（Eligibility）补丁管理。"
+      },
+      "category": "account-env",
+      "type": "patch",
+      "sourceFormat": "patch-script",
+      "repo": {
+        "owner": "QNIX-Dev",
+        "name": "eligibility-antigravity-patcher",
+        "defaultBranch": "main",
+        "subdir": "",
+        "url": "https://github.com/QNIX-Dev/eligibility-antigravity-patcher"
+      },
+      "latest": {
+        "version": "main",
+        "tag": "",
+        "commitSha": "",
+        "publishedAt": "2026-11-27T10:34:00.174Z"
+      },
+      "platforms": [
+        "windows",
+        "macos",
+        "linux"
+      ],
+      "tags": [
+        "account-env",
+        "patch"
+      ],
+      "iconUrl": "",
+      "readmeUrl": "https://raw.githubusercontent.com/QNIX-Dev/eligibility-antigravity-patcher/main/README.md",
+      "stats": {
+        "stars": 0,
+        "forks": 0
+      },
+      "riskHint": "high",
+      "capabilities": [],
+      "status": "active",
+      "featuredWeight": 35
+    },
+    {
+      "id": "anglee0323__agy-switch",
+      "name": "agy-switch",
+      "displayName": {
+        "zh-CN": "AGY Switch",
+        "en": "AGY Switch"
+      },
+      "summary": {
+        "zh-CN": "跨平台（macOS / Windows / Linux）Antigravity 多账号切换、模型额度追踪与本地用量管理工具，同时提供桌面端与 CLI 界面。",
+        "en": "跨平台（macOS / Windows / Linux）Antigravity 多账号切换、模型额度追踪与本地用量管理工具，同时提供桌面端与 CLI 界面。"
+      },
+      "category": "account-env",
+      "type": "plugin",
+      "sourceFormat": "antigravity",
+      "repo": {
+        "owner": "anglee0323",
+        "name": "agy-switch",
+        "defaultBranch": "main",
+        "subdir": "",
+        "url": "https://github.com/anglee0323/agy-switch"
+      },
+      "latest": {
+        "version": "main",
+        "tag": "",
+        "commitSha": "",
+        "publishedAt": "2026-11-27T10:34:00.174Z"
+      },
+      "platforms": [
+        "windows",
+        "macos",
+        "linux"
+      ],
+      "tags": [
+        "account-env",
+        "plugin"
+      ],
+      "iconUrl": "",
+      "readmeUrl": "https://raw.githubusercontent.com/anglee0323/agy-switch/main/README.md",
+      "stats": {
+        "stars": 0,
+        "forks": 0
+      },
+      "riskHint": "medium",
+      "capabilities": [],
+      "status": "active",
+      "featuredWeight": 35
+    },
+    {
+      "id": "fikrilal__agy-auth",
+      "name": "agy-auth",
+      "displayName": {
+        "zh-CN": "AGY Auth",
+        "en": "AGY Auth"
+      },
+      "summary": {
+        "zh-CN": "面向 Google Antigravity CLI 与桌面端的轻量级多账号快速切换工具。",
+        "en": "面向 Google Antigravity CLI 与桌面端的轻量级多账号快速切换工具。"
+      },
+      "category": "account-env",
+      "type": "plugin",
+      "sourceFormat": "antigravity",
+      "repo": {
+        "owner": "fikrilal",
+        "name": "agy-auth",
+        "defaultBranch": "main",
+        "subdir": "",
+        "url": "https://github.com/fikrilal/agy-auth"
+      },
+      "latest": {
+        "version": "main",
+        "tag": "",
+        "commitSha": "",
+        "publishedAt": "2026-11-27T10:34:00.174Z"
+      },
+      "platforms": [
+        "windows",
+        "macos",
+        "linux"
+      ],
+      "tags": [
+        "account-env",
+        "plugin"
+      ],
+      "iconUrl": "",
+      "readmeUrl": "https://raw.githubusercontent.com/fikrilal/agy-auth/main/README.md",
+      "stats": {
+        "stars": 0,
+        "forks": 0
+      },
+      "riskHint": "medium",
+      "capabilities": [],
+      "status": "active",
+      "featuredWeight": 35
+    },
+    {
+      "id": "zcop__agy-cli-manager",
+      "name": "agy-cli-manager",
+      "displayName": {
+        "zh-CN": "AGY CLI Manager",
+        "en": "AGY CLI Manager"
+      },
+      "summary": {
+        "zh-CN": "支持配额感知自动切换策略与自动化脚本接口的 Antigravity CLI 多账号管理器。",
+        "en": "支持配额感知自动切换策略与自动化脚本接口的 Antigravity CLI 多账号管理器。"
+      },
+      "category": "account-env",
+      "type": "plugin",
+      "sourceFormat": "antigravity",
+      "repo": {
+        "owner": "zcop",
+        "name": "agy-cli-manager",
+        "defaultBranch": "main",
+        "subdir": "",
+        "url": "https://github.com/zcop/agy-cli-manager"
+      },
+      "latest": {
+        "version": "main",
+        "tag": "",
+        "commitSha": "",
+        "publishedAt": "2026-11-27T10:34:00.174Z"
+      },
+      "platforms": [
+        "windows",
+        "macos",
+        "linux"
+      ],
+      "tags": [
+        "account-env",
+        "plugin"
+      ],
+      "iconUrl": "",
+      "readmeUrl": "https://raw.githubusercontent.com/zcop/agy-cli-manager/main/README.md",
+      "stats": {
+        "stars": 0,
+        "forks": 0
+      },
+      "riskHint": "medium",
+      "capabilities": [],
+      "status": "active",
+      "featuredWeight": 35
+    },
+    {
+      "id": "jacopone__antigravity-nix",
+      "name": "antigravity-nix",
+      "displayName": {
+        "zh-CN": "antigravity-nix",
+        "en": "antigravity-nix"
+      },
+      "summary": {
+        "zh-CN": "自动跟进版本更新的 Google Antigravity Nix Flake 与 Home Manager 声明式包配置（支持 Linux 与 macOS）。",
+        "en": "自动跟进版本更新的 Google Antigravity Nix Flake 与 Home Manager 声明式包配置（支持 Linux 与 macOS）。"
+      },
+      "category": "account-env",
+      "type": "plugin",
+      "sourceFormat": "antigravity",
+      "repo": {
+        "owner": "jacopone",
+        "name": "antigravity-nix",
+        "defaultBranch": "main",
+        "subdir": "",
+        "url": "https://github.com/jacopone/antigravity-nix"
+      },
+      "latest": {
+        "version": "main",
+        "tag": "",
+        "commitSha": "",
+        "publishedAt": "2026-11-27T10:34:00.174Z"
+      },
+      "platforms": [
+        "windows",
+        "macos",
+        "linux"
+      ],
+      "tags": [
+        "account-env",
+        "plugin"
+      ],
+      "iconUrl": "",
+      "readmeUrl": "https://raw.githubusercontent.com/jacopone/antigravity-nix/main/README.md",
+      "stats": {
+        "stars": 0,
+        "forks": 0
+      },
+      "riskHint": "medium",
+      "capabilities": [],
+      "status": "active",
+      "featuredWeight": 35
+    },
+    {
+      "id": "qqxpee__antigravity2-cn",
+      "name": "antigravity2-cn",
+      "displayName": {
+        "zh-CN": "Antigravity 2.0 CN",
+        "en": "Antigravity 2.0 CN"
+      },
+      "summary": {
+        "zh-CN": "专为 Antigravity 2.0 Electron 架构定制的零依赖简繁中文汉化注入套件（支持 Windows 与 macOS），覆盖主界面、系统菜单与托盘，支持一键安装与无痕还原。",
+        "en": "专为 Antigravity 2.0 Electron 架构定制的零依赖简繁中文汉化注入套件（支持 Windows 与 macOS），覆盖主界面、系统菜单与托盘，支持一键安装与无痕还原。"
+      },
+      "category": "theme-patch",
+      "type": "patch",
+      "sourceFormat": "patch-script",
+      "repo": {
+        "owner": "qqxpee",
+        "name": "antigravity2-cn",
+        "defaultBranch": "main",
+        "subdir": "",
+        "url": "https://github.com/qqxpee/antigravity2-cn"
+      },
+      "latest": {
+        "version": "main",
+        "tag": "",
+        "commitSha": "",
+        "publishedAt": "2026-11-27T10:34:00.174Z"
+      },
+      "platforms": [
+        "windows",
+        "macos",
+        "linux"
+      ],
+      "tags": [
+        "theme-patch",
+        "patch"
+      ],
+      "iconUrl": "",
+      "readmeUrl": "https://raw.githubusercontent.com/qqxpee/antigravity2-cn/main/README.md",
+      "stats": {
+        "stars": 0,
+        "forks": 0
+      },
+      "riskHint": "high",
+      "capabilities": [],
+      "status": "active",
+      "featuredWeight": 35
+    },
+    {
+      "id": "antigravity-cn-community__antigravity-chinese-localization",
+      "name": "Antigravity-Chinese-Localization",
+      "displayName": {
+        "zh-CN": "Antigravity Chinese Localization",
+        "en": "Antigravity Chinese Localization"
+      },
+      "summary": {
+        "zh-CN": "社区高星维护的 Antigravity 一键简体中文汉化包。",
+        "en": "社区高星维护的 Antigravity 一键简体中文汉化包。"
+      },
+      "category": "theme-patch",
+      "type": "patch",
+      "sourceFormat": "patch-script",
+      "repo": {
+        "owner": "antigravity-cn-community",
+        "name": "Antigravity-Chinese-Localization",
+        "defaultBranch": "main",
+        "subdir": "",
+        "url": "https://github.com/antigravity-cn-community/Antigravity-Chinese-Localization"
+      },
+      "latest": {
+        "version": "main",
+        "tag": "",
+        "commitSha": "",
+        "publishedAt": "2026-11-27T10:34:00.174Z"
+      },
+      "platforms": [
+        "windows",
+        "macos",
+        "linux"
+      ],
+      "tags": [
+        "theme-patch",
+        "patch"
+      ],
+      "iconUrl": "",
+      "readmeUrl": "https://raw.githubusercontent.com/antigravity-cn-community/Antigravity-Chinese-Localization/main/README.md",
+      "stats": {
+        "stars": 0,
+        "forks": 0
+      },
+      "riskHint": "high",
+      "capabilities": [],
+      "status": "active",
+      "featuredWeight": 35
+    },
+    {
+      "id": "nkjdslcvanv__antigravity-codex-theme",
+      "name": "antigravity-codex-theme",
+      "displayName": {
+        "zh-CN": "Antigravity Codex Theme",
+        "en": "Antigravity Codex Theme"
+      },
+      "summary": {
+        "zh-CN": "不修改原始安装包的 34 模块桌面增强插件：支持按需注入 Codex 昼夜双主题、1,900+ 词条中文汉化、嵌入式设置页与四态实时用量灯。",
+        "en": "不修改原始安装包的 34 模块桌面增强插件：支持按需注入 Codex 昼夜双主题、1,900+ 词条中文汉化、嵌入式设置页与四态实时用量灯。"
+      },
+      "category": "theme-patch",
+      "type": "patch",
+      "sourceFormat": "patch-script",
+      "repo": {
+        "owner": "nkjDSLcvanv",
+        "name": "antigravity-codex-theme",
+        "defaultBranch": "main",
+        "subdir": "",
+        "url": "https://github.com/nkjDSLcvanv/antigravity-codex-theme"
+      },
+      "latest": {
+        "version": "main",
+        "tag": "",
+        "commitSha": "",
+        "publishedAt": "2026-11-27T10:34:00.174Z"
+      },
+      "platforms": [
+        "windows",
+        "macos",
+        "linux"
+      ],
+      "tags": [
+        "theme-patch",
+        "patch"
+      ],
+      "iconUrl": "",
+      "readmeUrl": "https://raw.githubusercontent.com/nkjDSLcvanv/antigravity-codex-theme/main/README.md",
+      "stats": {
+        "stars": 0,
+        "forks": 0
+      },
+      "riskHint": "high",
+      "capabilities": [],
+      "status": "active",
+      "featuredWeight": 35
+    },
+    {
+      "id": "mimicte__antigravity-zh-cn",
+      "name": "Antigravity-zh-CN",
+      "displayName": {
+        "zh-CN": "Antigravity zh-CN",
+        "en": "Antigravity zh-CN"
+      },
+      "summary": {
+        "zh-CN": "高星开源的 Google Antigravity 桌面端简体中文汉化补丁。",
+        "en": "高星开源的 Google Antigravity 桌面端简体中文汉化补丁。"
+      },
+      "category": "theme-patch",
+      "type": "patch",
+      "sourceFormat": "patch-script",
+      "repo": {
+        "owner": "MIMICTE",
+        "name": "Antigravity-zh-CN",
+        "defaultBranch": "main",
+        "subdir": "",
+        "url": "https://github.com/MIMICTE/Antigravity-zh-CN"
+      },
+      "latest": {
+        "version": "main",
+        "tag": "",
+        "commitSha": "",
+        "publishedAt": "2026-11-27T10:34:00.174Z"
+      },
+      "platforms": [
+        "windows",
+        "macos",
+        "linux"
+      ],
+      "tags": [
+        "theme-patch",
+        "patch"
+      ],
+      "iconUrl": "",
+      "readmeUrl": "https://raw.githubusercontent.com/MIMICTE/Antigravity-zh-CN/main/README.md",
+      "stats": {
+        "stars": 0,
+        "forks": 0
+      },
+      "riskHint": "high",
+      "capabilities": [],
+      "status": "active",
+      "featuredWeight": 35
+    },
+    {
+      "id": "silas-02__antigravity-desktop-cn",
+      "name": "antigravity-desktop-cn",
+      "displayName": {
+        "zh-CN": "Antigravity Desktop CN",
+        "en": "Antigravity Desktop CN"
+      },
+      "summary": {
+        "zh-CN": "支持 macOS / Windows / Linux 全平台一键安装、动态翻译与无损还原的桌面版汉化引擎。",
+        "en": "支持 macOS / Windows / Linux 全平台一键安装、动态翻译与无损还原的桌面版汉化引擎。"
+      },
+      "category": "theme-patch",
+      "type": "patch",
+      "sourceFormat": "patch-script",
+      "repo": {
+        "owner": "Silas-02",
+        "name": "antigravity-desktop-cn",
+        "defaultBranch": "main",
+        "subdir": "",
+        "url": "https://github.com/Silas-02/antigravity-desktop-cn"
+      },
+      "latest": {
+        "version": "main",
+        "tag": "",
+        "commitSha": "",
+        "publishedAt": "2026-11-27T10:34:00.174Z"
+      },
+      "platforms": [
+        "windows",
+        "macos",
+        "linux"
+      ],
+      "tags": [
+        "theme-patch",
+        "patch"
+      ],
+      "iconUrl": "",
+      "readmeUrl": "https://raw.githubusercontent.com/Silas-02/antigravity-desktop-cn/main/README.md",
+      "stats": {
+        "stars": 0,
+        "forks": 0
+      },
+      "riskHint": "high",
+      "capabilities": [],
+      "status": "active",
+      "featuredWeight": 35
+    },
+    {
+      "id": "workkkkkkez00m__antigravity2.0-zh-tw",
+      "name": "antigravity2.0-zh-tw",
+      "displayName": {
+        "zh-CN": "Antigravity 2.0 繁體中文套件",
+        "en": "Antigravity 2.0 繁體中文套件"
+      },
+      "summary": {
+        "zh-CN": "面向 Windows 与 macOS 的 Antigravity 2.0 繁体中文界面本地化与一键还原套件。",
+        "en": "面向 Windows 与 macOS 的 Antigravity 2.0 繁体中文界面本地化与一键还原套件。"
+      },
+      "category": "theme-patch",
+      "type": "patch",
+      "sourceFormat": "patch-script",
+      "repo": {
+        "owner": "workkkkkkez00m",
+        "name": "antigravity2.0-zh-tw",
+        "defaultBranch": "main",
+        "subdir": "",
+        "url": "https://github.com/workkkkkkez00m/antigravity2.0-zh-tw"
+      },
+      "latest": {
+        "version": "main",
+        "tag": "",
+        "commitSha": "",
+        "publishedAt": "2026-11-27T10:34:00.174Z"
+      },
+      "platforms": [
+        "windows",
+        "macos",
+        "linux"
+      ],
+      "tags": [
+        "theme-patch",
+        "patch"
+      ],
+      "iconUrl": "",
+      "readmeUrl": "https://raw.githubusercontent.com/workkkkkkez00m/antigravity2.0-zh-tw/main/README.md",
+      "stats": {
+        "stars": 0,
+        "forks": 0
+      },
+      "riskHint": "high",
+      "capabilities": [],
+      "status": "active",
+      "featuredWeight": 35
+    },
+    {
+      "id": "emertels__antigravity-traducao-ptbr",
+      "name": "Antigravity-Traducao-PTBR",
+      "displayName": {
+        "zh-CN": "Antigravity Tradução PT-BR",
+        "en": "Antigravity Tradução PT-BR"
+      },
+      "summary": {
+        "zh-CN": "巴西葡萄牙语桌面端本地化语言包。",
+        "en": "巴西葡萄牙语桌面端本地化语言包。"
+      },
+      "category": "theme-patch",
+      "type": "patch",
+      "sourceFormat": "patch-script",
+      "repo": {
+        "owner": "Emertels",
+        "name": "Antigravity-Traducao-PTBR",
+        "defaultBranch": "main",
+        "subdir": "",
+        "url": "https://github.com/Emertels/Antigravity-Traducao-PTBR"
+      },
+      "latest": {
+        "version": "main",
+        "tag": "",
+        "commitSha": "",
+        "publishedAt": "2026-11-27T10:34:00.174Z"
+      },
+      "platforms": [
+        "windows",
+        "macos",
+        "linux"
+      ],
+      "tags": [
+        "theme-patch",
+        "patch"
+      ],
+      "iconUrl": "",
+      "readmeUrl": "https://raw.githubusercontent.com/Emertels/Antigravity-Traducao-PTBR/main/README.md",
+      "stats": {
+        "stars": 0,
+        "forks": 0
+      },
+      "riskHint": "high",
+      "capabilities": [],
+      "status": "active",
+      "featuredWeight": 35
+    },
+    {
+      "id": "mmnaderi__antigravity-rtl",
+      "name": "antigravity-rtl",
+      "displayName": {
+        "zh-CN": "Antigravity Smart RTL",
+        "en": "Antigravity Smart RTL"
+      },
+      "summary": {
+        "zh-CN": "面向 Antigravity 与 IDE 的智能从右向左（波斯语 / 阿拉伯语 / 希伯来语）排版补丁，确保英文与代码块保持原样。",
+        "en": "面向 Antigravity 与 IDE 的智能从右向左（波斯语 / 阿拉伯语 / 希伯来语）排版补丁，确保英文与代码块保持原样。"
+      },
+      "category": "theme-patch",
+      "type": "patch",
+      "sourceFormat": "patch-script",
+      "repo": {
+        "owner": "mmnaderi",
+        "name": "antigravity-rtl",
+        "defaultBranch": "main",
+        "subdir": "",
+        "url": "https://github.com/mmnaderi/antigravity-rtl"
+      },
+      "latest": {
+        "version": "main",
+        "tag": "",
+        "commitSha": "",
+        "publishedAt": "2026-11-27T10:34:00.174Z"
+      },
+      "platforms": [
+        "windows",
+        "macos",
+        "linux"
+      ],
+      "tags": [
+        "theme-patch",
+        "patch"
+      ],
+      "iconUrl": "",
+      "readmeUrl": "https://raw.githubusercontent.com/mmnaderi/antigravity-rtl/main/README.md",
+      "stats": {
+        "stars": 0,
+        "forks": 0
+      },
+      "riskHint": "high",
+      "capabilities": [],
+      "status": "active",
+      "featuredWeight": 35
+    },
+    {
+      "id": "rezasalimi01__rz-antigravity-rtl",
+      "name": "rz-antigravity-rtl",
+      "displayName": {
+        "zh-CN": "RZ Antigravity RTL",
+        "en": "RZ Antigravity RTL"
+      },
+      "summary": {
+        "zh-CN": "高性能从右向左（波斯语 / 阿拉伯语）排版引擎，严格隔离 Monaco 代码编辑器区域。",
+        "en": "高性能从右向左（波斯语 / 阿拉伯语）排版引擎，严格隔离 Monaco 代码编辑器区域。"
+      },
+      "category": "theme-patch",
+      "type": "patch",
+      "sourceFormat": "patch-script",
+      "repo": {
+        "owner": "rezasalimi01",
+        "name": "rz-antigravity-rtl",
+        "defaultBranch": "main",
+        "subdir": "",
+        "url": "https://github.com/rezasalimi01/rz-antigravity-rtl"
+      },
+      "latest": {
+        "version": "main",
+        "tag": "",
+        "commitSha": "",
+        "publishedAt": "2026-11-27T10:34:00.174Z"
+      },
+      "platforms": [
+        "windows",
+        "macos",
+        "linux"
+      ],
+      "tags": [
+        "theme-patch",
+        "patch"
+      ],
+      "iconUrl": "",
+      "readmeUrl": "https://raw.githubusercontent.com/rezasalimi01/rz-antigravity-rtl/main/README.md",
+      "stats": {
+        "stars": 0,
+        "forks": 0
+      },
+      "riskHint": "high",
+      "capabilities": [],
+      "status": "active",
+      "featuredWeight": 35
     }
   ]
 }

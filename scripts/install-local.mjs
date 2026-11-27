@@ -45,12 +45,26 @@ async function rewriteSharedImports(serverDir) {
 
 async function main() {
   console.log(`[install-local] Installing standalone AGY Market plugin to ${TARGET_DIR}`);
-  await fs.rm(TARGET_DIR, { recursive: true, force: true });
+  let inPlaceUpdate = false;
+  try {
+    await fs.rm(TARGET_DIR, { recursive: true, force: true });
+  } catch (err) {
+    if (err.code === 'EBUSY' || err.code === 'EPERM' || err.code === 'EACCES') {
+      inPlaceUpdate = true;
+      console.log('[install-local] Target directory is in use by Antigravity; performing in-place file update...');
+    } else {
+      throw err;
+    }
+  }
   await copyDir(PLUGIN_SRC, TARGET_DIR);
   await copyDir(SHARED_SRC, path.join(TARGET_DIR, 'vendor', 'shared'));
   await copyDir(REGISTRY_DATA_SRC, path.join(TARGET_DIR, 'vendor', 'registry-data'));
   await rewriteSharedImports(path.join(TARGET_DIR, 'server'));
-  console.log('[install-local] Done! Open customization://agy-market or restart Antigravity.');
+  console.log(
+    inPlaceUpdate
+      ? '[install-local] Updated in-place! Refresh agy-market_agy-market in MCP Servers settings (or restart Antigravity) to reload server changes.'
+      : '[install-local] Done! Open customization://agy-market or restart Antigravity.'
+  );
 }
 
 main().catch((err) => {

@@ -22,12 +22,15 @@ import { cleanupStaleTmpDirs, loadSettings, saveSettings } from './state.mjs';
 import { checkUpdates, planBatchUpdates } from './updater.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const APP_HTML_PATH = path.resolve(__dirname, '../web/dist/app.html');
+const APP_HTML_PATH = process.env.AGY_MARKET_APP_HTML
+  ? path.resolve(process.env.AGY_MARKET_APP_HTML)
+  : path.resolve(__dirname, '../web/dist/app.html');
 const UI_RESOURCE_URI = 'ui://market/app.html';
 
 export const TOOL_DEFINITIONS = [
   {
     name: 'open_market',
+    title: 'AGY Market',
     description: '打开 AGY Market 社区插件市场（支持左侧全屏与右侧辅助栏）',
     inputSchema: {
       type: 'object',
@@ -38,18 +41,21 @@ export const TOOL_DEFINITIONS = [
       }
     },
     _meta: {
-      'com.google.antigravity/ui': {
-        resourceUri: UI_RESOURCE_URI,
-        entrypoints: ['global', 'aux_pane']
-      },
       ui: {
         resourceUri: UI_RESOURCE_URI,
         visibility: ['model', 'app']
+      },
+      'com.google.antigravity/ui': {
+        entrypoints: [
+          { type: 'aux_pane', title: 'AGY Market' },
+          { type: 'global', title: 'AGY Market' }
+        ]
       }
     }
   },
   {
     name: 'search_catalog_for_agent',
+    title: 'Search Community Plugins',
     description: '按关键词搜索 Antigravity 社区插件目录并返回精简候选与内联推荐卡片（仅在用户主动找插件时调用）',
     inputSchema: {
       type: 'object',
@@ -61,10 +67,6 @@ export const TOOL_DEFINITIONS = [
       }
     },
     _meta: {
-      'com.google.antigravity/ui': {
-        resourceUri: UI_RESOURCE_URI,
-        entrypoints: ['inline']
-      },
       ui: {
         resourceUri: UI_RESOURCE_URI,
         visibility: ['model', 'app']
@@ -397,7 +399,7 @@ export async function handleRpcMessage(msg) {
       };
     }
 
-    if (method === 'notifications/initialized') return null;
+    if (method && method.startsWith('notifications/')) return null;
 
     if (method === 'tools/list') {
       return { jsonrpc: '2.0', id, result: { tools: TOOL_DEFINITIONS } };
@@ -413,7 +415,7 @@ export async function handleRpcMessage(msg) {
               uri: UI_RESOURCE_URI,
               name: 'AGY Market App',
               mimeType: 'text/html;profile=mcp-app',
-              _meta: { ui: { csp: { resourceDomains: [] } } }
+              _meta: { ui: { prefersBorder: false, csp: { resourceDomains: [] } } }
             }
           ]
         }
@@ -429,7 +431,14 @@ export async function handleRpcMessage(msg) {
         jsonrpc: '2.0',
         id,
         result: {
-          contents: [{ uri: UI_RESOURCE_URI, mimeType: 'text/html;profile=mcp-app', text: html }]
+          contents: [
+            {
+              uri: UI_RESOURCE_URI,
+              mimeType: 'text/html;profile=mcp-app',
+              text: html,
+              _meta: { ui: { prefersBorder: false, csp: { resourceDomains: [] } } }
+            }
+          ]
         }
       };
     }

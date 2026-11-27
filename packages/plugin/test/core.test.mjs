@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { convertIfNeeded } from '../server/converter.mjs';
 import { handleRpcMessage, TOOL_DEFINITIONS } from '../server/index.mjs';
-import { fetchWithFallback, resetCircuitBreakers } from '../server/network.mjs';
+import { fetchWithFallback, proxyAssetAsDataUri, resetCircuitBreakers } from '../server/network.mjs';
 
 test('network fallback rejects HTTP 200 HTML hijack and succeeds on next mirror', async () => {
   resetCircuitBreakers();
@@ -77,11 +77,60 @@ test('MCP Server enforces app-only tool visibility and serves ui://market/app.ht
   assert.ok(appOnly.some((t) => t.name === 'install_commit'));
   assert.ok(appOnly.some((t) => t.name === 'catalog_list'));
 
+  const openMarket = modelVisible.find((t) => t.name === 'open_market');
+  assert.deepEqual(openMarket._meta['com.google.antigravity/ui'].entrypoints, [
+    { type: 'aux_pane', title: 'AGY Market' },
+    { type: 'global', title: 'AGY Market' }
+  ]);
+
+  const listRes = await handleRpcMessage({ jsonrpc: '2.0', id: 0, method: 'resources/list' });
+  assert.equal(listRes.result.resources[0].mimeType, 'text/html;profile=mcp-app');
+
   const res = await handleRpcMessage({
     jsonrpc: '2.0',
     id: 1,
     method: 'resources/read',
     params: { uri: 'ui://market/app.html' }
   });
-  assert.ok(res.result.contents[0].text.includes('AGY Market'));
+  const html = res.result.contents[0].text;
+  assert.ok(html.includes('AGY Market'));
+  assert.ok(html.includes('ui/initialize'));
+});
+
+test('proxyAssetAsDataUri caches valid images and rejects HTML error responses', async () => {
+  resetCircuitBreakers();
+  const fakeHome = await fs.mkdtemp(path.join(os.tmpdir(), 'agy-asset-test-'));
+  const prevHome = process.env.AGY_MARKET_HOME_OVERRIDE;
+  process.env.AGY_MARKET_HOME_OVERRIDE = fakeHome;
+
+  try {
+    const pngBytes = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+    const okRes = await proxyAssetAsDataUri('https://example.com/logo.png', {
+      settings: { proxyPrefix: '', mirrors: [] },
+      fetchImpl: async () => ({
+        ok: true,
+        headers: { get: () => 'image/png' },
+        arrayBuffer: async () => pngBytes
+      })
+    });
+    assert.equal(okRes.mimeType, 'image/png');
+    assert.ok(okRes.dataUri.startsWith('data:image/png;base64,'));
+
+    await assert.rejects(
+      () =>
+        proxyAssetAsDataUri('https://example.com/bad.png', {
+          settings: { proxyPrefix: '', mirrors: [] },
+          fetchImpl: async () => ({
+            ok: true,
+            headers: { get: () => 'text/html' },
+            arrayBuffer: async () => Buffer.from('<html>blocked</html>')
+          })
+        }),
+      /Rejected HTML/
+    );
+  } finally {
+    if (prevHome === undefined) delete process.env.AGY_MARKET_HOME_OVERRIDE;
+    else process.env.AGY_MARKET_HOME_OVERRIDE = prevHome;
+    await fs.rm(fakeHome, { recursive: true, force: true });
+  }
 });

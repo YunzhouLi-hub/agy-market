@@ -1,0 +1,135 @@
+import {
+  App,
+  applyDocumentTheme,
+  applyHostStyleVariables
+} from '@modelcontextprotocol/ext-apps';
+
+let appInstance = null;
+let connected = false;
+let connectPromise = null;
+let toolResultListener = null;
+let toolInputListener = null;
+
+// Enforce Antigravity's limit of at most 4 concurrent server tool calls (keep headroom at 3)
+const MAX_CONCURRENT = 3;
+let inFlight = 0;
+const waitQueue = [];
+
+function applyHostContext(ctx) {
+  if (!ctx) return;
+  if (ctx.theme) applyDocumentTheme(ctx.theme);
+  if (ctx.styles?.variables) applyHostStyleVariables(ctx.styles.variables);
+}
+
+function mockFallback(name) {
+  if (name === 'catalog_list') {
+    return {
+      items: [],
+      staleWarning: '独立浏览器预览模式：请在 Antigravity 中加载本插件以连接本地 MCP Server。'
+    };
+  }
+  if (name === 'installed_list') return { items: [] };
+  if (name === 'snapshots_list') return { snapshots: [] };
+  if (name === 'host_env_info') {
+    return { platform: 'browser', nodeVersion: 'preview', agyCli: { available: false } };
+  }
+  if (name === 'settings_get') return { proxyPrefix: '', githubToken: '', language: 'zh-CN' };
+  return {};
+}
+
+export async function initBridge({ onToolResult, onToolInput } = {}) {
+  toolResultListener = onToolResult || null;
+  toolInputListener = onToolInput || null;
+
+  if (window.parent === window) {
+    connected = false;
+    return { mode: 'browser-preview' };
+  }
+
+  if (!connectPromise) {
+    connectPromise = (async () => {
+      const app = new App({ name: 'AGY Market', version: '0.1.0' }, {});
+      appInstance = app;
+
+      // Register handlers BEFORE connect() so initial tool input/result is never missed
+      app.ontoolinput = (params) => {
+        if (toolInputListener) toolInputListener(params);
+      };
+      app.ontoolresult = (result) => {
+        if (toolResultListener) toolResultListener(result?.structuredContent || result);
+      };
+      app.onhostcontextchanged = (ctx) => {
+        applyHostContext(ctx);
+      };
+
+      await app.connect();
+      connected = true;
+      applyHostContext(app.getHostContext());
+      return { mode: 'mcp-app', capabilities: app.getHostCapabilities() };
+    })();
+  }
+
+  return connectPromise;
+}
+
+async function acquireSlot() {
+  if (inFlight < MAX_CONCURRENT) {
+    inFlight += 1;
+    return;
+  }
+  await new Promise((resolve) => waitQueue.push(resolve));
+  inFlight += 1;
+}
+
+function releaseSlot() {
+  inFlight = Math.max(0, inFlight - 1);
+  const next = waitQueue.shift();
+  if (next) next();
+}
+
+export async function callTool(name, args = {}) {
+  if (window.parent === window) {
+    return mockFallback(name);
+  }
+  await initBridge({ onToolResult: toolResultListener, onToolInput: toolInputListener });
+  if (!connected || !appInstance) {
+    return mockFallback(name);
+  }
+
+  await acquireSlot();
+  try {
+    const res = await appInstance.callServerTool({ name, arguments: args });
+    if (res?.isError) {
+      const text = res.content?.find((c) => c.type === 'text')?.text || '工具调用返回错误';
+      throw new Error(text);
+    }
+    if (res?.structuredContent !== undefined) return res.structuredContent;
+    const text = res?.content?.find((c) => c.type === 'text')?.text;
+    if (text) {
+      try {
+        return JSON.parse(text);
+      } catch {
+        return { text };
+      }
+    }
+    return res || {};
+  } finally {
+    releaseSlot();
+  }
+}
+
+export async function openExternalLink(url) {
+  if (!url) return;
+  if (connected && appInstance && typeof appInstance.openLink === 'function') {
+    const caps = appInstance.getHostCapabilities?.();
+    if (caps?.openLinks !== undefined || window.parent !== window) {
+      try {
+        await appInstance.openLink({ url });
+        return;
+      } catch {
+        // Fallback below if host denies or lacks openLinks
+      }
+    }
+  }
+  window.open(url, '_blank', 'noopener,noreferrer');
+}

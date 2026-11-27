@@ -3,14 +3,14 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { buildCatalog, parseAwesomeMarkdown } from '../scripts/build-catalog.mjs';
+import { buildCatalog, parseAwesomeMarkdown, parsePluginMarketJson } from '../scripts/build-catalog.mjs';
 import { validateSubmissionFile } from '../scripts/validate-submission.mjs';
 import { validateCatalog } from '../../shared/src/index.mjs';
 
-test('parseAwesomeMarkdown extracts repos and maps section categories', () => {
+test('parseAwesomeMarkdown extracts bold and standard repos and maps section categories', () => {
   const md = [
     '## Monitoring & HUD',
-    '- [Token Meter](https://github.com/demo/token-meter) - Live token gauge',
+    '- **[Token Meter](https://github.com/demo/token-meter)** — Live token gauge `Sidecar + HUD`',
     '## Theme & Patch',
     '- [Dark UI Patch](https://github.com/demo/dark-patch) - Custom theme patch'
   ].join('\n');
@@ -18,10 +18,29 @@ test('parseAwesomeMarkdown extracts repos and maps section categories', () => {
   const parsed = parseAwesomeMarkdown(md);
   assert.equal(parsed.length, 2);
   assert.equal(parsed[0].category, 'monitor');
+  assert.equal(parsed[0].type, 'sidecar');
   assert.equal(parsed[0].riskHint, 'medium');
   assert.equal(parsed[1].category, 'theme-patch');
   assert.equal(parsed[1].type, 'patch');
   assert.equal(parsed[1].riskHint, 'high');
+});
+
+test('parsePluginMarketJson maps categories and stars cleanly', () => {
+  const parsed = parsePluginMarketJson({
+    updatedAt: '2026-11-16',
+    plugins: [
+      {
+        name: 'Demo Context',
+        repo: 'demo/context-view',
+        category: 'context',
+        stars: 99,
+        summary: '上下文面板'
+      }
+    ]
+  });
+  assert.equal(parsed.length, 1);
+  assert.equal(parsed[0].category, 'monitor');
+  assert.equal(parsed[0].stats.stars, 99);
 });
 
 test('buildCatalog offline merges awesome list + curated seeds + overrides cleanly', async () => {
@@ -36,13 +55,13 @@ test('buildCatalog offline merges awesome list + curated seeds + overrides clean
 
     const validation = validateCatalog(fullCatalog);
     assert.equal(validation.valid, true, validation.errors.join('; '));
-    assert.ok(fullCatalog.itemCount >= 7);
+    assert.ok(fullCatalog.itemCount >= 8);
     assert.equal(minCatalog.itemCount, fullCatalog.itemCount);
     assert.ok(fullCatalog.items.some((i) => i.id === 'demo__swarm-helper'));
 
-    const hud = fullCatalog.items.find((i) => i.id === 'community__context-quota-hud');
-    assert.ok(hud);
-    assert.equal(hud.featuredWeight, 110);
+    const hangar = fullCatalog.items.find((i) => i.id === 'arthurcavallari__antigravity-hangar');
+    assert.ok(hangar);
+    assert.equal(hangar.featuredWeight, 110);
     assert.match(checksums, /catalog\.json/);
   } finally {
     await fs.rm(tmpDir, { recursive: true, force: true });

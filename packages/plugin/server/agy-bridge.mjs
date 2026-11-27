@@ -68,6 +68,39 @@ async function scanReadOnlyDir(dirPath, type) {
   return items;
 }
 
+async function fetchHostPluginsReadOnly() {
+  const addr = process.env.ANTIGRAVITY_LS_ADDRESS;
+  const token = process.env.ANTIGRAVITY_CSRF_TOKEN;
+  if (!addr || !token) return new Map();
+
+  try {
+    const res = await fetch(`http://${addr}/exa.language_server_pb.LanguageServerService/GetAllPlugins`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-codeium-csrf-token': token
+      },
+      body: JSON.stringify({}),
+      signal: AbortSignal.timeout(2500)
+    });
+    if (!res.ok) return new Map();
+    const data = await res.json();
+    const map = new Map();
+    for (const plugin of data.plugins || []) {
+      const dirName = plugin.path ? path.basename(plugin.path) : '';
+      if (!dirName) continue;
+      map.set(dirName, {
+        hostEnabled: !plugin.disabled,
+        isGlobal: Boolean(plugin.isGlobal),
+        isBuiltin: String(plugin.path || '').includes('builtin')
+      });
+    }
+    return map;
+  } catch {
+    return new Map();
+  }
+}
+
 export async function listInstalledExtensions() {
   const p = getMarketPaths();
   const state = await loadInstalledState();
@@ -76,11 +109,12 @@ export async function listInstalledExtensions() {
     managedByPath.set(path.resolve(record.targetPath), record);
   }
 
-  const [plugins, skills, sidecars, patches] = await Promise.all([
+  const [plugins, skills, sidecars, patches, hostPlugins] = await Promise.all([
     scanReadOnlyDir(p.geminiPluginsDir, 'plugin'),
     scanReadOnlyDir(p.geminiSkillsDir, 'skill'),
     scanReadOnlyDir(p.geminiSidecarsDir, 'sidecar'),
-    scanReadOnlyDir(p.patchesDir, 'patch')
+    scanReadOnlyDir(p.patchesDir, 'patch'),
+    fetchHostPluginsReadOnly()
   ]);
 
   const diskItems = [...plugins, ...skills, ...sidecars, ...patches];
@@ -91,12 +125,14 @@ export async function listInstalledExtensions() {
     const resolved = path.resolve(diskItem.targetPath);
     seenPaths.add(resolved);
     const managed = managedByPath.get(resolved);
+    const hostInfo = diskItem.type === 'plugin' ? hostPlugins.get(diskItem.installDirName) : null;
     if (managed) {
       merged.push({
         ...managed,
         managed: true,
         existsOnDisk: true,
-        displayName: diskItem.displayName
+        displayName: diskItem.displayName,
+        hostEnabled: hostInfo ? hostInfo.hostEnabled : null
       });
     } else {
       merged.push({
@@ -107,7 +143,8 @@ export async function listInstalledExtensions() {
         displayName: diskItem.displayName,
         version: diskItem.version,
         managed: false,
-        existsOnDisk: true
+        existsOnDisk: true,
+        hostEnabled: hostInfo ? hostInfo.hostEnabled : null
       });
     }
   }

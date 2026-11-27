@@ -6,48 +6,67 @@
   <title>AGY Market — Antigravity 社区插件市场</title>
   <style>
     :root {
-      --bg: #f8fafc;
-      --surface: #ffffff;
-      --surface-alt: #f1f5f9;
-      --border: #e2e8f0;
-      --text: #0f172a;
-      --text-muted: #475569;
+      --bg: var(--color-background-primary, #f8fafc);
+      --surface: var(--color-background-secondary, #ffffff);
+      --surface-alt: var(--color-background-tertiary, #f1f5f9);
+      --border: var(--color-border-primary, #e2e8f0);
+      --text: var(--color-text-primary, #0f172a);
+      --text-muted: var(--color-text-secondary, #475569);
       --primary: #1d4ed8;
       --primary-hover: #1e40af;
-      --low-bg: #ecfdf5;
-      --low-fg: #047857;
-      --med-bg: #fffbeb;
-      --med-fg: #b45309;
-      --high-bg: #fef2f2;
-      --high-fg: #b91c1c;
+      --low-bg: var(--color-background-success, #ecfdf5);
+      --low-fg: var(--color-text-success, #047857);
+      --med-bg: var(--color-background-warning, #fffbeb);
+      --med-fg: var(--color-text-warning, #b45309);
+      --high-bg: var(--color-background-danger, #fef2f2);
+      --high-fg: var(--color-text-danger, #b91c1c);
       --radius: 10px;
     }
+    [data-theme="dark"] {
+      --bg: var(--color-background-primary, #0b1120);
+      --surface: var(--color-background-secondary, #111827);
+      --surface-alt: var(--color-background-tertiary, #1e293b);
+      --border: var(--color-border-primary, #334155);
+      --text: var(--color-text-primary, #f1f5f9);
+      --text-muted: var(--color-text-secondary, #94a3b8);
+      --primary: #3b82f6;
+      --primary-hover: #2563eb;
+      --low-bg: var(--color-background-success, #064e3b);
+      --low-fg: var(--color-text-success, #6ee7b7);
+      --med-bg: var(--color-background-warning, #78350f);
+      --med-fg: var(--color-text-warning, #fcd34d);
+      --high-bg: var(--color-background-danger, #7f1d1d);
+      --high-fg: var(--color-text-danger, #fca5a5);
+    }
     @media (prefers-color-scheme: dark) {
-      :root {
-        --bg: #0b1120;
-        --surface: #111827;
-        --surface-alt: #1e293b;
-        --border: #334155;
-        --text: #f1f5f9;
-        --text-muted: #94a3b8;
+      :root:not([data-theme="light"]) {
+        --bg: var(--color-background-primary, #0b1120);
+        --surface: var(--color-background-secondary, #111827);
+        --surface-alt: var(--color-background-tertiary, #1e293b);
+        --border: var(--color-border-primary, #334155);
+        --text: var(--color-text-primary, #f1f5f9);
+        --text-muted: var(--color-text-secondary, #94a3b8);
         --primary: #3b82f6;
         --primary-hover: #2563eb;
-        --low-bg: #064e3b;
-        --low-fg: #6ee7b7;
-        --med-bg: #78350f;
-        --med-fg: #fcd34d;
-        --high-bg: #7f1d1d;
-        --high-fg: #fca5a5;
+        --low-bg: var(--color-background-success, #064e3b);
+        --low-fg: var(--color-text-success, #6ee7b7);
+        --med-bg: var(--color-background-warning, #78350f);
+        --med-fg: var(--color-text-warning, #fcd34d);
+        --high-bg: var(--color-background-danger, #7f1d1d);
+        --high-fg: var(--color-text-danger, #fca5a5);
       }
     }
     * { box-sizing: border-box; }
     body {
       margin: 0;
-      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-family: var(--font-sans, -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif);
       background: var(--bg);
       color: var(--text);
       font-size: 14px;
       line-height: 1.5;
+    }
+    body.has-modal {
+      min-height: 480px;
     }
     .app-shell {
       display: grid;
@@ -295,13 +314,48 @@
     .readme-box {
       border: 1px solid var(--border);
       border-radius: 8px;
-      padding: 12px;
+      padding: 12px 14px;
       background: var(--surface-alt);
-      font-size: 12px;
-      max-height: 280px;
+      font-size: 13px;
+      max-height: 320px;
       overflow: auto;
-      white-space: pre-wrap;
+      line-height: 1.55;
+      word-break: break-word;
     }
+    .readme-box h1, .readme-box h2, .readme-box h3, .readme-box h4 {
+      margin: 12px 0 6px;
+      font-size: 14px;
+      font-weight: 700;
+    }
+    .readme-box h1 { font-size: 16px; }
+    .readme-box h2 { font-size: 15px; border-bottom: 1px solid var(--border); padding-bottom: 4px; }
+    .readme-box p { margin: 6px 0; }
+    .readme-box ul { margin: 6px 0; padding-left: 18px; }
+    .readme-box pre {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 8px 10px;
+      overflow-x: auto;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 12px;
+    }
+    .readme-box code {
+      background: var(--surface);
+      padding: 1px 4px;
+      border-radius: 4px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 12px;
+    }
+    .readme-box pre code { background: transparent; padding: 0; }
+    .readme-box blockquote {
+      margin: 6px 0;
+      padding: 4px 10px;
+      border-left: 3px solid var(--primary);
+      color: var(--text-muted);
+    }
+    .readme-box a { color: var(--primary); text-decoration: underline; }
+    .readme-box img { max-width: 100%; border-radius: 6px; margin: 4px 0; }
     @media (max-width: 899px) {
       .app-shell { grid-template-columns: 1fr; }
       .sidebar {
@@ -359,13 +413,13 @@
       <!-- Discover Tab -->
       <section id="view-discover">
         <div class="toolbar">
-          <input id="search-input" class="input" placeholder="本地秒搜插件名称、作者或标签（0 Token）..." />
+          <input id="search-input" class="input" data-i18n-placeholder="searchPlaceholder" placeholder="本地秒搜插件名称、作者或标签（0 Token）..." />
           <label id="ai-search-toggle" class="toggle-pill" title="默认关闭，开启后将消耗大模型 Token">
             <input id="ai-search-check" type="checkbox" style="margin:0;" />
-            <span>AI 语义搜索（耗 Token）</span>
+            <span data-i18n="aiSearchLabel">AI 语义搜索（耗 Token）</span>
           </label>
           <select id="type-filter" class="select">
-            <option value="all">全部形态</option>
+            <option value="all" data-i18n="filterAllTypes">全部形态</option>
             <option value="plugin">Plugin</option>
             <option value="sidecar">Sidecar</option>
             <option value="skill">Skill</option>
@@ -373,24 +427,24 @@
             <option value="patch">Patch</option>
           </select>
           <select id="risk-filter" class="select">
-            <option value="all">全部风险</option>
-            <option value="low">安全 (Low)</option>
-            <option value="medium">中风险 (Medium)</option>
-            <option value="high">高风险 (High)</option>
+            <option value="all" data-i18n="filterAllRisks">全部风险</option>
+            <option value="low" data-i18n="riskLow">安全 (Low)</option>
+            <option value="medium" data-i18n="riskMed">中风险 (Medium)</option>
+            <option value="high" data-i18n="riskHigh">高风险 (High)</option>
           </select>
           <select id="platform-filter" class="select">
-            <option value="all">全部平台</option>
+            <option value="all" data-i18n="filterAllPlats">全部平台</option>
             <option value="windows">Windows</option>
             <option value="macos">macOS</option>
             <option value="linux">Linux</option>
           </select>
           <select id="sort-select" class="select">
-            <option value="featured">综合推荐</option>
-            <option value="stars">按 Star 排序</option>
-            <option value="recent">最近更新</option>
+            <option value="featured" data-i18n="sortFeatured">综合推荐</option>
+            <option value="stars" data-i18n="sortStars">按 Star 排序</option>
+            <option value="recent" data-i18n="sortRecent">最近更新</option>
           </select>
-          <button id="btn-sideload" class="btn">GitHub URL 侧载</button>
-          <button id="btn-refresh" class="btn">刷新目录</button>
+          <button id="btn-sideload" class="btn" data-i18n="btnSideload">GitHub URL 侧载</button>
+          <button id="btn-refresh" class="btn" data-i18n="btnRefresh">刷新目录</button>
         </div>
         <div id="catalog-grid" class="grid" style="margin-top: 12px;"></div>
       </section>
@@ -398,8 +452,8 @@
       <!-- Installed Tab -->
       <section id="view-installed" style="display:none;">
         <div class="toolbar">
-          <strong>本机已安装扩展（严格只读盘点，永不修改 config.json）</strong>
-          <button id="btn-reload-installed" class="btn" style="margin-left:auto;">重新扫描</button>
+          <strong data-i18n="installedTitle">本机已安装扩展（严格只读盘点，永不修改 config.json）</strong>
+          <button id="btn-reload-installed" class="btn" style="margin-left:auto;" data-i18n="btnRescan">重新扫描</button>
         </div>
         <div id="installed-list" class="grid" style="margin-top: 12px;"></div>
       </section>
@@ -407,60 +461,60 @@
       <!-- Updates Tab -->
       <section id="view-updates" style="display:none;">
         <div class="toolbar">
-          <strong>统一更新中心（优先 0-API 目录比对）</strong>
-          <button id="btn-check-updates" class="btn btn-primary" style="margin-left:auto;">一键检查更新</button>
+          <strong data-i18n="updatesTitle">统一更新中心（优先 0-API 目录比对）</strong>
+          <button id="btn-check-updates" class="btn btn-primary" style="margin-left:auto;" data-i18n="btnCheckUpdates">一键检查更新</button>
         </div>
-        <div id="updates-list" class="panel" style="margin-top: 12px;">点击右上角按钮检查所有已装社区扩展更新。</div>
+        <div id="updates-list" class="panel" style="margin-top: 12px;" data-i18n="updatesEmpty">点击右上角按钮检查所有已装社区扩展更新。</div>
       </section>
 
       <!-- Settings & Backup Tab -->
       <section id="view-settings" style="display:none;">
         <div class="grid-2">
           <div class="panel">
-            <strong>多路 GitHub 网络加速设置</strong>
-            <label>自定义 HTTPS 代理前缀（例如 https://ghfast.top/）</label>
-            <input id="setting-proxy" class="input" placeholder="留空则直连并自动回退内置镜像" />
-            <label>可选 GitHub PAT（提升侧载更新限额 / Gist 同步，永不导出至清单）</label>
+            <strong data-i18n="settingsNetTitle">多路 GitHub 网络加速设置</strong>
+            <label data-i18n="settingsProxyLabel">自定义 HTTPS 代理前缀（例如 https://ghfast.top/）</label>
+            <input id="setting-proxy" class="input" data-i18n-placeholder="settingsProxyPlaceholder" placeholder="留空则直连并自动回退内置镜像" />
+            <label data-i18n="settingsTokenLabel">可选 GitHub PAT（提升侧载更新限额 / Gist 同步，永不导出至清单）</label>
             <input id="setting-token" class="input" type="password" placeholder="ghp_..." />
             <div class="toolbar">
-              <button id="btn-save-settings" class="btn btn-primary">保存设置</button>
+              <button id="btn-save-settings" class="btn btn-primary" data-i18n="btnSaveSettings">保存设置</button>
             </div>
           </div>
 
           <div class="panel">
-            <strong>备份导出与 Dry-Run 恢复</strong>
+            <strong data-i18n="backupTitle">备份导出与 Dry-Run 恢复</strong>
             <div class="toolbar">
-              <button id="btn-export-backup" class="btn">导出 JSON 清单</button>
-              <button id="btn-import-dryrun" class="btn">执行导入差异预览</button>
+              <button id="btn-export-backup" class="btn" data-i18n="btnExportBackup">导出 JSON 清单</button>
+              <button id="btn-import-dryrun" class="btn" data-i18n="btnImportDryRun">执行导入差异预览</button>
             </div>
-            <textarea id="backup-json" class="textarea" placeholder="导出结果将显示在此处；也可粘贴备份 JSON 执行 Dry-Run 差异预览..."></textarea>
+            <textarea id="backup-json" class="textarea" data-i18n-placeholder="backupPlaceholder" placeholder="导出结果将显示在此处；也可粘贴备份 JSON 执行 Dry-Run 差异预览..."></textarea>
             <div id="dryrun-result" class="code-line"></div>
           </div>
 
           <div class="panel">
-            <strong>云同步（GitHub Private Gist / WebDAV）</strong>
-            <input id="gist-id" class="input" placeholder="Gist ID（推送留空自动新建私有 Gist）" />
+            <strong data-i18n="cloudSyncTitle">云同步（GitHub Private Gist / WebDAV）</strong>
+            <input id="gist-id" class="input" data-i18n-placeholder="gistPlaceholder" placeholder="Gist ID（推送留空自动新建私有 Gist）" />
             <div class="toolbar">
-              <button id="btn-gist-push" class="btn btn-sm">推送至 Private Gist</button>
-              <button id="btn-gist-pull" class="btn btn-sm">从 Gist 拉取预览</button>
+              <button id="btn-gist-push" class="btn btn-sm" data-i18n="btnGistPush">推送至 Private Gist</button>
+              <button id="btn-gist-pull" class="btn btn-sm" data-i18n="btnGistPull">从 Gist 拉取预览</button>
             </div>
-            <input id="webdav-url" class="input" placeholder="WebDAV 文件 URL（如 https://dav.example/agy-backup.json）" />
+            <input id="webdav-url" class="input" data-i18n-placeholder="webdavUrlPlaceholder" placeholder="WebDAV 文件 URL（如 https://dav.example/agy-backup.json）" />
             <div class="toolbar">
-              <input id="webdav-user" class="input" placeholder="用户名" />
-              <input id="webdav-pass" class="input" type="password" placeholder="密码" />
+              <input id="webdav-user" class="input" data-i18n-placeholder="webdavUserPlaceholder" placeholder="用户名" />
+              <input id="webdav-pass" class="input" type="password" data-i18n-placeholder="webdavPassPlaceholder" placeholder="密码" />
             </div>
             <div class="toolbar">
-              <button id="btn-dav-push" class="btn btn-sm">上传 WebDAV</button>
-              <button id="btn-dav-pull" class="btn btn-sm">拉取 WebDAV 预览</button>
+              <button id="btn-dav-push" class="btn btn-sm" data-i18n="btnDavPush">上传 WebDAV</button>
+              <button id="btn-dav-pull" class="btn btn-sm" data-i18n="btnDavPull">拉取 WebDAV 预览</button>
             </div>
           </div>
 
           <div class="panel">
             <div class="toolbar">
-              <strong>高危补丁安装前快照（无损回滚）</strong>
-              <button id="btn-reload-snaps" class="btn btn-sm" style="margin-left:auto;">刷新快照</button>
+              <strong data-i18n="snapshotsTitle">高危补丁安装前快照（无损回滚）</strong>
+              <button id="btn-reload-snaps" class="btn btn-sm" style="margin-left:auto;" data-i18n="btnReloadSnaps">刷新快照</button>
             </div>
-            <div id="snapshots-list" class="code-line">暂无补丁快照记录。</div>
+            <div id="snapshots-list" class="code-line" data-i18n="snapshotsEmpty">暂无补丁快照记录。</div>
           </div>
         </div>
       </section>
@@ -479,9 +533,10 @@
       </div>
       <div id="detail-summary"></div>
       <div class="toolbar">
-        <button id="btn-detail-copy-url" class="btn btn-sm">复制 GitHub URL</button>
-        <button id="btn-detail-install" class="btn btn-primary btn-sm">安全扫描并安装</button>
-        <button id="btn-detail-close" class="btn btn-sm" style="margin-left:auto;">关闭</button>
+        <button id="btn-detail-open-url" class="btn btn-sm" data-i18n="btnOpenGithub">打开 GitHub</button>
+        <button id="btn-detail-copy-url" class="btn btn-sm" data-i18n="btnCopyUrl">复制 GitHub URL</button>
+        <button id="btn-detail-install" class="btn btn-primary btn-sm" data-i18n="btnScanInstall">安全扫描并安装</button>
+        <button id="btn-detail-close" class="btn btn-sm" style="margin-left:auto;" data-i18n="btnClose">关闭</button>
       </div>
       <div id="detail-readme" class="readme-box">正在加载 README...</div>
     </div>
@@ -498,21 +553,21 @@
       <div id="scan-conversion" style="display:none;" class="finding medium"></div>
       <div id="scan-capabilities" style="display:none;" class="finding low"></div>
       <div id="scan-conflict" style="display:none;" class="finding">
-        <strong>检测到同名手动安装目录冲突</strong>
+        <strong data-i18n="conflictTitle">检测到同名手动安装目录冲突</strong>
         <div class="code-line" id="scan-conflict-path"></div>
         <select id="conflict-policy" class="select" style="margin-top:6px;">
-          <option value="abort">取消安装（保留原有手动目录）</option>
-          <option value="backup-and-overwrite">先备份原目录再覆盖安装</option>
+          <option value="abort" data-i18n="conflictAbort">取消安装（保留原有手动目录）</option>
+          <option value="backup-and-overwrite" data-i18n="conflictOverwrite">先备份原目录再覆盖安装</option>
         </select>
       </div>
       <div id="scan-findings" style="display:flex;flex-direction:column;gap:8px;"></div>
       <label id="high-risk-ack-row" style="display:none;gap:8px;align-items:center;font-size:13px;">
         <input id="high-risk-ack" type="checkbox" />
-        我已审阅上述高风险特征并自行承担安装后果（安装脚本不会自动执行）
+        <span data-i18n="highRiskAck">我已审阅上述高风险特征并自行承担安装后果（安装脚本不会自动执行）</span>
       </label>
       <div class="toolbar" style="justify-content:flex-end;">
-        <button id="btn-scan-cancel" class="btn">取消</button>
-        <button id="btn-scan-confirm" class="btn btn-primary">确认落盘安装</button>
+        <button id="btn-scan-cancel" class="btn" data-i18n="btnCancel">取消</button>
+        <button id="btn-scan-confirm" class="btn btn-primary" data-i18n="btnConfirmInstall">确认落盘安装</button>
       </div>
     </div>
   </div>
@@ -520,12 +575,12 @@
   <!-- Sideload Modal -->
   <div id="sideload-modal" class="modal-backdrop">
     <div class="modal">
-      <strong>通过 GitHub URL 侧载安装（支持跨生态自动转换）</strong>
-      <div class="code-line">支持 https://github.com/owner/repo、owner/repo、带 /tree/branch/subdir 的子目录，自动识别 Antigravity / Claude Code / Gemini Extension / SKILL.md</div>
+      <strong data-i18n="sideloadTitle">通过 GitHub URL 侧载安装（支持跨生态自动转换）</strong>
+      <div class="code-line" data-i18n="sideloadHint">支持 https://github.com/owner/repo、owner/repo、带 /tree/branch/subdir 的子目录，自动识别 Antigravity / Claude Code / Gemini Extension / SKILL.md</div>
       <input id="sideload-url" class="input" placeholder="https://github.com/owner/repo" />
       <div class="toolbar" style="justify-content:flex-end;">
-        <button id="btn-sideload-cancel" class="btn">取消</button>
-        <button id="btn-sideload-go" class="btn btn-primary">下载并安全扫描</button>
+        <button id="btn-sideload-cancel" class="btn" data-i18n="btnCancel">取消</button>
+        <button id="btn-sideload-go" class="btn btn-primary" data-i18n="btnDownloadScan">下载并安全扫描</button>
       </div>
     </div>
   </div>
@@ -533,22 +588,36 @@
   <!-- Activation Guide Modal -->
   <div id="activation-modal" class="modal-backdrop">
     <div class="modal">
-      <strong>安装完成 · 生效引导</strong>
+      <strong data-i18n="activationTitle">安装完成 · 生效引导</strong>
       <div id="activation-message"></div>
       <div id="activation-uri-row" class="toolbar" style="display:none;">
         <code id="activation-uri" class="code-line"></code>
-        <button id="btn-copy-uri" class="btn btn-sm">复制引导链接</button>
+        <button id="btn-copy-uri" class="btn btn-sm" data-i18n="btnCopyGuideUri">复制引导链接</button>
       </div>
       <div class="toolbar" style="justify-content:flex-end;">
-        <button id="btn-activation-ok" class="btn btn-primary">知道了</button>
+        <button id="btn-activation-ok" class="btn btn-primary" data-i18n="btnGotIt">知道了</button>
       </div>
     </div>
   </div>
 
+  <!-- Sandbox-safe In-App Confirm Modal -->
+  <div id="confirm-modal" class="modal-backdrop" style="z-index: 60;">
+    <div class="modal" style="width: min(440px, 100%);">
+      <strong id="confirm-title">确认操作</strong>
+      <div id="confirm-message" style="font-size:13px;"></div>
+      <div class="toolbar" style="justify-content:flex-end;">
+        <button id="btn-confirm-cancel" class="btn">取消</button>
+        <button id="btn-confirm-ok" class="btn btn-primary">确认</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast Stack -->
+  <div id="toast-stack" style="position:fixed;right:16px;bottom:16px;z-index:80;display:flex;flex-direction:column;gap:8px;max-width:340px;pointer-events:none;"></div>
+
+  <!-- AGY_BRIDGE_BUNDLE -->
   <script>
     (function () {
-      let rpcId = 1;
-      const pending = new Map();
       let lang = 'zh-CN';
       let currentTab = 'discover';
       let currentCategory = 'all';
@@ -570,7 +639,64 @@
           catWorkflow: '效率与工作流',
           catSkills: 'Skills & MCP',
           catAccount: '账号与环境',
-          catPatch: '主题与汉化（高风险）'
+          catPatch: '主题与汉化（高风险）',
+          searchPlaceholder: '本地秒搜插件名称、作者或标签（0 Token）...',
+          aiSearchLabel: 'AI 语义搜索（耗 Token）',
+          filterAllTypes: '全部形态',
+          filterAllRisks: '全部风险',
+          riskLow: '安全 (Low)',
+          riskMed: '中风险 (Medium)',
+          riskHigh: '高风险 (High)',
+          filterAllPlats: '全部平台',
+          sortFeatured: '综合推荐',
+          sortStars: '按 Star 排序',
+          sortRecent: '最近更新',
+          btnSideload: 'GitHub URL 侧载',
+          btnRefresh: '刷新目录',
+          installedTitle: '本机已安装扩展（严格只读盘点，永不修改 config.json）',
+          btnRescan: '重新扫描',
+          updatesTitle: '统一更新中心（优先 0-API 目录比对）',
+          btnCheckUpdates: '一键检查更新',
+          updatesEmpty: '点击右上角按钮检查所有已装社区扩展更新。',
+          btnDetail: '详情',
+          btnScanInstall: '扫描安装',
+          btnUpdateReinstall: '更新/重装',
+          btnOpenGithub: '打开 GitHub',
+          btnCopyUrl: '复制 GitHub URL',
+          btnClose: '关闭',
+          btnCancel: '取消',
+          btnConfirmInstall: '确认落盘安装',
+          settingsNetTitle: '多路 GitHub 网络加速设置',
+          settingsProxyLabel: '自定义 HTTPS 代理前缀（例如 https://ghfast.top/）',
+          settingsProxyPlaceholder: '留空则直连并自动回退内置镜像',
+          settingsTokenLabel: '可选 GitHub PAT（提升侧载更新限额 / Gist 同步，永不导出至清单）',
+          btnSaveSettings: '保存设置',
+          backupTitle: '备份导出与 Dry-Run 恢复',
+          btnExportBackup: '导出 JSON 清单',
+          btnImportDryRun: '执行导入差异预览',
+          backupPlaceholder: '导出结果将显示在此处；也可粘贴备份 JSON 执行 Dry-Run 差异预览...',
+          cloudSyncTitle: '云同步（GitHub Private Gist / WebDAV）',
+          gistPlaceholder: 'Gist ID（推送留空自动新建私有 Gist）',
+          btnGistPush: '推送至 Private Gist',
+          btnGistPull: '从 Gist 拉取预览',
+          webdavUrlPlaceholder: 'WebDAV 文件 URL（如 https://dav.example/agy-backup.json）',
+          webdavUserPlaceholder: '用户名',
+          webdavPassPlaceholder: '密码',
+          btnDavPush: '上传 WebDAV',
+          btnDavPull: '拉取 WebDAV 预览',
+          snapshotsTitle: '高危补丁安装前快照（无损回滚）',
+          btnReloadSnaps: '刷新快照',
+          snapshotsEmpty: '暂无补丁快照记录。',
+          conflictTitle: '检测到同名手动安装目录冲突',
+          conflictAbort: '取消安装（保留原有手动目录）',
+          conflictOverwrite: '先备份原目录再覆盖安装',
+          highRiskAck: '我已审阅上述高风险特征并自行承担安装后果（安装脚本不会自动执行）',
+          sideloadTitle: '通过 GitHub URL 侧载安装（支持跨生态自动转换）',
+          sideloadHint: '支持 https://github.com/owner/repo、owner/repo、带 /tree/branch/subdir 的子目录，自动识别 Antigravity / Claude Code / Gemini Extension / SKILL.md',
+          btnDownloadScan: '下载并安全扫描',
+          activationTitle: '安装完成 · 生效引导',
+          btnCopyGuideUri: '复制引导链接',
+          btnGotIt: '知道了'
         },
         en: {
           subtitle: 'Community Market · 0 Token',
@@ -584,71 +710,163 @@
           catWorkflow: 'Workflow',
           catSkills: 'Skills & MCP',
           catAccount: 'Account & Env',
-          catPatch: 'Themes & Patches (High Risk)'
+          catPatch: 'Themes & Patches (High Risk)',
+          searchPlaceholder: 'Instant local search by name, author, or tag (0 Token)...',
+          aiSearchLabel: 'AI Semantic Search (Uses Tokens)',
+          filterAllTypes: 'All Types',
+          filterAllRisks: 'All Risks',
+          riskLow: 'Low Risk',
+          riskMed: 'Medium Risk',
+          riskHigh: 'High Risk',
+          filterAllPlats: 'All Platforms',
+          sortFeatured: 'Featured',
+          sortStars: 'Most Stars',
+          sortRecent: 'Recently Updated',
+          btnSideload: 'Sideload GitHub URL',
+          btnRefresh: 'Refresh Catalog',
+          installedTitle: 'Installed Extensions (Strictly Read-Only, Never Modifies config.json)',
+          btnRescan: 'Rescan',
+          updatesTitle: 'Unified Updates Center (0-API Catalog Diff First)',
+          btnCheckUpdates: 'Check Updates',
+          updatesEmpty: 'Click Check Updates to inspect installed community extensions.',
+          btnDetail: 'Details',
+          btnScanInstall: 'Scan & Install',
+          btnUpdateReinstall: 'Update / Reinstall',
+          btnOpenGithub: 'Open GitHub',
+          btnCopyUrl: 'Copy GitHub URL',
+          btnClose: 'Close',
+          btnCancel: 'Cancel',
+          btnConfirmInstall: 'Confirm Install',
+          settingsNetTitle: 'Multi-Route GitHub Acceleration',
+          settingsProxyLabel: 'Custom HTTPS Proxy Prefix (e.g. https://ghfast.top/)',
+          settingsProxyPlaceholder: 'Leave empty for direct + built-in mirror fallback',
+          settingsTokenLabel: 'Optional GitHub PAT (Higher API limit / Gist sync, never exported)',
+          btnSaveSettings: 'Save Settings',
+          backupTitle: 'Backup Export & Dry-Run Restore',
+          btnExportBackup: 'Export JSON Manifest',
+          btnImportDryRun: 'Dry-Run Import Preview',
+          backupPlaceholder: 'Exported JSON appears here; paste backup JSON for Dry-Run preview...',
+          cloudSyncTitle: 'Cloud Sync (GitHub Private Gist / WebDAV)',
+          gistPlaceholder: 'Gist ID (leave blank to create a new Private Gist)',
+          btnGistPush: 'Push to Private Gist',
+          btnGistPull: 'Pull & Preview from Gist',
+          webdavUrlPlaceholder: 'WebDAV File URL (e.g. https://dav.example/agy-backup.json)',
+          webdavUserPlaceholder: 'Username',
+          webdavPassPlaceholder: 'Password',
+          btnDavPush: 'Upload to WebDAV',
+          btnDavPull: 'Pull & Preview WebDAV',
+          snapshotsTitle: 'Pre-Patch Snapshots (Lossless Rollback)',
+          btnReloadSnaps: 'Refresh Snapshots',
+          snapshotsEmpty: 'No patch snapshots recorded yet.',
+          conflictTitle: 'Existing Unmanaged Directory Conflict',
+          conflictAbort: 'Abort (Keep Existing Directory)',
+          conflictOverwrite: 'Backup Existing Directory & Overwrite',
+          highRiskAck: 'I have reviewed these high-risk findings and accept responsibility (install scripts are not auto-run)',
+          sideloadTitle: 'Sideload from GitHub URL (with Auto Cross-Ecosystem Conversion)',
+          sideloadHint: 'Supports https://github.com/owner/repo, owner/repo, /tree/branch/subdir across Antigravity / Claude Code / Gemini Extension / SKILL.md',
+          btnDownloadScan: 'Download & Scan',
+          activationTitle: 'Installation Complete · Activation Guide',
+          btnCopyGuideUri: 'Copy Guide Link',
+          btnGotIt: 'Got It'
         }
       };
 
+      function t(key) {
+        return (I18N[lang] && I18N[lang][key]) || I18N['zh-CN'][key] || key;
+      }
+
       function applyI18n() {
-        const dict = I18N[lang] || I18N['zh-CN'];
         document.querySelectorAll('[data-i18n]').forEach((el) => {
           const key = el.getAttribute('data-i18n');
-          if (dict[key]) el.textContent = dict[key];
+          const val = t(key);
+          if (val) el.textContent = val;
+        });
+        document.querySelectorAll('[data-i18n-placeholder]').forEach((el) => {
+          const key = el.getAttribute('data-i18n-placeholder');
+          const val = t(key);
+          if (val) el.setAttribute('placeholder', val);
         });
         document.getElementById('btn-lang').textContent = lang === 'zh-CN' ? 'EN' : '中文';
         renderCatalog();
       }
 
-      window.addEventListener('message', (event) => {
-        const msg = event.data;
-        if (!msg || typeof msg !== 'object') return;
-        if (msg.type === 'host-styles' && msg.variables) {
-          for (const [k, v] of Object.entries(msg.variables)) {
-            document.documentElement.style.setProperty(k, v);
-          }
-          return;
-        }
-        if (msg.mode === 'inline' && Array.isArray(msg.matches)) {
-          renderInlineCards(msg.matches);
-          return;
-        }
-        if (msg.id && pending.has(msg.id)) {
-          const { resolve, reject } = pending.get(msg.id);
-          pending.delete(msg.id);
-          if (msg.error) reject(new Error(msg.error.message || 'RPC Error'));
-          else resolve(msg.result?.structuredContent || msg.result);
-        }
-      });
+      function syncBodyModalState() {
+        const hasOpen = document.querySelectorAll('.modal-backdrop.open').length > 0;
+        document.body.classList.toggle('has-modal', hasOpen);
+      }
 
-      function callAppTool(name, args = {}) {
-        if (window.parent === window) return Promise.resolve(mockFallback(name));
-        return new Promise((resolve, reject) => {
-          const id = rpcId++;
-          pending.set(id, { resolve, reject });
-          window.parent.postMessage(
-            { jsonrpc: '2.0', id, method: 'tools/call', params: { name, arguments: args } },
-            '*'
-          );
-          setTimeout(() => {
-            if (pending.has(id)) {
-              pending.delete(id);
-              reject(new Error('MCP Host 调用超时'));
-            }
-          }, 30000);
+      function openModal(id) {
+        const el = document.getElementById(id);
+        if (el) {
+          el.classList.add('open');
+          syncBodyModalState();
+        }
+      }
+
+      function closeModal(id) {
+        const el = document.getElementById(id);
+        if (el) {
+          el.classList.remove('open');
+          syncBodyModalState();
+        }
+      }
+
+      function showToast(message, type = 'info') {
+        const stack = document.getElementById('toast-stack');
+        const el = document.createElement('div');
+        el.className = `finding ${type === 'error' ? '' : type === 'success' ? 'low' : 'medium'}`;
+        el.style.pointerEvents = 'auto';
+        el.style.boxShadow = '0 4px 14px rgba(0, 0, 0, 0.16)';
+        el.textContent = String(message || '');
+        stack.appendChild(el);
+        setTimeout(() => el.remove(), 3800);
+      }
+
+      function showConfirm(message, title = '确认操作') {
+        return new Promise((resolve) => {
+          document.getElementById('confirm-title').textContent = title;
+          document.getElementById('confirm-message').textContent = message;
+          openModal('confirm-modal');
+
+          const cleanup = (result) => {
+            closeModal('confirm-modal');
+            document.getElementById('btn-confirm-ok').removeEventListener('click', onOk);
+            document.getElementById('btn-confirm-cancel').removeEventListener('click', onCancel);
+            resolve(result);
+          };
+          const onOk = () => cleanup(true);
+          const onCancel = () => cleanup(false);
+          document.getElementById('btn-confirm-ok').addEventListener('click', onOk);
+          document.getElementById('btn-confirm-cancel').addEventListener('click', onCancel);
         });
       }
 
-      function mockFallback(name) {
-        if (name === 'catalog_list') {
-          return {
-            items: [],
-            staleWarning: '独立浏览器预览模式：请在 Antigravity 中加载本插件以连接本地 MCP Server。'
-          };
+      function handleInitialToolPayload(payload) {
+        if (!payload || typeof payload !== 'object') return;
+        if (payload.ui?.mode === 'inline' && Array.isArray(payload.matches)) {
+          renderInlineCards(payload.matches);
+          return;
         }
-        if (name === 'installed_list') return { items: [] };
-        if (name === 'snapshots_list') return { snapshots: [] };
-        if (name === 'host_env_info') return { platform: 'browser', nodeVersion: 'preview', agyCli: { available: false } };
-        if (name === 'settings_get') return { proxyPrefix: '', githubToken: '', language: 'zh-CN' };
-        return {};
+        if (payload.ui?.mode === 'market') {
+          if (payload.ui.initialCategory) {
+            currentCategory = payload.ui.initialCategory;
+            document.querySelectorAll('.cat-btn').forEach((x) =>
+              x.classList.toggle('active', x.getAttribute('data-cat') === currentCategory)
+            );
+          }
+          if (payload.ui.initialQuery !== undefined) {
+            document.getElementById('search-input').value = payload.ui.initialQuery;
+          }
+          if (payload.ui.initialTab) {
+            switchTab(payload.ui.initialTab);
+          } else {
+            renderCatalog();
+          }
+        }
+      }
+
+      function callAppTool(name, args = {}) {
+        return window.AgyMarketBridge.callTool(name, args);
       }
 
       function riskLabel(level) {
@@ -685,9 +903,9 @@
             <div class="card-foot">
               <span>@${escapeHtml(item.repo?.owner || 'community')}</span>
               <div style="display:flex;gap:6px;">
-                <button class="btn btn-sm" data-detail="${escapeHtml(item.id)}">详情</button>
+                <button class="btn btn-sm" data-detail="${escapeHtml(item.id)}">${escapeHtml(t('btnDetail'))}</button>
                 <button class="btn btn-sm ${isInstalled ? '' : 'btn-primary'}" data-install="${escapeHtml(item.id)}">
-                  ${isInstalled ? '更新/重装' : '扫描安装'}
+                  ${escapeHtml(isInstalled ? t('btnUpdateReinstall') : t('btnScanInstall'))}
                 </button>
               </div>
             </div>
@@ -754,6 +972,122 @@
         bindCardActions(grid);
       }
 
+      function resolveRepoAssetUrl(rawUrl, item) {
+        const clean = String(rawUrl || '').trim();
+        if (/^https?:\/\//i.test(clean)) return clean;
+        const owner = item?.repo?.owner;
+        const name = item?.repo?.name;
+        const branch = item?.repo?.defaultBranch || 'main';
+        if (!owner || !name || !clean) return '';
+        const rel = clean.replace(/^\.?\//, '');
+        return `https://raw.githubusercontent.com/${owner}/${name}/${branch}/${rel}`;
+      }
+
+      function renderInlineMarkdown(escapedText, item) {
+        return escapedText
+          .replace(/!\[([^\]]*)\]\(([^)]+)\)/g, (_m, alt, rawUrl) => {
+            const resolved = resolveRepoAssetUrl(rawUrl, item);
+            if (!resolved) return '';
+            return `<img alt="${alt}" data-proxy-src="${escapeHtml(resolved)}" />`;
+          })
+          .replace(/\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)/g, (_m, text, url) => {
+            return `<a href="#" data-ext-url="${url}">${text}</a>`;
+          })
+          .replace(/`([^`]+)`/g, '<code>$1</code>')
+          .replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
+      }
+
+      function renderSafeMarkdown(markdown, item) {
+        const lines = String(markdown || '').split(/\r?\n/);
+        const out = [];
+        let inCode = false;
+        let codeLines = [];
+        let inList = false;
+
+        const closeList = () => {
+          if (inList) {
+            out.push('</ul>');
+            inList = false;
+          }
+        };
+
+        for (const rawLine of lines) {
+          if (rawLine.trim().startsWith('```')) {
+            closeList();
+            if (!inCode) {
+              inCode = true;
+              codeLines = [];
+            } else {
+              out.push(`<pre><code>${escapeHtml(codeLines.join('\n'))}</code></pre>`);
+              inCode = false;
+            }
+            continue;
+          }
+          if (inCode) {
+            codeLines.push(rawLine);
+            continue;
+          }
+          const line = rawLine.trim();
+          if (!line) {
+            closeList();
+            continue;
+          }
+          const hMatch = line.match(/^(#{1,4})\s+(.+)$/);
+          if (hMatch) {
+            closeList();
+            const level = hMatch[1].length;
+            out.push(`<h${level}>${renderInlineMarkdown(escapeHtml(hMatch[2]), item)}</h${level}>`);
+            continue;
+          }
+          if (line.startsWith('> ')) {
+            closeList();
+            out.push(`<blockquote>${renderInlineMarkdown(escapeHtml(line.slice(2)), item)}</blockquote>`);
+            continue;
+          }
+          const liMatch = line.match(/^[-*+]\s+(.+)$/);
+          if (liMatch) {
+            if (!inList) {
+              out.push('<ul>');
+              inList = true;
+            }
+            out.push(`<li>${renderInlineMarkdown(escapeHtml(liMatch[1]), item)}</li>`);
+            continue;
+          }
+          closeList();
+          out.push(`<p>${renderInlineMarkdown(escapeHtml(line), item)}</p>`);
+        }
+        closeList();
+        if (inCode && codeLines.length) {
+          out.push(`<pre><code>${escapeHtml(codeLines.join('\n'))}</code></pre>`);
+        }
+        return out.join('');
+      }
+
+      async function hydrateReadmeContainer(container) {
+        container.querySelectorAll('a[data-ext-url]').forEach((a) => {
+          a.addEventListener('click', (e) => {
+            e.preventDefault();
+            window.AgyMarketBridge.openExternalLink(a.getAttribute('data-ext-url'));
+          });
+        });
+
+        const imgs = Array.from(container.querySelectorAll('img[data-proxy-src]')).slice(0, 6);
+        for (const img of imgs) {
+          const src = img.getAttribute('data-proxy-src');
+          if (!src) continue;
+          try {
+            const res = await callAppTool('asset_proxy', { url: src });
+            if (res?.dataUri && res.dataUri.startsWith('data:image/')) {
+              img.src = res.dataUri;
+            } else {
+              img.remove();
+            }
+          } catch {
+            img.remove();
+          }
+        }
+      }
+
       async function openDetailModal(id) {
         const item = catalogItems.find((i) => i.id === id);
         if (!item) return;
@@ -767,14 +1101,18 @@
         document.getElementById('detail-summary').textContent =
           item.summary?.[lang] || item.summary?.['zh-CN'] || '';
         const readmeEl = document.getElementById('detail-readme');
-        readmeEl.textContent = '正在通过多路镜像加载 README...';
-        document.getElementById('detail-modal').classList.add('open');
+        readmeEl.textContent = lang === 'en' ? 'Loading README via mirrors...' : '正在通过多路镜像加载 README...';
+        openModal('detail-modal');
 
         try {
           const res = await callAppTool('catalog_readme', { readmeUrl: item.readmeUrl });
-          readmeEl.textContent = res.fallback || !res.markdown
-            ? `${item.summary?.['zh-CN'] || ''}\n\n（离线或未拉取到远程 README，可前往仓库查看：${item.repo?.url || ''}）`
-            : res.markdown;
+          if (res.fallback || !res.markdown) {
+            readmeEl.textContent =
+              `${item.summary?.[lang] || item.summary?.['zh-CN'] || ''}\n\n（离线或未拉取到远程 README：${item.repo?.url || ''}）`;
+            return;
+          }
+          readmeEl.innerHTML = renderSafeMarkdown(res.markdown, item);
+          hydrateReadmeContainer(readmeEl).catch(() => {});
         } catch {
           readmeEl.textContent = `无法拉取 README，仓库地址：${item.repo?.url || ''}`;
         }
@@ -806,7 +1144,11 @@
           <article class="card">
             <div class="card-head">
               <div class="card-title">${escapeHtml(item.displayName || item.installDirName)}</div>
-              <span class="badge">${item.managed ? 'AGY Market 纳管' : '外部手动安装'}</span>
+              <div style="display:flex;gap:4px;flex-wrap:wrap;">
+                ${item.hostEnabled === true ? '<span class="badge badge-low">宿主已启用</span>' : ''}
+                ${item.hostEnabled === false ? '<span class="badge badge-medium">宿主已停用</span>' : ''}
+                <span class="badge">${item.managed ? 'AGY Market 纳管' : '外部手动安装'}</span>
+              </div>
             </div>
             <div class="code-line">${escapeHtml(item.targetPath)}</div>
             <div class="card-foot">
@@ -859,12 +1201,16 @@
             const snapId = btn.getAttribute('data-restore');
             const r = await callAppTool('snapshot_restore', { snapshotId: snapId, force: false });
             if (!r.restored && r.conflicts?.length) {
-              if (confirm('检测到客户端文件在打补丁后已变更（可能已升级），是否仍强制还原旧快照？')) {
+              const confirmed = await showConfirm(
+                '检测到客户端文件在打补丁后已变更（可能已升级），是否仍强制还原旧快照？',
+                '快照还原冲突警告'
+              );
+              if (confirmed) {
                 await callAppTool('snapshot_restore', { snapshotId: snapId, force: true });
-                alert('已强制还原快照。');
+                showToast('已强制还原快照。', 'success');
               }
             } else {
-              alert(`已无损还原 ${r.restoredCount || 0} 个文件。`);
+              showToast(`已无损还原 ${r.restoredCount || 0} 个文件。`, 'success');
             }
           });
         });
@@ -880,7 +1226,7 @@
         } else {
           uriRow.style.display = 'none';
         }
-        document.getElementById('activation-modal').classList.add('open');
+        openModal('activation-modal');
       }
 
       async function startInstallPrepare(source) {
@@ -939,21 +1285,29 @@
           if (!report.findings || report.findings.length === 0) {
             findingsEl.innerHTML = '<div class="badge badge-low">未检出脚本、钩子或敏感路径风险特征</div>';
           } else {
-            findingsEl.innerHTML = report.findings.map((f) => `
-              <div class="finding ${f.severity}">
-                <strong>[${escapeHtml(f.ruleId)}] ${escapeHtml(f.category)}</strong>
-                <div>${escapeHtml(f.explanation)}</div>
-                <div class="code-line">${escapeHtml(f.file)}:${f.line} — ${escapeHtml(f.snippet)}</div>
-              </div>
-            `).join('');
+            const visibleFindings = report.findings.slice(0, 25);
+            const extraCount = report.findings.length - visibleFindings.length;
+            findingsEl.innerHTML =
+              visibleFindings
+                .map((f) => `
+                  <div class="finding ${f.severity}">
+                    <strong>[${escapeHtml(f.ruleId)}] ${escapeHtml(f.category)}</strong>
+                    <div>${escapeHtml(f.explanation)}</div>
+                    <div class="code-line">${escapeHtml(f.file)}:${f.line} — ${escapeHtml(f.snippet)}</div>
+                  </div>
+                `)
+                .join('') +
+              (extraCount > 0
+                ? `<div class="code-line">...另有 ${extraCount} 条命中未展开，均已计入上方风险等级评估。</div>`
+                : '');
           }
 
           const ackRow = document.getElementById('high-risk-ack-row');
           document.getElementById('high-risk-ack').checked = false;
           ackRow.style.display = report.requiresExplicitRiskAck ? 'flex' : 'none';
-          document.getElementById('scan-modal').classList.add('open');
+          openModal('scan-modal');
         } catch (err) {
-          alert(`扫描准备失败：${err.message}`);
+          showToast(`扫描准备失败：${err.message}`, 'error');
         }
       }
 
@@ -995,7 +1349,7 @@
         const pill = document.getElementById('ai-search-toggle');
         pill.classList.toggle('on', e.target.checked);
         if (e.target.checked) {
-          alert('已开启 AI 语义搜索模式：建议在对话中使用 /find-plugin <自然语言描述> 触发智能推荐（消耗 Token）；关闭此开关即保持 0 Token 纯本地检索。');
+          showToast('已开启 AI 语义搜索模式：建议在对话中使用 /find-plugin <自然语言描述> 触发智能推荐（消耗 Token）；关闭此开关即保持 0 Token 纯本地检索。');
         }
       });
 
@@ -1019,44 +1373,50 @@
       document.getElementById('btn-reload-snaps').addEventListener('click', loadSnapshots);
 
       document.getElementById('btn-detail-close').addEventListener('click', () =>
-        document.getElementById('detail-modal').classList.remove('open')
+        closeModal('detail-modal')
       );
+      document.getElementById('btn-detail-open-url').addEventListener('click', () => {
+        if (activeDetailItem?.repo?.url) {
+          window.AgyMarketBridge.openExternalLink(activeDetailItem.repo.url);
+        }
+      });
       document.getElementById('btn-detail-copy-url').addEventListener('click', () => {
         if (activeDetailItem?.repo?.url) {
           navigator.clipboard?.writeText(activeDetailItem.repo.url).catch(() => {});
+          showToast('已复制仓库地址', 'success');
         }
       });
       document.getElementById('btn-detail-install').addEventListener('click', () => {
         if (!activeDetailItem) return;
-        document.getElementById('detail-modal').classList.remove('open');
+        closeModal('detail-modal');
         startInstallPrepare(activeDetailItem.id);
       });
 
       document.getElementById('btn-sideload').addEventListener('click', () => {
         document.getElementById('sideload-url').value = '';
-        document.getElementById('sideload-modal').classList.add('open');
+        openModal('sideload-modal');
       });
       document.getElementById('btn-sideload-cancel').addEventListener('click', () =>
-        document.getElementById('sideload-modal').classList.remove('open')
+        closeModal('sideload-modal')
       );
       document.getElementById('btn-sideload-go').addEventListener('click', () => {
         const url = document.getElementById('sideload-url').value.trim();
         if (!url) return;
-        document.getElementById('sideload-modal').classList.remove('open');
+        closeModal('sideload-modal');
         startInstallPrepare(url);
       });
 
       document.getElementById('btn-scan-cancel').addEventListener('click', async () => {
         if (activeJob) await callAppTool('install_cancel', { jobId: activeJob.jobId });
         activeJob = null;
-        document.getElementById('scan-modal').classList.remove('open');
+        closeModal('scan-modal');
       });
       document.getElementById('btn-scan-confirm').addEventListener('click', async () => {
         if (!activeJob) return;
         const acceptRisk = !activeJob.scanReport.requiresExplicitRiskAck ||
           document.getElementById('high-risk-ack').checked;
         if (!acceptRisk) {
-          alert('请先勾选高风险确认框');
+          showToast('请先勾选高风险确认框', 'error');
           return;
         }
         const conflictPolicy = activeJob.hasUnmanagedConflict
@@ -1068,13 +1428,13 @@
             acceptRisk,
             conflictPolicy
           });
-          document.getElementById('scan-modal').classList.remove('open');
+          closeModal('scan-modal');
           activeJob = null;
           showActivationModal(res.activationGuide);
           await loadInstalled();
           renderCatalog();
         } catch (err) {
-          alert(`安装失败：${err.message}`);
+          showToast(`安装失败：${err.message}`, 'error');
         }
       });
 
@@ -1083,27 +1443,78 @@
         navigator.clipboard?.writeText(uri).catch(() => {});
       });
       document.getElementById('btn-activation-ok').addEventListener('click', () =>
-        document.getElementById('activation-modal').classList.remove('open')
+        closeModal('activation-modal')
       );
 
-      document.getElementById('btn-check-updates').addEventListener('click', async () => {
-        const res = await callAppTool('updates_check', { includeChangelog: true });
+      async function runUpdatesCheck() {
         const box = document.getElementById('updates-list');
+        box.textContent = '正在比对本地记录与社区目录...';
+        const res = await callAppTool('updates_check', { includeChangelog: true });
         if (!res.updates || res.updates.length === 0) {
           box.textContent = `已检查 ${res.checkedCount || 0} 项扩展，当前均为最新版本。`;
           return;
         }
         const plan = await callAppTool('updates_batch_plan', { updates: res.updates });
         box.innerHTML = `
-          <div>发现 ${res.updates.length} 项更新（安全队列 ${plan.safeQueue.length} 项，风险上升需人工确认 ${plan.pausedForReview.length} 项）</div>
+          <div class="toolbar" style="justify-content:space-between;">
+            <span>发现 ${res.updates.length} 项更新（安全队列 ${plan.safeQueue.length} 项，风险上升/高风险需人工确认 ${plan.pausedForReview.length} 项）</span>
+            ${plan.safeQueue.length > 0
+              ? `<button id="btn-run-safe-updates" class="btn btn-primary btn-sm">一键更新安全队列 (${plan.safeQueue.length})</button>`
+              : ''}
+          </div>
           ${res.updates.map((u) => `
-            <div class="finding ${u.riskEscalated ? '' : 'medium'}">
-              <strong>${escapeHtml(u.name)}</strong>（${escapeHtml(u.currentVersion)} → ${escapeHtml(u.latestVersion)}）
-              ${u.riskEscalated ? '<span class="badge badge-high">风险等级上升 · 已暂停自动更新</span>' : ''}
-              ${u.whatChanged?.summary ? `<div class="code-line">${escapeHtml(u.whatChanged.summary.slice(0, 240))}</div>` : ''}
+            <div class="finding ${u.riskEscalated || u.latestRiskHint === 'high' ? '' : 'medium'}">
+              <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
+                <div>
+                  <strong>${escapeHtml(u.name)}</strong>（${escapeHtml(u.currentVersion)} → ${escapeHtml(u.latestVersion)}）
+                  ${u.riskEscalated ? '<span class="badge badge-high">风险等级上升 · 已暂停自动更新</span>' : ''}
+                  ${!u.riskEscalated && u.latestRiskHint === 'high' ? '<span class="badge badge-high">高风险 · 需手动确认</span>' : ''}
+                </div>
+                <button class="btn btn-sm btn-primary" data-update-id="${escapeHtml(u.id)}">扫描并更新</button>
+              </div>
+              ${u.whatChanged?.summary ? `<div class="code-line" style="margin-top:6px;">${escapeHtml(u.whatChanged.summary.slice(0, 240))}</div>` : ''}
             </div>
           `).join('')}
         `;
+
+        box.querySelectorAll('[data-update-id]').forEach((btn) => {
+          btn.addEventListener('click', () => startInstallPrepare(btn.getAttribute('data-update-id')));
+        });
+
+        const batchBtn = document.getElementById('btn-run-safe-updates');
+        if (batchBtn) {
+          batchBtn.addEventListener('click', async () => {
+            batchBtn.disabled = true;
+            let doneCount = 0;
+            for (const item of plan.safeQueue) {
+              try {
+                batchBtn.textContent = `正在更新 (${doneCount + 1}/${plan.safeQueue.length})...`;
+                const prep = await callAppTool('install_prepare', { source: item.id });
+                if (prep.scanReport?.requiresExplicitRiskAck || prep.scanReport?.riskLevel === 'high') {
+                  await callAppTool('install_cancel', { jobId: prep.jobId }).catch(() => {});
+                  showToast(`${item.name} 最新版本扫描出高风险特征，已转交人工确认`, 'error');
+                  await startInstallPrepare(item.id);
+                  break;
+                }
+                await callAppTool('install_commit', {
+                  jobId: prep.jobId,
+                  acceptRisk: false,
+                  conflictPolicy: 'abort'
+                });
+                doneCount += 1;
+              } catch (err) {
+                showToast(`${item.name} 更新失败：${err.message}`, 'error');
+              }
+            }
+            showToast(`批量安全更新完成：成功 ${doneCount} 项`, 'success');
+            await loadInstalled();
+            await runUpdatesCheck();
+          });
+        }
+      }
+
+      document.getElementById('btn-check-updates').addEventListener('click', () => {
+        runUpdatesCheck().catch((err) => showToast(`检查更新失败：${err.message}`, 'error'));
       });
 
       document.getElementById('btn-save-settings').addEventListener('click', async () => {
@@ -1111,7 +1522,7 @@
           proxyPrefix: document.getElementById('setting-proxy').value.trim(),
           githubToken: document.getElementById('setting-token').value.trim()
         });
-        alert('设置已保存至 ~/.agy-market/settings.json');
+        showToast('设置已保存至 ~/.agy-market/settings.json', 'success');
       });
 
       document.getElementById('btn-export-backup').addEventListener('click', async () => {
@@ -1126,7 +1537,7 @@
           document.getElementById('dryrun-result').textContent =
             `Dry-Run 预览：待安装 ${plan.toInstall.length} 项 ｜ 待更新 ${plan.toUpdate.length} 项 ｜ 已一致跳过 ${plan.skipped.length} 项`;
         } catch (err) {
-          alert(`解析失败：${err.message}`);
+          showToast(`解析失败：${err.message}`, 'error');
         }
       });
 
@@ -1136,9 +1547,9 @@
             gistId: document.getElementById('gist-id').value.trim()
           });
           document.getElementById('gist-id').value = r.gistId || '';
-          alert(`已同步 ${r.itemCount} 项至私有 Gist（${r.gistId}）`);
+          showToast(`已同步 ${r.itemCount} 项至私有 Gist（${r.gistId}）`, 'success');
         } catch (err) {
-          alert(err.message);
+          showToast(err.message, 'error');
         }
       });
 
@@ -1151,7 +1562,7 @@
           document.getElementById('dryrun-result').textContent =
             `Gist 拉取预览：待安装 ${r.dryRun.toInstall.length} ｜ 待更新 ${r.dryRun.toUpdate.length} ｜ 跳过 ${r.dryRun.skipped.length}`;
         } catch (err) {
-          alert(err.message);
+          showToast(err.message, 'error');
         }
       });
 
@@ -1162,9 +1573,9 @@
             username: document.getElementById('webdav-user').value.trim(),
             password: document.getElementById('webdav-pass').value
           });
-          alert(`已上传 ${r.itemCount} 项至 WebDAV`);
+          showToast(`已上传 ${r.itemCount} 项至 WebDAV`, 'success');
         } catch (err) {
-          alert(err.message);
+          showToast(err.message, 'error');
         }
       });
 
@@ -1179,18 +1590,23 @@
           document.getElementById('dryrun-result').textContent =
             `WebDAV 拉取预览：待安装 ${r.dryRun.toInstall.length} ｜ 待更新 ${r.dryRun.toUpdate.length} ｜ 跳过 ${r.dryRun.skipped.length}`;
         } catch (err) {
-          alert(err.message);
+          showToast(err.message, 'error');
         }
       });
 
-      // Init host env, settings, installed list & catalog
-      callAppTool('host_env_info', {}).then((env) => {
-        if (!env) return;
-        document.getElementById('env-chip').textContent =
-          `OS: ${env.platform} · Node ${env.nodeVersion} · agy CLI: ${env.agyCli?.available ? '可用' : '未检测到'}`;
-      }).catch(() => {});
-
-      Promise.all([loadSettingsUI(), loadInstalled(), loadCatalog(false)]).catch(() => {});
+      // Connect SEP-1865 MCP Apps bridge first, then bootstrap data (queued <= 3 concurrent)
+      window.AgyMarketBridge.initBridge({
+        onToolResult: handleInitialToolPayload
+      })
+        .then(async () => {
+          const env = await callAppTool('host_env_info', {}).catch(() => null);
+          if (env) {
+            document.getElementById('env-chip').textContent =
+              `OS: ${env.platform} · Node ${env.nodeVersion} · agy CLI: ${env.agyCli?.available ? '可用' : '未检测到'}`;
+          }
+          await Promise.all([loadSettingsUI(), loadInstalled(), loadCatalog(false)]);
+        })
+        .catch(() => {});
     })();
   </script>
 </body>

@@ -1,8 +1,0 @@
-{
-  "id": "community__context-quota-hud",
-  "displayName": {
-    "zh-CN": "上下文与配额监控面板（精选）",
-    "en": "Context & Quota HUD (Featured)"
-  },
-  "featuredWeight": 110
-}

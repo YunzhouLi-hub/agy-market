@@ -153,6 +153,9 @@ export async function fetchWithFallback(
 }
 
 export async function proxyAssetAsDataUri(url, opts = {}) {
+  if (!/^https?:\/\//i.test(String(url || '').trim())) {
+    throw new Error('asset_proxy 仅支持 http/https 图片地址');
+  }
   const p = await ensureMarketDirs();
   const hash = crypto.createHash('sha256').update(url).digest('hex');
   const cachePath = path.join(p.assetsCacheDir, `${hash}.json`);
@@ -173,7 +176,13 @@ export async function proxyAssetAsDataUri(url, opts = {}) {
     ...opts
   });
 
-  const mimeType = (contentType.split(';')[0] || 'image/png').trim();
+  if (looksLikeHtmlErrorPage(buffer, contentType)) {
+    throw new Error('Rejected HTML page disguised as image asset');
+  }
+  const mimeType = (contentType.split(';')[0] || 'image/png').trim().toLowerCase();
+  if (!mimeType.startsWith('image/')) {
+    throw new Error(`Unsupported asset mime type: ${mimeType}`);
+  }
   const payload = {
     dataUri: `data:${mimeType};base64,${buffer.toString('base64')}`,
     mimeType,

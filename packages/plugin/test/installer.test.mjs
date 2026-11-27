@@ -24,9 +24,13 @@ test('installer prepare -> commit -> conflict protection -> uninstall works in i
     assert.equal(prep.detectedType, 'skill');
     assert.equal(prep.scanReport.riskLevel, 'low');
 
+    const jobMetaFile = path.join(fakeHome, '.agy-market', 'tmp', prep.jobId, '.job.json');
+    await fs.access(jobMetaFile);
+
     const res = await installCommit({ jobId: prep.jobId, acceptRisk: false });
     assert.equal(res.success, true);
     assert.ok(res.targetPath.includes(path.join('.gemini', 'config', 'skills', 'hello-skill')));
+    await assert.rejects(() => fs.access(jobMetaFile));
 
     // Verify config.json was NEVER created or touched
     await assert.rejects(() =>
