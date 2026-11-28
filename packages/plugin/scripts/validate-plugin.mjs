@@ -42,6 +42,13 @@ async function main() {
     if (/<script[^>]+src=["']https?:\/\//i.test(html)) {
       errors.push('web/dist/app.html must not contain external <script src="http..."> tags');
     }
+    for (const match of html.matchAll(/<script>([\s\S]*?)<\/script>/g)) {
+      try {
+        new Function(match[1]);
+      } catch (syntaxErr) {
+        errors.push(`web/dist/app.html inline script syntax error: ${syntaxErr.message}`);
+      }
+    }
   } catch {
     errors.push('web/dist/app.html not built yet (run npm run build:ui)');
   }

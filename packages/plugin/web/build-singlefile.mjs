@@ -59,9 +59,12 @@ async function build() {
 
   const safeCss = compiledCss.replace(/<\/style>/gi, '<\\/style>');
   const safeJs = bundleResult.outputFiles[0].text.replace(/<\/script>/gi, '<\\/script>');
+  // Verify bundled JS parses cleanly before writing
+  new Function(safeJs);
+
   const finalHtml = templateHtml
-    .replace(STYLE_MARKER, `<style>\n${safeCss}\n</style>`)
-    .replace(BRIDGE_MARKER, `<script>\n${safeJs}\n</script>`);
+    .replace(STYLE_MARKER, () => `<style>\n${safeCss}\n</style>`)
+    .replace(BRIDGE_MARKER, () => `<script>\n${safeJs}\n</script>`);
 
   await fs.mkdir(DIST_DIR, { recursive: true });
   await fs.writeFile(OUT_HTML, finalHtml, 'utf8');

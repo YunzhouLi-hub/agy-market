@@ -3,36 +3,34 @@ import {
   applyDocumentTheme,
   applyHostStyleVariables
 } from '@modelcontextprotocol/ext-apps';
-import {
-  Activity,
-  Check,
-  ChevronLeft,
-  ChevronRight,
-  Copy,
-  Cpu,
-  Download,
-  ExternalLink,
-  FolderGit2,
-  Globe,
-  Layers,
-  Package,
-  PackageCheck,
-  Palette,
-  RefreshCw,
-  RotateCcw,
-  Search,
-  Settings,
-  Shield,
-  ShieldAlert,
-  ShieldCheck,
-  Sparkles,
-  Star,
-  Store,
-  Terminal,
-  Trash2,
-  Upload,
-  X
-} from 'lucide';
+import Activity from 'lucide/dist/esm/icons/activity.mjs';
+import Check from 'lucide/dist/esm/icons/check.mjs';
+import ChevronLeft from 'lucide/dist/esm/icons/chevron-left.mjs';
+import ChevronRight from 'lucide/dist/esm/icons/chevron-right.mjs';
+import Copy from 'lucide/dist/esm/icons/copy.mjs';
+import Cpu from 'lucide/dist/esm/icons/cpu.mjs';
+import Download from 'lucide/dist/esm/icons/download.mjs';
+import ExternalLink from 'lucide/dist/esm/icons/external-link.mjs';
+import FolderGit2 from 'lucide/dist/esm/icons/folder-git-2.mjs';
+import Globe from 'lucide/dist/esm/icons/globe.mjs';
+import Layers from 'lucide/dist/esm/icons/layers.mjs';
+import Package from 'lucide/dist/esm/icons/package.mjs';
+import PackageCheck from 'lucide/dist/esm/icons/package-check.mjs';
+import Palette from 'lucide/dist/esm/icons/palette.mjs';
+import RefreshCw from 'lucide/dist/esm/icons/refresh-cw.mjs';
+import RotateCcw from 'lucide/dist/esm/icons/rotate-ccw.mjs';
+import Search from 'lucide/dist/esm/icons/search.mjs';
+import Settings from 'lucide/dist/esm/icons/settings.mjs';
+import Shield from 'lucide/dist/esm/icons/shield.mjs';
+import ShieldAlert from 'lucide/dist/esm/icons/shield-exclamation-point.mjs';
+import ShieldCheck from 'lucide/dist/esm/icons/shield-check.mjs';
+import Sparkles from 'lucide/dist/esm/icons/sparkles.mjs';
+import Star from 'lucide/dist/esm/icons/star.mjs';
+import Store from 'lucide/dist/esm/icons/store.mjs';
+import Terminal from 'lucide/dist/esm/icons/terminal.mjs';
+import Trash2 from 'lucide/dist/esm/icons/trash.mjs';
+import Upload from 'lucide/dist/esm/icons/upload.mjs';
+import X from 'lucide/dist/esm/icons/x.mjs';
 
 const ICON_MAP = {
   Activity,

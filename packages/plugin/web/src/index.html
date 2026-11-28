@@ -88,7 +88,7 @@
     </aside>
 
     <!-- Main Workspace -->
-    <main class="flex-1 min-w-0 p-4 lg:p-6 space-y-4">
+    <main class="flex-1 min-w-0 p-4 lg:p-6 flex flex-col gap-4">
       <div id="stale-banner" class="alert alert-warning alert-soft text-xs py-2 hidden"></div>
 
       <!-- Inline Chat Card Mode (/find-plugin) -->
@@ -104,7 +104,19 @@
       </section>
 
       <!-- Discover Tab -->
-      <section id="view-discover" class="space-y-4">
+      <section id="view-discover" class="flex-1 flex flex-col gap-3.5">
+        <!-- Prototype Quick Stats & Preset Chips -->
+        <div class="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-base-300/70">
+          <div class="flex flex-wrap items-center gap-1.5">
+            <button class="btn btn-xs btn-neutral preset-chip" data-preset="featured">🔥 热门精选</button>
+            <button class="btn btn-xs btn-ghost border border-base-300 preset-chip" data-preset="low-skill">🛡 纯 Skill (安全)</button>
+            <button class="btn btn-xs btn-ghost border border-base-300 preset-chip" data-preset="sidecar">🧩 Sidecar 面板</button>
+            <button class="btn btn-xs btn-ghost border border-base-300 preset-chip" data-preset="mcp">⚡ MCP 工具</button>
+            <button class="btn btn-xs btn-ghost border border-base-300 preset-chip" data-preset="patch">🎨 汉化与主题</button>
+          </div>
+          <div id="catalog-stats-label" class="text-xs text-base-content/60 font-medium"></div>
+        </div>
+
         <!-- Search & Actions Toolbar -->
         <div class="flex flex-col gap-2.5">
           <div class="flex flex-wrap items-center gap-2">
@@ -112,58 +124,56 @@
               <span class="opacity-50" data-icon="Search"></span>
               <input id="search-input" type="text" class="grow" data-i18n-placeholder="searchPlaceholder" placeholder="本地秒搜 3,700+ 插件与技能（0 Token）..." />
             </label>
-            <label id="ai-search-toggle" class="btn btn-sm btn-ghost border border-base-300 gap-2 cursor-pointer" title="开启后在搜索框按回车触发对话 /find-plugin（消耗 Token）">
+            <label id="ai-search-toggle" class="btn btn-sm btn-ghost border border-base-300 gap-2 cursor-pointer shrink-0" title="开启后在搜索框按回车触发对话 /find-plugin（消耗 Token）">
               <input id="ai-search-check" type="checkbox" class="toggle toggle-xs toggle-warning" />
               <span class="text-xs" data-i18n="aiSearchLabel">AI 搜索</span>
             </label>
-            <button id="btn-sideload" class="btn btn-sm btn-outline gap-1.5">
+            <button id="btn-sideload" class="btn btn-sm btn-outline gap-1.5 shrink-0">
               <span data-icon="FolderGit2"></span>
               <span data-i18n="btnSideload">GitHub 侧载</span>
             </button>
-            <button id="btn-refresh" class="btn btn-sm btn-ghost border border-base-300 gap-1.5">
+            <button id="btn-refresh" class="btn btn-sm btn-ghost border border-base-300 gap-1.5 shrink-0">
               <span data-icon="RefreshCw"></span>
               <span data-i18n="btnRefresh">刷新</span>
             </button>
           </div>
 
-          <!-- Filter Bar -->
-          <div class="flex flex-wrap items-center justify-between gap-2">
-            <div class="flex flex-wrap items-center gap-2">
-              <select id="type-filter" class="select select-xs select-bordered">
-                <option value="all" data-i18n="filterAllTypes">全部形态</option>
-                <option value="skill">Skill</option>
-                <option value="plugin">Plugin</option>
-                <option value="sidecar">Sidecar</option>
-                <option value="mcp">MCP</option>
-                <option value="patch">Patch</option>
-              </select>
-              <select id="risk-filter" class="select select-xs select-bordered">
-                <option value="all" data-i18n="filterAllRisks">全部风险</option>
-                <option value="low" data-i18n="riskLow">安全 (Low)</option>
-                <option value="medium" data-i18n="riskMed">中风险 (Medium)</option>
-                <option value="high" data-i18n="riskHigh">高风险 (High)</option>
-              </select>
-              <select id="platform-filter" class="select select-xs select-bordered">
-                <option value="all" data-i18n="filterAllPlats">全部平台</option>
-                <option value="windows">Windows</option>
-                <option value="macos">macOS</option>
-                <option value="linux">Linux</option>
-              </select>
-              <select id="sort-select" class="select select-xs select-bordered">
-                <option value="featured" data-i18n="sortFeatured">综合推荐</option>
-                <option value="stars" data-i18n="sortStars">按 Star 排序</option>
-                <option value="recent" data-i18n="sortRecent">最近更新</option>
-              </select>
-            </div>
-            <div id="catalog-stats-label" class="text-xs text-base-content/60"></div>
+          <!-- Horizontal Filter Bar (one row rightwards) -->
+          <div class="flex flex-wrap items-center gap-2">
+            <select id="type-filter" class="select select-xs select-bordered w-auto min-w-[96px]">
+              <option value="all" data-i18n="filterAllTypes">全部形态</option>
+              <option value="skill">Skill</option>
+              <option value="plugin">Plugin</option>
+              <option value="sidecar">Sidecar</option>
+              <option value="mcp">MCP</option>
+              <option value="patch">Patch</option>
+            </select>
+            <select id="risk-filter" class="select select-xs select-bordered w-auto min-w-[104px]">
+              <option value="all" data-i18n="filterAllRisks">全部风险</option>
+              <option value="low" data-i18n="riskLow">安全 (Low)</option>
+              <option value="medium" data-i18n="riskMed">中风险 (Medium)</option>
+              <option value="high" data-i18n="riskHigh">高风险 (High)</option>
+            </select>
+            <select id="platform-filter" class="select select-xs select-bordered w-auto min-w-[96px]">
+              <option value="all" data-i18n="filterAllPlats">全部平台</option>
+              <option value="windows">Windows</option>
+              <option value="macos">macOS</option>
+              <option value="linux">Linux</option>
+            </select>
+            <select id="sort-select" class="select select-xs select-bordered w-auto min-w-[96px]">
+              <option value="featured" data-i18n="sortFeatured">综合推荐</option>
+              <option value="stars" data-i18n="sortStars">按 Star 排序</option>
+              <option value="recent" data-i18n="sortRecent">最近更新</option>
+            </select>
+            <button id="btn-clear-filters" class="btn btn-xs btn-ghost text-base-content/60 ml-auto">重置筛选</button>
           </div>
         </div>
 
         <!-- Plugin Grid -->
-        <div id="catalog-grid" class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3"></div>
+        <div id="catalog-grid" class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3 items-start"></div>
 
-        <!-- Pagination -->
-        <div id="catalog-pagination" class="flex items-center justify-between pt-2">
+        <!-- Bottom-Anchored Pagination -->
+        <div id="catalog-pagination" class="mt-auto pt-3 border-t border-base-300 flex flex-wrap items-center justify-between gap-2">
           <div id="page-summary" class="text-xs text-base-content/60"></div>
           <div class="join">
             <button id="btn-prev-page" class="join-item btn btn-xs btn-outline gap-1">
@@ -1254,6 +1264,45 @@
         document.getElementById(id).addEventListener('change', () => loadCatalog(false, 1))
       );
 
+      document.getElementById('btn-clear-filters').addEventListener('click', () => {
+        document.getElementById('search-input').value = '';
+        document.getElementById('type-filter').value = 'all';
+        document.getElementById('risk-filter').value = 'all';
+        document.getElementById('platform-filter').value = 'all';
+        document.getElementById('sort-select').value = 'featured';
+        currentCategory = 'all';
+        updateCategoryNavActive();
+        loadCatalog(false, 1);
+      });
+
+      document.querySelectorAll('.preset-chip').forEach((chip) => {
+        chip.addEventListener('click', () => {
+          document.querySelectorAll('.preset-chip').forEach((c) => {
+            c.classList.toggle('btn-neutral', c === chip);
+            c.classList.toggle('btn-ghost', c !== chip);
+            c.classList.toggle('border', c !== chip);
+            c.classList.toggle('border-base-300', c !== chip);
+          });
+          const p = chip.getAttribute('data-preset');
+          document.getElementById('type-filter').value = 'all';
+          document.getElementById('risk-filter').value = 'all';
+          document.getElementById('sort-select').value = 'featured';
+          currentCategory = 'all';
+          if (p === 'low-skill') {
+            document.getElementById('type-filter').value = 'skill';
+            document.getElementById('risk-filter').value = 'low';
+          } else if (p === 'sidecar') {
+            document.getElementById('type-filter').value = 'sidecar';
+          } else if (p === 'mcp') {
+            document.getElementById('type-filter').value = 'mcp';
+          } else if (p === 'patch') {
+            currentCategory = 'theme-patch';
+          }
+          updateCategoryNavActive();
+          loadCatalog(false, 1);
+        });
+      });
+
       document.getElementById('btn-prev-page').addEventListener('click', () => {
         if (currentPage > 1) loadCatalog(false, currentPage - 1);
       });
@@ -1590,14 +1639,24 @@
         onToolResult: handleInitialToolPayload
       })
         .then(async () => {
-          const env = await callAppTool('host_env_info', {}).catch(() => null);
+          const env = await callAppTool('host_env_info', {}).catch((e) => {
+            showToast(`环境探测失败：${e.message}`, 'error');
+            return null;
+          });
           if (env) {
             document.getElementById('env-chip').textContent =
               `OS: ${env.platform} · Node ${env.nodeVersion} · agy CLI: ${env.agyCli?.available ? '可用' : '未检测到'}`;
+          } else {
+            document.getElementById('env-chip').textContent = 'MCP 连接成功（本地状态读取中）';
           }
           await Promise.all([loadSettingsUI(), loadInstalled(), loadCatalog(false, 1)]);
         })
-        .catch(() => {});
+        .catch((err) => {
+          const banner = document.getElementById('stale-banner');
+          banner.textContent = `初始化失败：${err?.message || err}（请刷新 MCP Server agy-market_agy-market 后重试）`;
+          banner.classList.remove('hidden');
+          document.getElementById('env-chip').textContent = '初始化异常';
+        });
     })();
   </script>
 </body>
