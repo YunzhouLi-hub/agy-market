@@ -136,127 +136,158 @@
         <button class="aux-nav-btn" data-page="settings" data-i18n="tabSettings">设置</button>
       </nav>
 
-      <header class="center-header">
-        <div class="header-title-block">
-          <h1 id="stage-heading">发现插件</h1>
-          <p id="stage-sub">零 Token 浏览 · 静态安全预检</p>
+      <div class="center-sticky-dock glass-slab" id="center-sticky-dock">
+        <header class="center-header">
+          <div class="header-title-block">
+            <h1 id="stage-heading">发现插件</h1>
+            <p id="stage-sub">零 Token 浏览 · 静态安全预检</p>
+          </div>
+
+          <div class="search-cluster">
+            <label class="omnibox">
+              <span data-icon="Search" style="color:var(--text-3);"></span>
+              <input id="search-input" type="search" data-i18n-placeholder="searchPlaceholder" placeholder="搜索 13,000+ 插件、作者或粘贴 GitHub 链接..." />
+              <button type="button" id="btn-kbd-focus" class="kbd">⌘K</button>
+            </label>
+            <label class="ai-switch" title="开启后按回车可由 AI 帮你挑选扩展（会消耗少许对话额度）">
+              <input id="ai-search-check" type="checkbox" />
+              <span data-i18n="aiSearchLabel">AI 搜索</span>
+            </label>
+          </div>
+
+          <div class="header-actions">
+            <button id="btn-updates-bell" class="icon-btn" style="padding:0 9px;" title="前往更新与诊断">
+              <span data-icon="Bell"></span>
+              <span id="updates-bell-dot" class="notif-dot hidden"></span>
+            </button>
+            <button id="btn-aux-sim" class="icon-btn" title="切换窄屏/辅助栏视图">辅助栏</button>
+            <button id="btn-theme-top" class="icon-btn" style="padding:0 9px;" title="切换深浅主题"></button>
+            <button id="btn-sideload" class="btn-primary-glass">+ <span data-i18n="btnSideload">侧载安装</span></button>
+          </div>
+        </header>
+
+        <div id="stale-banner" class="stale-banner hidden">
+          <span id="stale-banner-text"></span>
+          <button id="btn-dismiss-stale" class="btn" style="padding:2px 8px;font-size:11px;">知道了</button>
         </div>
 
-        <div class="search-cluster">
-          <label class="omnibox">
-            <span data-icon="Search" style="color:var(--text-3);"></span>
-            <input id="search-input" type="search" data-i18n-placeholder="searchPlaceholder" placeholder="搜索 13,000+ 插件、作者或粘贴 GitHub 链接..." />
-            <button type="button" id="btn-kbd-focus" class="kbd">⌘K</button>
-          </label>
-          <label class="ai-switch" title="开启后按回车可由 AI 帮你挑选扩展（会消耗少许对话额度）">
-            <input id="ai-search-check" type="checkbox" />
-            <span data-i18n="aiSearchLabel">AI 搜索</span>
-          </label>
+        <div id="sideload-banner" class="sideload-banner hidden">
+          <span>检测到 GitHub 仓库链接：<strong id="sideload-url-text" style="font-family:var(--font-mono);color:var(--emerald-bright);"></strong></span>
+          <button id="btn-quick-sideload" class="btn btn-emerald">安全扫描并侧载</button>
         </div>
 
-        <div class="header-actions">
-          <button id="btn-updates-bell" class="icon-btn" style="padding:0 9px;" title="前往更新与诊断">
-            <span data-icon="Bell"></span>
-            <span id="updates-bell-dot" class="notif-dot hidden"></span>
-          </button>
-          <button id="btn-aux-sim" class="icon-btn" title="切换窄屏/辅助栏视图">辅助栏</button>
-          <button id="btn-theme-top" class="icon-btn" style="padding:0 9px;" title="切换深浅主题"></button>
-          <button id="btn-sideload" class="btn-primary-glass">+ <span data-i18n="btnSideload">侧载安装</span></button>
-        </div>
-      </header>
-
-      <div id="stale-banner" class="stale-banner hidden">
-        <span id="stale-banner-text"></span>
-        <button id="btn-dismiss-stale" class="btn" style="padding:2px 8px;font-size:11px;">知道了</button>
-      </div>
-
-      <div id="sideload-banner" class="sideload-banner hidden">
-        <span>检测到 GitHub 仓库链接：<strong id="sideload-url-text" style="font-family:var(--font-mono);color:var(--emerald-bright);"></strong></span>
-        <button id="btn-quick-sideload" class="btn btn-emerald">安全扫描并侧载</button>
-      </div>
-
-      <!-- 4-Card KPI Row (Discover Plugins overview) -->
-      <section class="kpi-grid" id="kpi-section">
-        <article class="glass-slab kpi-card" data-kpi="plugins">
-          <div class="kpi-top">
-            <span class="kpi-label" data-i18n="kpiPlugins">社区插件库</span>
-            <span class="kpi-orb"><span data-icon="Layers"></span></span>
+        <!-- Category & Filter Bar (Pinned inside top sticky dock) -->
+        <div class="cat-rail-wrap" id="filter-bar">
+          <div class="cat-pills" id="cat-pills"></div>
+          <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+            <select id="status-filter" class="mini-select" aria-label="安装状态">
+              <option value="all" data-i18n="filterAllStatus">全部状态</option>
+              <option value="not-installed" data-i18n="filterNotInstalled">未安装</option>
+              <option value="installed" data-i18n="filterInstalled">已安装</option>
+              <option value="updatable" data-i18n="filterUpdatable">可更新</option>
+            </select>
+            <select id="risk-filter" class="mini-select" aria-label="风险">
+              <option value="all" data-i18n="filterAllRisks">全部风险</option>
+              <option value="low" data-i18n="riskLow">安全 (Low)</option>
+              <option value="medium" data-i18n="riskMed">中风险</option>
+              <option value="high" data-i18n="riskHigh">高风险</option>
+            </select>
+            <select id="platform-filter" class="mini-select" aria-label="平台">
+              <option value="all" data-i18n="filterAllPlats">全部平台</option>
+              <option value="windows">Windows</option>
+              <option value="macos">macOS</option>
+              <option value="linux">Linux</option>
+            </select>
+            <select id="sort-select" class="mini-select" aria-label="排序">
+              <option value="featured" data-i18n="sortFeatured">综合推荐</option>
+              <option value="stars" data-i18n="sortStars">按 Star</option>
+              <option value="recent" data-i18n="sortRecent">最近更新</option>
+            </select>
+            <button id="btn-refresh" class="icon-btn" style="height:27px;padding:0 9px;font-size:11.5px;" title="从云端同步最新扩展列表">
+              <span data-icon="RefreshCw"></span>
+            </button>
           </div>
-          <div class="kpi-val-row"><span class="kpi-num" id="kpi-plugins-cnt">0</span><span class="kpi-unit">款插件</span></div>
-          <div class="kpi-sub"><span>与 Skills/MCP 独立分区</span></div>
-        </article>
-
-        <article class="glass-slab kpi-card" data-kpi="installed">
-          <div class="kpi-top">
-            <span class="kpi-label" data-i18n="kpiInstalled">已安装扩展</span>
-            <span class="kpi-orb"><span data-icon="Activity"></span></span>
-          </div>
-          <div class="kpi-val-row"><span class="kpi-num" id="kpi-installed">0</span><span class="kpi-unit">项纳管</span></div>
-          <div class="kpi-sub"><span>只读安全审计</span><span class="up">● 在线</span></div>
-        </article>
-
-        <article class="glass-slab kpi-card" data-kpi="skills-mcp">
-          <div class="kpi-top">
-            <span class="kpi-label">Skills &amp; MCP</span>
-            <span class="kpi-orb"><span data-icon="Sparkles"></span></span>
-          </div>
-          <div class="kpi-val-row"><span class="kpi-num" id="kpi-skills-cnt">0</span><span class="kpi-unit">项能力</span></div>
-          <div class="kpi-sub"><span>独立通道</span><span class="up">点击直达 →</span></div>
-        </article>
-
-        <article class="glass-slab kpi-card" data-kpi="themes">
-          <div class="kpi-top">
-            <span class="kpi-label" data-i18n="kpiThemes">主题与补丁</span>
-            <span class="kpi-orb danger"><span data-icon="ShieldAlert"></span></span>
-          </div>
-          <div class="kpi-val-row"><span class="kpi-num" id="kpi-themes-cnt">0</span><span class="kpi-unit">款外观</span></div>
-          <div class="kpi-sub"><span>支持无损快照</span><span class="warn">内核审计</span></div>
-        </article>
-      </section>
-
-      <!-- Category & Filter Bar -->
-      <div class="cat-rail-wrap" id="filter-bar">
-        <div class="cat-pills" id="cat-pills"></div>
-        <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
-          <select id="status-filter" class="mini-select" aria-label="安装状态">
-            <option value="all" data-i18n="filterAllStatus">全部状态</option>
-            <option value="not-installed" data-i18n="filterNotInstalled">未安装</option>
-            <option value="installed" data-i18n="filterInstalled">已安装</option>
-            <option value="updatable" data-i18n="filterUpdatable">可更新</option>
-          </select>
-          <select id="risk-filter" class="mini-select" aria-label="风险">
-            <option value="all" data-i18n="filterAllRisks">全部风险</option>
-            <option value="low" data-i18n="riskLow">安全 (Low)</option>
-            <option value="medium" data-i18n="riskMed">中风险</option>
-            <option value="high" data-i18n="riskHigh">高风险</option>
-          </select>
-          <select id="platform-filter" class="mini-select" aria-label="平台">
-            <option value="all" data-i18n="filterAllPlats">全部平台</option>
-            <option value="windows">Windows</option>
-            <option value="macos">macOS</option>
-            <option value="linux">Linux</option>
-          </select>
-          <select id="sort-select" class="mini-select" aria-label="排序">
-            <option value="featured" data-i18n="sortFeatured">综合推荐</option>
-            <option value="stars" data-i18n="sortStars">按 Star</option>
-            <option value="recent" data-i18n="sortRecent">最近更新</option>
-          </select>
-          <button id="btn-refresh" class="icon-btn" style="height:27px;padding:0 9px;font-size:11.5px;" title="从云端同步最新扩展列表">
-            <span data-icon="RefreshCw"></span>
-          </button>
         </div>
       </div>
 
-      <!-- Uniform 3D Crystal Showcase (Shown on Discover Plugins overview) -->
-      <section class="prism-void-stage" id="prism-stage">
-        <div class="prism-deck" id="prism-deck"></div>
-      </section>
+      <div class="center-scroll-body" id="center-scroll-body">
+        <!-- 4-Card KPI Row (Discover Plugins overview) -->
+        <section class="kpi-grid" id="kpi-section">
+          <article class="glass-slab kpi-card" data-kpi="plugins">
+            <div class="kpi-top">
+              <span class="kpi-label" data-i18n="kpiPlugins">社区插件库</span>
+              <span class="kpi-orb"><span data-icon="Layers"></span></span>
+            </div>
+            <div class="kpi-val-row"><span class="kpi-num" id="kpi-plugins-cnt">0</span><span class="kpi-unit">款插件</span></div>
+            <div class="kpi-sub"><span>与 Skills/MCP 独立分区</span></div>
+          </article>
 
-      <!-- Main Dynamic Grid -->
-      <section id="catalog-grid" class="market-grid"></section>
-      <div id="load-more-wrap" class="hidden" style="display:flex;justify-content:center;align-items:center;gap:10px;padding:4px 0;">
-        <button id="btn-load-more" class="btn">展开更多</button>
-      </div>
+          <article class="glass-slab kpi-card" data-kpi="installed">
+            <div class="kpi-top">
+              <span class="kpi-label" data-i18n="kpiInstalled">已安装扩展</span>
+              <span class="kpi-orb"><span data-icon="Activity"></span></span>
+            </div>
+            <div class="kpi-val-row"><span class="kpi-num" id="kpi-installed">0</span><span class="kpi-unit">项纳管</span></div>
+            <div class="kpi-sub"><span>只读安全审计</span><span class="up">● 在线</span></div>
+          </article>
+
+          <article class="glass-slab kpi-card" data-kpi="skills-mcp">
+            <div class="kpi-top">
+              <span class="kpi-label">Skills &amp; MCP</span>
+              <span class="kpi-orb"><span data-icon="Sparkles"></span></span>
+            </div>
+            <div class="kpi-val-row"><span class="kpi-num" id="kpi-skills-cnt">0</span><span class="kpi-unit">项能力</span></div>
+            <div class="kpi-sub"><span>独立通道</span><span class="up">点击直达 →</span></div>
+          </article>
+
+          <article class="glass-slab kpi-card" data-kpi="themes">
+            <div class="kpi-top">
+              <span class="kpi-label" data-i18n="kpiThemes">主题与补丁</span>
+              <span class="kpi-orb danger"><span data-icon="ShieldAlert"></span></span>
+            </div>
+            <div class="kpi-val-row"><span class="kpi-num" id="kpi-themes-cnt">0</span><span class="kpi-unit">款外观</span></div>
+            <div class="kpi-sub"><span>支持无损快照</span><span class="warn">内核审计</span></div>
+          </article>
+        </section>
+
+        <!-- Collapsible Personalized Fan Recommendation Zone -->
+        <section class="rec-zone glass-slab" id="rec-zone">
+          <div class="rec-zone-head">
+            <div class="rec-zone-title-wrap">
+              <span class="rec-zone-title">
+                <span data-icon="Sparkles"></span>
+                <span data-i18n="recTitle">为你推荐</span>
+              </span>
+              <span class="rec-reason-pill" id="rec-reason-pill">结合近期浏览与已装生态智能挑选</span>
+            </div>
+            <div class="rec-zone-actions">
+              <button type="button" id="btn-rec-refresh" class="icon-btn" style="height:26px;padding:0 9px;font-size:11px;" title="换一批推荐">
+                <span data-icon="RefreshCw"></span>
+                <span data-i18n="recRefresh">换一批</span>
+              </button>
+              <button type="button" id="btn-rec-collapse" class="icon-btn rec-collapse-btn" style="height:26px;padding:0 10px;font-size:11px;" aria-expanded="true">
+                <span class="rec-chev" style="transform:rotate(90deg);" data-icon="ChevronRight"></span>
+                <span id="rec-collapse-text" data-i18n="recCollapse">收起推荐</span>
+              </button>
+            </div>
+          </div>
+          <div class="prism-void-stage" id="prism-stage">
+            <div class="prism-deck" id="prism-deck"></div>
+          </div>
+        </section>
+
+        <!-- Main Dynamic Grid -->
+        <section id="catalog-grid" class="market-grid"></section>
+        <div id="pagination-bar" class="pagination-bar glass-slab hidden">
+          <span id="page-summary" class="page-info"></span>
+          <div id="page-controls" class="page-controls"></div>
+          <div class="page-size-group" id="page-size-group">
+            <span data-i18n="perPageLabel">每页</span>
+            <button type="button" class="page-size-btn active" data-pagesize="20">20</button>
+            <button type="button" class="page-size-btn" data-pagesize="50">50</button>
+            <button type="button" class="page-size-btn" data-pagesize="100">100</button>
+          </div>
+        </div>
 
       <!-- Updates & Diagnostics / Settings & Backup Containers -->
       <section id="view-updates" class="panel-stack hidden">
@@ -384,6 +415,7 @@
         </div>
         <div id="runtime-tracks" class="runtime-tracks"></div>
       </section>
+      </div><!-- /.center-scroll-body -->
     </main>
 
     <!-- RIGHT FLOATING GLASS INSPECTOR PANEL -->
@@ -426,7 +458,7 @@
 
   <!-- Plugin Detail Modal -->
   <dialog id="detail-modal" class="native-modal">
-    <div class="glass-slab modal-sheet">
+    <div class="glass-slab modal-sheet detail-modal-sheet">
       <div style="display:flex;align-items:flex-start;justify-content:space-between;gap:12px;">
         <div style="min-width:0;">
           <strong id="detail-title" style="font-size:15px;display:block;">扩展详情</strong>
@@ -563,13 +595,87 @@
       let currentPage = 'plugins'; // plugins | themes | skills-mcp | installed | saved | updates | settings
       let currentSubCat = 'all';
       let currentCatalogPage = 1;
-      const PAGE_SIZE = 24;
+      let installedCatalogPage = 1;
+      const ALLOWED_PAGE_SIZES = [20, 50, 100];
+      let currentPageSize = (() => {
+        try {
+          const saved = Number(localStorage.getItem('agy_market_page_size'));
+          return ALLOWED_PAGE_SIZES.includes(saved) ? saved : 20;
+        } catch {
+          return 20;
+        }
+      })();
+      let recCollapsed = (() => {
+        try {
+          return localStorage.getItem('agy_market_rec_collapsed') === '1';
+        } catch {
+          return false;
+        }
+      })();
+      let recRotateOffset = 0;
       let catalogItems = [];
       let catalogFilteredTotal = 0;
       let catalogTotalPages = 1;
       let featuredPluginsCache = [];
+      let recommendPoolCache = [];
+      let recommendPoolPromise = null;
       let sectionCounts = { all: 0, plugins: 0, themes: 0, 'skills-mcp': 0 };
       let domainCounts = { plugins: {}, 'skills-mcp': {}, themes: {} };
+
+      const BEHAVIOR_STORAGE_KEY = 'agy_market_behavior_v1';
+      let behaviorState = (() => {
+        try {
+          const raw = JSON.parse(localStorage.getItem(BEHAVIOR_STORAGE_KEY) || 'null');
+          if (raw && typeof raw === 'object') {
+            return {
+              queries: Array.isArray(raw.queries) ? raw.queries.slice(0, 12) : [],
+              domains: raw.domains && typeof raw.domains === 'object' ? raw.domains : {},
+              tags: raw.tags && typeof raw.tags === 'object' ? raw.tags : {},
+              owners: raw.owners && typeof raw.owners === 'object' ? raw.owners : {},
+              viewedIds: Array.isArray(raw.viewedIds) ? raw.viewedIds.slice(0, 24) : []
+            };
+          }
+        } catch {
+          // ignore storage restrictions
+        }
+        return { queries: [], domains: {}, tags: {}, owners: {}, viewedIds: [] };
+      })();
+
+      function persistBehaviorState() {
+        try {
+          localStorage.setItem(BEHAVIOR_STORAGE_KEY, JSON.stringify(behaviorState));
+        } catch {
+          // ignore storage restrictions
+        }
+      }
+
+      function bumpMapCounter(obj, key, delta = 1) {
+        const k = String(key || '').trim().toLowerCase();
+        if (!k || k === 'all') return;
+        obj[k] = Math.min(80, Number(obj[k] || 0) + delta);
+      }
+
+      function recordBehavior({ query = '', domain = '', item = null, weight = 1 } = {}) {
+        const cleanQ = String(query || '').trim().toLowerCase();
+        if (cleanQ.length >= 2 && !/^https?:\/\//i.test(cleanQ)) {
+          behaviorState.queries = [{ term: cleanQ, ts: Date.now() }, ...behaviorState.queries.filter((q) => q.term !== cleanQ)].slice(0, 10);
+        }
+        if (domain && domain !== 'all') {
+          bumpMapCounter(behaviorState.domains, domain, weight);
+        }
+        if (item && typeof item === 'object') {
+          bumpMapCounter(behaviorState.domains, classifyDomain(item), weight);
+          if (item.repo?.owner) bumpMapCounter(behaviorState.owners, item.repo.owner, weight);
+          for (const tag of item.tags || []) bumpMapCounter(behaviorState.tags, tag, weight);
+          if (item.id) {
+            behaviorState.viewedIds = [
+              { id: item.id, ts: Date.now() },
+              ...behaviorState.viewedIds.filter((v) => v.id !== item.id)
+            ].slice(0, 24);
+          }
+        }
+        persistBehaviorState();
+      }
 
       let installedItems = [];
       let installedIds = new Set();
@@ -631,6 +737,13 @@
           btnScanInstall: '安全扫描并安装',
           btnOpenGithub: '打开 GitHub',
           btnCopyUrl: '复制 GitHub URL',
+          recTitle: '为你推荐',
+          recCollapse: '收起推荐',
+          recExpand: '展开推荐',
+          recRefresh: '换一批',
+          perPageLabel: '每页',
+          prevPage: '上一页',
+          nextPage: '下一页',
           btnClose: '关闭',
           btnCancel: '取消',
           btnConfirmInstall: '确认落盘安装',
@@ -711,6 +824,13 @@
           btnScanInstall: 'Scan & Install',
           btnOpenGithub: 'Open GitHub',
           btnCopyUrl: 'Copy GitHub URL',
+          recTitle: 'Recommended for You',
+          recCollapse: 'Collapse',
+          recExpand: 'Expand',
+          recRefresh: 'Refresh Picks',
+          perPageLabel: 'Per page',
+          prevPage: 'Prev',
+          nextPage: 'Next',
           btnClose: 'Close',
           btnCancel: 'Cancel',
           btnConfirmInstall: 'Confirm Install',
@@ -768,6 +888,7 @@
         document.getElementById('btn-lang').textContent = lang === 'zh-CN' ? 'EN' : '中文';
         const auxBtn = document.getElementById('btn-aux-sim');
         if (auxBtn) auxBtn.textContent = lang === 'en' ? 'Aux Pane' : '辅助栏';
+        syncRecCollapseUi();
         renderCatPills();
         renderCurrentView();
         renderRuntimeStrip();
@@ -1126,37 +1247,220 @@
         wrap.querySelectorAll('[data-subcat]').forEach((btn) => {
           btn.addEventListener('click', () => {
             currentSubCat = btn.getAttribute('data-subcat');
+            if (currentSubCat !== 'all') recordBehavior({ domain: currentSubCat, weight: 2 });
             renderCatPills();
             loadCatalog(false, 1, false);
           });
         });
       }
 
+      function syncRecCollapseUi() {
+        const zone = document.getElementById('rec-zone');
+        const btn = document.getElementById('btn-rec-collapse');
+        const txt = document.getElementById('rec-collapse-text');
+        if (!zone || !btn || !txt) return;
+        zone.classList.toggle('collapsed', recCollapsed);
+        btn.setAttribute('aria-expanded', recCollapsed ? 'false' : 'true');
+        txt.textContent = recCollapsed ? t('recExpand') : t('recCollapse');
+      }
+
+      async function ensureRecommendPool(force = false) {
+        if (!force && recommendPoolCache.length >= 40) return recommendPoolCache;
+        if (recommendPoolPromise && !force) return recommendPoolPromise;
+        recommendPoolPromise = callAppTool('catalog_list', {
+          section: 'all',
+          sort: 'featured',
+          page: 1,
+          pageSize: 120
+        })
+          .then((res) => {
+            if (Array.isArray(res?.items) && res.items.length > 0) {
+              recommendPoolCache = res.items;
+            }
+            return recommendPoolCache;
+          })
+          .catch(() => recommendPoolCache)
+          .finally(() => {
+            recommendPoolPromise = null;
+          });
+        return recommendPoolPromise;
+      }
+
+      function computePersonalizedRecommendations() {
+        const merged = new Map();
+        for (const it of recommendPoolCache) merged.set(it.id, it);
+        for (const it of catalogItems) merged.set(it.id, it);
+        for (const it of featuredPluginsCache) merged.set(it.id, it);
+        const candidates = [...merged.values()];
+        if (candidates.length === 0) return { items: [], subtitle: '' };
+
+        const enMode = lang === 'en';
+        const recentTerms = behaviorState.queries.slice(0, 4).map((q) => q.term);
+        const viewedMap = new Map(behaviorState.viewedIds.map((v, idx) => [v.id, idx]));
+
+        // Derive extra domain affinity from saved + installed items
+        const activeDomains = { ...behaviorState.domains };
+        for (const inst of installedItems) {
+          const dom = classifyDomain(inst);
+          activeDomains[dom] = (activeDomains[dom] || 0) + 1.5;
+        }
+
+        const scored = candidates.map((item) => {
+          const dom = classifyDomain(item);
+          const sec = classifySection(item);
+          const ownerKey = String(item.repo?.owner || '').toLowerCase();
+          const titleHay = `${item.name || ''} ${item.displayName?.['zh-CN'] || ''} ${item.displayName?.en || ''} ${item.summary?.['zh-CN'] || ''} ${item.summary?.en || ''} ${(item.tags || []).join(' ')}`.toLowerCase();
+
+          let score = Math.log10((item.stats?.stars || 0) + 10) * 5 + (item.featuredWeight || 0) * 0.08;
+          let reason = enMode ? 'Community Pick' : '社区高星精选';
+
+          if (sec === 'plugins') score += 4;
+          if (installedIds.has(item.id)) score -= 36; // prefer recommending things not yet installed
+          if (savedIds.has(item.id)) score += 6;
+
+          const matchedQuery = recentTerms.find((term) => titleHay.includes(term));
+          if (matchedQuery) {
+            score += 30;
+            reason = enMode ? 'Matches search' : '匹配近期搜索';
+          } else {
+            let tagScore = 0;
+            for (const tg of item.tags || []) {
+              tagScore += Number(behaviorState.tags[String(tg).toLowerCase()] || 0);
+            }
+            if (tagScore > 0) {
+              score += Math.min(24, tagScore * 4);
+              reason = enMode ? 'Matches interests' : '契合关注话题';
+            } else if ((activeDomains[dom] || 0) > 0) {
+              score += Math.min(20, activeDomains[dom] * 3.5);
+              reason = enMode ? `More in ${domainLabel(item)}` : `常用·${domainLabel(item)}`;
+            } else if ((behaviorState.owners[ownerKey] || 0) > 0) {
+              score += 12;
+              reason = enMode ? 'Same creator' : '同作者推荐';
+            } else if (installedItems.length > 0 && (item.sourceFormat === 'claude-plugin' || item.sourceFormat === 'gemini-extension')) {
+              score += 8;
+              reason = enMode ? 'Ecosystem match' : '适配已装生态';
+            }
+          }
+
+          // Slightly avoid putting the exact just-clicked item right back as #1 if user already saw it repeatedly
+          if (viewedMap.has(item.id) && viewedMap.get(item.id) === 0) score -= 4;
+
+          return { item, score, reason, ownerKey, dom };
+        });
+
+        scored.sort((a, b) => b.score - a.score);
+
+        // Diversity-aware selection + optional rotate offset for "换一批"
+        const uniqueSelected = [];
+        const ownerCounts = new Map();
+        const rotatedPool = recRotateOffset > 0 && scored.length > 7
+          ? [...scored.slice(recRotateOffset % Math.min(scored.length, 21)), ...scored.slice(0, recRotateOffset % Math.min(scored.length, 21))]
+          : scored;
+
+        for (const entry of rotatedPool) {
+          const oc = ownerCounts.get(entry.ownerKey) || 0;
+          if (oc >= 2 && rotatedPool.length > 14) continue;
+          ownerCounts.set(entry.ownerKey, oc + 1);
+          uniqueSelected.push(entry);
+          if (uniqueSelected.length >= 7) break;
+        }
+
+        // Order center-out so top pick sits in sharp center, discoveries taper smoothly toward blurred fan edges
+        const arranged = new Array(uniqueSelected.length);
+        const center = Math.floor((uniqueSelected.length - 1) / 2);
+        const offsets = [0, -1, 1, -2, 2, -3, 3];
+        let writeCursor = 0;
+        for (const off of offsets) {
+          const idx = center + off;
+          if (idx >= 0 && idx < uniqueSelected.length && uniqueSelected[writeCursor]) {
+            arranged[idx] = uniqueSelected[writeCursor++];
+          }
+        }
+
+        const topDomEntry = Object.entries(activeDomains).sort((a, b) => b[1] - a[1])[0];
+        let subtitle = '';
+        if (recentTerms.length > 0) {
+          subtitle = enMode
+            ? `Based on recent searches (“${recentTerms[0]}”) & installed setup`
+            : `基于近期搜索「${recentTerms[0]}」与已装生态推荐`;
+        } else if (topDomEntry && topDomEntry[1] > 0) {
+          const sampleItem = uniqueSelected[0]?.item;
+          subtitle = enMode
+            ? `Tailored from your recent focus & ${installedItems.length} installed tools`
+            : `结合近期偏好与本机 ${installedItems.length} 项已装扩展为你挑选`;
+          if (sampleItem && !installedItems.length) {
+            subtitle = enMode ? 'Tailored from your recent browsing' : '结合你近期的浏览分类为你挑选';
+          }
+        } else {
+          subtitle = enMode
+            ? 'Curated highlights · Hover slightly longer to pull out & inspect'
+            : '高分生态推荐 · 滑动高亮，悬停片刻可抽出查看详情';
+        }
+
+        return { items: arranged.filter(Boolean), subtitle };
+      }
+
+      let fanHoverTimer = null;
+
       function renderPrismDeck() {
+        const zone = document.getElementById('rec-zone');
         const stage = document.getElementById('prism-stage');
         const q = document.getElementById('search-input').value.trim();
-        const showDeck = currentPage === 'plugins' && currentSubCat === 'all' && !q;
-        stage.classList.toggle('hidden', !showDeck);
-        if (!showDeck || featuredPluginsCache.length === 0) return;
+        const showZone = currentPage === 'plugins' && currentSubCat === 'all' && !q;
+        zone.classList.toggle('hidden', !showZone);
+        if (!showZone) return;
+
+        syncRecCollapseUi();
+        const { items: recs, subtitle } = computePersonalizedRecommendations();
+        const reasonPill = document.getElementById('rec-reason-pill');
+        if (reasonPill && subtitle) reasonPill.textContent = subtitle;
+
+        if (recs.length === 0) {
+          stage.classList.add('hidden');
+          return;
+        }
+        stage.classList.remove('hidden');
 
         const deck = document.getElementById('prism-deck');
         stage.classList.toggle('has-active', Boolean(activePrismId));
 
-        deck.innerHTML = featuredPluginsCache
-          .slice(0, 7)
-          .map((item) => {
+        const count = recs.length;
+        const center = (count - 1) / 2;
+        const maxDist = Math.max(center, 1);
+
+        deck.innerHTML = recs
+          .map(({ item, reason }, idx) => {
+            const d = idx - center;
+            const norm = Math.abs(d) / maxDist; // 0 at center, 1 at outer wing
+            const fanX = Math.round(d * 86);
+            const fanY = Math.round(d * d * 4.4);
+            const fanRot = (d * 6.4).toFixed(2);
+            const fanScale = (1 - norm * 0.14).toFixed(3);
+            const fanOpacity = (1 - norm * 0.56).toFixed(2);
+            const fanBlur = (norm * norm * 3.1).toFixed(2);
+            const fanZ = Math.round(12 - Math.abs(d));
+
             const isAct = activePrismId === item.id;
             const title = cleanText(item.displayName?.[lang] || item.displayName?.['zh-CN'] || item.name);
+            const desc = cleanText(item.summary?.[lang] || item.summary?.['zh-CN'] || item.summary?.en || '');
             const stars = formatStars(item.stats?.stars || 0);
             return `
-              <div class="prism-plate ${isAct ? 'active-prism' : ''}" data-prism-id="${escapeHtml(item.id)}" title="点击出列 / 再次点击归队">
-                <div style="display:flex;align-items:center;justify-content:space-between;">
+              <div
+                class="prism-plate ${isAct ? 'active-prism' : ''}"
+                data-prism-id="${escapeHtml(item.id)}"
+                style="--fan-x:${fanX}px;--fan-y:${fanY}px;--fan-rot:${fanRot}deg;--fan-scale:${fanScale};--fan-opacity:${fanOpacity};--fan-blur:${fanBlur}px;--fan-z:${fanZ};"
+              >
+                <div style="display:flex;align-items:center;justify-content:space-between;gap:4px;">
                   <span class="orig-icon" style="width:22px;height:22px;border-radius:6px;">${pluginIconSvg(item)}</span>
                   <span class="prism-plate-meta">★ ${stars}</span>
                 </div>
+                <span class="prism-plate-reason">${escapeHtml(reason)}</span>
                 <div>
                   <div class="prism-plate-name">${escapeHtml(title)}</div>
-                  <div class="prism-plate-meta" style="margin-top:4px;">${escapeHtml(domainLabel(item))}</div>
+                  <div class="prism-plate-meta" style="margin-top:3px;">${escapeHtml(domainLabel(item))}</div>
+                  <div class="prism-plate-extra">
+                    <div class="prism-plate-extra-desc">${escapeHtml(desc)}</div>
+                  </div>
                 </div>
               </div>
             `;
@@ -1164,16 +1468,37 @@
           .join('');
 
         deck.querySelectorAll('[data-prism-id]').forEach((el) => {
+          el.addEventListener('pointerenter', () => {
+            clearTimeout(fanHoverTimer);
+            deck.querySelectorAll('.prism-plate').forEach((other) => {
+              if (other !== el) other.classList.remove('is-hovered', 'is-extracted');
+            });
+            el.classList.add('is-hovered');
+            stage.classList.add('has-active');
+            fanHoverTimer = setTimeout(() => {
+              el.classList.add('is-extracted');
+            }, 260);
+          });
+
+          el.addEventListener('pointerleave', () => {
+            clearTimeout(fanHoverTimer);
+            el.classList.remove('is-hovered', 'is-extracted');
+            stage.classList.toggle('has-active', Boolean(activePrismId));
+          });
+
           el.addEventListener('click', () => {
             const id = el.getAttribute('data-prism-id');
-            if (activePrismId === id) {
-              activePrismId = null;
-              renderPrismDeck();
-              return;
-            }
             activePrismId = id;
-            const found = featuredPluginsCache.find((x) => x.id === id) || catalogItems.find((x) => x.id === id);
-            if (found) selectItem(found, true);
+            const found =
+              recommendPoolCache.find((x) => x.id === id) ||
+              featuredPluginsCache.find((x) => x.id === id) ||
+              catalogItems.find((x) => x.id === id);
+            if (found) {
+              selectItem(found, true);
+              if (document.body.classList.contains('aux-sim') || window.innerWidth <= 1220) {
+                openDetailModal(found);
+              }
+            }
           });
         });
       }
@@ -1181,7 +1506,10 @@
       function selectItem(item, fromUser = false) {
         if (!item) return;
         selectedItem = item;
-        if (fromUser && classifySection(item) === 'plugins') activePrismId = item.id;
+        if (fromUser) {
+          recordBehavior({ item, weight: 2 });
+          if (classifySection(item) === 'plugins') activePrismId = item.id;
+        }
 
         const title = cleanText(item.displayName?.[lang] || item.displayName?.['zh-CN'] || item.name);
         const desc = cleanText(item.summary?.[lang] || item.summary?.['zh-CN'] || item.summary?.en || '');
@@ -1227,7 +1555,10 @@
         saveBtn.textContent = isSaved ? (enMode ? '★ Saved' : '★ 已收藏') : (enMode ? '☆ Save' : '☆ 收藏');
         saveBtn.onclick = async () => {
           if (savedIds.has(item.id)) savedIds.delete(item.id);
-          else savedIds.add(item.id);
+          else {
+            savedIds.add(item.id);
+            recordBehavior({ item, weight: 3 });
+          }
           updateCounters();
           selectItem(item, false);
           if (currentPage === 'saved') await loadCatalog(false, 1, false);
@@ -1354,9 +1685,75 @@
         });
       }
 
+      function scrollCatalogTop() {
+        const scroller = document.getElementById('center-scroll-body');
+        if (scroller && typeof scroller.scrollTo === 'function') {
+          scroller.scrollTo({ top: 0, behavior: 'smooth' });
+        } else if (scroller) {
+          scroller.scrollTop = 0;
+        }
+      }
+
+      function renderPaginationBar({ totalCount, page, pageSize, totalPages, onPageChange }) {
+        const bar = document.getElementById('pagination-bar');
+        const summary = document.getElementById('page-summary');
+        const controls = document.getElementById('page-controls');
+        if (!bar || !summary || !controls) return;
+        if (totalCount <= 0) {
+          bar.classList.add('hidden');
+          return;
+        }
+        bar.classList.remove('hidden');
+
+        const startIdx = (page - 1) * pageSize + 1;
+        const endIdx = Math.min(totalCount, page * pageSize);
+        summary.textContent = lang === 'en'
+          ? `Showing ${startIdx.toLocaleString()}–${endIdx.toLocaleString()} of ${totalCount.toLocaleString()} (Page ${page}/${totalPages})`
+          : `第 ${startIdx.toLocaleString()}–${endIdx.toLocaleString()} 项 · 共 ${totalCount.toLocaleString()} 项（第 ${page} / ${totalPages} 页）`;
+
+        // Build condensed page list: 1 ... p-1 p p+1 ... N
+        const pages = [];
+        if (totalPages <= 7) {
+          for (let i = 1; i <= totalPages; i += 1) pages.push(i);
+        } else {
+          const set = new Set([1, totalPages, page - 1, page, page + 1]);
+          if (page <= 3) [2, 3, 4].forEach((x) => set.add(x));
+          if (page >= totalPages - 2) [totalPages - 3, totalPages - 2, totalPages - 1].forEach((x) => set.add(x));
+          const sorted = [...set].filter((x) => x >= 1 && x <= totalPages).sort((a, b) => a - b);
+          for (let i = 0; i < sorted.length; i += 1) {
+            if (i > 0 && sorted[i] - sorted[i - 1] > 1) pages.push('…');
+            pages.push(sorted[i]);
+          }
+        }
+
+        controls.innerHTML = `
+          <button type="button" class="page-btn" data-nav-page="${page - 1}" ${page <= 1 ? 'disabled' : ''}>‹ ${escapeHtml(t('prevPage'))}</button>
+          ${pages
+            .map((p) =>
+              p === '…'
+                ? '<span class="page-ellipsis">…</span>'
+                : `<button type="button" class="page-btn ${p === page ? 'active' : ''}" data-nav-page="${p}">${p}</button>`
+            )
+            .join('')}
+          <button type="button" class="page-btn" data-nav-page="${page + 1}" ${page >= totalPages ? 'disabled' : ''}>${escapeHtml(t('nextPage'))} ›</button>
+        `;
+
+        controls.querySelectorAll('[data-nav-page]').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            const target = Number(btn.getAttribute('data-nav-page'));
+            if (!Number.isFinite(target) || target < 1 || target > totalPages || target === page) return;
+            onPageChange(target);
+            scrollCatalogTop();
+          });
+        });
+
+        document.querySelectorAll('[data-pagesize]').forEach((btn) => {
+          btn.classList.toggle('active', Number(btn.getAttribute('data-pagesize')) === pageSize);
+        });
+      }
+
       function renderInstalledGrid() {
         const grid = document.getElementById('catalog-grid');
-        document.getElementById('load-more-wrap').classList.add('hidden');
         const q = document.getElementById('search-input').value.trim().toLowerCase();
         const filtered = q
           ? installedItems.filter((i) =>
@@ -1366,10 +1763,16 @@
 
         const enMode = lang === 'en';
         if (filtered.length === 0) {
-          grid.innerHTML = `<div class="glass-slab" style="grid-column:1/-1;padding:28px;text-align:center;color:var(--text-3);">${enMode ? 'No matching installed extensions found (strictly read-only, config.json untouched).' : '暂未发现匹配的已安装扩展（严格只读盘点，永不改写 config.json）。'}</div>`;
+          document.getElementById('pagination-bar').classList.add('hidden');
+          grid.innerHTML = `<div class="glass-slab" style="grid-column:1/-1;padding:28px;text-align:center;color:var(--text-3);">${enMode ? 'No matching installed extensions found (strictly read-only, client settings untouched).' : '暂未发现匹配的已安装扩展（严格只读盘点，绝不改动客户端核心配置）。'}</div>`;
           return;
         }
-        grid.innerHTML = filtered
+        const totalPages = Math.max(1, Math.ceil(filtered.length / currentPageSize));
+        installedCatalogPage = Math.min(Math.max(1, installedCatalogPage), totalPages);
+        const start = (installedCatalogPage - 1) * currentPageSize;
+        const pageSlice = filtered.slice(start, start + currentPageSize);
+
+        grid.innerHTML = pageSlice
           .map((item) => `
             <article class="glass-slab ext-card ${selectedItem?.id === item.id ? 'selected' : ''}" data-inst-card="${escapeHtml(item.id)}">
               <div class="card-row-1">
@@ -1449,6 +1852,17 @@
             performUninstall(btn.getAttribute('data-uninstall'));
           });
         });
+
+        renderPaginationBar({
+          totalCount: filtered.length,
+          page: installedCatalogPage,
+          pageSize: currentPageSize,
+          totalPages,
+          onPageChange: (next) => {
+            installedCatalogPage = next;
+            renderInstalledGrid();
+          }
+        });
       }
 
       async function performUninstall(instOrId) {
@@ -1485,21 +1899,21 @@
 
       function renderCatalogGrid() {
         const grid = document.getElementById('catalog-grid');
-        const moreWrap = document.getElementById('load-more-wrap');
         if (catalogItems.length === 0) {
-          grid.innerHTML = '<div class="glass-slab" style="grid-column:1/-1;padding:28px;text-align:center;color:var(--text-3);">当前分区或筛选条件下暂无匹配项，可点击右上角“+ 侧载安装”。</div>';
-          moreWrap.classList.add('hidden');
+          grid.innerHTML = `<div class="glass-slab" style="grid-column:1/-1;padding:28px;text-align:center;color:var(--text-3);">${lang === 'en' ? 'No matching items found under current filters. Click "+ Sideload" to install from GitHub.' : '当前分区或筛选条件下暂无匹配项，可点击右上角“+ 侧载安装”。'}</div>`;
+          document.getElementById('pagination-bar').classList.add('hidden');
           return;
         }
         grid.innerHTML = catalogItems.map(cardHtml).join('');
         bindCardActions(grid);
 
-        const hasMore = currentCatalogPage < catalogTotalPages && catalogItems.length < catalogFilteredTotal;
-        moreWrap.classList.toggle('hidden', !hasMore);
-        if (hasMore) {
-          document.getElementById('btn-load-more').textContent =
-            `展开更多（已显示 ${catalogItems.length.toLocaleString()} / ${catalogFilteredTotal.toLocaleString()}）`;
-        }
+        renderPaginationBar({
+          totalCount: catalogFilteredTotal,
+          page: currentCatalogPage,
+          pageSize: currentPageSize,
+          totalPages: catalogTotalPages,
+          onPageChange: (nextPage) => loadCatalog(false, nextPage, false)
+        });
       }
 
       async function loadCatalog(forceRefresh = false, page = 1, append = false) {
@@ -1529,7 +1943,7 @@
           platform,
           sort,
           page: currentCatalogPage,
-          pageSize: PAGE_SIZE
+          pageSize: currentPageSize
         };
 
         if (currentPage === 'saved') {
@@ -1541,7 +1955,6 @@
             return;
           }
           args.ids = [...savedIds];
-          args.pageSize = 200;
         } else if (currentPage === 'plugins' || currentPage === 'themes' || currentPage === 'skills-mcp') {
           args.section = currentPage;
           args.domain = currentSubCat;
@@ -1582,6 +1995,15 @@
           featuredPluginsCache = incoming.slice(0, 7);
         }
 
+        // Warm recommendation candidate pool asynchronously without blocking initial render
+        if (recommendPoolCache.length === 0) {
+          ensureRecommendPool(false).then((pool) => {
+            if (pool && pool.length > 0 && currentPage === 'plugins' && currentSubCat === 'all') {
+              renderPrismDeck();
+            }
+          });
+        }
+
         document.getElementById('diag-catalog-src').textContent =
           `${friendlySourceLabel(res.source)} · ${res.syncedAt ? res.syncedAt.slice(0, 19).replace('T', ' ') : '-'}`;
 
@@ -1618,22 +2040,22 @@
       function renderCurrentView() {
         const metaMap = lang === 'en'
           ? {
-              plugins: ['Discover Plugins', 'Community Plugins · Free Offline Browse · Auto Safety Check'],
-              themes: ['Themes & Appearance', 'Community Themes & Localization · Safe File Rollback Supported'],
-              'skills-mcp': ['Skills & MCP', 'Tool Services & Chat Skills · Cross-Platform Auto-Adaptation'],
-              installed: ['Installed Extensions', 'Safe Read-Only Overview · Personal Settings Untouched'],
+              plugins: ['Discover Plugins', 'Free Offline Browse · Auto Safety Check'],
+              themes: ['Themes & Appearance', 'Themes & i18n · Rollback Supported'],
+              'skills-mcp': ['Skills & MCP', 'MCP Tools & Skills · Auto-Adapted'],
+              installed: ['Installed Extensions', 'Read-Only View · Settings Untouched'],
               saved: ['Favorites', 'Your Saved Extensions & Tools'],
-              updates: ['Updates & Diagnostics', 'Local Fast Check First · Auto-Pause When Permissions Grow'],
-              settings: ['Settings & Backup', 'Download Acceleration, Cloud Sync & File Rollback Snapshots']
+              updates: ['Updates & Diagnostics', 'Local Check First · Permission Guard'],
+              settings: ['Settings & Backup', 'Download Mirrors · Cloud Sync · Snapshots']
             }
           : {
-              plugins: ['发现插件', 'Antigravity 社区插件 · 免费离线浏览 · 安装前自动安全体检'],
-              themes: ['主题与外观', '社区主题皮肤与汉化补丁 · 安装前支持原文件快照回滚'],
-              'skills-mcp': ['Skills & MCP', '工具服务与对话技能独立专区 · 支持自动兼容适配'],
-              installed: ['已安装管理', '只读查看本机已装扩展，绝不改动核心设置'],
-              saved: ['我的收藏', '你收藏的常用插件、工具服务与外观方案'],
-              updates: ['更新与诊断', '优先本地快速比对更新，新增高危权限时自动暂停提醒'],
-              settings: ['设置与备份', '网络下载加速、清单备份云同步与修改前快照恢复']
+              plugins: ['发现插件', '免费离线浏览 · 安装前自动体检'],
+              themes: ['主题与外观', '主题皮肤与汉化 · 支持无损回滚'],
+              'skills-mcp': ['Skills & MCP', '工具与对话技能 · 支持跨生态适配'],
+              installed: ['已安装管理', '只读安全盘点 · 不改核心配置'],
+              saved: ['我的收藏', '你收藏的常用插件与扩展工具'],
+              updates: ['更新与诊断', '优先本地比对 · 权限变更提醒'],
+              settings: ['设置与备份', '网络下载加速 · 云同步 · 原文件快照']
             };
         const [h, s] = metaMap[currentPage] || metaMap.plugins;
         document.getElementById('stage-heading').textContent = h;
@@ -1643,24 +2065,25 @@
         document.getElementById('kpi-section').classList.toggle('hidden', currentPage !== 'plugins');
         document.getElementById('filter-bar').classList.toggle('hidden', !['plugins', 'themes', 'skills-mcp', 'saved'].includes(currentPage));
         document.getElementById('catalog-grid').classList.toggle('hidden', !isCatalogLike);
-        if (!isCatalogLike) document.getElementById('load-more-wrap').classList.add('hidden');
+        if (!isCatalogLike) document.getElementById('pagination-bar').classList.add('hidden');
         document.getElementById('view-updates').classList.toggle('hidden', currentPage !== 'updates');
         document.getElementById('view-settings').classList.toggle('hidden', currentPage !== 'settings');
 
         if (currentPage === 'installed') {
-          document.getElementById('prism-stage').classList.add('hidden');
+          document.getElementById('rec-zone').classList.add('hidden');
           renderInstalledGrid();
         } else if (isCatalogLike) {
           renderPrismDeck();
           renderCatalogGrid();
         } else {
-          document.getElementById('prism-stage').classList.add('hidden');
+          document.getElementById('rec-zone').classList.add('hidden');
         }
       }
 
       async function switchPage(page) {
         currentPage = page;
         currentSubCat = 'all';
+        installedCatalogPage = 1;
         document.querySelectorAll('[data-page]').forEach((b) => {
           b.classList.toggle('active', b.getAttribute('data-page') === page);
         });
@@ -1708,87 +2131,429 @@
 
       function resolveRepoAssetUrl(rawUrl, item) {
         const clean = String(rawUrl || '').trim();
+        if (!clean || /^javascript:/i.test(clean)) return '';
         if (/^https?:\/\//i.test(clean)) return clean;
         const owner = item?.repo?.owner;
         const name = item?.repo?.name;
         const branch = item?.repo?.defaultBranch || 'main';
-        if (!owner || !name || !clean) return '';
+        if (!owner || !name) return '';
+        const subdir = item?.repo?.subdir ? `${item.repo.subdir.replace(/^\/+|\/+$/g, '')}/` : '';
         const rel = clean.replace(/^\.?\//, '');
-        return `https://raw.githubusercontent.com/${owner}/${name}/${branch}/${rel}`;
+        return `https://raw.githubusercontent.com/${owner}/${name}/${branch}/${subdir}${rel}`;
       }
 
-      function renderInlineMarkdown(escapedText, item) {
-        return escapedText
-          .replace(/!\[([^\]]*)\]\(([^)]+)\)/g, (_m, alt, rawUrl) => {
-            const resolved = resolveRepoAssetUrl(rawUrl, item);
-            if (!resolved) return '';
-            return `<img alt="${alt}" data-proxy-src="${escapeHtml(resolved)}" />`;
-          })
-          .replace(/\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)/g, (_m, text, url) => `<a href="#" data-ext-url="${url}">${text}</a>`)
-          .replace(/`([^`]+)`/g, '<code>$1</code>')
-          .replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
+      function resolveRepoLinkUrl(rawUrl, item) {
+        const clean = String(rawUrl || '').trim();
+        if (!clean || /^javascript:/i.test(clean)) return '';
+        if (clean.startsWith('#')) return clean;
+        if (/^https?:\/\//i.test(clean)) return clean;
+        const owner = item?.repo?.owner;
+        const name = item?.repo?.name;
+        const branch = item?.repo?.defaultBranch || 'main';
+        if (!owner || !name) return '';
+        const rel = clean.replace(/^\.?\//, '');
+        return `https://github.com/${owner}/${name}/blob/${branch}/${rel}`;
+      }
+
+      function parseHtmlAttributes(attrText) {
+        const attrs = {};
+        const re = /([a-zA-Z0-9_-]+)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/g;
+        let m;
+        while ((m = re.exec(attrText || '')) !== null) {
+          attrs[m[1].toLowerCase()] = m[2] ?? m[3] ?? m[4] ?? '';
+        }
+        return attrs;
+      }
+
+      function slugifyHeading(text) {
+        return String(text || '')
+          .toLowerCase()
+          .replace(/<[^>]+>/g, '')
+          .replace(/[^\w\u4e00-\u9fa5\s-]/g, '')
+          .trim()
+          .replace(/\s+/g, '-');
       }
 
       function renderSafeMarkdown(markdown, item) {
-        const lines = String(markdown || '').split(/\r?\n/);
+        const theme = document.documentElement.getAttribute('data-theme') === 'light' ? 'light' : 'dark';
+        let src = String(markdown || '').replace(/\r\n?/g, '\n');
+
+        // 1. Strip YAML frontmatter commonly present at top of SKILL.md files
+        src = src.replace(/^---\n[\s\S]*?\n---\n?/, '');
+
+        // 2. Protect fenced code blocks FIRST so code examples remain literal
+        const codeBlocks = [];
+        src = src.replace(/(^|\n)```([a-zA-Z0-9_-]*)[ \t]*\n([\s\S]*?)\n```(?=\n|$)/g, (_m, pre, _lang, code) => {
+          const idx = codeBlocks.length;
+          codeBlocks.push(`<pre><code>${escapeHtml(code)}</code></pre>`);
+          return `${pre}@@CODEBLOCK_${idx}@@`;
+        });
+
+        // 3. Protect inline code spans
+        const inlineCodes = [];
+        src = src.replace(/`([^`\n]+)`/g, (_m, code) => {
+          const idx = inlineCodes.length;
+          inlineCodes.push(`<code>${escapeHtml(code)}</code>`);
+          return `@@INLINECODE_${idx}@@`;
+        });
+
+        // 4. Strip HTML comments
+        src = src.replace(/<!--[\s\S]*?-->/g, '');
+
+        // 5. Extract <picture>...</picture> & <img> tags into safe image tokens
+        const imgTokens = [];
+        const makeImgToken = (srcUrl, alt = '', width = '') => {
+          const resolved = resolveRepoAssetUrl(srcUrl, item);
+          if (!resolved) return '';
+          const isBadge =
+            /img\.shields\.io|badgen\.net|badge/i.test(resolved) ||
+            Number(width) > 0 && Number(width) <= 32;
+          const isLogo = !isBadge && (Boolean(width) || /logo|banner|icon/i.test(`${resolved} ${alt}`));
+          const widthStyle = width && /^\d{1,3}$/.test(String(width).trim())
+            ? ` style="width:${Number(width)}px;max-width:100%;height:auto;"`
+            : '';
+          const cls = isBadge ? 'readme-badge-img' : isLogo ? 'readme-logo-img' : '';
+          const idx = imgTokens.length;
+          imgTokens.push(
+            `<img alt="${escapeHtml(alt)}" data-proxy-src="${escapeHtml(resolved)}" data-is-badge="${isBadge ? '1' : '0'}" class="${cls}"${widthStyle} />`
+          );
+          return `@@IMGTOK_${idx}@@`;
+        };
+
+        src = src.replace(/<picture\b[^>]*>([\s\S]*?)<\/picture>/gi, (_m, inner) => {
+          const fallbackImg = inner.match(/<img\b([^>]*)>/i);
+          const fallbackAttrs = parseHtmlAttributes(fallbackImg?.[1] || '');
+          const sources = [...inner.matchAll(/<source\b([^>]*)>/gi)].map((x) => parseHtmlAttributes(x[1]));
+          const matchedSource =
+            sources.find((s) => (s.media || '').includes(`prefers-color-scheme: ${theme}`)) ||
+            null;
+          const chosenSrc = matchedSource?.srcset?.split(/[,\s]+/)[0] || fallbackAttrs.src || '';
+          return makeImgToken(chosenSrc, fallbackAttrs.alt || '', fallbackAttrs.width || '');
+        });
+
+        src = src.replace(/<img\b([^>]*?)\s*\/?>/gi, (_m, attrsRaw) => {
+          const attrs = parseHtmlAttributes(attrsRaw);
+          return makeImgToken(attrs.src || '', attrs.alt || '', attrs.width || '');
+        });
+
+        // 6. Normalize common safe HTML block/inline markup found in GitHub READMEs
+        const htmlTables = [];
+        src = src.replace(/<table\b[^>]*>([\s\S]*?)<\/table>/gi, (_m, tableInner) => {
+          const rows = [...tableInner.matchAll(/<tr\b[^>]*>([\s\S]*?)<\/tr>/gi)];
+          if (rows.length === 0) return '';
+          const parsedRows = rows.map((r) =>
+            [...r[1].matchAll(/<(th|td)\b[^>]*>([\s\S]*?)<\/\1>/gi)].map((c) => ({
+              tag: c[1].toLowerCase(),
+              body: c[2].replace(/<br\s*\/?>/gi, '\n').replace(/<\/?[^>]+>/g, ' ').replace(/\s+/g, ' ').trim()
+            }))
+          );
+          const idx = htmlTables.length;
+          htmlTables.push(parsedRows);
+          return `\n@@HTMLTABLE_${idx}@@\n`;
+        });
+
+        src = src
+          .replace(/<(div|p)\b[^>]*align\s*=\s*["']?center["']?[^>]*>/gi, '\n@@CENTER_OPEN@@\n')
+          .replace(/<(h[1-6])\b[^>]*>([\s\S]*?)<\/\1>/gi, (_m, tag, body) => `\n${'#'.repeat(Number(tag[1]))} ${body.trim()}\n`)
+          .replace(/<details\b[^>]*>/gi, '\n@@DETAILS_OPEN@@\n')
+          .replace(/<\/details>/gi, '\n@@DETAILS_CLOSE@@\n')
+          .replace(/<summary\b[^>]*>([\s\S]*?)<\/summary>/gi, (_m, body) => `\n@@SUMMARY:${body.trim()}@@\n`)
+          .replace(/<a\b([^>]*)>([\s\S]*?)<\/a>/gi, (_m, attrsRaw, body) => {
+            const attrs = parseHtmlAttributes(attrsRaw);
+            const href = String(attrs.href || '').trim();
+            return href ? `[${body.trim()}](${href})` : body;
+          })
+          .replace(/<(strong|b)\b[^>]*>([\s\S]*?)<\/\1>/gi, '**$2**')
+          .replace(/<(em|i)\b[^>]*>([\s\S]*?)<\/\1>/gi, '*$2*')
+          .replace(/<br\s*\/?>/gi, '\n')
+          .replace(/<hr\s*\/?>/gi, '\n---\n')
+          .replace(/<li\b[^>]*>([\s\S]*?)<\/li>/gi, (_m, body) => `\n- ${body.replace(/\n+/g, ' ').trim()}\n`)
+          .replace(/<\/(div|p)>/gi, '\n@@BLOCK_CLOSE@@\n')
+          .replace(/<\/?(?:div|p|span|ul|ol|section|header|footer|article|picture|source|sub|sup|kbd|center|thead|tbody|tr|th|td)\b[^>]*>/gi, '\n');
+
+        // 7. Extract Markdown reference links `[id]: url`
+        const refMap = new Map();
+        const bodyLines = [];
+        for (const line of src.split('\n')) {
+          const refMatch = line.match(/^\s*\[([^\]]+)\]:\s*(\S+)(?:\s+["'(].*?["')])?\s*$/);
+          if (refMatch) {
+            refMap.set(refMatch[1].trim().toLowerCase(), refMatch[2].trim());
+          } else {
+            bodyLines.push(line);
+          }
+        }
+        src = bodyLines.join('\n');
+
+        // 8. Inline renderer handling nested linked badges, reference links, images, and emphasis
+        const linkTokens = [];
+        const makeLinkToken = (innerHtml, rawHref, isBadgeWrap = false) => {
+          const resolvedHref = resolveRepoLinkUrl(rawHref, item);
+          if (!resolvedHref) return innerHtml;
+          const idx = linkTokens.length;
+          if (resolvedHref.startsWith('#')) {
+            linkTokens.push(
+              `<a href="#" data-anchor="${escapeHtml(resolvedHref.slice(1))}"${isBadgeWrap ? ' class="readme-badge-link"' : ''}>${innerHtml}</a>`
+            );
+          } else {
+            linkTokens.push(
+              `<a href="#" data-ext-url="${escapeHtml(resolvedHref)}"${isBadgeWrap ? ' class="readme-badge-link"' : ''}>${innerHtml}</a>`
+            );
+          }
+          return `@@LINKTOK_${idx}@@`;
+        };
+
+        const renderInline = (rawText) => {
+          let s = String(rawText || '');
+
+          // Nested Markdown linked images: [![alt](imgUrl)](linkUrl) or reference variants
+          s = s.replace(/\[\s*!\[([^\]]*)\]\(([^)\s]+)(?:\s+"[^"]*")?\)\s*\]\(([^)\s]+)(?:\s+"[^"]*")?\)/g, (_m, alt, imgUrl, linkUrl) => {
+            const imgTok = makeImgToken(imgUrl, alt);
+            return imgTok ? makeLinkToken(imgTok, linkUrl, true) : '';
+          });
+          s = s.replace(/\[\s*!\[([^\]]*)\]\[([^\]]*)\]\s*\]\[([^\]]*)\]/g, (_m, alt, imgRef, linkRef) => {
+            const imgUrl = refMap.get((imgRef || alt).trim().toLowerCase()) || '';
+            const linkUrl = refMap.get((linkRef || imgRef || alt).trim().toLowerCase()) || '';
+            const imgTok = imgUrl ? makeImgToken(imgUrl, alt) : '';
+            if (!imgTok) return alt ? escapeHtml(alt) : '';
+            return linkUrl ? makeLinkToken(imgTok, linkUrl, true) : imgTok;
+          });
+          s = s.replace(/\[\s*!\[([^\]]*)\]\(([^)\s]+)(?:\s+"[^"]*")?\)\s*\]\[([^\]]*)\]/g, (_m, alt, imgUrl, linkRef) => {
+            const linkUrl = refMap.get((linkRef || alt).trim().toLowerCase()) || '';
+            const imgTok = makeImgToken(imgUrl, alt);
+            return linkUrl && imgTok ? makeLinkToken(imgTok, linkUrl, true) : imgTok;
+          });
+          // Linked already-tokenized HTML img: [@@IMGTOK_0@@](url) or [@@IMGTOK_0@@][ref]
+          s = s.replace(/\[\s*(@@IMGTOK_\d+@@)\s*\]\(([^)\s]+)\)/g, (_m, imgTok, linkUrl) => makeLinkToken(imgTok, linkUrl, true));
+          s = s.replace(/\[\s*(@@IMGTOK_\d+@@)\s*\]\[([^\]]+)\]/g, (_m, imgTok, linkRef) => {
+            const linkUrl = refMap.get(linkRef.trim().toLowerCase()) || '';
+            return linkUrl ? makeLinkToken(imgTok, linkUrl, true) : imgTok;
+          });
+
+          // Standalone Markdown images ![alt](url) and ![alt][ref]
+          s = s.replace(/!\[([^\]]*)\]\(([^)\s]+)(?:\s+"[^"]*")?\)/g, (_m, alt, imgUrl) => makeImgToken(imgUrl, alt));
+          s = s.replace(/!\[([^\]]*)\]\[([^\]]*)\]/g, (_m, alt, imgRef) => {
+            const imgUrl = refMap.get((imgRef || alt).trim().toLowerCase()) || '';
+            return imgUrl ? makeImgToken(imgUrl, alt) : '';
+          });
+
+          // Standard Markdown links [text](url) and [text][ref]
+          s = s.replace(/\[([^\]]+)\]\(([^)\s]+)(?:\s+"[^"]*")?\)/g, (_m, text, url) => makeLinkToken(escapeHtml(text), url, false));
+          s = s.replace(/\[([^\]]+)\]\[([^\]]*)\]/g, (_m, text, ref) => {
+            const url = refMap.get((ref || text).trim().toLowerCase()) || '';
+            return url ? makeLinkToken(escapeHtml(text), url, false) : escapeHtml(text);
+          });
+
+          // Escape remaining literal text safely
+          let html = escapeHtml(s);
+          html = html
+            .replace(/\*\*([^*\n]+)\*\*/g, '<strong>$1</strong>')
+            .replace(/~~([^~\n]+)~~/g, '<del>$1</del>')
+            .replace(/(^|[\s(])\*([^*\n]+)\*(?=[\s).,!?:;]|$)/g, '$1<em>$2</em>');
+
+          // Restore safe pre-escaped tokens
+          html = html
+            .replace(/@@LINKTOK_(\d+)@@/g, (_m, i) => linkTokens[Number(i)] || '')
+            .replace(/@@IMGTOK_(\d+)@@/g, (_m, i) => imgTokens[Number(i)] || '')
+            .replace(/@@INLINECODE_(\d+)@@/g, (_m, i) => inlineCodes[Number(i)] || '');
+          return html;
+        };
+
+        // 9. Block parser (headings, GFM tables, lists, blockquotes, center/details blocks)
+        const lines = src.split('\n');
         const out = [];
-        let inCode = false;
-        let codeLines = [];
-        let inList = false;
+        let listType = ''; // 'ul' | 'ol' | ''
+        let inQuote = false;
+        let quoteLines = [];
+        let centerDepth = 0;
+
         const closeList = () => {
-          if (inList) {
-            out.push('</ul>');
-            inList = false;
+          if (listType) {
+            out.push(`</${listType}>`);
+            listType = '';
           }
         };
-        for (const rawLine of lines) {
-          if (rawLine.trim().startsWith('```')) {
-            closeList();
-            if (!inCode) {
-              inCode = true;
-              codeLines = [];
-            } else {
-              out.push(`<pre><code>${escapeHtml(codeLines.join('\n'))}</code></pre>`);
-              inCode = false;
-            }
-            continue;
+        const closeQuote = () => {
+          if (inQuote) {
+            out.push(`<blockquote>${quoteLines.map((l) => `<p>${renderInline(l)}</p>`).join('')}</blockquote>`);
+            inQuote = false;
+            quoteLines = [];
           }
-          if (inCode) {
-            codeLines.push(rawLine);
-            continue;
-          }
-          const line = rawLine.trim();
+        };
+
+        for (let i = 0; i < lines.length; i++) {
+          const line = lines[i].trim();
+
           if (!line) {
             closeList();
+            closeQuote();
             continue;
           }
-          const hMatch = line.match(/^(#{1,4})\s+(.+)$/);
+          if (line === '@@CENTER_OPEN@@') {
+            closeList();
+            closeQuote();
+            centerDepth += 1;
+            out.push('<div class="readme-center">');
+            continue;
+          }
+          if (line === '@@BLOCK_CLOSE@@') {
+            closeList();
+            closeQuote();
+            if (centerDepth > 0) {
+              centerDepth -= 1;
+              out.push('</div>');
+            }
+            continue;
+          }
+          if (line === '@@DETAILS_OPEN@@') {
+            closeList();
+            closeQuote();
+            out.push('<details>');
+            continue;
+          }
+          if (line === '@@DETAILS_CLOSE@@') {
+            closeList();
+            closeQuote();
+            out.push('</details>');
+            continue;
+          }
+          const sumMatch = line.match(/^@@SUMMARY:([\s\S]*?)@@$/);
+          if (sumMatch) {
+            closeList();
+            closeQuote();
+            out.push(`<summary>${renderInline(sumMatch[1])}</summary>`);
+            continue;
+          }
+          const cbMatch = line.match(/^@@CODEBLOCK_(\d+)@@$/);
+          if (cbMatch) {
+            closeList();
+            closeQuote();
+            out.push(codeBlocks[Number(cbMatch[1])] || '');
+            continue;
+          }
+          const htMatch = line.match(/^@@HTMLTABLE_(\d+)@@$/);
+          if (htMatch) {
+            closeList();
+            closeQuote();
+            const parsedRows = htmlTables[Number(htMatch[1])] || [];
+            if (parsedRows.length > 0) {
+              const rowHtml = parsedRows
+                .map((cells) => `<tr>${cells.map((c) => `<${c.tag}>${renderInline(c.body)}</${c.tag}>`).join('')}</tr>`)
+                .join('');
+              out.push(`<div class="readme-table-wrap"><table><tbody>${rowHtml}</tbody></table></div>`);
+            }
+            continue;
+          }
+          if (/^(-{3,}|\*{3,}|_{3,})$/.test(line)) {
+            closeList();
+            closeQuote();
+            out.push('<hr />');
+            continue;
+          }
+          const hMatch = line.match(/^(#{1,6})\s+(.+)$/);
           if (hMatch) {
             closeList();
+            closeQuote();
             const level = hMatch[1].length;
-            out.push(`<h${level}>${renderInlineMarkdown(escapeHtml(hMatch[2]), item)}</h${level}>`);
+            const slug = slugifyHeading(hMatch[2]);
+            out.push(`<h${level}${slug ? ` id="readme-h-${escapeHtml(slug)}"` : ''}>${renderInline(hMatch[2])}</h${level}>`);
             continue;
           }
-          if (line.startsWith('> ')) {
+
+          // GFM Table check: header row + separator row `| --- |`
+          if (
+            line.includes('|') &&
+            i + 1 < lines.length &&
+            /^\s*\|?(?:\s*:?-{2,}:?\s*\|)+\s*:?-{2,}:?\s*\|?\s*$/.test(lines[i + 1].trim())
+          ) {
             closeList();
-            out.push(`<blockquote>${renderInlineMarkdown(escapeHtml(line.slice(2)), item)}</blockquote>`);
+            closeQuote();
+            const splitRow = (rowStr) => {
+              let r = rowStr.trim();
+              if (r.startsWith('|')) r = r.slice(1);
+              if (r.endsWith('|')) r = r.slice(0, -1);
+              return r.split('|').map((c) => c.trim());
+            };
+            const headers = splitRow(line);
+            i += 2;
+            const bodyRows = [];
+            while (i < lines.length && lines[i].trim().includes('|') && !lines[i].trim().startsWith('```')) {
+              bodyRows.push(splitRow(lines[i].trim()));
+              i += 1;
+            }
+            i -= 1;
+            out.push(
+              `<div class="readme-table-wrap"><table><thead><tr>${headers.map((h) => `<th>${renderInline(h)}</th>`).join('')}</tr></thead><tbody>${bodyRows
+                .map((row) => `<tr>${headers.map((_h, col) => `<td>${renderInline(row[col] || '')}</td>`).join('')}</tr>`)
+                .join('')}</tbody></table></div>`
+            );
             continue;
           }
-          const liMatch = line.match(/^[-*+]\s+(.+)$/);
-          if (liMatch) {
-            if (!inList) {
+
+          if (line.startsWith('>')) {
+            closeList();
+            inQuote = true;
+            quoteLines.push(line.replace(/^>\s?/, ''));
+            continue;
+          }
+          closeQuote();
+
+          const ulMatch = line.match(/^[-*+]\s+(.+)$/);
+          if (ulMatch) {
+            if (listType !== 'ul') {
+              closeList();
               out.push('<ul>');
-              inList = true;
+              listType = 'ul';
             }
-            out.push(`<li>${renderInlineMarkdown(escapeHtml(liMatch[1]), item)}</li>`);
+            const task = ulMatch[1].match(/^\[( |x|X)\]\s+(.+)$/);
+            if (task) {
+              const checked = task[1].toLowerCase() === 'x';
+              out.push(`<li style="list-style:none;">${checked ? '☑' : '☐'} ${renderInline(task[2])}</li>`);
+            } else {
+              out.push(`<li>${renderInline(ulMatch[1])}</li>`);
+            }
+            continue;
+          }
+
+          const olMatch = line.match(/^\d+[.)]\s+(.+)$/);
+          if (olMatch) {
+            if (listType !== 'ol') {
+              closeList();
+              out.push('<ol>');
+              listType = 'ol';
+            }
+            out.push(`<li>${renderInline(olMatch[1])}</li>`);
             continue;
           }
           closeList();
-          out.push(`<p>${renderInlineMarkdown(escapeHtml(line), item)}</p>`);
+
+          // Collect consecutive prose/badge lines into a single paragraph or badge strip
+          const paraLines = [line];
+          while (
+            i + 1 < lines.length &&
+            lines[i + 1].trim() &&
+            !/^(#{1,6}\s|>|[-*+]\s|\d+[.)]\s|@@)/.test(lines[i + 1].trim()) &&
+            !/^(-{3,}|\*{3,}|_{3,})$/.test(lines[i + 1].trim()) &&
+            !(lines[i + 1].includes('|') && i + 2 < lines.length && /^\s*\|?(?:\s*:?-{2,}:?\s*\|)/.test(lines[i + 2].trim()))
+          ) {
+            paraLines.push(lines[i + 1].trim());
+            i += 1;
+          }
+
+          const renderedHtml = renderInline(paraLines.join(' '));
+          const textOnly = renderedHtml.replace(/<[^>]+>/g, '').trim();
+          const hasImgOrBadge = /<img\b/.test(renderedHtml);
+          if (hasImgOrBadge && textOnly === '') {
+            out.push(`<div class="readme-badge-strip">${renderedHtml}</div>`);
+          } else {
+            out.push(`<p>${renderedHtml}</p>`);
+          }
         }
+
         closeList();
-        if (inCode && codeLines.length) {
-          out.push(`<pre><code>${escapeHtml(codeLines.join('\n'))}</code></pre>`);
+        closeQuote();
+        while (centerDepth > 0) {
+          centerDepth -= 1;
+          out.push('</div>');
         }
         return out.join('');
       }
@@ -1800,23 +2565,58 @@
             Bridge.openExternalLink(a.getAttribute('data-ext-url'));
           });
         });
-        const imgs = Array.from(container.querySelectorAll('img[data-proxy-src]')).slice(0, 6);
-        for (const img of imgs) {
-          const src = img.getAttribute('data-proxy-src');
-          if (!src) continue;
-          try {
-            const res = await callAppTool('asset_proxy', { url: src });
-            if (res?.dataUri && res.dataUri.startsWith('data:image/')) img.src = res.dataUri;
-            else img.remove();
-          } catch {
+        container.querySelectorAll('a[data-anchor]').forEach((a) => {
+          a.addEventListener('click', (e) => {
+            e.preventDefault();
+            const targetSlug = slugifyHeading(a.getAttribute('data-anchor'));
+            const el = targetSlug ? container.querySelector(`#readme-h-${CSS.escape(targetSlug)}`) : null;
+            if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+          });
+        });
+
+        const imgs = Array.from(container.querySelectorAll('img[data-proxy-src]')).slice(0, 30);
+        const replaceBrokenImg = (img) => {
+          const isBadge = img.getAttribute('data-is-badge') === '1';
+          const alt = (img.getAttribute('alt') || '').trim();
+          if (isBadge && alt) {
+            const pill = document.createElement('span');
+            pill.className = 'readme-img-fallback';
+            pill.textContent = alt;
+            img.replaceWith(pill);
+          } else {
             img.remove();
           }
+        };
+
+        for (let i = 0; i < imgs.length; i += 3) {
+          const batch = imgs.slice(i, i + 3);
+          await Promise.allSettled(
+            batch.map(async (img) => {
+              const src = img.getAttribute('data-proxy-src');
+              if (!src) {
+                replaceBrokenImg(img);
+                return;
+              }
+              try {
+                const res = await callAppTool('asset_proxy', { url: src });
+                if (res?.dataUri && res.dataUri.startsWith('data:image/')) {
+                  img.onerror = () => replaceBrokenImg(img);
+                  img.src = res.dataUri;
+                } else {
+                  replaceBrokenImg(img);
+                }
+              } catch {
+                replaceBrokenImg(img);
+              }
+            })
+          );
         }
       }
 
       async function openDetailModal(item) {
         if (!item) return;
         activeDetailItem = item;
+        recordBehavior({ item, weight: 3 });
         document.getElementById('detail-title').textContent = cleanText(item.displayName?.[lang] || item.name);
         document.getElementById('detail-meta').textContent =
           `${item.repo?.url || ''}${item.repo?.subdir ? `/${item.repo.subdir}` : ''} · v${item.latest?.version || 'main'} · ★ ${item.stats?.stars || 0}`;
@@ -1861,6 +2661,8 @@
       }
 
       async function startInstallPrepare(source) {
+        const knownItem = catalogItems.find((x) => x.id === source) || recommendPoolCache.find((x) => x.id === source);
+        if (knownItem) recordBehavior({ item: knownItem, weight: 4 });
         const seq = ++prepareSeq;
         activeJob = null;
         document.getElementById('scan-title').textContent = lang === 'en'
@@ -2261,8 +3063,13 @@
 
         clearTimeout(searchDebounce);
         searchDebounce = setTimeout(() => {
-          if (currentPage === 'installed') renderInstalledGrid();
-          else if (['plugins', 'themes', 'skills-mcp', 'saved'].includes(currentPage)) loadCatalog(false, 1, false);
+          if (v.length >= 2 && !isGh) recordBehavior({ query: v, weight: 2 });
+          if (currentPage === 'installed') {
+            installedCatalogPage = 1;
+            renderInstalledGrid();
+          } else if (['plugins', 'themes', 'skills-mcp', 'saved'].includes(currentPage)) {
+            loadCatalog(false, 1, false);
+          }
         }, 180);
       });
 
@@ -2295,7 +3102,37 @@
       );
 
       document.getElementById('btn-refresh').addEventListener('click', () => loadCatalog(true, 1, false));
-      document.getElementById('btn-load-more').addEventListener('click', () => loadCatalog(false, currentCatalogPage + 1, true));
+
+      document.getElementById('btn-rec-collapse').addEventListener('click', () => {
+        recCollapsed = !recCollapsed;
+        try { localStorage.setItem('agy_market_rec_collapsed', recCollapsed ? '1' : '0'); } catch {}
+        syncRecCollapseUi();
+      });
+
+      document.getElementById('btn-rec-refresh').addEventListener('click', async () => {
+        recRotateOffset += 7;
+        await ensureRecommendPool(recommendPoolCache.length === 0);
+        renderPrismDeck();
+      });
+
+      document.querySelectorAll('[data-pagesize]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const nextSize = Number(btn.getAttribute('data-pagesize'));
+          if (!ALLOWED_PAGE_SIZES.includes(nextSize) || nextSize === currentPageSize) return;
+          currentPageSize = nextSize;
+          try { localStorage.setItem('agy_market_page_size', String(nextSize)); } catch {}
+          document.querySelectorAll('[data-pagesize]').forEach((b) => {
+            b.classList.toggle('active', Number(b.getAttribute('data-pagesize')) === nextSize);
+          });
+          scrollCatalogTop();
+          if (currentPage === 'installed') {
+            installedCatalogPage = 1;
+            renderInstalledGrid();
+          } else if (['plugins', 'themes', 'skills-mcp', 'saved'].includes(currentPage)) {
+            loadCatalog(false, 1, false);
+          }
+        });
+      });
 
       document.getElementById('btn-exit-inline').addEventListener('click', () => {
         document.body.classList.remove('inline-mode-body');

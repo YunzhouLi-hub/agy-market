@@ -190,9 +190,20 @@ export async function proxyAssetAsDataUri(url, opts = {}) {
   if (looksLikeHtmlErrorPage(buffer, contentType)) {
     throw new Error('Rejected HTML page disguised as image asset');
   }
-  const mimeType = (contentType.split(';')[0] || 'image/png').trim().toLowerCase();
+  let mimeType = (contentType.split(';')[0] || '').trim().toLowerCase();
   if (!mimeType.startsWith('image/')) {
-    throw new Error(`Unsupported asset mime type: ${mimeType}`);
+    const cleanUrl = url.split(/[?#]/)[0].toLowerCase();
+    const headText = buffer.subarray(0, 256).toString('utf8').trimStart().toLowerCase();
+    if (cleanUrl.endsWith('.svg') || headText.startsWith('<svg') || headText.startsWith('<?xml')) {
+      mimeType = 'image/svg+xml';
+    } else if (cleanUrl.endsWith('.png')) mimeType = 'image/png';
+    else if (cleanUrl.endsWith('.jpg') || cleanUrl.endsWith('.jpeg')) mimeType = 'image/jpeg';
+    else if (cleanUrl.endsWith('.webp')) mimeType = 'image/webp';
+    else if (cleanUrl.endsWith('.gif')) mimeType = 'image/gif';
+    else if (cleanUrl.endsWith('.ico')) mimeType = 'image/x-icon';
+  }
+  if (!mimeType.startsWith('image/')) {
+    throw new Error(`Unsupported asset mime type: ${mimeType || 'unknown'}`);
   }
   const payload = {
     dataUri: `data:${mimeType};base64,${buffer.toString('base64')}`,

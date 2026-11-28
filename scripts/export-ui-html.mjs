@@ -157,7 +157,7 @@ function buildMockBridgeScript(iconMap, sampleItems, sectionCounts, domainCounts
           return true;
         });
         if (args.sort === 'stars') filtered = filtered.slice().sort((a, b) => (b.stats?.stars || 0) - (a.stats?.stars || 0));
-        const pageSize = Math.max(1, Number(args.pageSize || 24));
+        const pageSize = Math.max(1, Number(args.pageSize || 20));
         const totalPages = Math.max(1, Math.ceil(filtered.length / pageSize));
         const page = Math.min(Math.max(1, Number(args.page || 1)), totalPages);
         return {
@@ -184,7 +184,46 @@ function buildMockBridgeScript(iconMap, sampleItems, sectionCounts, domainCounts
         callTool: async (name, args = {}) => {
           if (name === 'host_env_info') return { platform: 'windows', nodeVersion: 'v24.15.0', agyCli: { available: true } };
           if (name === 'catalog_list') return matchCatalog(args);
-          if (name === 'catalog_readme') return { markdown: '# Preview README\\n\\n> 浏览器独立预览模式。' };
+          if (name === 'catalog_readme') {
+            return {
+              markdown: [
+                '<div align="center">',
+                '<picture>',
+                '  <source media="(prefers-color-scheme: dark)" srcset="https://img.shields.io/badge/AGY-Market-emerald" />',
+                '  <img src="assets/logo.svg" alt="AGY Preview Logo" width="76" />',
+                '</picture>',
+                '',
+                '### Extension README Preview',
+                'Supports **GFM Tables**, nested badges, \`<details>\` panels & safe relative links.',
+                '',
+                '[![version](https://img.shields.io/badge/version-v1.0.0-orange)](CHANGELOG.md) [![license][license-shield]][license-url]',
+                '</div>',
+                '',
+                '## Capabilities',
+                '- Fast offline catalog browsing',
+                '1. Multi-route mirror acceleration',
+                '2. Pre-install static security scan',
+                '',
+                '| Feature | Status |',
+                '| :--- | :--- |',
+                '| Zero Token Index | Ready |',
+                '| Lossless Snapshot | Supported |',
+                '',
+                '<details><summary>Usage Notes</summary>',
+                '',
+                'Run \`npx @agy-market/cli\` or click **Scan & Install**.',
+                '',
+                '</details>',
+                '',
+                '\`\`\`html',
+                '<div class="kept-literal">Code block preserved literally</div>',
+                '\`\`\`',
+                '',
+                '[license-shield]: https://img.shields.io/badge/license-MIT-blue',
+                '[license-url]: https://github.com/YunzhouLi-hub/agy-market/blob/main/LICENSE'
+              ].join('\\n')
+            };
+          }
           if (name === 'installed_list') return { items: installedState.slice() };
           if (name === 'settings_get') return { ...settingsState };
           if (name === 'settings_set') { settingsState = { ...settingsState, ...args }; return { ...settingsState }; }

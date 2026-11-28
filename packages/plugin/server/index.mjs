@@ -396,7 +396,7 @@ export async function handleToolCall(name, args = {}) {
         categoryCounts[item.category] = (categoryCounts[item.category] || 0) + 1;
       }
       const { sectionCounts, domainCounts } = computeSectionAndDomainCounts(res.catalog.items);
-      const pageSize = args.pageSize === 0 ? filtered.length || 1 : Math.min(Math.max(Number(args.pageSize) || 24, 1), 200);
+      const pageSize = args.pageSize === 0 ? filtered.length || 1 : Math.min(Math.max(Number(args.pageSize) || 20, 1), 200);
       const totalPages = Math.max(1, Math.ceil(filtered.length / pageSize));
       const page = Math.min(Math.max(Number(args.page) || 1, 1), totalPages);
       const start = (page - 1) * pageSize;
