@@ -4,11 +4,13 @@ import {
   applyHostStyleVariables
 } from '@modelcontextprotocol/ext-apps';
 import Activity from 'lucide/dist/esm/icons/activity.mjs';
+import ArrowRight from 'lucide/dist/esm/icons/arrow-right.mjs';
 import Bell from 'lucide/dist/esm/icons/bell.mjs';
 import Check from 'lucide/dist/esm/icons/check.mjs';
 import ChevronLeft from 'lucide/dist/esm/icons/chevron-left.mjs';
 import ChevronRight from 'lucide/dist/esm/icons/chevron-right.mjs';
 import Copy from 'lucide/dist/esm/icons/copy.mjs';
+import CornerDownLeft from 'lucide/dist/esm/icons/corner-down-left.mjs';
 import Cpu from 'lucide/dist/esm/icons/cpu.mjs';
 import Download from 'lucide/dist/esm/icons/download.mjs';
 import ExternalLink from 'lucide/dist/esm/icons/external-link.mjs';
@@ -35,11 +37,13 @@ import X from 'lucide/dist/esm/icons/x.mjs';
 
 const ICON_MAP = {
   Activity,
+  ArrowRight,
   Bell,
   Check,
   ChevronLeft,
   ChevronRight,
   Copy,
+  CornerDownLeft,
   Cpu,
   Download,
   ExternalLink,

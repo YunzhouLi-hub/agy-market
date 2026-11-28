@@ -147,7 +147,12 @@
             <label class="omnibox">
               <span data-icon="Search" style="color:var(--text-3);"></span>
               <input id="search-input" type="search" data-i18n-placeholder="searchPlaceholder" placeholder="搜索 13,000+ 插件、作者或粘贴 GitHub 链接..." />
-              <button type="button" id="btn-kbd-focus" class="kbd">⌘K</button>
+              <button type="button" id="btn-search-clear" class="search-icon-btn hidden" title="清空搜索">
+                <span data-icon="X"></span>
+              </button>
+              <button type="button" id="btn-kbd-focus" class="search-icon-btn" title="快速搜索（Ctrl+K）">
+                <span data-icon="ArrowRight"></span>
+              </button>
             </label>
             <label class="ai-switch" title="开启后按回车可由 AI 帮你挑选扩展（会消耗少许对话额度）">
               <input id="ai-search-check" type="checkbox" />
@@ -1433,11 +1438,11 @@
             const d = idx - center;
             const norm = Math.abs(d) / maxDist; // 0 at center, 1 at outer wing
             const fanX = Math.round(d * 86);
-            const fanY = Math.round(d * d * 4.4);
-            const fanRot = (d * 6.4).toFixed(2);
-            const fanScale = (1 - norm * 0.14).toFixed(3);
-            const fanOpacity = (1 - norm * 0.56).toFixed(2);
-            const fanBlur = (norm * norm * 3.1).toFixed(2);
+            const fanY = Math.round(d * d * 3.8);
+            const fanRot = (d * 6.0).toFixed(2);
+            const fanScale = (1 - norm * 0.10).toFixed(3);
+            const fanOpacity = (1 - norm * 0.22).toFixed(2);
+            const fanBlur = (norm * norm * 0.95).toFixed(2);
             const fanZ = Math.round(12 - Math.abs(d));
 
             const isAct = activePrismId === item.id;
@@ -1477,7 +1482,7 @@
             stage.classList.add('has-active');
             fanHoverTimer = setTimeout(() => {
               el.classList.add('is-extracted');
-            }, 260);
+            }, 3000);
           });
 
           el.addEventListener('pointerleave', () => {
@@ -3033,7 +3038,37 @@
         await callAppTool('settings_set', { language: lang }).catch(() => {});
       });
 
-      document.getElementById('btn-kbd-focus').addEventListener('click', () => document.getElementById('search-input').focus());
+      document.getElementById('btn-kbd-focus').addEventListener('click', () => {
+        const input = document.getElementById('search-input');
+        const q = input.value.trim();
+        if (!q) {
+          input.focus();
+          return;
+        }
+        if (document.getElementById('ai-search-check').checked) {
+          input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+          return;
+        }
+        if (currentPage === 'installed') {
+          installedCatalogPage = 1;
+          renderInstalledGrid();
+        } else if (['plugins', 'themes', 'skills-mcp', 'saved'].includes(currentPage)) {
+          loadCatalog(false, 1, false);
+        }
+      });
+      document.getElementById('btn-search-clear').addEventListener('click', () => {
+        const input = document.getElementById('search-input');
+        input.value = '';
+        document.getElementById('btn-search-clear').classList.add('hidden');
+        document.getElementById('sideload-banner').classList.add('hidden');
+        input.focus();
+        if (currentPage === 'installed') {
+          installedCatalogPage = 1;
+          renderInstalledGrid();
+        } else if (['plugins', 'themes', 'skills-mcp', 'saved'].includes(currentPage)) {
+          loadCatalog(false, 1, false);
+        }
+      });
       document.addEventListener('keydown', (e) => {
         if (e.key === 'Escape' && activePrismId) {
           activePrismId = null;
@@ -3056,7 +3091,9 @@
       });
 
       document.getElementById('search-input').addEventListener('input', (e) => {
-        const v = e.target.value.trim();
+        const raw = e.target.value;
+        const v = raw.trim();
+        document.getElementById('btn-search-clear').classList.toggle('hidden', raw.length === 0);
         const isGh = /^https?:\/\/github\.com\/[^/]+\/[^/]+/i.test(v);
         document.getElementById('sideload-banner').classList.toggle('hidden', !isGh);
         if (isGh) document.getElementById('sideload-url-text').textContent = v;

@@ -509,8 +509,25 @@ body.aux-sim .aux-nav-bar { display: flex; }
 }
 [data-theme="light"] .omnibox { background: #ffffff; border-color: rgba(15,23,42,0.10); box-shadow: 0 2px 6px -2px rgba(15,23,42,0.06); }
 .omnibox input { flex: 1; min-width: 0; border: none; outline: none; background: transparent; font-size: 12.2px; }
+.omnibox input::-webkit-search-cancel-button { display: none; }
 .omnibox input::placeholder { color: var(--text-3); }
-.kbd { font-family: var(--font-mono); font-size: 10px; color: var(--text-3); border: 1px solid var(--border); border-radius: var(--r-pill); padding: 1px 6px; cursor: pointer; background: transparent; }
+.search-icon-btn {
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border-radius: 50%;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--text-3);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: all 140ms var(--ease);
+}
+.search-icon-btn:hover { color: var(--text); background: var(--surface-3); border-color: var(--border); }
+.search-icon-btn svg { width: 13px; height: 13px; display: block; }
 
 .w-3\.5, .h-3\.5 { width: 14px; height: 14px; }
 .w-4, .h-4 { width: 16px; height: 16px; }
@@ -771,28 +788,28 @@ body.aux-sim .aux-nav-bar { display: flex; }
 
 .prism-void-stage {
   position: relative;
-  height: 222px;
+  height: 196px;
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 36px 24px 10px;
+  padding: 12px 20px 10px;
   overflow: visible;
-  -webkit-mask-image: linear-gradient(90deg, rgba(0,0,0,0.06) 0%, rgba(0,0,0,0.68) 12%, #000 26%, #000 74%, rgba(0,0,0,0.68) 88%, rgba(0,0,0,0.06) 100%);
-  mask-image: linear-gradient(90deg, rgba(0,0,0,0.06) 0%, rgba(0,0,0,0.68) 12%, #000 26%, #000 74%, rgba(0,0,0,0.68) 88%, rgba(0,0,0,0.06) 100%);
+  -webkit-mask-image: linear-gradient(90deg, rgba(0,0,0,0.72) 0%, #000 8%, #000 92%, rgba(0,0,0,0.72) 100%);
+  mask-image: linear-gradient(90deg, rgba(0,0,0,0.72) 0%, #000 8%, #000 92%, rgba(0,0,0,0.72) 100%);
 }
 .prism-void-stage::before {
   content: "";
   position: absolute;
-  inset: 16px 14%;
-  background: radial-gradient(60% 70% at 50% 60%, rgba(255, 255, 255, 0.05) 0%, transparent 72%);
+  inset: 10px 14%;
+  background: radial-gradient(60% 70% at 50% 54%, rgba(255, 255, 255, 0.05) 0%, transparent 72%);
   pointer-events: none;
   z-index: 0;
   transition: background 280ms var(--ease);
 }
 .prism-void-stage.has-active::before {
   background:
-    radial-gradient(38% 76% at 50% 56%, rgba(16, 200, 125, 0.22) 0%, transparent 72%),
-    radial-gradient(62% 70% at 50% 60%, rgba(255, 255, 255, 0.06) 0%, transparent 72%);
+    radial-gradient(38% 76% at 50% 52%, rgba(16, 200, 125, 0.22) 0%, transparent 72%),
+    radial-gradient(62% 70% at 50% 54%, rgba(255, 255, 255, 0.06) 0%, transparent 72%);
 }
 .prism-deck {
   width: 100%;
@@ -804,7 +821,7 @@ body.aux-sim .aux-nav-bar { display: flex; }
 .prism-plate {
   position: absolute;
   left: 50%;
-  top: 24px;
+  top: 12px;
   width: 132px;
   min-height: 142px;
   margin-left: -66px;
@@ -821,8 +838,9 @@ body.aux-sim .aux-nav-bar { display: flex; }
   filter: blur(var(--fan-blur, 0px));
   z-index: var(--fan-z, 2);
   will-change: transform, opacity, filter;
+  overflow: hidden;
   transition:
-    transform 320ms var(--ease),
+    transform 340ms var(--ease),
     opacity 260ms var(--ease),
     filter 260ms var(--ease),
     box-shadow 260ms var(--ease),
@@ -836,6 +854,17 @@ body.aux-sim .aux-nav-bar { display: flex; }
   backdrop-filter: blur(12px);
   color: #ffffff;
 }
+.prism-plate::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  height: 2.5px;
+  width: 0%;
+  background: linear-gradient(90deg, var(--emerald), var(--emerald-bright));
+  opacity: 0;
+  pointer-events: none;
+}
 [data-theme="light"] .prism-plate {
   background: linear-gradient(164deg, #ffffff 0%, #f1f5f9 62%, #e2e8f0 100%);
   border-color: rgba(15, 23, 42, 0.14);
@@ -846,10 +875,10 @@ body.aux-sim .aux-nav-bar { display: flex; }
   border-color: rgba(52, 211, 153, 0.62);
   box-shadow: 0 14px 30px -8px rgba(16, 185, 129, 0.34), inset 0 1px 0 rgba(236, 253, 245, 0.65);
 }
-/* Slide highlight: sharp focus, lifted rim glow, unblurred */
+/* Slide highlight: sharp focus, gentle rim glow & 3s dwell progress bar */
 .prism-plate:hover,
 .prism-plate.is-hovered {
-  transform: translate3d(var(--fan-x, 0px), calc(var(--fan-y, 0px) - 12px), 0) rotate(calc(var(--fan-rot, 0deg) * 0.35)) scale(1.07);
+  transform: translate3d(var(--fan-x, 0px), calc(var(--fan-y, 0px) - 8px), 0) rotate(calc(var(--fan-rot, 0deg) * 0.45)) scale(1.05);
   opacity: 1 !important;
   filter: blur(0px) !important;
   z-index: 35 !important;
@@ -862,28 +891,34 @@ body.aux-sim .aux-nav-bar { display: flex; }
     0 0 24px -6px rgba(52, 211, 153, 0.45),
     inset 0 1px 0 rgba(236, 253, 245, 0.72);
 }
+.prism-plate.is-hovered::after {
+  width: 100%;
+  opacity: 0.9;
+  transition: width 3000ms linear, opacity 180ms ease;
+}
 [data-theme="light"] .prism-plate:hover,
 [data-theme="light"] .prism-plate.is-hovered {
   background: linear-gradient(160deg, #ffffff 0%, #ecfdf5 68%, #d1fae5 100%);
   border-color: #059669;
   color: #0f172a;
 }
-/* Sustained hover pull-out: drawn higher out of fan stack & expanded detail drawer */
+/* Sustained 3s hover pull-out: elevated, straightened & noticeably enlarged */
 .prism-plate.is-extracted {
-  transform: translate3d(var(--fan-x, 0px), calc(var(--fan-y, 0px) - 30px), 0) rotate(0deg) scale(1.14);
+  transform: translate3d(var(--fan-x, 0px), calc(var(--fan-y, 0px) - 20px), 0) rotate(0deg) scale(1.24);
   opacity: 1 !important;
   filter: blur(0px) !important;
-  z-index: 45 !important;
-  border: 1.5px solid rgba(167, 243, 208, 0.94);
+  z-index: 50 !important;
+  border: 1.5px solid rgba(167, 243, 208, 0.96);
   background:
     radial-gradient(92% 72% at 16% 10%, rgba(209, 250, 229, 0.72) 0%, rgba(34, 211, 138, 0.44) 36%, transparent 76%),
-    linear-gradient(155deg, rgba(16, 198, 122, 0.88) 0%, rgba(5, 124, 78, 0.92) 52%, rgba(3, 46, 30, 0.98) 100%);
+    linear-gradient(155deg, rgba(16, 198, 122, 0.90) 0%, rgba(5, 124, 78, 0.94) 52%, rgba(3, 46, 30, 0.98) 100%);
   box-shadow:
-    0 24px 44px -10px rgba(16, 185, 129, 0.56),
-    0 0 34px -4px rgba(52, 211, 153, 0.65),
-    inset 1px 1px 2px rgba(236, 253, 245, 0.92);
+    0 28px 52px -8px rgba(16, 185, 129, 0.62),
+    0 0 38px -4px rgba(52, 211, 153, 0.70),
+    inset 1px 1px 2px rgba(236, 253, 245, 0.94);
   color: #ffffff;
 }
+.prism-plate.is-extracted::after { opacity: 0; transition: opacity 150ms ease; }
 [data-theme="light"] .prism-plate.is-extracted {
   background: linear-gradient(155deg, #059669 0%, #047857 58%, #065f46 100%);
   border-color: #047857;
@@ -1550,7 +1585,12 @@ dialog.native-modal::backdrop { background: rgba(0,0,0,0.74); backdrop-filter: b
             <label class="omnibox">
               <span data-icon="Search" style="color:var(--text-3);"></span>
               <input id="search-input" type="search" data-i18n-placeholder="searchPlaceholder" placeholder="搜索 13,000+ 插件、作者或粘贴 GitHub 链接..." />
-              <button type="button" id="btn-kbd-focus" class="kbd">⌘K</button>
+              <button type="button" id="btn-search-clear" class="search-icon-btn hidden" title="清空搜索">
+                <span data-icon="X"></span>
+              </button>
+              <button type="button" id="btn-kbd-focus" class="search-icon-btn" title="快速搜索（Ctrl+K）">
+                <span data-icon="ArrowRight"></span>
+              </button>
             </label>
             <label class="ai-switch" title="开启后按回车可由 AI 帮你挑选扩展（会消耗少许对话额度）">
               <input id="ai-search-check" type="checkbox" />
@@ -1969,7 +2009,7 @@ dialog.native-modal::backdrop { background: rgba(0,0,0,0.74); backdrop-filter: b
 
   <script id="preview-mock-bridge">
 
-    window.__PREVIEW_ICONS__ = {"Activity":[["path",{"d":"M22 12h-2.48a2 2 0 0 0-1.93 1.46l-2.35 8.36a.25.25 0 0 1-.48 0L9.24 2.18a.25.25 0 0 0-.48 0l-2.35 8.36A2 2 0 0 1 4.49 12H2"}]],"Bell":[["path",{"d":"M10.268 21a2 2 0 0 0 3.464 0"}],["path",{"d":"M3.262 15.326A1 1 0 0 0 4 17h16a1 1 0 0 0 .74-1.673C19.41 13.956 18 12.499 18 8A6 6 0 0 0 6 8c0 4.499-1.411 5.956-2.738 7.326"}]],"Check":[["path",{"d":"M20 6 9 17l-5-5"}]],"ChevronLeft":[["path",{"d":"m15 18-6-6 6-6"}]],"ChevronRight":[["path",{"d":"m9 18 6-6-6-6"}]],"Copy":[["rect",{"width":"14","height":"14","x":"8","y":"8","rx":"2","ry":"2"}],["path",{"d":"M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"}]],"Cpu":[["path",{"d":"M12 20v2"}],["path",{"d":"M12 2v2"}],["path",{"d":"M17 20v2"}],["path",{"d":"M17 2v2"}],["path",{"d":"M2 12h2"}],["path",{"d":"M2 17h2"}],["path",{"d":"M2 7h2"}],["path",{"d":"M20 12h2"}],["path",{"d":"M20 17h2"}],["path",{"d":"M20 7h2"}],["path",{"d":"M7 20v2"}],["path",{"d":"M7 2v2"}],["rect",{"x":"4","y":"4","width":"16","height":"16","rx":"2"}],["rect",{"x":"8","y":"8","width":"8","height":"8","rx":"1"}]],"Download":[["path",{"d":"M12 15V3"}],["path",{"d":"M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"}],["path",{"d":"m7 10 5 5 5-5"}]],"ExternalLink":[["path",{"d":"M15 3h6v6"}],["path",{"d":"M10 14 21 3"}],["path",{"d":"M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"}]],"FolderGit2":[["path",{"d":"M18 19a5 5 0 0 1-5-5v8"}],["path",{"d":"M9 20H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H20a2 2 0 0 1 2 2v5"}],["circle",{"cx":"13","cy":"12","r":"2"}],["circle",{"cx":"20","cy":"19","r":"2"}]],"Globe":[["circle",{"cx":"12","cy":"12","r":"10"}],["path",{"d":"M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20"}],["path",{"d":"M2 12h20"}]],"Layers":[["path",{"d":"M12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83z"}],["path",{"d":"M2 12a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9A1 1 0 0 0 22 12"}],["path",{"d":"M2 17a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9A1 1 0 0 0 22 17"}]],"Package":[["path",{"d":"M11 21.73a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73z"}],["path",{"d":"M12 22V12"}],["polyline",{"points":"3.29 7 12 12 20.71 7"}],["path",{"d":"m7.5 4.27 9 5.15"}]],"PackageCheck":[["path",{"d":"M12 22V12"}],["path",{"d":"m16 17 2 2 4-4"}],["path",{"d":"M21 11.127V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.729l7 4a2 2 0 0 0 2 .001l1.32-.753"}],["path",{"d":"M3.29 7 12 12l8.71-5"}],["path",{"d":"m7.5 4.27 8.997 5.148"}]],"Palette":[["path",{"d":"M12 22a1 1 0 0 1 0-20 10 9 0 0 1 10 9 5 5 0 0 1-5 5h-2.25a1.75 1.75 0 0 0-1.4 2.8l.3.4a1.75 1.75 0 0 1-1.4 2.8z"}],["circle",{"cx":"13.5","cy":"6.5","r":".5","fill":"currentColor"}],["circle",{"cx":"17.5","cy":"10.5","r":".5","fill":"currentColor"}],["circle",{"cx":"6.5","cy":"12.5","r":".5","fill":"currentColor"}],["circle",{"cx":"8.5","cy":"7.5","r":".5","fill":"currentColor"}]],"RefreshCw":[["path",{"d":"M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"}],["path",{"d":"M21 3v5h-5"}],["path",{"d":"M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"}],["path",{"d":"M8 16H3v5"}]],"RotateCcw":[["path",{"d":"M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"}],["path",{"d":"M3 3v5h5"}]],"Search":[["path",{"d":"m21 21-4.34-4.34"}],["circle",{"cx":"11","cy":"11","r":"8"}]],"Settings":[["path",{"d":"M9.671 4.136a2.34 2.34 0 0 1 4.659 0 2.34 2.34 0 0 0 3.319 1.915 2.34 2.34 0 0 1 2.33 4.033 2.34 2.34 0 0 0 0 3.831 2.34 2.34 0 0 1-2.33 4.033 2.34 2.34 0 0 0-3.319 1.915 2.34 2.34 0 0 1-4.659 0 2.34 2.34 0 0 0-3.32-1.915 2.34 2.34 0 0 1-2.33-4.033 2.34 2.34 0 0 0 0-3.831A2.34 2.34 0 0 1 6.35 6.051a2.34 2.34 0 0 0 3.319-1.915"}],["circle",{"cx":"12","cy":"12","r":"3"}]],"Shield":[["path",{"d":"M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"}]],"ShieldAlert":[["path",{"d":"M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"}],["path",{"d":"M12 8v4"}],["path",{"d":"M12 16h.01"}]],"ShieldCheck":[["path",{"d":"M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"}],["path",{"d":"m9 12 2 2 4-4"}]],"Sparkles":[["path",{"d":"M11.017 2.814a1 1 0 0 1 1.966 0l1.051 5.558a2 2 0 0 0 1.594 1.594l5.558 1.051a1 1 0 0 1 0 1.966l-5.558 1.051a2 2 0 0 0-1.594 1.594l-1.051 5.558a1 1 0 0 1-1.966 0l-1.051-5.558a2 2 0 0 0-1.594-1.594l-5.558-1.051a1 1 0 0 1 0-1.966l5.558-1.051a2 2 0 0 0 1.594-1.594z"}],["path",{"d":"M20 2v4"}],["path",{"d":"M22 4h-4"}],["circle",{"cx":"4","cy":"20","r":"2"}]],"Star":[["path",{"d":"M11.525 2.295a.53.53 0 0 1 .95 0l2.31 4.679a2.123 2.123 0 0 0 1.595 1.16l5.166.756a.53.53 0 0 1 .294.904l-3.736 3.638a2.123 2.123 0 0 0-.611 1.878l.882 5.14a.53.53 0 0 1-.771.56l-4.618-2.428a2.122 2.122 0 0 0-1.973 0L6.396 21.01a.53.53 0 0 1-.77-.56l.881-5.139a2.122 2.122 0 0 0-.611-1.879L2.16 9.795a.53.53 0 0 1 .294-.906l5.165-.755a2.122 2.122 0 0 0 1.597-1.16z"}]],"Store":[["path",{"d":"M15 21v-5a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v5"}],["path",{"d":"M17.774 10.31a1.12 1.12 0 0 0-1.549 0 2.5 2.5 0 0 1-3.451 0 1.12 1.12 0 0 0-1.548 0 2.5 2.5 0 0 1-3.452 0 1.12 1.12 0 0 0-1.549 0 2.5 2.5 0 0 1-3.77-3.248l2.889-4.184A2 2 0 0 1 7 2h10a2 2 0 0 1 1.653.873l2.895 4.192a2.5 2.5 0 0 1-3.774 3.244"}],["path",{"d":"M4 10.95V19a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8.05"}]],"Terminal":[["path",{"d":"M12 19h8"}],["path",{"d":"m4 17 6-6-6-6"}]],"Trash2":[["path",{"d":"M10 11v6"}],["path",{"d":"M14 11v6"}],["path",{"d":"M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"}],["path",{"d":"M3 6h18"}],["path",{"d":"M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"}]],"Upload":[["path",{"d":"M12 3v12"}],["path",{"d":"m17 8-5-5-5 5"}],["path",{"d":"M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"}]],"X":[["path",{"d":"M18 6 6 18"}],["path",{"d":"m6 6 12 12"}]]};
+    window.__PREVIEW_ICONS__ = {"Activity":[["path",{"d":"M22 12h-2.48a2 2 0 0 0-1.93 1.46l-2.35 8.36a.25.25 0 0 1-.48 0L9.24 2.18a.25.25 0 0 0-.48 0l-2.35 8.36A2 2 0 0 1 4.49 12H2"}]],"ArrowRight":[["path",{"d":"M5 12h14"}],["path",{"d":"m12 5 7 7-7 7"}]],"Bell":[["path",{"d":"M10.268 21a2 2 0 0 0 3.464 0"}],["path",{"d":"M3.262 15.326A1 1 0 0 0 4 17h16a1 1 0 0 0 .74-1.673C19.41 13.956 18 12.499 18 8A6 6 0 0 0 6 8c0 4.499-1.411 5.956-2.738 7.326"}]],"Check":[["path",{"d":"M20 6 9 17l-5-5"}]],"ChevronLeft":[["path",{"d":"m15 18-6-6 6-6"}]],"ChevronRight":[["path",{"d":"m9 18 6-6-6-6"}]],"Copy":[["rect",{"width":"14","height":"14","x":"8","y":"8","rx":"2","ry":"2"}],["path",{"d":"M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"}]],"CornerDownLeft":[["path",{"d":"M20 4v7a4 4 0 0 1-4 4H4"}],["path",{"d":"m9 10-5 5 5 5"}]],"Cpu":[["path",{"d":"M12 20v2"}],["path",{"d":"M12 2v2"}],["path",{"d":"M17 20v2"}],["path",{"d":"M17 2v2"}],["path",{"d":"M2 12h2"}],["path",{"d":"M2 17h2"}],["path",{"d":"M2 7h2"}],["path",{"d":"M20 12h2"}],["path",{"d":"M20 17h2"}],["path",{"d":"M20 7h2"}],["path",{"d":"M7 20v2"}],["path",{"d":"M7 2v2"}],["rect",{"x":"4","y":"4","width":"16","height":"16","rx":"2"}],["rect",{"x":"8","y":"8","width":"8","height":"8","rx":"1"}]],"Download":[["path",{"d":"M12 15V3"}],["path",{"d":"M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"}],["path",{"d":"m7 10 5 5 5-5"}]],"ExternalLink":[["path",{"d":"M15 3h6v6"}],["path",{"d":"M10 14 21 3"}],["path",{"d":"M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"}]],"FolderGit2":[["path",{"d":"M18 19a5 5 0 0 1-5-5v8"}],["path",{"d":"M9 20H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H20a2 2 0 0 1 2 2v5"}],["circle",{"cx":"13","cy":"12","r":"2"}],["circle",{"cx":"20","cy":"19","r":"2"}]],"Globe":[["circle",{"cx":"12","cy":"12","r":"10"}],["path",{"d":"M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20"}],["path",{"d":"M2 12h20"}]],"Layers":[["path",{"d":"M12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83z"}],["path",{"d":"M2 12a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9A1 1 0 0 0 22 12"}],["path",{"d":"M2 17a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9A1 1 0 0 0 22 17"}]],"Package":[["path",{"d":"M11 21.73a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73z"}],["path",{"d":"M12 22V12"}],["polyline",{"points":"3.29 7 12 12 20.71 7"}],["path",{"d":"m7.5 4.27 9 5.15"}]],"PackageCheck":[["path",{"d":"M12 22V12"}],["path",{"d":"m16 17 2 2 4-4"}],["path",{"d":"M21 11.127V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.729l7 4a2 2 0 0 0 2 .001l1.32-.753"}],["path",{"d":"M3.29 7 12 12l8.71-5"}],["path",{"d":"m7.5 4.27 8.997 5.148"}]],"Palette":[["path",{"d":"M12 22a1 1 0 0 1 0-20 10 9 0 0 1 10 9 5 5 0 0 1-5 5h-2.25a1.75 1.75 0 0 0-1.4 2.8l.3.4a1.75 1.75 0 0 1-1.4 2.8z"}],["circle",{"cx":"13.5","cy":"6.5","r":".5","fill":"currentColor"}],["circle",{"cx":"17.5","cy":"10.5","r":".5","fill":"currentColor"}],["circle",{"cx":"6.5","cy":"12.5","r":".5","fill":"currentColor"}],["circle",{"cx":"8.5","cy":"7.5","r":".5","fill":"currentColor"}]],"RefreshCw":[["path",{"d":"M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"}],["path",{"d":"M21 3v5h-5"}],["path",{"d":"M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"}],["path",{"d":"M8 16H3v5"}]],"RotateCcw":[["path",{"d":"M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"}],["path",{"d":"M3 3v5h5"}]],"Search":[["path",{"d":"m21 21-4.34-4.34"}],["circle",{"cx":"11","cy":"11","r":"8"}]],"Settings":[["path",{"d":"M9.671 4.136a2.34 2.34 0 0 1 4.659 0 2.34 2.34 0 0 0 3.319 1.915 2.34 2.34 0 0 1 2.33 4.033 2.34 2.34 0 0 0 0 3.831 2.34 2.34 0 0 1-2.33 4.033 2.34 2.34 0 0 0-3.319 1.915 2.34 2.34 0 0 1-4.659 0 2.34 2.34 0 0 0-3.32-1.915 2.34 2.34 0 0 1-2.33-4.033 2.34 2.34 0 0 0 0-3.831A2.34 2.34 0 0 1 6.35 6.051a2.34 2.34 0 0 0 3.319-1.915"}],["circle",{"cx":"12","cy":"12","r":"3"}]],"Shield":[["path",{"d":"M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"}]],"ShieldAlert":[["path",{"d":"M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"}],["path",{"d":"M12 8v4"}],["path",{"d":"M12 16h.01"}]],"ShieldCheck":[["path",{"d":"M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"}],["path",{"d":"m9 12 2 2 4-4"}]],"Sparkles":[["path",{"d":"M11.017 2.814a1 1 0 0 1 1.966 0l1.051 5.558a2 2 0 0 0 1.594 1.594l5.558 1.051a1 1 0 0 1 0 1.966l-5.558 1.051a2 2 0 0 0-1.594 1.594l-1.051 5.558a1 1 0 0 1-1.966 0l-1.051-5.558a2 2 0 0 0-1.594-1.594l-5.558-1.051a1 1 0 0 1 0-1.966l5.558-1.051a2 2 0 0 0 1.594-1.594z"}],["path",{"d":"M20 2v4"}],["path",{"d":"M22 4h-4"}],["circle",{"cx":"4","cy":"20","r":"2"}]],"Star":[["path",{"d":"M11.525 2.295a.53.53 0 0 1 .95 0l2.31 4.679a2.123 2.123 0 0 0 1.595 1.16l5.166.756a.53.53 0 0 1 .294.904l-3.736 3.638a2.123 2.123 0 0 0-.611 1.878l.882 5.14a.53.53 0 0 1-.771.56l-4.618-2.428a2.122 2.122 0 0 0-1.973 0L6.396 21.01a.53.53 0 0 1-.77-.56l.881-5.139a2.122 2.122 0 0 0-.611-1.879L2.16 9.795a.53.53 0 0 1 .294-.906l5.165-.755a2.122 2.122 0 0 0 1.597-1.16z"}]],"Store":[["path",{"d":"M15 21v-5a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v5"}],["path",{"d":"M17.774 10.31a1.12 1.12 0 0 0-1.549 0 2.5 2.5 0 0 1-3.451 0 1.12 1.12 0 0 0-1.548 0 2.5 2.5 0 0 1-3.452 0 1.12 1.12 0 0 0-1.549 0 2.5 2.5 0 0 1-3.77-3.248l2.889-4.184A2 2 0 0 1 7 2h10a2 2 0 0 1 1.653.873l2.895 4.192a2.5 2.5 0 0 1-3.774 3.244"}],["path",{"d":"M4 10.95V19a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8.05"}]],"Terminal":[["path",{"d":"M12 19h8"}],["path",{"d":"m4 17 6-6-6-6"}]],"Trash2":[["path",{"d":"M10 11v6"}],["path",{"d":"M14 11v6"}],["path",{"d":"M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"}],["path",{"d":"M3 6h18"}],["path",{"d":"M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"}]],"Upload":[["path",{"d":"M12 3v12"}],["path",{"d":"m17 8-5-5-5 5"}],["path",{"d":"M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"}]],"X":[["path",{"d":"M18 6 6 18"}],["path",{"d":"m6 6 12 12"}]]};
     window.__PREVIEW_SEC_COUNTS__ = {"all":13195,"plugins":850,"themes":77,"skills-mcp":12268};
     window.__PREVIEW_DOM_COUNTS__ = {"plugins":{"all":850,"ui":207,"usage":105,"workflow":379,"account":68,"security":91},"skills-mcp":{"all":12268,"mcp":5406,"skill":6862},"themes":{"all":77,"theme":27,"patch":50}};
     window.__PREVIEW_CATALOG_ITEMS__ = [
@@ -6936,11 +6976,11 @@ dialog.native-modal::backdrop { background: rgba(0,0,0,0.74); backdrop-filter: b
             const d = idx - center;
             const norm = Math.abs(d) / maxDist; // 0 at center, 1 at outer wing
             const fanX = Math.round(d * 86);
-            const fanY = Math.round(d * d * 4.4);
-            const fanRot = (d * 6.4).toFixed(2);
-            const fanScale = (1 - norm * 0.14).toFixed(3);
-            const fanOpacity = (1 - norm * 0.56).toFixed(2);
-            const fanBlur = (norm * norm * 3.1).toFixed(2);
+            const fanY = Math.round(d * d * 3.8);
+            const fanRot = (d * 6.0).toFixed(2);
+            const fanScale = (1 - norm * 0.10).toFixed(3);
+            const fanOpacity = (1 - norm * 0.22).toFixed(2);
+            const fanBlur = (norm * norm * 0.95).toFixed(2);
             const fanZ = Math.round(12 - Math.abs(d));
 
             const isAct = activePrismId === item.id;
@@ -6980,7 +7020,7 @@ dialog.native-modal::backdrop { background: rgba(0,0,0,0.74); backdrop-filter: b
             stage.classList.add('has-active');
             fanHoverTimer = setTimeout(() => {
               el.classList.add('is-extracted');
-            }, 260);
+            }, 3000);
           });
 
           el.addEventListener('pointerleave', () => {
@@ -8536,7 +8576,37 @@ dialog.native-modal::backdrop { background: rgba(0,0,0,0.74); backdrop-filter: b
         await callAppTool('settings_set', { language: lang }).catch(() => {});
       });
 
-      document.getElementById('btn-kbd-focus').addEventListener('click', () => document.getElementById('search-input').focus());
+      document.getElementById('btn-kbd-focus').addEventListener('click', () => {
+        const input = document.getElementById('search-input');
+        const q = input.value.trim();
+        if (!q) {
+          input.focus();
+          return;
+        }
+        if (document.getElementById('ai-search-check').checked) {
+          input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+          return;
+        }
+        if (currentPage === 'installed') {
+          installedCatalogPage = 1;
+          renderInstalledGrid();
+        } else if (['plugins', 'themes', 'skills-mcp', 'saved'].includes(currentPage)) {
+          loadCatalog(false, 1, false);
+        }
+      });
+      document.getElementById('btn-search-clear').addEventListener('click', () => {
+        const input = document.getElementById('search-input');
+        input.value = '';
+        document.getElementById('btn-search-clear').classList.add('hidden');
+        document.getElementById('sideload-banner').classList.add('hidden');
+        input.focus();
+        if (currentPage === 'installed') {
+          installedCatalogPage = 1;
+          renderInstalledGrid();
+        } else if (['plugins', 'themes', 'skills-mcp', 'saved'].includes(currentPage)) {
+          loadCatalog(false, 1, false);
+        }
+      });
       document.addEventListener('keydown', (e) => {
         if (e.key === 'Escape' && activePrismId) {
           activePrismId = null;
@@ -8559,7 +8629,9 @@ dialog.native-modal::backdrop { background: rgba(0,0,0,0.74); backdrop-filter: b
       });
 
       document.getElementById('search-input').addEventListener('input', (e) => {
-        const v = e.target.value.trim();
+        const raw = e.target.value;
+        const v = raw.trim();
+        document.getElementById('btn-search-clear').classList.toggle('hidden', raw.length === 0);
         const isGh = /^https?:\/\/github\.com\/[^/]+\/[^/]+/i.test(v);
         document.getElementById('sideload-banner').classList.toggle('hidden', !isGh);
         if (isGh) document.getElementById('sideload-url-text').textContent = v;
