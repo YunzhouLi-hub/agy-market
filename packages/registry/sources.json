@@ -15,6 +15,34 @@
       "file": "data/plugins.json",
       "type": "json-index",
       "enabled": true
+    },
+    {
+      "name": "antigravity-hangar-registry",
+      "repo": "arthurcavallari/antigravity-hangar",
+      "file": "registry.json",
+      "type": "hangar-registry",
+      "enabled": true
+    },
+    {
+      "name": "wshobson-agents-marketplace",
+      "repo": "wshobson/agents",
+      "file": ".claude-plugin/marketplace.json",
+      "type": "claude-marketplace",
+      "enabled": true
+    },
+    {
+      "name": "rmyndharis-antigravity-skills",
+      "repo": "rmyndharis/antigravity-skills",
+      "file": "catalog.json",
+      "type": "rmyndharis-catalog",
+      "enabled": true
+    },
+    {
+      "name": "agentic-awesome-skills",
+      "repo": "sickn33/agentic-awesome-skills",
+      "file": "skills_index.json",
+      "type": "sickn33-skills",
+      "enabled": true
     }
   ],
   "topicsDiscovery": {

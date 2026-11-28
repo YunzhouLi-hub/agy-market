@@ -6,6 +6,26 @@ import path from 'node:path';
 import { scanDirectory } from '../server/scanner.mjs';
 import { createTarGzBuffer, safeExtractTarGz } from '../server/tar.mjs';
 
+test('safeExtractTarGz filters monorepo subdir entries cleanly', async () => {
+  const tarBuf = createTarGzBuffer([
+    { path: 'repo-main/skills/skill-a/SKILL.md', content: '# Skill A\n' },
+    { path: 'repo-main/skills/skill-b/SKILL.md', content: '# Skill B\n' },
+    { path: 'repo-main/README.md', content: '# Root\n' }
+  ]);
+  const dest = await fs.mkdtemp(path.join(os.tmpdir(), 'agy-subdir-test-'));
+  try {
+    const res = await safeExtractTarGz(tarBuf, dest, {
+      stripComponents: 1,
+      subdir: 'skills/skill-a'
+    });
+    assert.equal(res.fileCount, 1);
+    await fs.access(path.join(dest, 'skills', 'skill-a', 'SKILL.md'));
+    await assert.rejects(() => fs.access(path.join(dest, 'skills', 'skill-b', 'SKILL.md')));
+  } finally {
+    await fs.rm(dest, { recursive: true, force: true });
+  }
+});
+
 test('scanner classifies pure SKILL.md as low risk', async () => {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'agy-scan-low-'));
   try {

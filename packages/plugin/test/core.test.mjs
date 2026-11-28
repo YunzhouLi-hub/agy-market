@@ -86,6 +86,16 @@ test('MCP Server enforces app-only tool visibility and serves ui://market/app.ht
   const listRes = await handleRpcMessage({ jsonrpc: '2.0', id: 0, method: 'resources/list' });
   assert.equal(listRes.result.resources[0].mimeType, 'text/html;profile=mcp-app');
 
+  const pageRes = await handleRpcMessage({
+    jsonrpc: '2.0',
+    id: 2,
+    method: 'tools/call',
+    params: { name: 'catalog_list', arguments: { page: 1, pageSize: 5 } }
+  });
+  assert.ok(pageRes.result.structuredContent.items.length <= 5);
+  assert.ok(pageRes.result.structuredContent.totalCount >= 1);
+  assert.ok(pageRes.result.structuredContent.categoryCounts.all >= 1);
+
   const res = await handleRpcMessage({
     jsonrpc: '2.0',
     id: 1,
@@ -95,6 +105,7 @@ test('MCP Server enforces app-only tool visibility and serves ui://market/app.ht
   const html = res.result.contents[0].text;
   assert.ok(html.includes('AGY Market'));
   assert.ok(html.includes('ui/initialize'));
+  assert.ok(html.includes('daisyui') || html.includes('card-border'));
 });
 
 test('proxyAssetAsDataUri caches valid images and rejects HTML error responses', async () => {

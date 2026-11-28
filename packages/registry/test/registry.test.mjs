@@ -3,7 +3,15 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { buildCatalog, parseAwesomeMarkdown, parsePluginMarketJson } from '../scripts/build-catalog.mjs';
+import {
+  buildCatalog,
+  parseAwesomeMarkdown,
+  parseClaudeMarketplaceJson,
+  parseHangarRegistryJson,
+  parsePluginMarketJson,
+  parseRmyndharisCatalogJson,
+  parseSickn33SkillsIndex
+} from '../scripts/build-catalog.mjs';
 import { validateSubmissionFile } from '../scripts/validate-submission.mjs';
 import { validateCatalog } from '../../shared/src/index.mjs';
 
@@ -41,6 +49,43 @@ test('parsePluginMarketJson maps categories and stars cleanly', () => {
   assert.equal(parsed.length, 1);
   assert.equal(parsed[0].category, 'monitor');
   assert.equal(parsed[0].stats.stars, 99);
+});
+
+test('multi-registry parsers normalize Hangar, Claude Marketplace, and Skill vaults', () => {
+  const hangar = parseHangarRegistryJson({
+    packages: [
+      {
+        id: 'context-monitor',
+        name: 'Context Monitor',
+        tagline: 'Live telemetry',
+        categories: ['telemetry'],
+        release: { gitRepo: 'https://github.com/arthurcavallari/antigravity-context-monitor' }
+      }
+    ]
+  });
+  assert.equal(hangar[0].type, 'sidecar');
+  assert.equal(hangar[0].category, 'monitor');
+
+  const claude = parseClaudeMarketplaceJson(
+    { plugins: [{ name: 'debug-kit', source: './plugins/debug-kit', description: 'Debug' }] },
+    'wshobson/agents'
+  );
+  assert.equal(claude[0].sourceFormat, 'claude-plugin');
+  assert.equal(claude[0].repo.subdir, 'plugins/debug-kit');
+
+  const rmy = parseRmyndharisCatalogJson(
+    { skills: [{ id: 'a11y', name: 'a11y', description: 'WCAG', path: 'skills/a11y/SKILL.md' }] },
+    'rmyndharis/antigravity-skills'
+  );
+  assert.equal(rmy[0].type, 'skill');
+  assert.equal(rmy[0].repo.subdir, 'skills/a11y');
+
+  const sick = parseSickn33SkillsIndex(
+    [{ id: 'consult', name: 'consult', description: 'Consultant', path: 'skills/consult', risk: 'safe' }],
+    'sickn33/agentic-awesome-skills'
+  );
+  assert.equal(sick[0].riskHint, 'low');
+  assert.equal(sick[0].repo.subdir, 'skills/consult');
 });
 
 test('buildCatalog offline merges awesome list + curated seeds + overrides cleanly', async () => {

@@ -1,645 +1,422 @@
 <!doctype html>
-<html lang="zh-CN">
+<html lang="zh-CN" data-theme="light">
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>AGY Market — Antigravity 社区插件市场</title>
-  <style>
-    :root {
-      --bg: var(--color-background-primary, #f8fafc);
-      --surface: var(--color-background-secondary, #ffffff);
-      --surface-alt: var(--color-background-tertiary, #f1f5f9);
-      --border: var(--color-border-primary, #e2e8f0);
-      --text: var(--color-text-primary, #0f172a);
-      --text-muted: var(--color-text-secondary, #475569);
-      --primary: #1d4ed8;
-      --primary-hover: #1e40af;
-      --low-bg: var(--color-background-success, #ecfdf5);
-      --low-fg: var(--color-text-success, #047857);
-      --med-bg: var(--color-background-warning, #fffbeb);
-      --med-fg: var(--color-text-warning, #b45309);
-      --high-bg: var(--color-background-danger, #fef2f2);
-      --high-fg: var(--color-text-danger, #b91c1c);
-      --radius: 10px;
-    }
-    [data-theme="dark"] {
-      --bg: var(--color-background-primary, #0b1120);
-      --surface: var(--color-background-secondary, #111827);
-      --surface-alt: var(--color-background-tertiary, #1e293b);
-      --border: var(--color-border-primary, #334155);
-      --text: var(--color-text-primary, #f1f5f9);
-      --text-muted: var(--color-text-secondary, #94a3b8);
-      --primary: #3b82f6;
-      --primary-hover: #2563eb;
-      --low-bg: var(--color-background-success, #064e3b);
-      --low-fg: var(--color-text-success, #6ee7b7);
-      --med-bg: var(--color-background-warning, #78350f);
-      --med-fg: var(--color-text-warning, #fcd34d);
-      --high-bg: var(--color-background-danger, #7f1d1d);
-      --high-fg: var(--color-text-danger, #fca5a5);
-    }
-    @media (prefers-color-scheme: dark) {
-      :root:not([data-theme="light"]) {
-        --bg: var(--color-background-primary, #0b1120);
-        --surface: var(--color-background-secondary, #111827);
-        --surface-alt: var(--color-background-tertiary, #1e293b);
-        --border: var(--color-border-primary, #334155);
-        --text: var(--color-text-primary, #f1f5f9);
-        --text-muted: var(--color-text-secondary, #94a3b8);
-        --primary: #3b82f6;
-        --primary-hover: #2563eb;
-        --low-bg: var(--color-background-success, #064e3b);
-        --low-fg: var(--color-text-success, #6ee7b7);
-        --med-bg: var(--color-background-warning, #78350f);
-        --med-fg: var(--color-text-warning, #fcd34d);
-        --high-bg: var(--color-background-danger, #7f1d1d);
-        --high-fg: var(--color-text-danger, #fca5a5);
-      }
-    }
-    * { box-sizing: border-box; }
-    body {
-      margin: 0;
-      font-family: var(--font-sans, -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif);
-      background: var(--bg);
-      color: var(--text);
-      font-size: 14px;
-      line-height: 1.5;
-    }
-    body.has-modal {
-      min-height: 480px;
-    }
-    .app-shell {
-      display: grid;
-      grid-template-columns: 230px 1fr;
-      min-height: 100vh;
-    }
-    .app-shell.inline-mode {
-      grid-template-columns: 1fr;
-      min-height: auto;
-    }
-    .app-shell.inline-mode .sidebar { display: none; }
-    .sidebar {
-      border-right: 1px solid var(--border);
-      background: var(--surface);
-      padding: 16px 12px;
-      display: flex;
-      flex-direction: column;
-      gap: 5px;
-    }
-    .brand {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      padding: 4px 8px 14px;
-      border-bottom: 1px solid var(--border);
-      margin-bottom: 6px;
-    }
-    .brand-title { font-weight: 700; font-size: 15px; }
-    .brand-sub { font-size: 11px; color: var(--text-muted); }
-    .nav-btn {
-      width: 100%;
-      text-align: left;
-      border: none;
-      background: transparent;
-      color: var(--text);
-      padding: 8px 10px;
-      border-radius: 8px;
-      cursor: pointer;
-      font-size: 13px;
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-    }
-    .nav-btn:hover { background: var(--surface-alt); }
-    .nav-btn.active { background: var(--primary); color: #fff; font-weight: 600; }
-    .nav-section {
-      font-size: 11px;
-      font-weight: 600;
-      color: var(--text-muted);
-      padding: 10px 10px 4px;
-      text-transform: uppercase;
-      letter-spacing: 0.04em;
-    }
-    .env-chip {
-      margin-top: auto;
-      padding: 8px 10px;
-      border-radius: 8px;
-      background: var(--surface-alt);
-      font-size: 11px;
-      color: var(--text-muted);
-    }
-    .main {
-      padding: 18px 22px;
-      display: flex;
-      flex-direction: column;
-      gap: 14px;
-      min-width: 0;
-    }
-    .toolbar {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 8px;
-      align-items: center;
-    }
-    .input, .select, .textarea {
-      background: var(--surface);
-      color: var(--text);
-      border: 1px solid var(--border);
-      border-radius: 8px;
-      padding: 7px 10px;
-      font-size: 13px;
-    }
-    .input { flex: 1; min-width: 170px; }
-    .textarea { width: 100%; min-height: 90px; font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 12px; }
-    .btn {
-      border: 1px solid var(--border);
-      background: var(--surface);
-      color: var(--text);
-      border-radius: 8px;
-      padding: 7px 12px;
-      cursor: pointer;
-      font-size: 13px;
-      font-weight: 500;
-      white-space: nowrap;
-    }
-    .btn:hover { background: var(--surface-alt); }
-    .btn-sm { padding: 4px 8px; font-size: 12px; }
-    .btn-primary {
-      background: var(--primary);
-      border-color: var(--primary);
-      color: #fff;
-    }
-    .btn-primary:hover { background: var(--primary-hover); }
-    .btn-danger {
-      background: var(--high-bg);
-      border-color: var(--high-fg);
-      color: var(--high-fg);
-    }
-    .toggle-pill {
-      display: inline-flex;
-      align-items: center;
-      gap: 6px;
-      padding: 6px 10px;
-      border: 1px solid var(--border);
-      border-radius: 999px;
-      background: var(--surface);
-      font-size: 12px;
-      cursor: pointer;
-    }
-    .toggle-pill.on {
-      border-color: var(--med-fg);
-      background: var(--med-bg);
-      color: var(--med-fg);
-      font-weight: 600;
-    }
-    .banner {
-      padding: 10px 14px;
-      border-radius: 8px;
-      background: var(--med-bg);
-      color: var(--med-fg);
-      font-size: 12px;
-      display: none;
-    }
-    .banner.show { display: block; }
-    .grid {
-      display: grid;
-      grid-template-columns: repeat(auto-fill, minmax(275px, 1fr));
-      gap: 12px;
-    }
-    .card {
-      background: var(--surface);
-      border: 1px solid var(--border);
-      border-radius: var(--radius);
-      padding: 14px;
-      display: flex;
-      flex-direction: column;
-      gap: 8px;
-    }
-    .card-head {
-      display: flex;
-      justify-content: space-between;
-      align-items: flex-start;
-      gap: 8px;
-    }
-    .card-title {
-      font-weight: 600;
-      font-size: 14px;
-      cursor: pointer;
-    }
-    .card-title:hover { color: var(--primary); }
-    .card-summary {
-      font-size: 12px;
-      color: var(--text-muted);
-      display: -webkit-box;
-      -webkit-line-clamp: 2;
-      -webkit-box-orient: vertical;
-      overflow: hidden;
-    }
-    .badges { display: flex; flex-wrap: wrap; gap: 5px; }
-    .badge {
-      font-size: 11px;
-      padding: 2px 7px;
-      border-radius: 999px;
-      background: var(--surface-alt);
-      color: var(--text-muted);
-      font-weight: 500;
-    }
-    .badge-low { background: var(--low-bg); color: var(--low-fg); }
-    .badge-medium { background: var(--med-bg); color: var(--med-fg); }
-    .badge-high { background: var(--high-bg); color: var(--high-fg); }
-    .card-foot {
-      margin-top: auto;
-      padding-top: 8px;
-      border-top: 1px solid var(--border);
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      gap: 6px;
-      font-size: 12px;
-      color: var(--text-muted);
-    }
-    .panel {
-      background: var(--surface);
-      border: 1px solid var(--border);
-      border-radius: var(--radius);
-      padding: 16px;
-      display: flex;
-      flex-direction: column;
-      gap: 10px;
-    }
-    .grid-2 {
-      display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
-      gap: 12px;
-    }
-    .modal-backdrop {
-      position: fixed;
-      inset: 0;
-      background: rgba(15, 23, 42, 0.55);
-      display: none;
-      align-items: center;
-      justify-content: center;
-      padding: 16px;
-      z-index: 50;
-    }
-    .modal-backdrop.open { display: flex; }
-    .modal {
-      width: min(680px, 100%);
-      max-height: 88vh;
-      overflow: auto;
-      background: var(--surface);
-      border: 1px solid var(--border);
-      border-radius: 12px;
-      padding: 18px;
-      display: flex;
-      flex-direction: column;
-      gap: 12px;
-    }
-    .finding {
-      border: 1px solid var(--border);
-      border-left: 4px solid var(--high-fg);
-      border-radius: 6px;
-      padding: 8px 10px;
-      font-size: 12px;
-      background: var(--surface-alt);
-    }
-    .finding.medium { border-left-color: var(--med-fg); }
-    .finding.low { border-left-color: var(--low-fg); }
-    .code-line {
-      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-      font-size: 11px;
-      word-break: break-all;
-      color: var(--text-muted);
-    }
-    .readme-box {
-      border: 1px solid var(--border);
-      border-radius: 8px;
-      padding: 12px 14px;
-      background: var(--surface-alt);
-      font-size: 13px;
-      max-height: 320px;
-      overflow: auto;
-      line-height: 1.55;
-      word-break: break-word;
-    }
-    .readme-box h1, .readme-box h2, .readme-box h3, .readme-box h4 {
-      margin: 12px 0 6px;
-      font-size: 14px;
-      font-weight: 700;
-    }
-    .readme-box h1 { font-size: 16px; }
-    .readme-box h2 { font-size: 15px; border-bottom: 1px solid var(--border); padding-bottom: 4px; }
-    .readme-box p { margin: 6px 0; }
-    .readme-box ul { margin: 6px 0; padding-left: 18px; }
-    .readme-box pre {
-      background: var(--surface);
-      border: 1px solid var(--border);
-      border-radius: 6px;
-      padding: 8px 10px;
-      overflow-x: auto;
-      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-      font-size: 12px;
-    }
-    .readme-box code {
-      background: var(--surface);
-      padding: 1px 4px;
-      border-radius: 4px;
-      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-      font-size: 12px;
-    }
-    .readme-box pre code { background: transparent; padding: 0; }
-    .readme-box blockquote {
-      margin: 6px 0;
-      padding: 4px 10px;
-      border-left: 3px solid var(--primary);
-      color: var(--text-muted);
-    }
-    .readme-box a { color: var(--primary); text-decoration: underline; }
-    .readme-box img { max-width: 100%; border-radius: 6px; margin: 4px 0; }
-    @media (max-width: 899px) {
-      .app-shell { grid-template-columns: 1fr; }
-      .sidebar {
-        border-right: none;
-        border-bottom: 1px solid var(--border);
-        flex-direction: row;
-        flex-wrap: wrap;
-        padding: 10px;
-      }
-      .brand, .nav-section, .env-chip { display: none; }
-      .nav-btn { width: auto; padding: 6px 10px; }
-      .main { padding: 12px; }
-      .grid { grid-template-columns: 1fr; }
-    }
-  </style>
+  <!-- AGY_STYLE_BUNDLE -->
 </head>
-<body>
-  <div id="app-shell" class="app-shell">
-    <aside class="sidebar">
-      <div class="brand">
-        <div>
-          <div class="brand-title">AGY Market</div>
-          <div class="brand-sub" data-i18n="subtitle">社区插件市场 · 0 Token</div>
+<body class="bg-base-100 text-base-content antialiased">
+  <div id="app-shell" class="min-h-screen flex flex-col lg:flex-row">
+    <!-- Sidebar (Full-page left rail; collapses to sticky compact top header in Aux Pane < 1024px) -->
+    <aside id="app-sidebar" class="w-full lg:w-64 shrink-0 bg-base-200/70 border-b lg:border-b-0 lg:border-r border-base-300 flex flex-col">
+      <div class="px-4 py-3 border-b border-base-300 flex items-center justify-between gap-2">
+        <div class="flex items-center gap-2.5 min-w-0">
+          <div class="w-8 h-8 rounded-lg bg-primary text-primary-content flex items-center justify-center shrink-0 shadow-xs">
+            <span data-icon="Store"></span>
+          </div>
+          <div class="min-w-0">
+            <div class="font-bold text-sm tracking-tight truncate">AGY Market</div>
+            <div class="text-[11px] text-base-content/60 truncate" data-i18n="subtitle">社区插件市场 · 0 Token</div>
+          </div>
         </div>
-        <button id="btn-lang" class="btn btn-sm">EN</button>
+        <button id="btn-lang" class="btn btn-ghost btn-xs border border-base-300">EN</button>
       </div>
-      <button class="nav-btn active" data-tab="discover" data-i18n="tabDiscover">发现插件</button>
-      <button class="nav-btn" data-tab="installed" data-i18n="tabInstalled">已安装</button>
-      <button class="nav-btn" data-tab="updates" data-i18n="tabUpdates">更新中心</button>
-      <button class="nav-btn" data-tab="settings" data-i18n="tabSettings">网络与备份</button>
 
-      <div class="nav-section" data-i18n="secCategories">分类筛选</div>
-      <button class="nav-btn cat-btn active" data-cat="all" data-i18n="catAll">全部分类</button>
-      <button class="nav-btn cat-btn" data-cat="monitor" data-i18n="catMonitor">监控与面板</button>
-      <button class="nav-btn cat-btn" data-cat="workflow" data-i18n="catWorkflow">效率与工作流</button>
-      <button class="nav-btn cat-btn" data-cat="skills-mcp" data-i18n="catSkills">Skills & MCP</button>
-      <button class="nav-btn cat-btn" data-cat="account-env" data-i18n="catAccount">账号与环境</button>
-      <button class="nav-btn cat-btn" data-cat="theme-patch" data-i18n="catPatch">主题与汉化（高风险）</button>
+      <!-- Primary Navigation -->
+      <nav class="p-2 flex flex-row lg:flex-col gap-1 overflow-x-auto">
+        <button class="btn btn-sm justify-start gap-2 btn-primary nav-tab-btn" data-tab="discover">
+          <span data-icon="Store"></span>
+          <span data-i18n="tabDiscover">发现插件</span>
+          <span id="nav-total-badge" class="badge badge-xs badge-neutral/20 ml-auto hidden lg:inline-flex">0</span>
+        </button>
+        <button class="btn btn-sm justify-start gap-2 btn-ghost nav-tab-btn" data-tab="installed">
+          <span data-icon="PackageCheck"></span>
+          <span data-i18n="tabInstalled">已安装</span>
+          <span id="nav-installed-badge" class="badge badge-xs badge-ghost ml-auto hidden lg:inline-flex">0</span>
+        </button>
+        <button class="btn btn-sm justify-start gap-2 btn-ghost nav-tab-btn" data-tab="updates">
+          <span data-icon="RefreshCw"></span>
+          <span data-i18n="tabUpdates">更新中心</span>
+        </button>
+        <button class="btn btn-sm justify-start gap-2 btn-ghost nav-tab-btn" data-tab="settings">
+          <span data-icon="Settings"></span>
+          <span data-i18n="tabSettings">网络与备份</span>
+        </button>
+      </nav>
 
-      <div id="env-chip" class="env-chip">正在探测本机环境...</div>
+      <!-- Categories (Desktop vertical menu / Aux Pane horizontal pills) -->
+      <div class="px-3 pt-2 pb-1 text-[11px] font-semibold uppercase tracking-wider text-base-content/50 hidden lg:block" data-i18n="secCategories">
+        分类筛选
+      </div>
+      <div id="cat-nav" class="px-2 pb-2 flex flex-row lg:flex-col gap-1 overflow-x-auto">
+        <button class="btn btn-xs lg:btn-sm justify-start gap-2 btn-neutral cat-btn shrink-0" data-cat="all">
+          <span data-icon="Layers"></span>
+          <span data-i18n="catAll">全部分类</span>
+          <span class="badge badge-xs ml-auto opacity-75" data-cat-count="all">0</span>
+        </button>
+        <button class="btn btn-xs lg:btn-sm justify-start gap-2 btn-ghost cat-btn shrink-0" data-cat="skills-mcp">
+          <span data-icon="Cpu"></span>
+          <span data-i18n="catSkills">Skills & MCP</span>
+          <span class="badge badge-xs badge-ghost ml-auto" data-cat-count="skills-mcp">0</span>
+        </button>
+        <button class="btn btn-xs lg:btn-sm justify-start gap-2 btn-ghost cat-btn shrink-0" data-cat="workflow">
+          <span data-icon="Sparkles"></span>
+          <span data-i18n="catWorkflow">效率与工作流</span>
+          <span class="badge badge-xs badge-ghost ml-auto" data-cat-count="workflow">0</span>
+        </button>
+        <button class="btn btn-xs lg:btn-sm justify-start gap-2 btn-ghost cat-btn shrink-0" data-cat="monitor">
+          <span data-icon="Activity"></span>
+          <span data-i18n="catMonitor">监控与面板</span>
+          <span class="badge badge-xs badge-ghost ml-auto" data-cat-count="monitor">0</span>
+        </button>
+        <button class="btn btn-xs lg:btn-sm justify-start gap-2 btn-ghost cat-btn shrink-0" data-cat="account-env">
+          <span data-icon="Terminal"></span>
+          <span data-i18n="catAccount">账号与环境</span>
+          <span class="badge badge-xs badge-ghost ml-auto" data-cat-count="account-env">0</span>
+        </button>
+        <button class="btn btn-xs lg:btn-sm justify-start gap-2 btn-ghost cat-btn shrink-0 text-error" data-cat="theme-patch">
+          <span data-icon="Palette"></span>
+          <span data-i18n="catPatch">主题与汉化</span>
+          <span class="badge badge-xs badge-error badge-soft ml-auto" data-cat-count="theme-patch">0</span>
+        </button>
+      </div>
+
+      <div class="mt-auto p-3 border-t border-base-300 hidden lg:block">
+        <div id="env-chip" class="text-[11px] text-base-content/60 leading-relaxed break-all">正在探测本机环境...</div>
+      </div>
     </aside>
 
-    <main class="main">
-      <div id="stale-banner" class="banner"></div>
+    <!-- Main Workspace -->
+    <main class="flex-1 min-w-0 p-4 lg:p-6 space-y-4">
+      <div id="stale-banner" class="alert alert-warning alert-soft text-xs py-2 hidden"></div>
 
       <!-- Inline Chat Card Mode (/find-plugin) -->
-      <section id="view-inline" style="display:none;">
-        <div class="toolbar">
-          <strong>/find-plugin 推荐结果</strong>
-          <button id="btn-exit-inline" class="btn btn-sm" style="margin-left:auto;">打开完整商店</button>
+      <section id="view-inline" class="hidden space-y-3">
+        <div class="flex items-center justify-between gap-2">
+          <div class="flex items-center gap-2 font-semibold text-sm">
+            <span data-icon="Sparkles"></span>
+            <span data-i18n="inlineTitle">/find-plugin 推荐结果</span>
+          </div>
+          <button id="btn-exit-inline" class="btn btn-xs btn-outline" data-i18n="btnOpenFullStore">打开完整商店</button>
         </div>
-        <div id="inline-grid" class="grid" style="margin-top:8px;"></div>
+        <div id="inline-grid" class="grid grid-cols-1 md:grid-cols-3 gap-3"></div>
       </section>
 
       <!-- Discover Tab -->
-      <section id="view-discover">
-        <div class="toolbar">
-          <input id="search-input" class="input" data-i18n-placeholder="searchPlaceholder" placeholder="本地秒搜插件名称、作者或标签（0 Token）..." />
-          <label id="ai-search-toggle" class="toggle-pill" title="默认关闭，开启后将消耗大模型 Token">
-            <input id="ai-search-check" type="checkbox" style="margin:0;" />
-            <span data-i18n="aiSearchLabel">AI 语义搜索（耗 Token）</span>
-          </label>
-          <select id="type-filter" class="select">
-            <option value="all" data-i18n="filterAllTypes">全部形态</option>
-            <option value="plugin">Plugin</option>
-            <option value="sidecar">Sidecar</option>
-            <option value="skill">Skill</option>
-            <option value="mcp">MCP</option>
-            <option value="patch">Patch</option>
-          </select>
-          <select id="risk-filter" class="select">
-            <option value="all" data-i18n="filterAllRisks">全部风险</option>
-            <option value="low" data-i18n="riskLow">安全 (Low)</option>
-            <option value="medium" data-i18n="riskMed">中风险 (Medium)</option>
-            <option value="high" data-i18n="riskHigh">高风险 (High)</option>
-          </select>
-          <select id="platform-filter" class="select">
-            <option value="all" data-i18n="filterAllPlats">全部平台</option>
-            <option value="windows">Windows</option>
-            <option value="macos">macOS</option>
-            <option value="linux">Linux</option>
-          </select>
-          <select id="sort-select" class="select">
-            <option value="featured" data-i18n="sortFeatured">综合推荐</option>
-            <option value="stars" data-i18n="sortStars">按 Star 排序</option>
-            <option value="recent" data-i18n="sortRecent">最近更新</option>
-          </select>
-          <button id="btn-sideload" class="btn" data-i18n="btnSideload">GitHub URL 侧载</button>
-          <button id="btn-refresh" class="btn" data-i18n="btnRefresh">刷新目录</button>
+      <section id="view-discover" class="space-y-4">
+        <!-- Search & Actions Toolbar -->
+        <div class="flex flex-col gap-2.5">
+          <div class="flex flex-wrap items-center gap-2">
+            <label class="input input-sm input-bordered flex items-center gap-2 flex-1 min-w-[200px]">
+              <span class="opacity-50" data-icon="Search"></span>
+              <input id="search-input" type="text" class="grow" data-i18n-placeholder="searchPlaceholder" placeholder="本地秒搜 3,700+ 插件与技能（0 Token）..." />
+            </label>
+            <label id="ai-search-toggle" class="btn btn-sm btn-ghost border border-base-300 gap-2 cursor-pointer" title="开启后在搜索框按回车触发对话 /find-plugin（消耗 Token）">
+              <input id="ai-search-check" type="checkbox" class="toggle toggle-xs toggle-warning" />
+              <span class="text-xs" data-i18n="aiSearchLabel">AI 搜索</span>
+            </label>
+            <button id="btn-sideload" class="btn btn-sm btn-outline gap-1.5">
+              <span data-icon="FolderGit2"></span>
+              <span data-i18n="btnSideload">GitHub 侧载</span>
+            </button>
+            <button id="btn-refresh" class="btn btn-sm btn-ghost border border-base-300 gap-1.5">
+              <span data-icon="RefreshCw"></span>
+              <span data-i18n="btnRefresh">刷新</span>
+            </button>
+          </div>
+
+          <!-- Filter Bar -->
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div class="flex flex-wrap items-center gap-2">
+              <select id="type-filter" class="select select-xs select-bordered">
+                <option value="all" data-i18n="filterAllTypes">全部形态</option>
+                <option value="skill">Skill</option>
+                <option value="plugin">Plugin</option>
+                <option value="sidecar">Sidecar</option>
+                <option value="mcp">MCP</option>
+                <option value="patch">Patch</option>
+              </select>
+              <select id="risk-filter" class="select select-xs select-bordered">
+                <option value="all" data-i18n="filterAllRisks">全部风险</option>
+                <option value="low" data-i18n="riskLow">安全 (Low)</option>
+                <option value="medium" data-i18n="riskMed">中风险 (Medium)</option>
+                <option value="high" data-i18n="riskHigh">高风险 (High)</option>
+              </select>
+              <select id="platform-filter" class="select select-xs select-bordered">
+                <option value="all" data-i18n="filterAllPlats">全部平台</option>
+                <option value="windows">Windows</option>
+                <option value="macos">macOS</option>
+                <option value="linux">Linux</option>
+              </select>
+              <select id="sort-select" class="select select-xs select-bordered">
+                <option value="featured" data-i18n="sortFeatured">综合推荐</option>
+                <option value="stars" data-i18n="sortStars">按 Star 排序</option>
+                <option value="recent" data-i18n="sortRecent">最近更新</option>
+              </select>
+            </div>
+            <div id="catalog-stats-label" class="text-xs text-base-content/60"></div>
+          </div>
         </div>
-        <div id="catalog-grid" class="grid" style="margin-top: 12px;"></div>
+
+        <!-- Plugin Grid -->
+        <div id="catalog-grid" class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3"></div>
+
+        <!-- Pagination -->
+        <div id="catalog-pagination" class="flex items-center justify-between pt-2">
+          <div id="page-summary" class="text-xs text-base-content/60"></div>
+          <div class="join">
+            <button id="btn-prev-page" class="join-item btn btn-xs btn-outline gap-1">
+              <span data-icon="ChevronLeft"></span>
+              <span data-i18n="btnPrev">上一页</span>
+            </button>
+            <button id="page-indicator" class="join-item btn btn-xs btn-ghost no-animation">1 / 1</button>
+            <button id="btn-next-page" class="join-item btn btn-xs btn-outline gap-1">
+              <span data-i18n="btnNext">下一页</span>
+              <span data-icon="ChevronRight"></span>
+            </button>
+          </div>
+        </div>
       </section>
 
       <!-- Installed Tab -->
-      <section id="view-installed" style="display:none;">
-        <div class="toolbar">
-          <strong data-i18n="installedTitle">本机已安装扩展（严格只读盘点，永不修改 config.json）</strong>
-          <button id="btn-reload-installed" class="btn" style="margin-left:auto;" data-i18n="btnRescan">重新扫描</button>
+      <section id="view-installed" class="hidden space-y-3">
+        <div class="flex items-center justify-between gap-2">
+          <h2 class="font-semibold text-sm" data-i18n="installedTitle">本机已安装扩展（严格只读盘点，永不修改 config.json）</h2>
+          <button id="btn-reload-installed" class="btn btn-xs btn-outline gap-1">
+            <span data-icon="RefreshCw"></span>
+            <span data-i18n="btnRescan">重新扫描</span>
+          </button>
         </div>
-        <div id="installed-list" class="grid" style="margin-top: 12px;"></div>
+        <div id="installed-list" class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3"></div>
       </section>
 
       <!-- Updates Tab -->
-      <section id="view-updates" style="display:none;">
-        <div class="toolbar">
-          <strong data-i18n="updatesTitle">统一更新中心（优先 0-API 目录比对）</strong>
-          <button id="btn-check-updates" class="btn btn-primary" style="margin-left:auto;" data-i18n="btnCheckUpdates">一键检查更新</button>
+      <section id="view-updates" class="hidden space-y-3">
+        <div class="flex items-center justify-between gap-2">
+          <h2 class="font-semibold text-sm" data-i18n="updatesTitle">统一更新中心（优先 0-API 目录比对）</h2>
+          <button id="btn-check-updates" class="btn btn-xs btn-primary gap-1">
+            <span data-icon="RefreshCw"></span>
+            <span data-i18n="btnCheckUpdates">一键检查更新</span>
+          </button>
         </div>
-        <div id="updates-list" class="panel" style="margin-top: 12px;" data-i18n="updatesEmpty">点击右上角按钮检查所有已装社区扩展更新。</div>
+        <div id="updates-list" class="card card-border bg-base-100 p-4 text-xs text-base-content/70" data-i18n="updatesEmpty">
+          点击右上角按钮检查所有已装社区扩展更新。
+        </div>
       </section>
 
       <!-- Settings & Backup Tab -->
-      <section id="view-settings" style="display:none;">
-        <div class="grid-2">
-          <div class="panel">
-            <strong data-i18n="settingsNetTitle">多路 GitHub 网络加速设置</strong>
-            <label data-i18n="settingsProxyLabel">自定义 HTTPS 代理前缀（例如 https://ghfast.top/）</label>
-            <input id="setting-proxy" class="input" data-i18n-placeholder="settingsProxyPlaceholder" placeholder="留空则直连并自动回退内置镜像" />
-            <label data-i18n="settingsMirrorsLabel">内置回退镜像列表（每行一个 https:// 前缀）</label>
-            <textarea id="setting-mirrors" class="textarea" style="min-height:60px;" placeholder="https://ghfast.top/&#10;https://ghproxy.net/"></textarea>
-            <label data-i18n="settingsCatalogUrlLabel">云端索引源（catalog.json URL）</label>
-            <input id="setting-catalog-url" class="input" placeholder="https://github.com/YunzhouLi-hub/agy-market/releases/download/catalog-latest/catalog.json" />
-            <label data-i18n="settingsTokenLabel">可选 GitHub PAT（提升侧载更新限额 / Gist 同步，永不导出至清单）</label>
-            <input id="setting-token" class="input" type="password" placeholder="ghp_..." />
-            <div class="toolbar">
-              <button id="btn-save-settings" class="btn btn-primary" data-i18n="btnSaveSettings">保存设置</button>
-              <button id="btn-reset-settings" class="btn" data-i18n="btnResetSettings">恢复默认源</button>
+      <section id="view-settings" class="hidden space-y-4">
+        <div class="grid grid-cols-1 xl:grid-cols-2 gap-4">
+          <div class="card card-border bg-base-100 p-4 space-y-2.5">
+            <div class="font-semibold text-sm flex items-center gap-2">
+              <span data-icon="Globe"></span>
+              <span data-i18n="settingsNetTitle">多路 GitHub 网络加速设置</span>
+            </div>
+            <label class="text-xs text-base-content/70" data-i18n="settingsProxyLabel">自定义 HTTPS 代理前缀（例如 https://ghfast.top/）</label>
+            <input id="setting-proxy" class="input input-sm input-bordered w-full" data-i18n-placeholder="settingsProxyPlaceholder" placeholder="留空则直连并自动回退内置镜像" />
+            <label class="text-xs text-base-content/70" data-i18n="settingsMirrorsLabel">内置回退镜像列表（每行一个 https:// 前缀）</label>
+            <textarea id="setting-mirrors" class="textarea textarea-bordered textarea-xs font-mono w-full h-16" placeholder="https://ghfast.top/&#10;https://ghproxy.net/"></textarea>
+            <label class="text-xs text-base-content/70" data-i18n="settingsCatalogUrlLabel">云端索引源（catalog.json URL）</label>
+            <input id="setting-catalog-url" class="input input-sm input-bordered w-full font-mono text-xs" />
+            <label class="text-xs text-base-content/70" data-i18n="settingsTokenLabel">可选 GitHub PAT（提升侧载更新限额 / Gist 同步，永不导出至清单）</label>
+            <input id="setting-token" class="input input-sm input-bordered w-full" type="password" placeholder="ghp_..." />
+            <div class="flex gap-2 pt-1">
+              <button id="btn-save-settings" class="btn btn-sm btn-primary" data-i18n="btnSaveSettings">保存设置</button>
+              <button id="btn-reset-settings" class="btn btn-sm btn-ghost border border-base-300" data-i18n="btnResetSettings">恢复默认源</button>
             </div>
           </div>
 
-          <div class="panel">
-            <strong data-i18n="backupTitle">备份导出与 Dry-Run 恢复</strong>
-            <div class="toolbar">
-              <button id="btn-export-backup" class="btn" data-i18n="btnExportBackup">导出 JSON 清单</button>
-              <button id="btn-import-dryrun" class="btn" data-i18n="btnImportDryRun">执行导入差异预览</button>
+          <div class="card card-border bg-base-100 p-4 space-y-2.5">
+            <div class="font-semibold text-sm flex items-center gap-2">
+              <span data-icon="Download"></span>
+              <span data-i18n="backupTitle">备份导出与 Dry-Run 恢复</span>
             </div>
-            <textarea id="backup-json" class="textarea" data-i18n-placeholder="backupPlaceholder" placeholder="导出结果将显示在此处；也可粘贴备份 JSON 执行 Dry-Run 差异预览..."></textarea>
-            <div id="dryrun-result" class="code-line"></div>
+            <div class="flex flex-wrap gap-2">
+              <button id="btn-export-backup" class="btn btn-xs btn-outline" data-i18n="btnExportBackup">导出 JSON 清单</button>
+              <button id="btn-import-dryrun" class="btn btn-xs btn-primary" data-i18n="btnImportDryRun">执行导入差异预览</button>
+            </div>
+            <textarea id="backup-json" class="textarea textarea-bordered textarea-xs font-mono w-full h-32" data-i18n-placeholder="backupPlaceholder" placeholder="导出结果将显示在此处；也可粘贴备份 JSON 执行 Dry-Run 差异预览..."></textarea>
+            <div id="dryrun-result" class="text-xs text-base-content/70 flex flex-wrap items-center gap-2"></div>
           </div>
 
-          <div class="panel">
-            <strong data-i18n="cloudSyncTitle">云同步（GitHub Private Gist / WebDAV）</strong>
-            <input id="gist-id" class="input" data-i18n-placeholder="gistPlaceholder" placeholder="Gist ID（推送留空自动新建私有 Gist）" />
-            <div class="toolbar">
-              <button id="btn-gist-push" class="btn btn-sm" data-i18n="btnGistPush">推送至 Private Gist</button>
-              <button id="btn-gist-pull" class="btn btn-sm" data-i18n="btnGistPull">从 Gist 拉取预览</button>
+          <div class="card card-border bg-base-100 p-4 space-y-2.5">
+            <div class="font-semibold text-sm flex items-center gap-2">
+              <span data-icon="Upload"></span>
+              <span data-i18n="cloudSyncTitle">云同步（GitHub Private Gist / WebDAV）</span>
             </div>
-            <input id="webdav-url" class="input" data-i18n-placeholder="webdavUrlPlaceholder" placeholder="WebDAV 文件 URL（如 https://dav.example/agy-backup.json）" />
-            <div class="toolbar">
-              <input id="webdav-user" class="input" data-i18n-placeholder="webdavUserPlaceholder" placeholder="用户名" />
-              <input id="webdav-pass" class="input" type="password" data-i18n-placeholder="webdavPassPlaceholder" placeholder="密码" />
+            <input id="gist-id" class="input input-sm input-bordered w-full" data-i18n-placeholder="gistPlaceholder" placeholder="Gist ID（推送留空自动新建私有 Gist）" />
+            <div class="flex flex-wrap gap-2">
+              <button id="btn-gist-push" class="btn btn-xs btn-outline" data-i18n="btnGistPush">推送至 Private Gist</button>
+              <button id="btn-gist-pull" class="btn btn-xs btn-outline" data-i18n="btnGistPull">从 Gist 拉取预览</button>
             </div>
-            <div class="toolbar">
-              <button id="btn-dav-push" class="btn btn-sm" data-i18n="btnDavPush">上传 WebDAV</button>
-              <button id="btn-dav-pull" class="btn btn-sm" data-i18n="btnDavPull">拉取 WebDAV 预览</button>
+            <div class="divider my-0.5"></div>
+            <input id="webdav-url" class="input input-sm input-bordered w-full" data-i18n-placeholder="webdavUrlPlaceholder" placeholder="WebDAV 文件 URL（如 https://dav.example/agy-backup.json）" />
+            <div class="grid grid-cols-2 gap-2">
+              <input id="webdav-user" class="input input-sm input-bordered w-full" data-i18n-placeholder="webdavUserPlaceholder" placeholder="用户名" />
+              <input id="webdav-pass" class="input input-sm input-bordered w-full" type="password" data-i18n-placeholder="webdavPassPlaceholder" placeholder="密码" />
+            </div>
+            <div class="flex flex-wrap gap-2">
+              <button id="btn-dav-push" class="btn btn-xs btn-outline" data-i18n="btnDavPush">上传 WebDAV</button>
+              <button id="btn-dav-pull" class="btn btn-xs btn-outline" data-i18n="btnDavPull">拉取 WebDAV 预览</button>
             </div>
           </div>
 
-          <div class="panel">
-            <div class="toolbar">
-              <strong data-i18n="snapshotsTitle">高危补丁安装前快照（无损回滚）</strong>
-              <button id="btn-reload-snaps" class="btn btn-sm" style="margin-left:auto;" data-i18n="btnReloadSnaps">刷新快照</button>
+          <div class="card card-border bg-base-100 p-4 space-y-2.5">
+            <div class="flex items-center justify-between">
+              <div class="font-semibold text-sm flex items-center gap-2">
+                <span data-icon="RotateCcw"></span>
+                <span data-i18n="snapshotsTitle">高危补丁安装前快照（无损回滚）</span>
+              </div>
+              <button id="btn-reload-snaps" class="btn btn-xs btn-ghost border border-base-300" data-i18n="btnReloadSnaps">刷新快照</button>
             </div>
-            <div class="toolbar">
-              <input id="snapshot-plugin-id" class="input" style="min-width:120px;" placeholder="补丁标识（如 zh-cn-patch）" />
-              <input id="snapshot-paths" class="input" placeholder="要保护的文件路径（多个用逗号分隔）" />
-              <button id="btn-create-snap" class="btn btn-sm">新建快照</button>
+            <div class="flex flex-wrap gap-2">
+              <input id="snapshot-plugin-id" class="input input-xs input-bordered w-36" placeholder="补丁标识（如 zh-patch）" />
+              <input id="snapshot-paths" class="input input-xs input-bordered flex-1 min-w-[160px]" placeholder="保护文件路径（逗号分隔）" />
+              <button id="btn-create-snap" class="btn btn-xs btn-outline">新建快照</button>
             </div>
-            <div id="snapshots-list" class="code-line" data-i18n="snapshotsEmpty">暂无补丁快照记录。</div>
+            <div id="snapshots-list" class="space-y-1.5 text-xs text-base-content/70" data-i18n="snapshotsEmpty">暂无补丁快照记录。</div>
           </div>
         </div>
       </section>
     </main>
   </div>
 
-  <!-- Plugin Detail Drawer Modal -->
-  <div id="detail-modal" class="modal-backdrop">
-    <div class="modal">
-      <div class="card-head">
-        <div>
-          <strong id="detail-title"></strong>
-          <div id="detail-meta" class="code-line"></div>
+  <!-- Plugin Detail Modal -->
+  <dialog id="detail-modal" class="modal">
+    <div class="modal-box max-w-2xl max-h-[88vh] flex flex-col gap-3">
+      <div class="flex items-start justify-between gap-3">
+        <div class="min-w-0">
+          <h3 id="detail-title" class="font-bold text-base truncate"></h3>
+          <div id="detail-meta" class="text-xs font-mono text-base-content/60 break-all mt-0.5"></div>
         </div>
-        <span id="detail-badge" class="badge"></span>
+        <span id="detail-badge" class="badge badge-sm shrink-0"></span>
       </div>
-      <div id="detail-summary"></div>
-      <div class="toolbar">
-        <button id="btn-detail-open-url" class="btn btn-sm" data-i18n="btnOpenGithub">打开 GitHub</button>
-        <button id="btn-detail-copy-url" class="btn btn-sm" data-i18n="btnCopyUrl">复制 GitHub URL</button>
-        <button id="btn-detail-install" class="btn btn-primary btn-sm" data-i18n="btnScanInstall">安全扫描并安装</button>
-        <button id="btn-detail-close" class="btn btn-sm" style="margin-left:auto;" data-i18n="btnClose">关闭</button>
+      <p id="detail-summary" class="text-xs text-base-content/80"></p>
+      <div class="flex flex-wrap items-center gap-2">
+        <button id="btn-detail-open-url" class="btn btn-xs btn-outline gap-1">
+          <span data-icon="ExternalLink"></span>
+          <span data-i18n="btnOpenGithub">打开 GitHub</span>
+        </button>
+        <button id="btn-detail-copy-url" class="btn btn-xs btn-ghost border border-base-300 gap-1">
+          <span data-icon="Copy"></span>
+          <span data-i18n="btnCopyUrl">复制 GitHub URL</span>
+        </button>
+        <button id="btn-detail-install" class="btn btn-xs btn-primary gap-1">
+          <span data-icon="ShieldCheck"></span>
+          <span data-i18n="btnScanInstall">安全扫描并安装</span>
+        </button>
+        <button id="btn-detail-close" class="btn btn-xs btn-ghost ml-auto" data-i18n="btnClose">关闭</button>
       </div>
-      <div id="detail-readme" class="readme-box">正在加载 README...</div>
+      <div id="detail-readme" class="agy-readme border border-base-300 rounded-lg p-3 bg-base-200/50 overflow-y-auto flex-1 min-h-[180px]"></div>
     </div>
-  </div>
+    <form method="dialog" class="modal-backdrop"><button data-close-modal="detail-modal">close</button></form>
+  </dialog>
 
   <!-- Security Scan Confirmation Modal -->
-  <div id="scan-modal" class="modal-backdrop">
-    <div class="modal">
-      <div class="card-head">
-        <strong id="scan-title">安装前静态安全体检报告</strong>
-        <span id="scan-badge" class="badge"></span>
+  <dialog id="scan-modal" class="modal">
+    <div class="modal-box max-w-2xl max-h-[88vh] flex flex-col gap-3">
+      <div class="flex items-center justify-between gap-2">
+        <h3 id="scan-title" class="font-bold text-base">安装前静态安全体检报告</h3>
+        <span id="scan-badge" class="badge badge-sm"></span>
       </div>
-      <div id="scan-summary" class="code-line"></div>
-      <div id="scan-conversion" style="display:none;" class="finding medium"></div>
-      <div id="scan-capabilities" style="display:none;" class="finding low"></div>
-      <div id="scan-conflict" style="display:none;" class="finding">
-        <strong data-i18n="conflictTitle">检测到同名手动安装目录冲突</strong>
-        <div class="code-line" id="scan-conflict-path"></div>
-        <select id="conflict-policy" class="select" style="margin-top:6px;">
-          <option value="abort" data-i18n="conflictAbort">取消安装（保留原有手动目录）</option>
-          <option value="backup-and-overwrite" data-i18n="conflictOverwrite">先备份原目录再覆盖安装</option>
-        </select>
+      <div id="scan-summary" class="text-xs font-mono text-base-content/60 break-all"></div>
+      <div class="overflow-y-auto space-y-2.5 flex-1 pr-1">
+        <div id="scan-conversion" class="alert alert-info alert-soft text-xs py-2 hidden flex-col items-start gap-1"></div>
+        <div id="scan-capabilities" class="alert alert-soft text-xs py-2 hidden flex-col items-start gap-1 border border-base-300"></div>
+        <div id="scan-conflict" class="alert alert-warning alert-soft text-xs py-2 hidden flex-col items-start gap-1.5">
+          <strong data-i18n="conflictTitle">检测到同名手动安装目录冲突</strong>
+          <div class="font-mono text-[11px] break-all" id="scan-conflict-path"></div>
+          <select id="conflict-policy" class="select select-xs select-bordered w-full">
+            <option value="abort" data-i18n="conflictAbort">取消安装（保留原有手动目录）</option>
+            <option value="backup-and-overwrite" data-i18n="conflictOverwrite">先备份原目录再覆盖安装</option>
+          </select>
+        </div>
+        <div id="scan-findings" class="space-y-1.5"></div>
+        <div id="scan-snapshot-row" class="card card-border bg-base-200/50 p-3 space-y-1.5 hidden">
+          <strong class="text-xs">高危补丁安装前文件快照（可选）</strong>
+          <div class="text-[11px] text-base-content/60">若你将对客户端资源文件打补丁，可输入目标文件绝对路径（逗号或换行分隔），安装前将自动记录 SHA-256 并备份至 ~/.agy-market/snapshots/：</div>
+          <textarea id="scan-snapshot-paths" class="textarea textarea-bordered textarea-xs font-mono w-full h-14" placeholder="例如：C:\Users\...\app.asar（留空则仅保存补丁源码，不打快照）"></textarea>
+        </div>
       </div>
-      <div id="scan-findings" style="display:flex;flex-direction:column;gap:8px;"></div>
-      <div id="scan-snapshot-row" style="display:none;" class="finding">
-        <strong>高危补丁安装前文件快照（可选）</strong>
-        <div class="code-line">若你将对客户端资源文件打补丁，可输入目标文件绝对路径（逗号或换行分隔），安装前将自动记录 SHA-256 并备份至 ~/.agy-market/snapshots/：</div>
-        <textarea id="scan-snapshot-paths" class="textarea" style="min-height:52px;margin-top:6px;" placeholder="例如：C:\Users\...\app.asar（留空则仅保存补丁源码，不打快照）"></textarea>
-      </div>
-      <label id="high-risk-ack-row" style="display:none;gap:8px;align-items:center;font-size:13px;">
-        <input id="high-risk-ack" type="checkbox" />
+      <label id="high-risk-ack-row" class="hidden items-center gap-2 text-xs text-error font-medium cursor-pointer">
+        <input id="high-risk-ack" type="checkbox" class="checkbox checkbox-xs checkbox-error" />
         <span data-i18n="highRiskAck">我已审阅上述高风险特征并自行承担安装后果（安装脚本不会自动执行）</span>
       </label>
-      <div class="toolbar" style="justify-content:flex-end;">
-        <button id="btn-scan-cancel" class="btn" data-i18n="btnCancel">取消</button>
-        <button id="btn-scan-confirm" class="btn btn-primary" data-i18n="btnConfirmInstall">确认落盘安装</button>
+      <div class="modal-action mt-0">
+        <button id="btn-scan-cancel" class="btn btn-sm btn-ghost" data-i18n="btnCancel">取消</button>
+        <button id="btn-scan-confirm" class="btn btn-sm btn-primary" data-i18n="btnConfirmInstall">确认落盘安装</button>
       </div>
     </div>
-  </div>
+  </dialog>
 
   <!-- Sideload Modal -->
-  <div id="sideload-modal" class="modal-backdrop">
-    <div class="modal">
-      <strong data-i18n="sideloadTitle">通过 GitHub URL 侧载安装（支持跨生态自动转换）</strong>
-      <div class="code-line" data-i18n="sideloadHint">支持 https://github.com/owner/repo、owner/repo、带 /tree/branch/subdir 的子目录，自动识别 Antigravity / Claude Code / Gemini Extension / SKILL.md</div>
-      <input id="sideload-url" class="input" placeholder="https://github.com/owner/repo" />
-      <div class="toolbar" style="justify-content:flex-end;">
-        <button id="btn-sideload-cancel" class="btn" data-i18n="btnCancel">取消</button>
-        <button id="btn-sideload-go" class="btn btn-primary" data-i18n="btnDownloadScan">下载并安全扫描</button>
+  <dialog id="sideload-modal" class="modal">
+    <div class="modal-box max-w-lg space-y-3">
+      <h3 class="font-bold text-sm" data-i18n="sideloadTitle">通过 GitHub URL 侧载安装（支持跨生态自动转换）</h3>
+      <p class="text-xs text-base-content/60" data-i18n="sideloadHint">支持 https://github.com/owner/repo、owner/repo、带 /tree/branch/subdir 的子目录，自动识别 Antigravity / Claude Code / Gemini Extension / SKILL.md</p>
+      <input id="sideload-url" class="input input-sm input-bordered w-full" placeholder="https://github.com/owner/repo" />
+      <div class="modal-action mt-0">
+        <button id="btn-sideload-cancel" class="btn btn-sm btn-ghost" data-i18n="btnCancel">取消</button>
+        <button id="btn-sideload-go" class="btn btn-sm btn-primary" data-i18n="btnDownloadScan">下载并安全扫描</button>
       </div>
     </div>
-  </div>
+    <form method="dialog" class="modal-backdrop"><button data-close-modal="sideload-modal">close</button></form>
+  </dialog>
 
   <!-- Activation Guide Modal -->
-  <div id="activation-modal" class="modal-backdrop">
-    <div class="modal">
-      <strong data-i18n="activationTitle">安装完成 · 生效引导</strong>
-      <div id="activation-message"></div>
-      <div id="activation-uri-row" class="toolbar" style="display:none;">
-        <code id="activation-uri" class="code-line"></code>
-        <button id="btn-copy-uri" class="btn btn-sm" data-i18n="btnCopyGuideUri">复制引导链接</button>
+  <dialog id="activation-modal" class="modal">
+    <div class="modal-box max-w-md space-y-3">
+      <h3 class="font-bold text-sm" data-i18n="activationTitle">安装完成 · 生效引导</h3>
+      <div id="activation-message" class="text-xs leading-relaxed"></div>
+      <div id="activation-uri-row" class="hidden items-center justify-between gap-2 bg-base-200 p-2 rounded-lg">
+        <code id="activation-uri" class="text-xs font-mono break-all"></code>
+        <button id="btn-copy-uri" class="btn btn-xs btn-outline shrink-0" data-i18n="btnCopyGuideUri">复制引导链接</button>
       </div>
-      <div class="toolbar" style="justify-content:flex-end;">
-        <button id="btn-activation-ok" class="btn btn-primary" data-i18n="btnGotIt">知道了</button>
-      </div>
-    </div>
-  </div>
-
-  <!-- Sandbox-safe In-App Confirm Modal -->
-  <div id="confirm-modal" class="modal-backdrop" style="z-index: 60;">
-    <div class="modal" style="width: min(440px, 100%);">
-      <strong id="confirm-title">确认操作</strong>
-      <div id="confirm-message" style="font-size:13px;"></div>
-      <div class="toolbar" style="justify-content:flex-end;">
-        <button id="btn-confirm-cancel" class="btn">取消</button>
-        <button id="btn-confirm-ok" class="btn btn-primary">确认</button>
+      <div class="modal-action mt-0">
+        <button id="btn-activation-ok" class="btn btn-sm btn-primary" data-i18n="btnGotIt">知道了</button>
       </div>
     </div>
-  </div>
+  </dialog>
 
-  <!-- Toast Stack -->
-  <div id="toast-stack" style="position:fixed;right:16px;bottom:16px;z-index:80;display:flex;flex-direction:column;gap:8px;max-width:340px;pointer-events:none;"></div>
+  <!-- Sandbox-safe Confirm Modal -->
+  <dialog id="confirm-modal" class="modal">
+    <div class="modal-box max-w-sm space-y-3">
+      <h3 id="confirm-title" class="font-bold text-sm">确认操作</h3>
+      <p id="confirm-message" class="text-xs text-base-content/80 leading-relaxed"></p>
+      <div class="modal-action mt-0">
+        <button id="btn-confirm-cancel" class="btn btn-sm btn-ghost" data-i18n="btnCancel">取消</button>
+        <button id="btn-confirm-ok" class="btn btn-sm btn-primary">确认</button>
+      </div>
+    </div>
+  </dialog>
+
+  <!-- DaisyUI Toast Stack -->
+  <div id="toast-stack" class="toast toast-end toast-bottom z-50"></div>
 
   <!-- AGY_BRIDGE_BUNDLE -->
   <script>
     (function () {
+      const Bridge = window.AgyMarketBridge;
       let lang = 'zh-CN';
       let currentTab = 'discover';
       let currentCategory = 'all';
+      let currentPage = 1;
+      const PAGE_SIZE = 24;
+      let totalPages = 1;
+      let totalCount = 0;
+      let filteredCount = 0;
       let catalogItems = [];
       let installedIds = new Set();
       let activeJob = null;
       let activeDetailItem = null;
+      let searchDebounce = null;
+
+      // Hydrate static Lucide icons
+      document.querySelectorAll('[data-icon]').forEach((el) => {
+        const name = el.getAttribute('data-icon');
+        el.innerHTML = Bridge.iconSvg(name, 'w-3.5 h-3.5 shrink-0');
+      });
 
       const I18N = {
         'zh-CN': {
@@ -654,9 +431,11 @@
           catWorkflow: '效率与工作流',
           catSkills: 'Skills & MCP',
           catAccount: '账号与环境',
-          catPatch: '主题与汉化（高风险）',
-          searchPlaceholder: '本地秒搜插件名称、作者或标签（0 Token）...',
-          aiSearchLabel: 'AI 语义搜索（耗 Token）',
+          catPatch: '主题与汉化',
+          inlineTitle: '/find-plugin 推荐结果',
+          btnOpenFullStore: '打开完整商店',
+          searchPlaceholder: '本地秒搜 3,700+ 插件与技能（0 Token）...',
+          aiSearchLabel: 'AI 搜索',
           filterAllTypes: '全部形态',
           filterAllRisks: '全部风险',
           riskLow: '安全 (Low)',
@@ -666,8 +445,10 @@
           sortFeatured: '综合推荐',
           sortStars: '按 Star 排序',
           sortRecent: '最近更新',
-          btnSideload: 'GitHub URL 侧载',
-          btnRefresh: '刷新目录',
+          btnSideload: 'GitHub 侧载',
+          btnRefresh: '刷新',
+          btnPrev: '上一页',
+          btnNext: '下一页',
           installedTitle: '本机已安装扩展（严格只读盘点，永不修改 config.json）',
           btnRescan: '重新扫描',
           updatesTitle: '统一更新中心（优先 0-API 目录比对）',
@@ -728,9 +509,11 @@
           catWorkflow: 'Workflow',
           catSkills: 'Skills & MCP',
           catAccount: 'Account & Env',
-          catPatch: 'Themes & Patches (High Risk)',
-          searchPlaceholder: 'Instant local search by name, author, or tag (0 Token)...',
-          aiSearchLabel: 'AI Semantic Search (Uses Tokens)',
+          catPatch: 'Themes & Patches',
+          inlineTitle: '/find-plugin Suggestions',
+          btnOpenFullStore: 'Open Full Market',
+          searchPlaceholder: 'Instant local search across 3,700+ items (0 Token)...',
+          aiSearchLabel: 'AI Search',
           filterAllTypes: 'All Types',
           filterAllRisks: 'All Risks',
           riskLow: 'Low Risk',
@@ -740,8 +523,10 @@
           sortFeatured: 'Featured',
           sortStars: 'Most Stars',
           sortRecent: 'Recently Updated',
-          btnSideload: 'Sideload GitHub URL',
-          btnRefresh: 'Refresh Catalog',
+          btnSideload: 'Sideload URL',
+          btnRefresh: 'Refresh',
+          btnPrev: 'Prev',
+          btnNext: 'Next',
           installedTitle: 'Installed Extensions (Strictly Read-Only, Never Modifies config.json)',
           btnRescan: 'Rescan',
           updatesTitle: 'Unified Updates Center (0-API Catalog Diff First)',
@@ -798,46 +583,47 @@
 
       function applyI18n() {
         document.querySelectorAll('[data-i18n]').forEach((el) => {
-          const key = el.getAttribute('data-i18n');
-          const val = t(key);
+          const val = t(el.getAttribute('data-i18n'));
           if (val) el.textContent = val;
         });
         document.querySelectorAll('[data-i18n-placeholder]').forEach((el) => {
-          const key = el.getAttribute('data-i18n-placeholder');
-          const val = t(key);
+          const val = t(el.getAttribute('data-i18n-placeholder'));
           if (val) el.setAttribute('placeholder', val);
         });
         document.getElementById('btn-lang').textContent = lang === 'zh-CN' ? 'EN' : '中文';
-        renderCatalog();
+        renderCards();
       }
 
       function syncBodyModalState() {
-        const hasOpen = document.querySelectorAll('.modal-backdrop.open').length > 0;
+        const hasOpen = document.querySelectorAll('dialog.modal[open]').length > 0;
         document.body.classList.toggle('has-modal', hasOpen);
       }
 
       function openModal(id) {
-        const el = document.getElementById(id);
-        if (el) {
-          el.classList.add('open');
+        const dlg = document.getElementById(id);
+        if (dlg && typeof dlg.showModal === 'function') {
+          if (!dlg.open) dlg.showModal();
           syncBodyModalState();
         }
       }
 
       function closeModal(id) {
-        const el = document.getElementById(id);
-        if (el) {
-          el.classList.remove('open');
+        const dlg = document.getElementById(id);
+        if (dlg && typeof dlg.close === 'function') {
+          if (dlg.open) dlg.close();
           syncBodyModalState();
         }
       }
 
+      document.querySelectorAll('dialog.modal').forEach((dlg) => {
+        dlg.addEventListener('close', syncBodyModalState);
+      });
+
       function showToast(message, type = 'info') {
         const stack = document.getElementById('toast-stack');
+        const cls = type === 'error' ? 'alert-error' : type === 'success' ? 'alert-success' : 'alert-info';
         const el = document.createElement('div');
-        el.className = `finding ${type === 'error' ? '' : type === 'success' ? 'low' : 'medium'}`;
-        el.style.pointerEvents = 'auto';
-        el.style.boxShadow = '0 4px 14px rgba(0, 0, 0, 0.16)';
+        el.className = `alert ${cls} text-xs shadow-lg py-2 px-3 max-w-xs`;
         el.textContent = String(message || '');
         stack.appendChild(el);
         setTimeout(() => el.remove(), 3800);
@@ -862,38 +648,8 @@
         });
       }
 
-      function handleInitialToolPayload(payload) {
-        if (!payload || typeof payload !== 'object') return;
-        if (payload.ui?.mode === 'inline' && Array.isArray(payload.matches)) {
-          renderInlineCards(payload.matches);
-          return;
-        }
-        if (payload.ui?.mode === 'market') {
-          if (payload.ui.initialCategory) {
-            currentCategory = payload.ui.initialCategory;
-            document.querySelectorAll('.cat-btn').forEach((x) =>
-              x.classList.toggle('active', x.getAttribute('data-cat') === currentCategory)
-            );
-          }
-          if (payload.ui.initialQuery !== undefined) {
-            document.getElementById('search-input').value = payload.ui.initialQuery;
-          }
-          if (payload.ui.initialTab) {
-            switchTab(payload.ui.initialTab);
-          } else {
-            renderCatalog();
-          }
-        }
-      }
-
       function callAppTool(name, args = {}) {
-        return window.AgyMarketBridge.callTool(name, args);
-      }
-
-      function riskLabel(level) {
-        if (level === 'low') return lang === 'en' ? 'Low Risk' : '安全 (Low)';
-        if (level === 'medium') return lang === 'en' ? 'Medium Risk' : '中风险 (Medium)';
-        return lang === 'en' ? 'High Risk' : '高风险 (High)';
+        return Bridge.callTool(name, args);
       }
 
       function escapeHtml(str) {
@@ -904,28 +660,59 @@
           .replace(/"/g, '&quot;');
       }
 
+      function formatStars(n) {
+        const num = Number(n || 0);
+        if (num >= 1000) return `${(num / 1000).toFixed(1)}k`;
+        return String(num);
+      }
+
+      function typeIcon(type) {
+        if (type === 'sidecar') return Bridge.iconSvg('Activity', 'w-4 h-4 text-info shrink-0');
+        if (type === 'skill') return Bridge.iconSvg('Sparkles', 'w-4 h-4 text-success shrink-0');
+        if (type === 'mcp') return Bridge.iconSvg('Cpu', 'w-4 h-4 text-secondary shrink-0');
+        if (type === 'patch') return Bridge.iconSvg('Palette', 'w-4 h-4 text-error shrink-0');
+        return Bridge.iconSvg('Package', 'w-4 h-4 text-primary shrink-0');
+      }
+
+      function riskBadgeHtml(level) {
+        if (level === 'low') {
+          return `<span class="badge badge-xs badge-success badge-soft gap-1">${Bridge.iconSvg('ShieldCheck', 'w-3 h-3')} ${t('riskLow')}</span>`;
+        }
+        if (level === 'medium') {
+          return `<span class="badge badge-xs badge-warning badge-soft gap-1">${Bridge.iconSvg('Shield', 'w-3 h-3')} ${t('riskMed')}</span>`;
+        }
+        return `<span class="badge badge-xs badge-error badge-soft gap-1">${Bridge.iconSvg('ShieldAlert', 'w-3 h-3')} ${t('riskHigh')}</span>`;
+      }
+
       function cardHtml(item) {
         const isInstalled = installedIds.has(item.id);
         const title = escapeHtml(item.displayName?.[lang] || item.displayName?.['zh-CN'] || item.name);
         const summary = escapeHtml(item.summary?.[lang] || item.summary?.['zh-CN'] || item.summary?.en || '');
         const risk = item.riskHint || 'medium';
+        const stars = item.stats?.stars ?? item.stars ?? 0;
+        const isConverted = item.sourceFormat === 'claude-plugin' || item.sourceFormat === 'gemini-extension';
+
         return `
-          <article class="card">
-            <div class="card-head">
-              <div class="card-title" data-detail="${escapeHtml(item.id)}">${title}</div>
-              <span class="badge badge-${risk}">${riskLabel(risk)}</span>
+          <article class="card card-border bg-base-100 hover:border-primary/40 transition-colors p-3.5 flex flex-col gap-2">
+            <div class="flex items-start justify-between gap-2">
+              <div class="flex items-center gap-2 min-w-0">
+                ${typeIcon(item.type)}
+                <h3 class="font-semibold text-sm truncate cursor-pointer hover:text-primary" data-detail="${escapeHtml(item.id)}" title="${title}">${title}</h3>
+              </div>
+              ${riskBadgeHtml(risk)}
             </div>
-            <div class="badges">
-              <span class="badge">${escapeHtml(item.type)}</span>
-              <span class="badge">★ ${item.stats?.stars ?? item.stars ?? 0}</span>
-              ${item.platforms ? `<span class="badge">${escapeHtml(item.platforms.join('/'))}</span>` : ''}
+            <p class="text-xs text-base-content/70 line-clamp-2 min-h-[2.25rem]">${summary}</p>
+            <div class="flex flex-wrap items-center gap-1">
+              <span class="badge badge-xs badge-ghost uppercase">${escapeHtml(item.type)}</span>
+              <span class="badge badge-xs badge-ghost gap-1">${Bridge.iconSvg('Star', 'w-3 h-3 text-warning')} ${formatStars(stars)}</span>
+              ${isConverted ? '<span class="badge badge-xs badge-info badge-soft">Auto-Port</span>' : ''}
+              ${item.repo?.subdir ? '<span class="badge badge-xs badge-ghost">Skill Pack</span>' : ''}
             </div>
-            <div class="card-summary">${summary}</div>
-            <div class="card-foot">
-              <span>@${escapeHtml(item.repo?.owner || 'community')}</span>
-              <div style="display:flex;gap:6px;">
-                <button class="btn btn-sm" data-detail="${escapeHtml(item.id)}">${escapeHtml(t('btnDetail'))}</button>
-                <button class="btn btn-sm ${isInstalled ? '' : 'btn-primary'}" data-install="${escapeHtml(item.id)}">
+            <div class="mt-auto pt-2 border-t border-base-300/70 flex items-center justify-between gap-2">
+              <span class="text-[11px] text-base-content/50 truncate">@${escapeHtml(item.repo?.owner || 'community')}</span>
+              <div class="flex items-center gap-1.5 shrink-0">
+                <button class="btn btn-xs btn-ghost" data-detail="${escapeHtml(item.id)}">${escapeHtml(t('btnDetail'))}</button>
+                <button class="btn btn-xs ${isInstalled ? 'btn-outline' : 'btn-primary'}" data-install="${escapeHtml(item.id)}">
                   ${escapeHtml(isInstalled ? t('btnUpdateReinstall') : t('btnScanInstall'))}
                 </button>
               </div>
@@ -943,54 +730,112 @@
         });
       }
 
+      function renderCards() {
+        const grid = document.getElementById('catalog-grid');
+        if (catalogItems.length === 0) {
+          grid.innerHTML = `<div class="card card-border bg-base-100 p-6 text-xs text-base-content/60 col-span-full text-center">未找到匹配的社区插件，可尝试切换筛选条件或点击右上角“GitHub 侧载”。</div>`;
+        } else {
+          grid.innerHTML = catalogItems.map(cardHtml).join('');
+          bindCardActions(grid);
+        }
+
+        document.getElementById('catalog-stats-label').textContent =
+          lang === 'en'
+            ? `${filteredCount.toLocaleString()} / ${totalCount.toLocaleString()} items`
+            : `匹配 ${filteredCount.toLocaleString()} / 总计 ${totalCount.toLocaleString()} 项`;
+        document.getElementById('page-summary').textContent =
+          lang === 'en'
+            ? `Page ${currentPage} of ${totalPages}`
+            : `第 ${currentPage} / ${totalPages} 页`;
+        document.getElementById('page-indicator').textContent = `${currentPage} / ${totalPages}`;
+        document.getElementById('btn-prev-page').disabled = currentPage <= 1;
+        document.getElementById('btn-next-page').disabled = currentPage >= totalPages;
+      }
+
       function renderInlineCards(matches) {
-        document.getElementById('app-shell').classList.add('inline-mode');
+        document.body.classList.add('inline-mode-body');
+        document.getElementById('app-sidebar').classList.add('hidden');
         ['discover', 'installed', 'updates', 'settings'].forEach((t) => {
-          document.getElementById(`view-${t}`).style.display = 'none';
+          document.getElementById(`view-${t}`).classList.add('hidden');
         });
-        document.getElementById('view-inline').style.display = 'block';
+        document.getElementById('view-inline').classList.remove('hidden');
         const grid = document.getElementById('inline-grid');
         grid.innerHTML = matches.slice(0, 3).map(cardHtml).join('');
         bindCardActions(grid);
       }
 
-      function renderCatalog() {
-        const q = document.getElementById('search-input').value.trim().toLowerCase();
-        const typeFilter = document.getElementById('type-filter').value;
-        const riskFilter = document.getElementById('risk-filter').value;
-        const platFilter = document.getElementById('platform-filter').value;
-        const sort = document.getElementById('sort-select').value;
-
-        let list = catalogItems.filter((item) => {
-          if (currentCategory !== 'all' && item.category !== currentCategory) return false;
-          if (typeFilter !== 'all' && item.type !== typeFilter) return false;
-          if (riskFilter !== 'all' && item.riskHint !== riskFilter) return false;
-          if (platFilter !== 'all' && !(item.platforms || []).includes(platFilter)) return false;
-          if (!q) return true;
-          const hay = [
-            item.name,
-            item.displayName?.['zh-CN'],
-            item.displayName?.en,
-            item.summary?.['zh-CN'],
-            item.summary?.en,
-            item.repo?.owner,
-            ...(item.tags || [])
-          ].join(' ').toLowerCase();
-          return hay.includes(q);
-        });
-
-        if (sort === 'stars') list.sort((a, b) => (b.stats?.stars || 0) - (a.stats?.stars || 0));
-        else if (sort === 'recent') {
-          list.sort((a, b) => String(b.latest?.publishedAt || '').localeCompare(String(a.latest?.publishedAt || '')));
-        }
-
-        const grid = document.getElementById('catalog-grid');
-        if (list.length === 0) {
-          grid.innerHTML = '<div class="panel">未找到匹配的社区插件，可尝试切换筛选条件或使用 GitHub URL 侧载。</div>';
+      function handleInitialToolPayload(payload) {
+        if (!payload || typeof payload !== 'object') return;
+        if (payload.ui?.mode === 'inline' && Array.isArray(payload.matches)) {
+          renderInlineCards(payload.matches);
           return;
         }
-        grid.innerHTML = list.map(cardHtml).join('');
-        bindCardActions(grid);
+        if (payload.ui?.mode === 'market') {
+          if (payload.ui.initialCategory) {
+            currentCategory = payload.ui.initialCategory;
+            updateCategoryNavActive();
+          }
+          if (payload.ui.initialQuery !== undefined) {
+            document.getElementById('search-input').value = payload.ui.initialQuery;
+          }
+          if (payload.ui.initialTab) {
+            switchTab(payload.ui.initialTab);
+          } else {
+            loadCatalog(false, 1);
+          }
+        }
+      }
+
+      function updateCategoryNavActive() {
+        document.querySelectorAll('.cat-btn').forEach((x) => {
+          const active = x.getAttribute('data-cat') === currentCategory;
+          x.classList.toggle('btn-neutral', active);
+          x.classList.toggle('btn-ghost', !active);
+        });
+      }
+
+      async function loadCatalog(forceRefresh = false, page = currentPage) {
+        currentPage = Math.max(1, page);
+        const query = document.getElementById('search-input').value.trim();
+        const type = document.getElementById('type-filter').value;
+        const riskHint = document.getElementById('risk-filter').value;
+        const platform = document.getElementById('platform-filter').value;
+        const sort = document.getElementById('sort-select').value;
+
+        const res = await callAppTool('catalog_list', {
+          forceRefresh,
+          query,
+          category: currentCategory,
+          type,
+          riskHint,
+          platform,
+          sort,
+          page: currentPage,
+          pageSize: PAGE_SIZE
+        });
+
+        catalogItems = res.items || [];
+        totalCount = res.totalCount ?? catalogItems.length;
+        filteredCount = res.filteredCount ?? catalogItems.length;
+        totalPages = res.totalPages ?? 1;
+        currentPage = res.page ?? 1;
+
+        document.getElementById('nav-total-badge').textContent = totalCount.toLocaleString();
+        if (res.categoryCounts) {
+          document.querySelectorAll('[data-cat-count]').forEach((el) => {
+            const cat = el.getAttribute('data-cat-count');
+            el.textContent = (res.categoryCounts[cat] || 0).toLocaleString();
+          });
+        }
+
+        const banner = document.getElementById('stale-banner');
+        if (res.staleWarning) {
+          banner.textContent = res.staleWarning;
+          banner.classList.remove('hidden');
+        } else {
+          banner.classList.add('hidden');
+        }
+        renderCards();
       }
 
       function resolveRepoAssetUrl(rawUrl, item) {
@@ -1088,7 +933,7 @@
         container.querySelectorAll('a[data-ext-url]').forEach((a) => {
           a.addEventListener('click', (e) => {
             e.preventDefault();
-            window.AgyMarketBridge.openExternalLink(a.getAttribute('data-ext-url'));
+            Bridge.openExternalLink(a.getAttribute('data-ext-url'));
           });
         });
 
@@ -1115,10 +960,11 @@
         activeDetailItem = item;
         document.getElementById('detail-title').textContent = item.displayName?.[lang] || item.name;
         document.getElementById('detail-meta').textContent =
-          `${item.repo?.url || ''} ｜ v${item.latest?.version || 'main'} ｜ ★ ${item.stats?.stars || 0}`;
+          `${item.repo?.url || ''}${item.repo?.subdir ? `/${item.repo.subdir}` : ''} · v${item.latest?.version || 'main'} · ★ ${item.stats?.stars || 0}`;
         const badge = document.getElementById('detail-badge');
-        badge.className = `badge badge-${item.riskHint || 'medium'}`;
-        badge.textContent = riskLabel(item.riskHint || 'medium');
+        const risk = item.riskHint || 'medium';
+        badge.className = `badge badge-sm badge-soft ${risk === 'low' ? 'badge-success' : risk === 'medium' ? 'badge-warning' : 'badge-error'}`;
+        badge.textContent = risk === 'low' ? t('riskLow') : risk === 'medium' ? t('riskMed') : t('riskHigh');
         document.getElementById('detail-summary').textContent =
           item.summary?.[lang] || item.summary?.['zh-CN'] || '';
         const readmeEl = document.getElementById('detail-readme');
@@ -1139,45 +985,33 @@
         }
       }
 
-      async function loadCatalog(forceRefresh = false) {
-        const res = await callAppTool('catalog_list', { forceRefresh });
-        catalogItems = res.items || [];
-        const banner = document.getElementById('stale-banner');
-        if (res.staleWarning) {
-          banner.textContent = res.staleWarning;
-          banner.classList.add('show');
-        } else {
-          banner.classList.remove('show');
-        }
-        renderCatalog();
-      }
-
       async function loadInstalled() {
         const res = await callAppTool('installed_list', {});
         const items = res.items || [];
         installedIds = new Set(items.filter((i) => i.managed).map((i) => i.id));
+        document.getElementById('nav-installed-badge').textContent = String(items.length);
         const box = document.getElementById('installed-list');
         if (items.length === 0) {
-          box.innerHTML = '<div class="panel">暂未发现已安装扩展。</div>';
+          box.innerHTML = '<div class="card card-border bg-base-100 p-4 text-xs text-base-content/60 col-span-full">暂未发现已安装扩展。</div>';
           return;
         }
         box.innerHTML = items.map((item) => `
-          <article class="card">
-            <div class="card-head">
-              <div class="card-title">${escapeHtml(item.displayName || item.installDirName)}</div>
-              <div style="display:flex;gap:4px;flex-wrap:wrap;">
-                ${item.hostEnabled === true ? '<span class="badge badge-low">宿主已启用</span>' : ''}
-                ${item.hostEnabled === false ? '<span class="badge badge-medium">宿主已停用</span>' : ''}
-                <span class="badge">${item.managed ? 'AGY Market 纳管' : '外部手动安装'}</span>
+          <article class="card card-border bg-base-100 p-3.5 space-y-2">
+            <div class="flex items-start justify-between gap-2">
+              <div class="font-semibold text-sm truncate">${escapeHtml(item.displayName || item.installDirName)}</div>
+              <div class="flex flex-wrap gap-1 shrink-0">
+                ${item.hostEnabled === true ? '<span class="badge badge-xs badge-success badge-soft">宿主已启用</span>' : ''}
+                ${item.hostEnabled === false ? '<span class="badge badge-xs badge-warning badge-soft">宿主已停用</span>' : ''}
+                <span class="badge badge-xs badge-ghost">${item.managed ? 'AGY Market' : '外部手动'}</span>
               </div>
             </div>
-            <div class="code-line">${escapeHtml(item.targetPath)}</div>
-            <div class="card-foot">
-              <span>类型: ${escapeHtml(item.type)}</span>
-              <div style="display:flex;gap:6px;">
-                <button class="btn btn-sm" data-copy-uri="customization://${escapeHtml(item.installDirName)}">复制引导链接</button>
+            <div class="text-[11px] font-mono text-base-content/60 break-all">${escapeHtml(item.targetPath)}</div>
+            <div class="mt-auto pt-2 border-t border-base-300/70 flex items-center justify-between gap-2">
+              <span class="badge badge-xs badge-ghost uppercase">${escapeHtml(item.type)}</span>
+              <div class="flex gap-1.5">
+                <button class="btn btn-xs btn-ghost" data-copy-uri="customization://${escapeHtml(item.installDirName)}">复制链接</button>
                 ${item.managed
-                  ? `<button class="btn btn-sm btn-danger" data-uninstall="${escapeHtml(item.id)}">卸载</button>`
+                  ? `<button class="btn btn-xs btn-error btn-soft" data-uninstall="${escapeHtml(item.id)}">卸载</button>`
                   : ''}
               </div>
             </div>
@@ -1195,7 +1029,7 @@
             const r = await callAppTool('uninstall_item', { id: btn.getAttribute('data-uninstall') });
             showActivationModal(r.activationGuide);
             await loadInstalled();
-            renderCatalog();
+            renderCards();
           });
         });
       }
@@ -1205,16 +1039,16 @@
         const snaps = res.snapshots || [];
         const box = document.getElementById('snapshots-list');
         if (snaps.length === 0) {
-          box.textContent = '暂无补丁快照记录。';
+          box.textContent = t('snapshotsEmpty');
           return;
         }
         box.innerHTML = snaps.map((s) => `
-          <div class="finding low" style="margin-bottom:6px;display:flex;justify-content:space-between;align-items:center;">
-            <div>
-              <strong>${escapeHtml(s.pluginId)}</strong>
-              <div class="code-line">${escapeHtml(s.snapshotId)} (${s.entries?.length || 0} 文件)</div>
+          <div class="flex items-center justify-between gap-2 p-2 rounded-lg bg-base-200 border border-base-300">
+            <div class="min-w-0">
+              <strong class="text-xs">${escapeHtml(s.pluginId)}</strong>
+              <div class="text-[11px] font-mono text-base-content/60 truncate">${escapeHtml(s.snapshotId)} (${s.entries?.length || 0} 文件)</div>
             </div>
-            <button class="btn btn-sm" data-restore="${escapeHtml(s.snapshotId)}">还原快照</button>
+            <button class="btn btn-xs btn-outline shrink-0" data-restore="${escapeHtml(s.snapshotId)}">还原快照</button>
           </div>
         `).join('');
         box.querySelectorAll('[data-restore]').forEach((btn) => {
@@ -1243,39 +1077,43 @@
         const uriRow = document.getElementById('activation-uri-row');
         if (guide.customizationUri) {
           document.getElementById('activation-uri').textContent = guide.customizationUri;
-          uriRow.style.display = 'flex';
+          uriRow.classList.remove('hidden');
+          uriRow.classList.add('flex');
         } else {
-          uriRow.style.display = 'none';
+          uriRow.classList.add('hidden');
+          uriRow.classList.remove('flex');
         }
         openModal('activation-modal');
       }
 
       async function startInstallPrepare(source) {
+        showToast('正在从加速镜像下载并执行静态安全扫描...');
         try {
           const prep = await callAppTool('install_prepare', { source });
           activeJob = prep;
           const report = prep.scanReport;
           document.getElementById('scan-title').textContent = `安全体检：${prep.installDirName}`;
           const badge = document.getElementById('scan-badge');
-          badge.className = `badge badge-${report.riskLevel}`;
-          badge.textContent = riskLabel(report.riskLevel);
+          const risk = report.riskLevel;
+          badge.className = `badge badge-sm badge-soft ${risk === 'low' ? 'badge-success' : risk === 'medium' ? 'badge-warning' : 'badge-error'}`;
+          badge.textContent = risk === 'low' ? t('riskLow') : risk === 'medium' ? t('riskMed') : t('riskHigh');
           document.getElementById('scan-summary').textContent =
             `目标路径：${prep.targetPath} ｜ 文件数：${report.fileCount} ｜ 形态：${prep.detectedType}`;
 
-          // Conversion report
           const convEl = document.getElementById('scan-conversion');
           if (prep.conversionReport) {
-            convEl.style.display = 'block';
+            convEl.classList.remove('hidden');
+            convEl.classList.add('flex');
             convEl.innerHTML = `<strong>跨生态自动转换（${escapeHtml(prep.conversionReport.sourceFormat)}）</strong>` +
               `<div>已转换：${escapeHtml((prep.conversionReport.converted || []).join('；'))}</div>` +
               (prep.conversionReport.incompatible?.length
-                ? `<div class="code-line">未兼容项：${escapeHtml(prep.conversionReport.incompatible.join('；'))}</div>`
+                ? `<div class="font-mono text-[11px]">未兼容项：${escapeHtml(prep.conversionReport.incompatible.join('；'))}</div>`
                 : '');
           } else {
-            convEl.style.display = 'none';
+            convEl.classList.add('hidden');
+            convEl.classList.remove('flex');
           }
 
-          // Capabilities command summary
           const capEl = document.getElementById('scan-capabilities');
           const caps = report.capabilities || {};
           const capLines = [
@@ -1285,50 +1123,55 @@
             ...(caps.installScripts || []).map((f) => `安装脚本（不自动执行）: ${f}`)
           ];
           if (capLines.length > 0) {
-            capEl.style.display = 'block';
-            capEl.innerHTML = '<strong>检测到的本地进程 / 脚本权限</strong><div class="code-line">' +
+            capEl.classList.remove('hidden');
+            capEl.classList.add('flex');
+            capEl.innerHTML = '<strong>检测到的本地进程 / 脚本权限</strong><div class="font-mono text-[11px] break-all">' +
               capLines.map(escapeHtml).join('<br/>') + '</div>';
           } else {
-            capEl.style.display = 'none';
+            capEl.classList.add('hidden');
+            capEl.classList.remove('flex');
           }
 
-          // Conflict selector
           const conflictEl = document.getElementById('scan-conflict');
           if (prep.hasUnmanagedConflict) {
-            conflictEl.style.display = 'block';
+            conflictEl.classList.remove('hidden');
+            conflictEl.classList.add('flex');
             document.getElementById('scan-conflict-path').textContent = prep.targetPath;
             document.getElementById('conflict-policy').value = 'abort';
           } else {
-            conflictEl.style.display = 'none';
+            conflictEl.classList.add('hidden');
+            conflictEl.classList.remove('flex');
           }
 
           const findingsEl = document.getElementById('scan-findings');
           if (!report.findings || report.findings.length === 0) {
-            findingsEl.innerHTML = '<div class="badge badge-low">未检出脚本、钩子或敏感路径风险特征</div>';
+            findingsEl.innerHTML = '<div class="alert alert-success alert-soft text-xs py-2">未检出脚本、钩子或敏感路径风险特征，可安全安装。</div>';
           } else {
             const visibleFindings = report.findings.slice(0, 25);
             const extraCount = report.findings.length - visibleFindings.length;
             findingsEl.innerHTML =
               visibleFindings
                 .map((f) => `
-                  <div class="finding ${f.severity}">
+                  <div class="p-2.5 rounded-lg border border-base-300 bg-base-200/50 border-l-4 ${f.severity === 'high' ? 'border-l-error' : f.severity === 'medium' ? 'border-l-warning' : 'border-l-success'} text-xs space-y-0.5">
                     <strong>[${escapeHtml(f.ruleId)}] ${escapeHtml(f.category)}</strong>
                     <div>${escapeHtml(f.explanation)}</div>
-                    <div class="code-line">${escapeHtml(f.file)}:${f.line} — ${escapeHtml(f.snippet)}</div>
+                    <div class="text-[11px] font-mono text-base-content/60 break-all">${escapeHtml(f.file)}:${f.line} — ${escapeHtml(f.snippet)}</div>
                   </div>
                 `)
                 .join('') +
               (extraCount > 0
-                ? `<div class="code-line">...另有 ${extraCount} 条命中未展开，均已计入上方风险等级评估。</div>`
+                ? `<div class="text-[11px] text-base-content/60">...另有 ${extraCount} 条命中未展开，均已计入上方风险等级评估。</div>`
                 : '');
           }
 
           const ackRow = document.getElementById('high-risk-ack-row');
           document.getElementById('high-risk-ack').checked = false;
-          ackRow.style.display = report.requiresExplicitRiskAck ? 'flex' : 'none';
+          ackRow.classList.toggle('hidden', !report.requiresExplicitRiskAck);
+          ackRow.classList.toggle('flex', Boolean(report.requiresExplicitRiskAck));
+
           const snapRow = document.getElementById('scan-snapshot-row');
           document.getElementById('scan-snapshot-paths').value = '';
-          snapRow.style.display = prep.detectedType === 'patch' ? 'block' : 'none';
+          snapRow.classList.toggle('hidden', prep.detectedType !== 'patch');
           openModal('scan-modal');
         } catch (err) {
           showToast(`扫描准备失败：${err.message}`, 'error');
@@ -1337,13 +1180,16 @@
 
       function switchTab(tab) {
         currentTab = tab;
-        document.getElementById('app-shell').classList.remove('inline-mode');
-        document.getElementById('view-inline').style.display = 'none';
-        document.querySelectorAll('[data-tab]').forEach((b) =>
-          b.classList.toggle('active', b.getAttribute('data-tab') === tab)
-        );
+        document.body.classList.remove('inline-mode-body');
+        document.getElementById('app-sidebar').classList.remove('hidden');
+        document.getElementById('view-inline').classList.add('hidden');
+        document.querySelectorAll('.nav-tab-btn').forEach((b) => {
+          const active = b.getAttribute('data-tab') === tab;
+          b.classList.toggle('btn-primary', active);
+          b.classList.toggle('btn-ghost', !active);
+        });
         ['discover', 'installed', 'updates', 'settings'].forEach((t) => {
-          document.getElementById(`view-${t}`).style.display = t === tab ? 'block' : 'none';
+          document.getElementById(`view-${t}`).classList.toggle('hidden', t !== tab);
         });
         if (tab === 'installed') loadInstalled();
         if (tab === 'settings') {
@@ -1358,7 +1204,7 @@
         document.getElementById('setting-mirrors').value = Array.isArray(s.mirrors) ? s.mirrors.join('\n') : '';
         document.getElementById('setting-catalog-url').value = s.catalogUrl || '';
         document.getElementById('setting-token').value = s.githubToken || '';
-        if (s.language) {
+        if (s.language && s.language !== lang) {
           lang = s.language;
           applyI18n();
         }
@@ -1372,12 +1218,10 @@
       });
 
       document.getElementById('ai-search-check').addEventListener('change', (e) => {
-        const pill = document.getElementById('ai-search-toggle');
-        pill.classList.toggle('on', e.target.checked);
         if (e.target.checked) {
-          const msg = window.AgyMarketBridge.canSendMessage()
-            ? '已开启 AI 语义搜索：在搜索框输入自然语言并按回车，将直接发送 /find-plugin 至当前对话（消耗 Token）。'
-            : '已开启 AI 语义搜索提示：当前为独立全屏视图（无绑定对话），请在搜索框按回车复制 /find-plugin 指令或在辅助栏中使用。';
+          const msg = Bridge.canSendMessage()
+            ? '已开启 AI 搜索：在搜索框输入自然语言并按回车，将直接发送 /find-plugin 至当前对话（消耗 Token）。'
+            : '已开启 AI 搜索提示：当前为独立全屏视图（无绑定对话），按回车可复制 /find-plugin 指令或在辅助栏使用。';
           showToast(msg);
         }
       });
@@ -1389,44 +1233,57 @@
         if (!q) return;
         const cmd = `/find-plugin ${q}`;
         try {
-          const res = await window.AgyMarketBridge.sendChatMessage(cmd);
+          const res = await Bridge.sendChatMessage(cmd);
           if (res.sent) {
             showToast(`已发送至对话：${cmd}`, 'success');
             return;
           }
         } catch {
-          // fallback to clipboard
+          // fallback
         }
         navigator.clipboard?.writeText(cmd).catch(() => {});
         showToast(`当前视图无关联对话，已复制指令：${cmd}`, 'info');
       });
 
-      document.getElementById('btn-exit-inline').addEventListener('click', () => switchTab('discover'));
-      document.querySelectorAll('[data-tab]').forEach((b) =>
+      document.getElementById('search-input').addEventListener('input', () => {
+        clearTimeout(searchDebounce);
+        searchDebounce = setTimeout(() => loadCatalog(false, 1), 180);
+      });
+
+      ['type-filter', 'risk-filter', 'platform-filter', 'sort-select'].forEach((id) =>
+        document.getElementById(id).addEventListener('change', () => loadCatalog(false, 1))
+      );
+
+      document.getElementById('btn-prev-page').addEventListener('click', () => {
+        if (currentPage > 1) loadCatalog(false, currentPage - 1);
+      });
+      document.getElementById('btn-next-page').addEventListener('click', () => {
+        if (currentPage < totalPages) loadCatalog(false, currentPage + 1);
+      });
+
+      document.getElementById('btn-exit-inline').addEventListener('click', () => {
+        switchTab('discover');
+        loadCatalog(false, 1);
+      });
+      document.querySelectorAll('.nav-tab-btn').forEach((b) =>
         b.addEventListener('click', () => switchTab(b.getAttribute('data-tab')))
       );
       document.querySelectorAll('.cat-btn').forEach((b) =>
         b.addEventListener('click', () => {
           currentCategory = b.getAttribute('data-cat');
-          document.querySelectorAll('.cat-btn').forEach((x) => x.classList.toggle('active', x === b));
+          updateCategoryNavActive();
           switchTab('discover');
-          renderCatalog();
+          loadCatalog(false, 1);
         })
       );
-      ['search-input', 'type-filter', 'risk-filter', 'platform-filter', 'sort-select'].forEach((id) =>
-        document.getElementById(id).addEventListener('input', renderCatalog)
-      );
-      document.getElementById('btn-refresh').addEventListener('click', () => loadCatalog(true));
+
+      document.getElementById('btn-refresh').addEventListener('click', () => loadCatalog(true, 1));
       document.getElementById('btn-reload-installed').addEventListener('click', loadInstalled);
       document.getElementById('btn-reload-snaps').addEventListener('click', loadSnapshots);
 
-      document.getElementById('btn-detail-close').addEventListener('click', () =>
-        closeModal('detail-modal')
-      );
+      document.getElementById('btn-detail-close').addEventListener('click', () => closeModal('detail-modal'));
       document.getElementById('btn-detail-open-url').addEventListener('click', () => {
-        if (activeDetailItem?.repo?.url) {
-          window.AgyMarketBridge.openExternalLink(activeDetailItem.repo.url);
-        }
+        if (activeDetailItem?.repo?.url) Bridge.openExternalLink(activeDetailItem.repo.url);
       });
       document.getElementById('btn-detail-copy-url').addEventListener('click', () => {
         if (activeDetailItem?.repo?.url) {
@@ -1444,9 +1301,7 @@
         document.getElementById('sideload-url').value = '';
         openModal('sideload-modal');
       });
-      document.getElementById('btn-sideload-cancel').addEventListener('click', () =>
-        closeModal('sideload-modal')
-      );
+      document.getElementById('btn-sideload-cancel').addEventListener('click', () => closeModal('sideload-modal'));
       document.getElementById('btn-sideload-go').addEventListener('click', () => {
         const url = document.getElementById('sideload-url').value.trim();
         if (!url) return;
@@ -1483,12 +1338,10 @@
           });
           closeModal('scan-modal');
           activeJob = null;
-          if (res.snapshotId) {
-            showToast(`已创建安装前快照：${res.snapshotId}`, 'success');
-          }
+          if (res.snapshotId) showToast(`已创建安装前快照：${res.snapshotId}`, 'success');
           showActivationModal(res.activationGuide);
           await loadInstalled();
-          renderCatalog();
+          renderCards();
         } catch (err) {
           showToast(`安装失败：${err.message}`, 'error');
         }
@@ -1497,10 +1350,9 @@
       document.getElementById('btn-copy-uri').addEventListener('click', () => {
         const uri = document.getElementById('activation-uri').textContent;
         navigator.clipboard?.writeText(uri).catch(() => {});
+        showToast('已复制引导链接', 'success');
       });
-      document.getElementById('btn-activation-ok').addEventListener('click', () =>
-        closeModal('activation-modal')
-      );
+      document.getElementById('btn-activation-ok').addEventListener('click', () => closeModal('activation-modal'));
 
       async function runUpdatesCheck() {
         const box = document.getElementById('updates-list');
@@ -1512,25 +1364,28 @@
         }
         const plan = await callAppTool('updates_batch_plan', { updates: res.updates });
         box.innerHTML = `
-          <div class="toolbar" style="justify-content:space-between;">
-            <span>发现 ${res.updates.length} 项更新（安全队列 ${plan.safeQueue.length} 项，风险上升/高风险需人工确认 ${plan.pausedForReview.length} 项）</span>
+          <div class="flex items-center justify-between gap-2 pb-2 border-b border-base-300">
+            <span class="font-medium">发现 ${res.updates.length} 项更新（安全队列 ${plan.safeQueue.length} 项，风险上升/高风险需人工确认 ${plan.pausedForReview.length} 项）</span>
             ${plan.safeQueue.length > 0
-              ? `<button id="btn-run-safe-updates" class="btn btn-primary btn-sm">一键更新安全队列 (${plan.safeQueue.length})</button>`
+              ? `<button id="btn-run-safe-updates" class="btn btn-primary btn-xs">一键更新安全队列 (${plan.safeQueue.length})</button>`
               : ''}
           </div>
-          ${res.updates.map((u) => `
-            <div class="finding ${u.riskEscalated || u.latestRiskHint === 'high' ? '' : 'medium'}">
-              <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
-                <div>
-                  <strong>${escapeHtml(u.name)}</strong>（${escapeHtml(u.currentVersion)} → ${escapeHtml(u.latestVersion)}）
-                  ${u.riskEscalated ? '<span class="badge badge-high">风险等级上升 · 已暂停自动更新</span>' : ''}
-                  ${!u.riskEscalated && u.latestRiskHint === 'high' ? '<span class="badge badge-high">高风险 · 需手动确认</span>' : ''}
+          <div class="space-y-2 pt-2">
+            ${res.updates.map((u) => `
+              <div class="p-2.5 rounded-lg border border-base-300 bg-base-200/40 flex flex-col gap-1">
+                <div class="flex items-center justify-between gap-2">
+                  <div class="flex items-center gap-2 flex-wrap">
+                    <strong>${escapeHtml(u.name)}</strong>
+                    <span class="text-xs font-mono text-base-content/60">${escapeHtml(u.currentVersion)} → ${escapeHtml(u.latestVersion)}</span>
+                    ${u.riskEscalated ? '<span class="badge badge-xs badge-error badge-soft">风险上升 · 已暂停</span>' : ''}
+                    ${!u.riskEscalated && u.latestRiskHint === 'high' ? '<span class="badge badge-xs badge-error badge-soft">高风险 · 需确认</span>' : ''}
+                  </div>
+                  <button class="btn btn-xs btn-primary" data-update-id="${escapeHtml(u.id)}">扫描并更新</button>
                 </div>
-                <button class="btn btn-sm btn-primary" data-update-id="${escapeHtml(u.id)}">扫描并更新</button>
+                ${u.whatChanged?.summary ? `<div class="text-[11px] font-mono text-base-content/60">${escapeHtml(u.whatChanged.summary.slice(0, 240))}</div>` : ''}
               </div>
-              ${u.whatChanged?.summary ? `<div class="code-line" style="margin-top:6px;">${escapeHtml(u.whatChanged.summary.slice(0, 240))}</div>` : ''}
-            </div>
-          `).join('')}
+            `).join('')}
+          </div>
         `;
 
         box.querySelectorAll('[data-update-id]').forEach((btn) => {
@@ -1613,16 +1468,13 @@
         }
       });
 
-      let lastDryRunPlan = null;
-
       function renderDryRunResult(plan, label = 'Dry-Run 预览') {
-        lastDryRunPlan = plan;
         const box = document.getElementById('dryrun-result');
         const pendingItems = [...(plan.toInstall || []), ...(plan.toUpdate || [])];
         box.innerHTML =
           `<span>${escapeHtml(label)}：待安装 ${plan.toInstall.length} 项 ｜ 待更新 ${plan.toUpdate.length} 项 ｜ 已一致跳过 ${plan.skipped.length} 项</span>` +
           (pendingItems.length > 0
-            ? ` <button id="btn-run-restore" class="btn btn-primary btn-sm" style="margin-left:8px;">一键执行恢复队列 (${pendingItems.length})</button>`
+            ? `<button id="btn-run-restore" class="btn btn-primary btn-xs">一键执行恢复队列 (${pendingItems.length})</button>`
             : '');
 
         const runBtn = document.getElementById('btn-run-restore');
@@ -1662,16 +1514,7 @@
             }
             showToast(`恢复队列执行完成：自动安装 ${ok} 项，需人工处理/跳过 ${skipped} 项`, 'success');
             await loadInstalled();
-            renderCatalog();
-            const manifestEl = document.getElementById('backup-json').value.trim();
-            if (manifestEl) {
-              try {
-                const updatedPlan = await callAppTool('backup_import_dry_run', { manifest: JSON.parse(manifestEl) });
-                renderDryRunResult(updatedPlan, '恢复后复核');
-              } catch {
-                // ignore
-              }
-            }
+            renderCards();
           });
         }
       }
@@ -1743,7 +1586,7 @@
       });
 
       // Connect SEP-1865 MCP Apps bridge first, then bootstrap data (queued <= 3 concurrent)
-      window.AgyMarketBridge.initBridge({
+      Bridge.initBridge({
         onToolResult: handleInitialToolPayload
       })
         .then(async () => {
@@ -1752,7 +1595,7 @@
             document.getElementById('env-chip').textContent =
               `OS: ${env.platform} · Node ${env.nodeVersion} · agy CLI: ${env.agyCli?.available ? '可用' : '未检测到'}`;
           }
-          await Promise.all([loadSettingsUI(), loadInstalled(), loadCatalog(false)]);
+          await Promise.all([loadSettingsUI(), loadInstalled(), loadCatalog(false, 1)]);
         })
         .catch(() => {});
     })();

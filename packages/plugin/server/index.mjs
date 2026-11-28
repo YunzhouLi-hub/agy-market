@@ -82,7 +82,7 @@ export const TOOL_DEFINITIONS = [
   },
   {
     name: 'catalog_list',
-    description: '获取社区插件目录（App-only，不消耗模型 Token）',
+    description: '获取社区插件目录（App-only，不消耗模型 Token，支持服务端分页）',
     inputSchema: {
       type: 'object',
       properties: {
@@ -92,7 +92,9 @@ export const TOOL_DEFINITIONS = [
         type: { type: 'string' },
         platform: { type: 'string' },
         riskHint: { type: 'string' },
-        sort: { type: 'string' }
+        sort: { type: 'string' },
+        page: { type: 'number' },
+        pageSize: { type: 'number' }
       }
     },
     _meta: { ui: { visibility: ['app'] } }
@@ -354,8 +356,28 @@ export async function handleToolCall(name, args = {}) {
     }
     case 'catalog_list': {
       const res = await getCatalog({ forceRefresh: Boolean(args.forceRefresh) });
-      const items = filterCatalogItems(res.catalog.items, args);
-      return { ...res, items, totalCount: res.catalog.itemCount };
+      const filtered = filterCatalogItems(res.catalog.items, args);
+      const categoryCounts = { all: res.catalog.itemCount };
+      for (const item of res.catalog.items) {
+        categoryCounts[item.category] = (categoryCounts[item.category] || 0) + 1;
+      }
+      const pageSize = args.pageSize === 0 ? filtered.length || 1 : Math.min(Math.max(Number(args.pageSize) || 24, 1), 200);
+      const totalPages = Math.max(1, Math.ceil(filtered.length / pageSize));
+      const page = Math.min(Math.max(Number(args.page) || 1, 1), totalPages);
+      const start = (page - 1) * pageSize;
+      const items = filtered.slice(start, start + pageSize);
+      return {
+        source: res.source,
+        syncedAt: res.syncedAt,
+        staleWarning: res.staleWarning,
+        items,
+        totalCount: res.catalog.itemCount,
+        filteredCount: filtered.length,
+        page,
+        pageSize,
+        totalPages,
+        categoryCounts
+      };
     }
     case 'catalog_readme':
       return fetchReadme(args.readmeUrl);

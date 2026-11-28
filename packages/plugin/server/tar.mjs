@@ -25,6 +25,7 @@ export async function safeExtractTarGz(
   destDir,
   {
     stripComponents = 1,
+    subdir = '',
     maxBytes = DEFAULT_MAX_BYTES,
     maxFiles = DEFAULT_MAX_FILES
   } = {}
@@ -32,6 +33,10 @@ export async function safeExtractTarGz(
   const tarBuf = zlib.gunzipSync(gzipBuffer);
   const resolvedDest = path.resolve(destDir);
   await fs.mkdir(resolvedDest, { recursive: true });
+  const cleanSubdir = String(subdir || '')
+    .replace(/\\/g, '/')
+    .replace(/^\/+|\/+$/g, '');
+  const subdirPrefix = cleanSubdir ? `${cleanSubdir}/` : '';
 
   let offset = 0;
   let fileCount = 0;
@@ -75,6 +80,11 @@ export async function safeExtractTarGz(
 
     if (strippedParts.some((p) => p === '..')) {
       throw new Error(`Zip-Slip path traversal blocked: ${rawEntryPath}`);
+    }
+
+    const strippedRel = strippedParts.join('/');
+    if (cleanSubdir && strippedRel !== cleanSubdir && !strippedRel.startsWith(subdirPrefix)) {
+      continue;
     }
 
     // Block symlinks and hardlinks to prevent escape & Windows non-admin failures

@@ -1,0 +1,95 @@
+@import "tailwindcss";
+@plugin "daisyui" {
+  themes: light --default, dark --prefersdark;
+}
+
+/* Sync Antigravity host CSS variables cleanly when provided */
+:root {
+  --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+}
+
+[data-theme="light"] {
+  --color-base-100: var(--color-background-primary, #ffffff);
+  --color-base-200: var(--color-background-secondary, #f8fafc);
+  --color-base-300: var(--color-border-primary, #e2e8f0);
+  --color-base-content: var(--color-text-primary, #0f172a);
+  --color-primary: #2563eb;
+  --color-primary-content: #ffffff;
+}
+
+[data-theme="dark"] {
+  --color-base-100: var(--color-background-primary, #0f172a);
+  --color-base-200: var(--color-background-secondary, #111827);
+  --color-base-300: var(--color-border-primary, #334155);
+  --color-base-content: var(--color-text-primary, #f1f5f9);
+  --color-primary: #3b82f6;
+  --color-primary-content: #ffffff;
+}
+
+body {
+  font-family: var(--font-sans);
+  margin: 0;
+  min-height: 100vh;
+}
+
+body.inline-mode-body {
+  min-height: auto;
+}
+
+body.has-modal {
+  min-height: 520px;
+}
+
+/* Clean Markdown typography inside README drawer */
+.agy-readme {
+  font-size: 0.8125rem;
+  line-height: 1.6;
+  word-break: break-word;
+}
+.agy-readme h1,
+.agy-readme h2,
+.agy-readme h3,
+.agy-readme h4 {
+  font-weight: 700;
+  margin: 0.85rem 0 0.4rem;
+}
+.agy-readme h1 { font-size: 1.05rem; }
+.agy-readme h2 {
+  font-size: 0.95rem;
+  padding-bottom: 0.25rem;
+  border-bottom: 1px solid var(--color-base-300);
+}
+.agy-readme h3 { font-size: 0.875rem; }
+.agy-readme p { margin: 0.4rem 0; }
+.agy-readme ul { list-style: disc; padding-left: 1.25rem; margin: 0.4rem 0; }
+.agy-readme pre {
+  background: var(--color-base-200);
+  border: 1px solid var(--color-base-300);
+  border-radius: 0.5rem;
+  padding: 0.65rem 0.8rem;
+  overflow-x: auto;
+  font-size: 0.75rem;
+  margin: 0.5rem 0;
+}
+.agy-readme code {
+  background: var(--color-base-200);
+  padding: 0.1rem 0.3rem;
+  border-radius: 0.25rem;
+  font-size: 0.75rem;
+}
+.agy-readme pre code { background: transparent; padding: 0; }
+.agy-readme blockquote {
+  border-left: 3px solid var(--color-primary);
+  padding-left: 0.75rem;
+  opacity: 0.8;
+  margin: 0.5rem 0;
+}
+.agy-readme a {
+  color: var(--color-primary);
+  text-decoration: underline;
+}
+.agy-readme img {
+  max-width: 100%;
+  border-radius: 0.5rem;
+  margin: 0.35rem 0;
+}

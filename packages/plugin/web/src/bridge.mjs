@@ -3,6 +3,80 @@ import {
   applyDocumentTheme,
   applyHostStyleVariables
 } from '@modelcontextprotocol/ext-apps';
+import {
+  Activity,
+  Check,
+  ChevronLeft,
+  ChevronRight,
+  Copy,
+  Cpu,
+  Download,
+  ExternalLink,
+  FolderGit2,
+  Globe,
+  Layers,
+  Package,
+  PackageCheck,
+  Palette,
+  RefreshCw,
+  RotateCcw,
+  Search,
+  Settings,
+  Shield,
+  ShieldAlert,
+  ShieldCheck,
+  Sparkles,
+  Star,
+  Store,
+  Terminal,
+  Trash2,
+  Upload,
+  X
+} from 'lucide';
+
+const ICON_MAP = {
+  Activity,
+  Check,
+  ChevronLeft,
+  ChevronRight,
+  Copy,
+  Cpu,
+  Download,
+  ExternalLink,
+  FolderGit2,
+  Globe,
+  Layers,
+  Package,
+  PackageCheck,
+  Palette,
+  RefreshCw,
+  RotateCcw,
+  Search,
+  Settings,
+  Shield,
+  ShieldAlert,
+  ShieldCheck,
+  Sparkles,
+  Star,
+  Store,
+  Terminal,
+  Trash2,
+  Upload,
+  X
+};
+
+export function iconSvg(name, className = 'w-4 h-4') {
+  const nodes = ICON_MAP[name] || Package;
+  const inner = nodes
+    .map(([tag, attrs]) => {
+      const attrStr = Object.entries(attrs)
+        .map(([k, v]) => `${k}="${String(v).replace(/"/g, '&quot;')}"`)
+        .join(' ');
+      return `<${tag} ${attrStr}></${tag}>`;
+    })
+    .join('');
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="${className}" aria-hidden="true">${inner}</svg>`;
+}
 
 let appInstance = null;
 let connected = false;

@@ -12,6 +12,7 @@ import {
   ensureMarketDirs,
   getMarketPaths,
   loadInstalledState,
+  loadSettings,
   saveInstalledState
 } from './state.mjs';
 import { safeExtractTarGz } from './tar.mjs';
@@ -88,6 +89,52 @@ async function dirExists(p) {
   }
 }
 
+async function fetchSubdirViaContentsApi(sourceMeta, targetRoot, { fetchImpl, headers = {} } = {}) {
+  const maxFiles = 40;
+  let downloaded = 0;
+
+  async function walk(relSubdir, outBase) {
+    const encodedPath = relSubdir.split('/').map(encodeURIComponent).join('/');
+    const apiUrl = `https://api.github.com/repos/${sourceMeta.owner}/${sourceMeta.repoName}/contents/${encodedPath}?ref=${encodeURIComponent(sourceMeta.branch)}`;
+    const { data: entries } = await fetchWithFallback(apiUrl, {
+      expect: 'json',
+      timeoutMs: 10000,
+      headers: { Accept: 'application/vnd.github+json', ...headers },
+      fetchImpl
+    });
+    if (!Array.isArray(entries)) {
+      throw new Error('Contents API did not return directory array');
+    }
+    await fs.mkdir(outBase, { recursive: true });
+    for (const entry of entries) {
+      if (!entry.name || entry.name === '.' || entry.name === '..' || entry.name.includes('/') || entry.name.includes('\\')) {
+        throw new Error(`Unsafe entry name: ${entry.name}`);
+      }
+      const dest = path.join(outBase, entry.name);
+      if (entry.type === 'dir') {
+        await walk(`${relSubdir}/${entry.name}`, dest);
+      } else if (entry.type === 'file' && entry.download_url) {
+        downloaded += 1;
+        if (downloaded > maxFiles) {
+          throw new Error('Subdir exceeds fast-fetch file limit; falling back to tarball');
+        }
+        const { buffer } = await fetchWithFallback(entry.download_url, {
+          expect: 'binary',
+          timeoutMs: 15000,
+          fetchImpl
+        });
+        await fs.writeFile(dest, buffer);
+      }
+    }
+  }
+
+  await walk(sourceMeta.subdir, targetRoot);
+  if (downloaded === 0) {
+    throw new Error('No files downloaded via Contents API');
+  }
+  return downloaded;
+}
+
 /**
  * Phase 1 of installation: download tarball to isolated tmp/, safely extract, convert if needed, and scan.
  * Never touches ~/.gemini/config/ until installCommit() is called.
@@ -140,38 +187,57 @@ export async function installPrepare({
     }
 
     let tarball = archiveBuffer;
-    if (!tarball) {
-      const explicitTreeBranch = sourceMeta.type === 'sideload' && /\/tree\//i.test(source);
-      const tryDownloadBranch = async (branchName) => {
-        const tarballUrl = `https://codeload.github.com/${sourceMeta.owner}/${sourceMeta.repoName}/tar.gz/${branchName}`;
-        return fetchWithFallback(tarballUrl, {
-          expect: 'archive',
-          timeoutMs: 30000,
-          fetchImpl
-        });
-      };
+    let stagingDir = sourceMeta.subdir
+      ? path.resolve(extractedDir, sourceMeta.subdir)
+      : extractedDir;
+    let downloadedViaFastSubdir = false;
+
+    if (!tarball && sourceMeta.subdir) {
       try {
-        const res = await tryDownloadBranch(sourceMeta.branch);
-        tarball = res.buffer;
-      } catch (err) {
-        if (sourceMeta.type === 'sideload' && !explicitTreeBranch && sourceMeta.branch === 'main') {
-          const res = await tryDownloadBranch('master');
-          sourceMeta.branch = 'master';
-          if (sourceMeta.version === 'main') sourceMeta.version = 'master';
-          tarball = res.buffer;
-        } else {
-          throw err;
-        }
+        const settings = await loadSettings();
+        const headers = settings.githubToken ? { Authorization: `Bearer ${settings.githubToken}` } : {};
+        await fetchSubdirViaContentsApi(sourceMeta, stagingDir, { fetchImpl, headers });
+        downloadedViaFastSubdir = true;
+      } catch {
+        // Clean partial fast-fetch and fall back to tarball
+        await fs.rm(extractedDir, { recursive: true, force: true }).catch(() => {});
       }
     }
 
-    await safeExtractTarGz(tarball, extractedDir, { stripComponents: 1 });
+    if (!downloadedViaFastSubdir) {
+      if (!tarball) {
+        const explicitTreeBranch = sourceMeta.type === 'sideload' && /\/tree\//i.test(source);
+        const tryDownloadBranch = async (branchName) => {
+          const tarballUrl = `https://codeload.github.com/${sourceMeta.owner}/${sourceMeta.repoName}/tar.gz/${branchName}`;
+          return fetchWithFallback(tarballUrl, {
+            expect: 'archive',
+            timeoutMs: sourceMeta.subdir ? 90000 : 45000,
+            fetchImpl
+          });
+        };
+        try {
+          const res = await tryDownloadBranch(sourceMeta.branch);
+          tarball = res.buffer;
+        } catch (err) {
+          if (sourceMeta.type === 'sideload' && !explicitTreeBranch && sourceMeta.branch === 'main') {
+            const res = await tryDownloadBranch('master');
+            sourceMeta.branch = 'master';
+            if (sourceMeta.version === 'main') sourceMeta.version = 'master';
+            tarball = res.buffer;
+          } else {
+            throw err;
+          }
+        }
+      }
 
-    const stagingDir = sourceMeta.subdir
-      ? path.resolve(extractedDir, sourceMeta.subdir)
-      : extractedDir;
-    if (!(await dirExists(stagingDir))) {
-      throw new Error(`仓库中未找到指定子目录: ${sourceMeta.subdir}`);
+      await safeExtractTarGz(tarball, extractedDir, {
+        stripComponents: 1,
+        subdir: sourceMeta.subdir || ''
+      });
+
+      if (!(await dirExists(stagingDir))) {
+        throw new Error(`仓库中未找到指定子目录: ${sourceMeta.subdir}`);
+      }
     }
 
     const preScan = await scanDirectory(stagingDir, { forcePatchHighRisk });
