@@ -47,7 +47,7 @@ export async function fetchWhatChanged(owner, repo, { branch = 'main', token = '
 export async function checkUpdates({ ids = null, includeChangelog = false, fetchImpl } = {}) {
   const state = await loadInstalledState();
   const settings = await loadSettings();
-  const { catalog } = await getCatalog({ forceRefresh: false, fetchImpl });
+  const { catalog } = await getCatalog({ forceRefresh: false, preferLocal: true, fetchImpl });
   const catalogMap = new Map(catalog.items.map((item) => [item.id, item]));
 
   const records = Object.values(state.records || {}).filter(
@@ -74,14 +74,23 @@ export async function checkUpdates({ ids = null, includeChangelog = false, fetch
             })
           : { source: 'deferred', title: '', summary: '' };
 
+        const prevRisk = rec.lastScanRisk || 'low';
+        const nextRisk = remote.riskHint || 'medium';
+        const prevCaps = Array.isArray(rec.installedCapabilities) ? rec.installedCapabilities : null;
+        const nextCaps = Array.isArray(remote.capabilities) ? remote.capabilities : [];
+        const addedCapabilities = prevCaps ? nextCaps.filter((c) => !prevCaps.includes(c)) : [];
+        const elevatedByCap = addedCapabilities.some((c) => ['hooks', 'mcp', 'sidecar', 'install-script', 'patch'].includes(c));
         updates.push({
           id: rec.id,
           name: remote.displayName?.['zh-CN'] || remote.name,
           currentVersion: rec.source?.installedVersion || currentSha.slice(0, 7),
           latestVersion: latestVersion || latestSha.slice(0, 7),
-          riskEscalated: compareRiskLevel(remote.riskHint, rec.lastScanRisk || 'low') > 0,
-          previousRisk: rec.lastScanRisk || 'low',
-          latestRiskHint: remote.riskHint,
+          riskEscalated: compareRiskLevel(nextRisk, prevRisk) > 0 || elevatedByCap,
+          previousRisk: prevRisk,
+          latestRiskHint: nextRisk,
+          riskDelta: `${prevRisk} -> ${nextRisk}`,
+          latestCapabilities: nextCaps,
+          addedCapabilities,
           whatChanged,
           repoUrl: remote.repo.url,
           source: 'catalog'

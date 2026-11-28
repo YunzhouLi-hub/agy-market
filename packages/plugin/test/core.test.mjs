@@ -83,6 +83,26 @@ test('MCP Server enforces app-only tool visibility and serves ui://market/app.ht
     { type: 'global', title: 'AGY Market' }
   ]);
 
+  const fakeColdHome = await fs.mkdtemp(path.join(os.tmpdir(), 'agy-cold-boot-'));
+  const prevHome = process.env.AGY_MARKET_HOME_OVERRIDE;
+  process.env.AGY_MARKET_HOME_OVERRIDE = fakeColdHome;
+  const t0 = Date.now();
+  try {
+    const bootRes = await handleRpcMessage({
+      jsonrpc: '2.0',
+      id: 99,
+      method: 'tools/call',
+      params: { name: 'open_market', arguments: {} }
+    });
+    const elapsed = Date.now() - t0;
+    assert.ok(bootRes.result.structuredContent.itemCount >= 1);
+    assert.ok(elapsed < 1500, `Expected cold open_market < 1500ms, took ${elapsed}ms`);
+  } finally {
+    if (prevHome === undefined) delete process.env.AGY_MARKET_HOME_OVERRIDE;
+    else process.env.AGY_MARKET_HOME_OVERRIDE = prevHome;
+    await fs.rm(fakeColdHome, { recursive: true, force: true });
+  }
+
   const listRes = await handleRpcMessage({ jsonrpc: '2.0', id: 0, method: 'resources/list' });
   assert.equal(listRes.result.resources[0].mimeType, 'text/html;profile=mcp-app');
 
@@ -90,11 +110,12 @@ test('MCP Server enforces app-only tool visibility and serves ui://market/app.ht
     jsonrpc: '2.0',
     id: 2,
     method: 'tools/call',
-    params: { name: 'catalog_list', arguments: { page: 1, pageSize: 5 } }
+    params: { name: 'catalog_list', arguments: { page: 1, pageSize: 5, section: 'plugins' } }
   });
   assert.ok(pageRes.result.structuredContent.items.length <= 5);
   assert.ok(pageRes.result.structuredContent.totalCount >= 1);
   assert.ok(pageRes.result.structuredContent.categoryCounts.all >= 1);
+  assert.ok(pageRes.result.structuredContent.sectionCounts.plugins >= 1);
 
   const res = await handleRpcMessage({
     jsonrpc: '2.0',
@@ -105,7 +126,7 @@ test('MCP Server enforces app-only tool visibility and serves ui://market/app.ht
   const html = res.result.contents[0].text;
   assert.ok(html.includes('AGY Market'));
   assert.ok(html.includes('ui/initialize'));
-  assert.ok(html.includes('daisyui') || html.includes('card-border'));
+  assert.ok(html.includes('glass-slab') && html.includes('workspace-shell'));
 });
 
 test('proxyAssetAsDataUri caches valid images and rejects HTML error responses', async () => {

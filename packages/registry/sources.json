@@ -43,12 +43,112 @@
       "file": "skills_index.json",
       "type": "sickn33-skills",
       "enabled": true
+    },
+    {
+      "name": "antigravity-awesome-skills",
+      "repo": "sickn33/antigravity-awesome-skills",
+      "file": "skills_index.json",
+      "type": "sickn33-skills",
+      "enabled": true
+    },
+    {
+      "name": "anthropic-claude-plugins-official",
+      "repo": "anthropics/claude-plugins-official",
+      "file": ".claude-plugin/marketplace.json",
+      "type": "claude-marketplace",
+      "enabled": true
+    },
+    {
+      "name": "anthropic-claude-code-plugins",
+      "repo": "anthropics/claude-code",
+      "file": ".claude-plugin/marketplace.json",
+      "type": "claude-marketplace",
+      "enabled": true
+    },
+    {
+      "name": "awesome-mcp-servers-punkpeye",
+      "repo": "punkpeye/awesome-mcp-servers",
+      "file": "README.md",
+      "type": "markdown-list",
+      "defaultCategory": "skills-mcp",
+      "defaultType": "mcp",
+      "defaultSourceFormat": "antigravity",
+      "featuredWeight": 42,
+      "lockCategory": true,
+      "enabled": true
+    },
+    {
+      "name": "awesome-mcp-servers-wong2",
+      "repo": "wong2/awesome-mcp-servers",
+      "file": "README.md",
+      "type": "markdown-list",
+      "defaultCategory": "skills-mcp",
+      "defaultType": "mcp",
+      "defaultSourceFormat": "antigravity",
+      "featuredWeight": 48,
+      "lockCategory": true,
+      "enabled": true
+    },
+    {
+      "name": "official-mcp-servers",
+      "repo": "modelcontextprotocol/servers",
+      "file": "README.md",
+      "type": "markdown-list",
+      "defaultCategory": "skills-mcp",
+      "defaultType": "mcp",
+      "defaultSourceFormat": "antigravity",
+      "featuredWeight": 55,
+      "lockCategory": true,
+      "enabled": true
+    },
+    {
+      "name": "awesome-claude-code",
+      "repo": "hesreallyhim/awesome-claude-code",
+      "file": "README.md",
+      "type": "markdown-list",
+      "defaultCategory": "workflow",
+      "defaultType": "plugin",
+      "defaultSourceFormat": "claude-plugin",
+      "featuredWeight": 46,
+      "enabled": true
+    },
+    {
+      "name": "awesome-gemini-cli",
+      "repo": "Piebald-AI/awesome-gemini-cli",
+      "file": "README.md",
+      "type": "markdown-list",
+      "defaultCategory": "workflow",
+      "defaultType": "plugin",
+      "defaultSourceFormat": "gemini-extension",
+      "featuredWeight": 46,
+      "enabled": true
+    },
+    {
+      "name": "awesome-claude-skills-composio",
+      "repo": "ComposioHQ/awesome-claude-skills",
+      "file": "README.md",
+      "type": "markdown-list",
+      "defaultCategory": "skills-mcp",
+      "defaultType": "skill",
+      "defaultSourceFormat": "skill-md",
+      "featuredWeight": 38,
+      "lockCategory": true,
+      "enabled": true
     }
   ],
   "topicsDiscovery": {
-    "enabled": false,
-    "topics": ["antigravity-plugin", "antigravity-skill", "antigravity-sidecar"],
-    "minStars": 5
+    "enabled": true,
+    "perTopic": 50,
+    "minStars": 3,
+    "delayMs": 1500,
+    "topics": [
+      { "topic": "antigravity-plugin", "minStars": 1, "type": "plugin", "sourceFormat": "antigravity" },
+      { "topic": "antigravity-sidecar", "minStars": 1, "type": "sidecar", "sourceFormat": "antigravity" },
+      { "topic": "antigravity-theme", "minStars": 1, "type": "patch", "category": "theme-patch", "sourceFormat": "patch-script" },
+      { "topic": "gemini-cli-extension", "minStars": 5, "type": "plugin", "sourceFormat": "gemini-extension", "category": "workflow" },
+      { "topic": "claude-code-plugin", "minStars": 5, "type": "plugin", "sourceFormat": "claude-plugin", "category": "workflow" },
+      { "topic": "mcp-server", "minStars": 25, "type": "mcp", "sourceFormat": "antigravity", "category": "skills-mcp" }
+    ]
   },
   "curated": [
     {
@@ -309,6 +409,70 @@
       "capabilities": ["mcp"],
       "status": "active",
       "featuredWeight": 82
+    },
+    {
+      "id": "affaan-m__everything-claude-code",
+      "name": "everything-claude-code",
+      "displayName": {
+        "zh-CN": "Everything Claude Code · 全栈代理工程套件",
+        "en": "Everything Claude Code"
+      },
+      "summary": {
+        "zh-CN": "涵盖多语言开发、架构审查、安全扫描、TDD、工作流编排与上下文工程的跨生态代理套件。",
+        "en": "Comprehensive agent harness optimization suite covering skills, hooks, security, and cross-stack workflows."
+      },
+      "category": "workflow",
+      "type": "plugin",
+      "sourceFormat": "claude-plugin",
+      "repo": {
+        "owner": "affaan-m",
+        "name": "everything-claude-code",
+        "defaultBranch": "main",
+        "subdir": "",
+        "url": "https://github.com/affaan-m/everything-claude-code"
+      },
+      "latest": { "version": "main", "tag": "", "commitSha": "", "publishedAt": "2026-11-28T00:00:00Z" },
+      "platforms": ["windows", "macos", "linux"],
+      "tags": ["claude-port", "workflow", "skills", "hooks"],
+      "iconUrl": "",
+      "readmeUrl": "https://raw.githubusercontent.com/affaan-m/everything-claude-code/main/README.md",
+      "stats": { "stars": 12000, "forks": 0 },
+      "riskHint": "medium",
+      "capabilities": ["claude-plugin", "hooks"],
+      "status": "active",
+      "featuredWeight": 86
+    },
+    {
+      "id": "llysh-hannari__antigravity-codex-claude-effort-slider",
+      "name": "antigravity-Codex-Claude-effort-slider",
+      "displayName": {
+        "zh-CN": "推理力度滑块（Codex / Claude 思维强度调节）",
+        "en": "Antigravity Effort Slider"
+      },
+      "summary": {
+        "zh-CN": "为 Antigravity 桌面端与 IDE 增加推理深度滑块，动态调节思考预算与响应效率。",
+        "en": "Adds a reasoning effort slider for Codex & Claude models in Antigravity Desktop and IDE."
+      },
+      "category": "workflow",
+      "type": "plugin",
+      "sourceFormat": "antigravity",
+      "repo": {
+        "owner": "LLYSH-HANNARI",
+        "name": "antigravity-Codex-Claude-effort-slider",
+        "defaultBranch": "main",
+        "subdir": "",
+        "url": "https://github.com/LLYSH-HANNARI/antigravity-Codex-Claude-effort-slider"
+      },
+      "latest": { "version": "main", "tag": "", "commitSha": "", "publishedAt": "2026-11-28T00:00:00Z" },
+      "platforms": ["windows", "macos", "linux"],
+      "tags": ["effort", "slider", "antigravity", "workflow"],
+      "iconUrl": "",
+      "readmeUrl": "https://raw.githubusercontent.com/LLYSH-HANNARI/antigravity-Codex-Claude-effort-slider/main/README.md",
+      "stats": { "stars": 45, "forks": 0 },
+      "riskHint": "medium",
+      "capabilities": ["plugin"],
+      "status": "active",
+      "featuredWeight": 78
     }
   ]
 }

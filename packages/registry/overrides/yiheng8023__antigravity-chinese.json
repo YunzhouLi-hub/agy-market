@@ -1,0 +1,12 @@
+{
+  "id": "yiheng8023__antigravity-chinese",
+  "displayName": {
+    "zh-CN": "Antigravity 全生态汉化套件（高风险补丁）",
+    "en": "Antigravity Chinese Localization Suite (Patch)"
+  },
+  "summary": {
+    "zh-CN": "覆盖 Desktop、IDE 扩展与插件市场简介的中文本地化补丁，安装前自动触发快照备份；卸载时支持联动无损还原。",
+    "en": "Chinese localization suite for Desktop & IDE with pre-patch snapshot backup and linked rollback on uninstall."
+  },
+  "featuredWeight": 88
+}

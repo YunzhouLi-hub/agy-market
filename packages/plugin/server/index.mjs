@@ -12,11 +12,18 @@ import {
   listPatchSnapshots,
   pullBackupFromGist,
   pullBackupFromWebDav,
+  recordPostPatchHashes,
   restorePatchSnapshot,
   syncBackupToGist,
   syncBackupToWebDav
 } from './backup.mjs';
-import { fetchReadme, filterCatalogItems, getCatalog, invalidateCatalogMemoryCache } from './catalog.mjs';
+import {
+  computeSectionAndDomainCounts,
+  fetchReadme,
+  filterCatalogItems,
+  getCatalog,
+  invalidateCatalogMemoryCache
+} from './catalog.mjs';
 import { installCancel, installCommit, installPrepare, uninstallItem } from './installer.mjs';
 import { proxyAssetAsDataUri } from './network.mjs';
 import { cleanupStaleTmpDirs, DEFAULT_SETTINGS, loadSettings, saveSettings } from './state.mjs';
@@ -88,11 +95,17 @@ export const TOOL_DEFINITIONS = [
       properties: {
         forceRefresh: { type: 'boolean' },
         query: { type: 'string' },
+        section: { type: 'string' },
+        domain: { type: 'string' },
         category: { type: 'string' },
         type: { type: 'string' },
         platform: { type: 'string' },
         riskHint: { type: 'string' },
+        statusFilter: { type: 'string', enum: ['all', 'installed', 'not-installed', 'updatable'] },
+        installedIds: { type: 'array', items: { type: 'string' } },
+        updatableIds: { type: 'array', items: { type: 'string' } },
         sort: { type: 'string' },
+        ids: { type: 'array', items: { type: 'string' } },
         page: { type: 'number' },
         pageSize: { type: 'number' }
       }
@@ -166,7 +179,11 @@ export const TOOL_DEFINITIONS = [
     inputSchema: {
       type: 'object',
       required: ['id'],
-      properties: { id: { type: 'string' } }
+      properties: {
+        id: { type: 'string' },
+        restoreSnapshot: { type: 'boolean' },
+        forceRestore: { type: 'boolean' }
+      }
     },
     _meta: { ui: { visibility: ['app'] } }
   },
@@ -280,6 +297,16 @@ export const TOOL_DEFINITIONS = [
     _meta: { ui: { visibility: ['app'] } }
   },
   {
+    name: 'snapshot_record_post_patch',
+    description: '打补丁后记录目标文件新 SHA-256 以便还原时检测客户端升级（App-only）',
+    inputSchema: {
+      type: 'object',
+      required: ['snapshotId'],
+      properties: { snapshotId: { type: 'string' } }
+    },
+    _meta: { ui: { visibility: ['app'] } }
+  },
+  {
     name: 'settings_get',
     description: '读取市场本地配置（App-only）',
     inputSchema: { type: 'object', properties: {} },
@@ -295,6 +322,12 @@ export const TOOL_DEFINITIONS = [
         mirrors: { type: 'array', items: { type: 'string' } },
         catalogUrl: { type: 'string' },
         language: { type: 'string', enum: ['zh-CN', 'en'] },
+        theme: { type: 'string', enum: ['dark', 'light'] },
+        savedIds: { type: 'array', items: { type: 'string' } },
+        activeThemeId: { type: 'string' },
+        blockInstallScripts: { type: 'boolean' },
+        autoCheckUpdates: { type: 'boolean' },
+        routeOrder: { type: 'array', items: { type: 'string' } },
         githubToken: { type: 'string' },
         resetDefaults: { type: 'boolean' }
       }
@@ -312,7 +345,7 @@ function detectNormalizedPlatform() {
 export async function handleToolCall(name, args = {}) {
   switch (name) {
     case 'open_market': {
-      const { catalog, source, syncedAt } = await getCatalog();
+      const { catalog, source, syncedAt } = await getCatalog({ preferLocal: true });
       return {
         ui: {
           mode: 'market',
@@ -326,7 +359,7 @@ export async function handleToolCall(name, args = {}) {
       };
     }
     case 'search_catalog_for_agent': {
-      const { catalog } = await getCatalog();
+      const { catalog } = await getCatalog({ preferLocal: true });
       const limit = Math.min(Math.max(Number(args.limit) || 5, 1), 8);
       const matches = filterCatalogItems(catalog.items, {
         query: args.query || '',
@@ -355,12 +388,14 @@ export async function handleToolCall(name, args = {}) {
       };
     }
     case 'catalog_list': {
-      const res = await getCatalog({ forceRefresh: Boolean(args.forceRefresh) });
+      const force = Boolean(args.forceRefresh);
+      const res = await getCatalog({ forceRefresh: force, preferLocal: !force });
       const filtered = filterCatalogItems(res.catalog.items, args);
       const categoryCounts = { all: res.catalog.itemCount };
       for (const item of res.catalog.items) {
         categoryCounts[item.category] = (categoryCounts[item.category] || 0) + 1;
       }
+      const { sectionCounts, domainCounts } = computeSectionAndDomainCounts(res.catalog.items);
       const pageSize = args.pageSize === 0 ? filtered.length || 1 : Math.min(Math.max(Number(args.pageSize) || 24, 1), 200);
       const totalPages = Math.max(1, Math.ceil(filtered.length / pageSize));
       const page = Math.min(Math.max(Number(args.page) || 1, 1), totalPages);
@@ -376,7 +411,9 @@ export async function handleToolCall(name, args = {}) {
         page,
         pageSize,
         totalPages,
-        categoryCounts
+        categoryCounts,
+        sectionCounts,
+        domainCounts
       };
     }
     case 'catalog_readme':
@@ -392,7 +429,11 @@ export async function handleToolCall(name, args = {}) {
     case 'install_cancel':
       return installCancel(args.jobId);
     case 'uninstall_item':
-      return uninstallItem({ id: args.id });
+      return uninstallItem({
+        id: args.id,
+        restoreSnapshot: Boolean(args.restoreSnapshot),
+        forceRestore: Boolean(args.forceRestore)
+      });
     case 'updates_check':
       return checkUpdates({ ids: args.ids || null, includeChangelog: Boolean(args.includeChangelog) });
     case 'updates_batch_plan':
@@ -418,6 +459,8 @@ export async function handleToolCall(name, args = {}) {
       );
     case 'snapshot_restore':
       return restorePatchSnapshot(args.snapshotId, { force: Boolean(args.force) });
+    case 'snapshot_record_post_patch':
+      return recordPostPatchHashes(args.snapshotId);
     case 'settings_get':
       return loadSettings();
     case 'settings_set': {
@@ -425,6 +468,7 @@ export async function handleToolCall(name, args = {}) {
         invalidateCatalogMemoryCache();
         return saveSettings({
           proxyPrefix: '',
+          routeOrder: DEFAULT_SETTINGS.routeOrder,
           mirrors: DEFAULT_SETTINGS.mirrors,
           catalogUrl: DEFAULT_SETTINGS.catalogUrl
         });
@@ -441,6 +485,15 @@ export async function handleToolCall(name, args = {}) {
       }
       if (Array.isArray(patch.mirrors)) {
         patch.mirrors = patch.mirrors.map((m) => String(m || '').trim()).filter((m) => /^https?:\/\//i.test(m));
+      }
+      if (Array.isArray(patch.routeOrder)) {
+        const allowed = new Set(['proxy', 'direct', 'mirror']);
+        const cleanOrder = patch.routeOrder.map((x) => String(x || '').trim()).filter((x) => allowed.has(x));
+        if (cleanOrder.length > 0) patch.routeOrder = [...new Set(cleanOrder)];
+        else delete patch.routeOrder;
+      }
+      if (Array.isArray(patch.savedIds)) {
+        patch.savedIds = [...new Set(patch.savedIds.map((x) => String(x || '').trim()).filter(Boolean))];
       }
       return saveSettings(patch);
     }

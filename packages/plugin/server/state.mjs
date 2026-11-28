@@ -25,6 +25,7 @@ export function getMarketPaths() {
     geminiConfigDir: geminiConfig,
     geminiPluginsDir: path.join(geminiConfig, 'plugins'),
     geminiSkillsDir: path.join(geminiConfig, 'skills'),
+    agentsSkillsDir: path.join(home, '.agents', 'skills'),
     geminiSidecarsDir: path.join(geminiConfig, 'sidecars')
   };
 }
@@ -32,6 +33,12 @@ export function getMarketPaths() {
 export const DEFAULT_SETTINGS = {
   schemaVersion: '1.0.0',
   language: 'zh-CN',
+  theme: 'dark',
+  savedIds: [],
+  activeThemeId: '',
+  blockInstallScripts: true,
+  autoCheckUpdates: false,
+  routeOrder: ['proxy', 'direct', 'mirror'],
   proxyPrefix: '',
   mirrors: [
     'https://ghfast.top/',

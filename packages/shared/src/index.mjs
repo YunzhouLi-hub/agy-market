@@ -80,7 +80,7 @@ export function parseGitHubUrl(raw) {
   let branch = 'main';
   let subdir = '';
 
-  if (parts[2] === 'tree' && parts.length >= 4) {
+  if ((parts[2] === 'tree' || parts[2] === 'blob') && parts.length >= 4) {
     branch = parts[3];
     subdir = parts.slice(4).join('/');
   }

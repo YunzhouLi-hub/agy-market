@@ -10,13 +10,17 @@ const execFileAsync = promisify(execFile);
  * Strictly read-only bridge to Antigravity host.
  * NEVER reads-and-rewrites ~/.gemini/config/config.json.
  */
+let cachedCliProbe = null;
+
 export async function probeAgyCli() {
+  if (cachedCliProbe) return cachedCliProbe;
   try {
     const { stdout } = await execFileAsync('agy', ['--version'], { timeout: 3000 });
-    return { available: true, version: stdout.trim() };
+    cachedCliProbe = { available: true, version: stdout.trim() };
   } catch {
-    return { available: false, version: '' };
+    cachedCliProbe = { available: false, version: '' };
   }
+  return cachedCliProbe;
 }
 
 export async function validateWithAgyCli(targetDir) {
@@ -38,7 +42,7 @@ export async function validateWithAgyCli(targetDir) {
   }
 }
 
-async function scanReadOnlyDir(dirPath, type) {
+async function scanReadOnlyDir(dirPath, type, sourceLocation) {
   const items = [];
   try {
     const entries = await fs.readdir(dirPath, { withFileTypes: true });
@@ -58,6 +62,7 @@ async function scanReadOnlyDir(dirPath, type) {
         installDirName: entry.name,
         targetPath: fullPath,
         type,
+        sourceLocation,
         displayName,
         version
       });
@@ -109,15 +114,16 @@ export async function listInstalledExtensions() {
     managedByPath.set(path.resolve(record.targetPath), record);
   }
 
-  const [plugins, skills, sidecars, patches, hostPlugins] = await Promise.all([
-    scanReadOnlyDir(p.geminiPluginsDir, 'plugin'),
-    scanReadOnlyDir(p.geminiSkillsDir, 'skill'),
-    scanReadOnlyDir(p.geminiSidecarsDir, 'sidecar'),
-    scanReadOnlyDir(p.patchesDir, 'patch'),
+  const [plugins, skills, agentsSkills, sidecars, patches, hostPlugins] = await Promise.all([
+    scanReadOnlyDir(p.geminiPluginsDir, 'plugin', '.gemini/config/plugins'),
+    scanReadOnlyDir(p.geminiSkillsDir, 'skill', '.gemini/config/skills'),
+    scanReadOnlyDir(p.agentsSkillsDir, 'skill', '.agents/skills'),
+    scanReadOnlyDir(p.geminiSidecarsDir, 'sidecar', '.gemini/config/sidecars'),
+    scanReadOnlyDir(p.patchesDir, 'patch', '.agy-market/patches'),
     fetchHostPluginsReadOnly()
   ]);
 
-  const diskItems = [...plugins, ...skills, ...sidecars, ...patches];
+  const diskItems = [...plugins, ...skills, ...agentsSkills, ...sidecars, ...patches];
   const merged = [];
   const seenPaths = new Set();
 
@@ -129,6 +135,7 @@ export async function listInstalledExtensions() {
     if (managed) {
       merged.push({
         ...managed,
+        sourceLocation: diskItem.sourceLocation,
         managed: true,
         existsOnDisk: true,
         displayName: diskItem.displayName,
@@ -139,6 +146,7 @@ export async function listInstalledExtensions() {
         id: `external__${diskItem.type}__${diskItem.installDirName}`,
         installDirName: diskItem.installDirName,
         targetPath: diskItem.targetPath,
+        sourceLocation: diskItem.sourceLocation,
         type: diskItem.type,
         displayName: diskItem.displayName,
         version: diskItem.version,
@@ -166,7 +174,7 @@ export async function buildActivationGuide(type, installDirName, targetPath) {
   if (type === 'skill') {
     return {
       mode: 'next-turn',
-      message: '独立 Skill 已安装完成，下一轮对话即可自动生效。',
+      message: '独立 Skill 已安装完成，Antigravity 下一轮对话即可自动加载使用。',
       customizationUri: ''
     };
   }
@@ -182,19 +190,19 @@ export async function buildActivationGuide(type, installDirName, targetPath) {
   const customizationUri = `customization://${installDirName}`;
   if (validation.ran) {
     return {
-      mode: 'cli-validated',
+      mode: validation.valid ? 'auto-loaded' : 'cli-validated',
       validated: validation.valid,
       validationOutput: validation.output,
-      customizationUri,
+      customizationUri: validation.valid ? '' : customizationUri,
       message: validation.valid
-        ? `已通过 agy plugin validate 校验。可打开 ${customizationUri} 启用，或重启 Antigravity 生效。`
+        ? `已安装并通过 agy plugin validate 校验，Antigravity 会自动加载生效。`
         : `插件已落盘，但 agy plugin validate 返回提示：${validation.output}`
     };
   }
 
   return {
-    mode: 'customization-uri',
-    customizationUri,
-    message: `插件已落盘至 ${targetPath}。请在 Antigravity 中打开 ${customizationUri} 启用，或重启客户端生效。`
+    mode: 'auto-loaded',
+    customizationUri: '',
+    message: `已安装至 ${targetPath}，Antigravity 会自动识别并加载（若包含 MCP 服务或未立即显示，可刷新 MCP Servers 或检查「自定义扩展」）。`
   };
 }

@@ -4,13 +4,15 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import {
+  applyOverridesToExistingCatalog,
   buildCatalog,
   parseAwesomeMarkdown,
   parseClaudeMarketplaceJson,
   parseHangarRegistryJson,
   parsePluginMarketJson,
   parseRmyndharisCatalogJson,
-  parseSickn33SkillsIndex
+  parseSickn33SkillsIndex,
+  parseTopicRepoItem
 } from '../scripts/build-catalog.mjs';
 import { validateSubmissionFile } from '../scripts/validate-submission.mjs';
 import { validateCatalog } from '../../shared/src/index.mjs';
@@ -67,11 +69,39 @@ test('multi-registry parsers normalize Hangar, Claude Marketplace, and Skill vau
   assert.equal(hangar[0].category, 'monitor');
 
   const claude = parseClaudeMarketplaceJson(
-    { plugins: [{ name: 'debug-kit', source: './plugins/debug-kit', description: 'Debug' }] },
+    {
+      plugins: [
+        { name: 'debug-kit', source: './plugins/debug-kit', description: 'Debug' },
+        {
+          name: 'ext-sec',
+          description: 'External security plugin',
+          category: 'security',
+          source: {
+            source: 'git-subdir',
+            url: 'https://github.com/acme/plugins.git',
+            path: 'plugins/ext-sec',
+            ref: 'v1.0.0',
+            sha: 'abc1234'
+          }
+        }
+      ]
+    },
     'wshobson/agents'
   );
   assert.equal(claude[0].sourceFormat, 'claude-plugin');
   assert.equal(claude[0].repo.subdir, 'plugins/debug-kit');
+  assert.equal(claude[1].repo.owner, 'acme');
+  assert.equal(claude[1].repo.subdir, 'plugins/ext-sec');
+  assert.equal(claude[1].latest.commitSha, 'abc1234');
+
+  const mcpParsed = parseAwesomeMarkdown(
+    '## DB\n- [acme/db-mcp](https://github.com/acme/db-mcp) [![score](https://img.example/s.svg)](https://glama.ai/x) - Database MCP\n- **[Fetch](https://github.com/modelcontextprotocol/servers/tree/main/src/fetch)** - Fetch MCP\n- **[Git](https://github.com/modelcontextprotocol/servers/tree/main/src/git)** - Git MCP\n',
+    'skills-mcp',
+    { defaultType: 'mcp', defaultSourceFormat: 'antigravity', lockCategory: true }
+  );
+  assert.equal(mcpParsed.length, 3);
+  assert.equal(mcpParsed[0].type, 'mcp');
+  assert.notEqual(mcpParsed[1].id, mcpParsed[2].id);
 
   const rmy = parseRmyndharisCatalogJson(
     { skills: [{ id: 'a11y', name: 'a11y', description: 'WCAG', path: 'skills/a11y/SKILL.md' }] },
@@ -148,6 +178,51 @@ test('validateSubmissionFile validates a plugin submission JSON', async () => {
     );
     const res = await validateSubmissionFile(filePath);
     assert.equal(res.valid, true, res.errors.join('; '));
+  } finally {
+    await fs.rm(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test('parseTopicRepoItem normalizes GitHub topic search results and merges cleanly', async () => {
+  const topicItem = parseTopicRepoItem({
+    full_name: 'demo-org/context-radar',
+    html_url: 'https://github.com/demo-org/context-radar',
+    description: 'Live sidecar HUD monitor for Antigravity tokens',
+    topics: ['antigravity-sidecar', 'telemetry'],
+    default_branch: 'main',
+    stargazers_count: 88,
+    forks_count: 7,
+    archived: false,
+    pushed_at: '2026-11-25T10:00:00Z'
+  });
+  assert.equal(topicItem.id, 'demo-org__context-radar');
+  assert.equal(topicItem.type, 'sidecar');
+  assert.equal(topicItem.category, 'monitor');
+  assert.equal(topicItem.stats.stars, 88);
+
+  const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), 'agy-topic-test-'));
+  try {
+    const { fullCatalog } = await buildCatalog({
+      offline: true,
+      outDir: tmpDir,
+      extraTopicRepos: [
+        {
+          full_name: 'demo-org/context-radar',
+          html_url: 'https://github.com/demo-org/context-radar',
+          description: 'Live sidecar HUD monitor',
+          topics: ['antigravity-sidecar'],
+          stargazers_count: 88
+        }
+      ]
+    });
+    assert.ok(fullCatalog.items.some((x) => x.id === 'demo-org__context-radar'));
+
+    // Also verify applyOverridesToExistingCatalog preserves existing items and merges overrides
+    const updated = await applyOverridesToExistingCatalog({ outDir: tmpDir });
+    const agyFast = updated.fullCatalog.items.find((x) => x.id === 'ink-q__agy-fast');
+    assert.ok(agyFast);
+    assert.equal(agyFast.featuredWeight, 108);
+    assert.ok(updated.fullCatalog.items.some((x) => x.id === 'demo-org__context-radar'));
   } finally {
     await fs.rm(tmpDir, { recursive: true, force: true });
   }

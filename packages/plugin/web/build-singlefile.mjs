@@ -1,15 +1,10 @@
 #!/usr/bin/env node
-import { execFile } from 'node:child_process';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { promisify } from 'node:util';
 import * as esbuild from 'esbuild';
 
-const execFileAsync = promisify(execFile);
-
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const REPO_ROOT = path.resolve(__dirname, '..', '..', '..');
 const SRC_HTML = path.join(__dirname, 'src', 'index.html');
 const SRC_CSS = path.join(__dirname, 'src', 'styles.css');
 const BRIDGE_ENTRY = path.join(__dirname, 'src', 'bridge.mjs');
@@ -19,25 +14,19 @@ const MAX_BYTES = 8 * 1024 * 1024;
 const STYLE_MARKER = '<!-- AGY_STYLE_BUNDLE -->';
 const BRIDGE_MARKER = '<!-- AGY_BRIDGE_BUNDLE -->';
 
-async function compileTailwindCss() {
-  const twCli = path.join(REPO_ROOT, 'node_modules', '@tailwindcss', 'cli', 'dist', 'index.mjs');
-  const tmpCssOut = path.join(DIST_DIR, '.styles.tmp.css');
-  await fs.mkdir(DIST_DIR, { recursive: true });
-  try {
-    await execFileAsync(process.execPath, [twCli, '-i', SRC_CSS, '-o', tmpCssOut, '--minify'], {
-      cwd: REPO_ROOT,
-      timeout: 30000
-    });
-    return await fs.readFile(tmpCssOut, 'utf8');
-  } finally {
-    await fs.rm(tmpCssOut, { force: true }).catch(() => {});
-  }
+async function compileCss() {
+  const rawCss = await fs.readFile(SRC_CSS, 'utf8');
+  const result = await esbuild.transform(rawCss, {
+    loader: 'css',
+    minify: true
+  });
+  return result.code;
 }
 
 async function build() {
   const [templateHtml, compiledCss, bundleResult] = await Promise.all([
     fs.readFile(SRC_HTML, 'utf8'),
-    compileTailwindCss(),
+    compileCss(),
     esbuild.build({
       entryPoints: [BRIDGE_ENTRY],
       bundle: true,

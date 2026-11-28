@@ -1,8 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import {
   createPatchSnapshot,
   dryRunImportManifest,
@@ -14,8 +16,11 @@ import {
   syncBackupToWebDav
 } from '../server/backup.mjs';
 import { convertIfNeeded } from '../server/converter.mjs';
+import { filterCatalogItems } from '../server/catalog.mjs';
 import { handleRpcMessage } from '../server/index.mjs';
-import { planBatchUpdates } from '../server/updater.mjs';
+import { buildCandidateUrls } from '../server/network.mjs';
+import { saveInstalledState } from '../server/state.mjs';
+import { checkUpdates, planBatchUpdates } from '../server/updater.mjs';
 
 test('backup Gist push/pull and WebDAV push/pull work cleanly without leaking tokens', async () => {
   const fakeHome = await fs.mkdtemp(path.join(os.tmpdir(), 'agy-cloud-sync-'));
@@ -185,9 +190,183 @@ test('listPatchSnapshots lists created snapshots and dryRunImportManifest classi
       params: { name: 'settings_set', arguments: { resetDefaults: true } }
     });
     assert.ok(resetRes.result.structuredContent.mirrors.length >= 2);
+    assert.deepEqual(resetRes.result.structuredContent.routeOrder, ['proxy', 'direct', 'mirror']);
+
+    // Test snapshot_record_post_patch RPC & settings_set custom routeOrder
+    await fs.writeFile(f, 'patched-hello', 'utf8');
+    const postRes = await handleRpcMessage({
+      jsonrpc: '2.0',
+      id: 24,
+      method: 'tools/call',
+      params: {
+        name: 'snapshot_record_post_patch',
+        arguments: { snapshotId: snapRpc.result.structuredContent.snapshotId }
+      }
+    });
+    assert.ok(postRes.result.structuredContent.entries[0].postPatchSha256);
+
+    const orderRes = await handleRpcMessage({
+      jsonrpc: '2.0',
+      id: 25,
+      method: 'tools/call',
+      params: {
+        name: 'settings_set',
+        arguments: { routeOrder: ['direct', 'mirror', 'proxy'] }
+      }
+    });
+    assert.deepEqual(orderRes.result.structuredContent.routeOrder, ['direct', 'mirror', 'proxy']);
   } finally {
     if (prevHome === undefined) delete process.env.AGY_MARKET_HOME_OVERRIDE;
     else process.env.AGY_MARKET_HOME_OVERRIDE = prevHome;
+    await fs.rm(fakeHome, { recursive: true, force: true });
+  }
+});
+
+test('buildCandidateUrls respects routeOrder and filterCatalogItems supports statusFilter', () => {
+  const candidates = buildCandidateUrls('https://github.com/org/repo/archive/refs/heads/main.tar.gz', {
+    proxyPrefix: 'https://my-proxy.example/',
+    mirrors: ['https://mirror-a.example/'],
+    routeOrder: ['direct', 'mirror', 'proxy']
+  });
+  assert.equal(candidates[0].key, 'direct');
+  assert.ok(candidates[1].key.startsWith('mirror:'));
+  assert.ok(candidates[2].key.startsWith('proxy:'));
+
+  const sample = [
+    { id: 'a__one', name: 'one', type: 'plugin', category: 'workflow', riskHint: 'low', stats: { stars: 10 } },
+    { id: 'b__two', name: 'two', type: 'plugin', category: 'workflow', riskHint: 'low', stats: { stars: 5 } }
+  ];
+  const onlyInstalled = filterCatalogItems(sample, { statusFilter: 'installed', installedIds: ['a__one'] });
+  assert.deepEqual(onlyInstalled.map((x) => x.id), ['a__one']);
+  const onlyNotInstalled = filterCatalogItems(sample, { statusFilter: 'not-installed', installedIds: ['a__one'] });
+  assert.deepEqual(onlyNotInstalled.map((x) => x.id), ['b__two']);
+  const onlyUpdatable = filterCatalogItems(sample, { statusFilter: 'updatable', updatableIds: ['b__two'] });
+  assert.deepEqual(onlyUpdatable.map((x) => x.id), ['b__two']);
+});
+
+test('checkUpdates highlights addedCapabilities and escalates risk when new permissions appear', async () => {
+  const fakeHome = await fs.mkdtemp(path.join(os.tmpdir(), 'agy-cap-diff-'));
+  const prevHome = process.env.AGY_MARKET_HOME_OVERRIDE;
+  process.env.AGY_MARKET_HOME_OVERRIDE = fakeHome;
+
+  try {
+    const cacheDir = path.join(fakeHome, '.agy-market', 'cache');
+    await fs.mkdir(cacheDir, { recursive: true });
+    await fs.writeFile(
+      path.join(cacheDir, 'catalog.json'),
+      JSON.stringify({
+        schemaVersion: '1.0.0',
+        generatedAt: '2026-11-28T00:00:00Z',
+        itemCount: 1,
+        items: [
+          {
+            id: 'org__cap-demo',
+            name: 'cap-demo',
+            displayName: { 'zh-CN': '能力测试', en: 'Cap Demo' },
+            summary: { 'zh-CN': '测试', en: 'Test' },
+            category: 'workflow',
+            type: 'plugin',
+            sourceFormat: 'antigravity',
+            repo: { owner: 'org', name: 'cap-demo', defaultBranch: 'main', subdir: '', url: 'https://github.com/org/cap-demo' },
+            latest: { version: '2.0.0', tag: 'v2.0.0', commitSha: 'newsha222', publishedAt: '2026-11-28T00:00:00Z' },
+            platforms: ['windows', 'macos', 'linux'],
+            tags: ['workflow'],
+            iconUrl: '',
+            readmeUrl: '',
+            stats: { stars: 10, forks: 0 },
+            riskHint: 'medium',
+            capabilities: ['hooks', 'mcp'],
+            status: 'active'
+          }
+        ]
+      }),
+      'utf8'
+    );
+    await fs.writeFile(
+      path.join(cacheDir, 'catalog.meta.json'),
+      JSON.stringify({ syncedAt: new Date().toISOString(), sourceKey: 'test' }),
+      'utf8'
+    );
+    await saveInstalledState({
+      schemaVersion: '1.0.0',
+      records: {
+        'org__cap-demo': {
+          id: 'org__cap-demo',
+          installDirName: 'cap-demo',
+          targetPath: path.join(fakeHome, '.gemini', 'config', 'plugins', 'cap-demo'),
+          type: 'plugin',
+          source: { installedVersion: '1.0.0', installedCommitSha: 'oldsha111' },
+          lastScanRisk: 'medium',
+          installedCapabilities: ['mcp']
+        }
+      }
+    });
+
+    const res = await checkUpdates({ includeChangelog: false, fetchImpl: null });
+    assert.equal(res.updateCount, 1);
+    assert.deepEqual(res.updates[0].addedCapabilities, ['hooks']);
+    assert.equal(res.updates[0].riskEscalated, true);
+  } finally {
+    if (prevHome === undefined) delete process.env.AGY_MARKET_HOME_OVERRIDE;
+    else process.env.AGY_MARKET_HOME_OVERRIDE = prevHome;
+    await fs.rm(fakeHome, { recursive: true, force: true });
+  }
+});
+
+test('real stdio MCP Server subprocess handles initialize, tools/list, resources/read, and catalog_list', async () => {
+  const fakeHome = await fs.mkdtemp(path.join(os.tmpdir(), 'agy-stdio-'));
+  const serverEntry = fileURLToPath(new URL('../server/index.mjs', import.meta.url));
+
+  try {
+    const child = spawn(process.execPath, [serverEntry], {
+      env: { ...process.env, AGY_MARKET_HOME_OVERRIDE: fakeHome },
+      stdio: ['pipe', 'pipe', 'pipe']
+    });
+
+    const responses = [];
+    let buffer = '';
+    child.stdout.on('data', (chunk) => {
+      buffer += chunk.toString('utf8');
+      const lines = buffer.split('\n');
+      buffer = lines.pop() || '';
+      for (const line of lines) {
+        if (line.trim()) responses.push(JSON.parse(line));
+      }
+    });
+
+    const sendReq = (msg) => child.stdin.write(JSON.stringify(msg) + '\n');
+    sendReq({ jsonrpc: '2.0', id: 1, method: 'initialize', params: {} });
+    sendReq({ jsonrpc: '2.0', id: 2, method: 'tools/list', params: {} });
+    sendReq({ jsonrpc: '2.0', id: 3, method: 'resources/read', params: { uri: 'ui://market/app.html' } });
+    sendReq({ jsonrpc: '2.0', id: 4, method: 'tools/call', params: { name: 'host_env_info', arguments: {} } });
+    sendReq({
+      jsonrpc: '2.0',
+      id: 5,
+      method: 'tools/call',
+      params: { name: 'catalog_list', arguments: { section: 'plugins', pageSize: 3 } }
+    });
+
+    await new Promise((resolve, reject) => {
+      const deadline = setTimeout(() => reject(new Error(`Timed out waiting for stdio MCP responses (got ${responses.length})`)), 12000);
+      const timer = setInterval(() => {
+        if (responses.length >= 5) {
+          clearInterval(timer);
+          clearTimeout(deadline);
+          resolve();
+        }
+      }, 50);
+    });
+
+    child.stdin.end();
+    child.kill();
+
+    const byId = new Map(responses.map((r) => [r.id, r]));
+    assert.equal(byId.get(1).result.serverInfo.name, 'agy-market');
+    assert.ok(byId.get(2).result.tools.some((t) => t.name === 'snapshot_record_post_patch'));
+    assert.ok(byId.get(3).result.contents[0].text.includes('AGY Market'));
+    assert.ok(byId.get(4).result.structuredContent.platform);
+    assert.equal(byId.get(5).result.structuredContent.items.length, 3);
+  } finally {
     await fs.rm(fakeHome, { recursive: true, force: true });
   }
 });

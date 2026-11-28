@@ -4,6 +4,7 @@ import {
   applyHostStyleVariables
 } from '@modelcontextprotocol/ext-apps';
 import Activity from 'lucide/dist/esm/icons/activity.mjs';
+import Bell from 'lucide/dist/esm/icons/bell.mjs';
 import Check from 'lucide/dist/esm/icons/check.mjs';
 import ChevronLeft from 'lucide/dist/esm/icons/chevron-left.mjs';
 import ChevronRight from 'lucide/dist/esm/icons/chevron-right.mjs';
@@ -34,6 +35,7 @@ import X from 'lucide/dist/esm/icons/x.mjs';
 
 const ICON_MAP = {
   Activity,
+  Bell,
   Check,
   ChevronLeft,
   ChevronRight,
@@ -73,7 +75,8 @@ export function iconSvg(name, className = 'w-4 h-4') {
       return `<${tag} ${attrStr}></${tag}>`;
     })
     .join('');
-  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="${className}" aria-hidden="true">${inner}</svg>`;
+  const size = className.includes('w-4') ? 16 : 14;
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="${size}" height="${size}" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="${className}" aria-hidden="true">${inner}</svg>`;
 }
 
 let appInstance = null;
@@ -87,10 +90,9 @@ const MAX_CONCURRENT = 3;
 let inFlight = 0;
 const waitQueue = [];
 
-function applyHostContext(ctx) {
-  if (!ctx) return;
-  if (ctx.theme) applyDocumentTheme(ctx.theme);
-  if (ctx.styles?.variables) applyHostStyleVariables(ctx.styles.variables);
+function applyHostContext(_ctx) {
+  // Keep obsidian dark/light glass tokens self-contained so light-host CSS vars
+  // (e.g. dark --color-text-primary) never paint dark text onto black obsidian slabs.
 }
 
 function mockFallback(name) {

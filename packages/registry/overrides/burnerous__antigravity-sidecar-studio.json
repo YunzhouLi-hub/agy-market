@@ -1,0 +1,12 @@
+{
+  "id": "burnerous__antigravity-sidecar-studio",
+  "displayName": {
+    "zh-CN": "Sidecar Studio · 文档预览与工作台",
+    "en": "Antigravity Sidecar Studio"
+  },
+  "summary": {
+    "zh-CN": "三合一辅助栏工作台：项目文件树、离线 PDF/Word/Excel/PPT 预览、划词引用与执行轨迹查看。",
+    "en": "All-in-one Auxiliary Pane workspace featuring file tree, offline Office/PDF viewer, and trajectory inspector."
+  },
+  "featuredWeight": 102
+}

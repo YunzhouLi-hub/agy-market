@@ -1,0 +1,249 @@
+#!/usr/bin/env node
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import { pathToFileURL, fileURLToPath } from 'node:url';
+import {
+  classifyCatalogDomain,
+  classifyCatalogSection,
+  computeSectionAndDomainCounts,
+  filterCatalogItems
+} from '../packages/plugin/server/catalog.mjs';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const REPO_ROOT = path.resolve(__dirname, '..');
+const SRC_HTML = path.join(REPO_ROOT, 'packages', 'plugin', 'web', 'src', 'index.html');
+const SRC_CSS = path.join(REPO_ROOT, 'packages', 'plugin', 'web', 'src', 'styles.css');
+const SRC_BRIDGE = path.join(REPO_ROOT, 'packages', 'plugin', 'web', 'src', 'bridge.mjs');
+const CATALOG_PATH = path.join(REPO_ROOT, 'packages', 'registry', 'data', 'catalog.json');
+const OUT_HTML = path.join(REPO_ROOT, 'agy-market-ui-preview.html');
+
+async function extractIconMap() {
+  const bridgeSrc = await fs.readFile(SRC_BRIDGE, 'utf8');
+  const iconImports = [];
+  const re = /import\s+([A-Za-z0-9_]+)\s+from\s+'(lucide\/dist\/esm\/icons\/[^']+\.mjs)';/g;
+  let m;
+  while ((m = re.exec(bridgeSrc)) !== null) {
+    iconImports.push({ name: m[1], relPath: m[2] });
+  }
+  const iconMap = {};
+  for (const { name, relPath } of iconImports) {
+    const absPath = path.join(REPO_ROOT, 'node_modules', ...relPath.split('/'));
+    const mod = await import(pathToFileURL(absPath).href);
+    iconMap[name] = mod.default;
+  }
+  return iconMap;
+}
+
+function pickDiverseSampleItems(allItems) {
+  const picked = [];
+  const seen = new Set();
+  const add = (item) => {
+    if (item && !seen.has(item.id)) {
+      seen.add(item.id);
+      picked.push(item);
+    }
+  };
+  const bySec = {
+    plugins: allItems.filter((i) => classifyCatalogSection(i) === 'plugins').slice(0, 32),
+    themes: allItems.filter((i) => classifyCatalogSection(i) === 'themes').slice(0, 16),
+    'skills-mcp': [
+      ...allItems.filter((i) => classifyCatalogSection(i) === 'skills-mcp' && i.type === 'mcp').slice(0, 12),
+      ...allItems.filter((i) => classifyCatalogSection(i) === 'skills-mcp' && i.type !== 'mcp').slice(0, 20)
+    ]
+  };
+  for (const list of Object.values(bySec)) {
+    for (const item of list) add(item);
+  }
+  return picked;
+}
+
+function buildMockBridgeScript(iconMap, sampleItems, sectionCounts, domainCounts) {
+  const safeIcons = JSON.stringify(iconMap).replace(/<\/script>/gi, '<\\/script>');
+  const safeSample = JSON.stringify(sampleItems, null, 2).replace(/<\/script>/gi, '<\\/script>');
+  const safeSecCounts = JSON.stringify(sectionCounts).replace(/<\/script>/gi, '<\\/script>');
+  const safeDomCounts = JSON.stringify(domainCounts).replace(/<\/script>/gi, '<\\/script>');
+
+  return `
+    window.__PREVIEW_ICONS__ = ${safeIcons};
+    window.__PREVIEW_SEC_COUNTS__ = ${safeSecCounts};
+    window.__PREVIEW_DOM_COUNTS__ = ${safeDomCounts};
+    window.__PREVIEW_CATALOG_ITEMS__ = ${safeSample};
+
+    window.AgyMarketBridge = (function () {
+      const ICON_MAP = window.__PREVIEW_ICONS__;
+      function iconSvg(name, className = 'w-4 h-4') {
+        const nodes = ICON_MAP[name] || ICON_MAP.Package || [];
+        const inner = nodes
+          .map(([tag, attrs]) => {
+            const attrStr = Object.entries(attrs)
+              .map(([k, v]) => \`\${k}="\${String(v).replace(/"/g, '&quot;')}"\`)
+              .join(' ');
+            return \`<\${tag} \${attrStr}></\${tag}>\`;
+          })
+          .join('');
+        return \`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="\${className}" aria-hidden="true">\${inner}</svg>\`;
+      }
+
+      const items = window.__PREVIEW_CATALOG_ITEMS__;
+      const sectionCounts = window.__PREVIEW_SEC_COUNTS__;
+      const domainCounts = window.__PREVIEW_DOM_COUNTS__;
+
+      function secOf(item) {
+        if (item.category === 'theme-patch' || item.type === 'patch') return 'themes';
+        if (item.type === 'mcp' || item.type === 'skill' || item.category === 'skills-mcp') return 'skills-mcp';
+        return 'plugins';
+      }
+      function domOf(item) {
+        const s = secOf(item);
+        if (s === 'skills-mcp') return item.type === 'mcp' ? 'mcp' : 'skill';
+        if (s === 'themes') {
+          const txt = \`\${item.id} \${item.name} \${item.summary?.['zh-CN'] || ''}\`.toLowerCase();
+          return txt.includes('theme') || txt.includes('主题') || txt.includes('美化') ? 'theme' : 'patch';
+        }
+        const txt = \`\${item.id} \${item.name} \${item.summary?.['zh-CN'] || ''} \${item.category} \${item.type}\`.toLowerCase();
+        if (txt.includes('safety') || txt.includes('security') || txt.includes('audit')) return 'security';
+        if (item.category === 'account-env' || txt.includes('account') || txt.includes('env')) return 'account';
+        if (item.type === 'sidecar' || txt.includes('sidebar') || txt.includes('hangar') || txt.includes('studio')) return 'ui';
+        if (item.category === 'monitor' || txt.includes('usage') || txt.includes('quota') || txt.includes('monitor')) return 'usage';
+        return 'workflow';
+      }
+
+      const installedState = [
+        {
+          id: items[0]?.id || 'ink-q__agy-fast',
+          installDirName: 'agy-fast',
+          displayName: items[0]?.displayName?.['zh-CN'] || 'AGY Fast',
+          type: 'plugin',
+          managed: true,
+          hostEnabled: true,
+          version: '1.4.2',
+          targetPath: 'C:\\\\Users\\\\Demo\\\\.gemini\\\\config\\\\plugins\\\\agy-fast'
+        }
+      ];
+      let settingsState = {
+        proxyPrefix: '',
+        routeOrder: ['proxy', 'direct', 'mirror'],
+        mirrors: ['https://ghfast.top/', 'https://ghproxy.net/'],
+        catalogUrl: 'https://github.com/YunzhouLi-hub/agy-market/releases/download/catalog-latest/catalog.json',
+        githubToken: '',
+        language: 'zh-CN',
+        theme: 'dark',
+        savedIds: items[0] ? [items[0].id] : []
+      };
+      const snapshotsState = [];
+      const pendingJobs = new Map();
+
+      function matchCatalog(args = {}) {
+        const q = String(args.query || '').trim().toLowerCase();
+        const sec = args.section || 'all';
+        const dom = args.domain || 'all';
+        const risk = args.riskHint || 'all';
+        const statusFilter = args.statusFilter || 'all';
+        const installedSet = new Set(Array.isArray(args.installedIds) ? args.installedIds : []);
+        const updatableSet = new Set(Array.isArray(args.updatableIds) ? args.updatableIds : []);
+        const idSet = Array.isArray(args.ids) ? new Set(args.ids) : null;
+        let filtered = items.filter((it) => {
+          if (idSet && !idSet.has(it.id)) return false;
+          if (statusFilter === 'installed' && !installedSet.has(it.id)) return false;
+          if (statusFilter === 'not-installed' && installedSet.has(it.id)) return false;
+          if (statusFilter === 'updatable' && !updatableSet.has(it.id)) return false;
+          if (sec !== 'all' && secOf(it) !== sec) return false;
+          if (dom !== 'all' && domOf(it) !== dom) return false;
+          if (risk !== 'all' && (it.riskHint || 'medium') !== risk) return false;
+          if (q) {
+            const hay = \`\${it.id} \${it.name} \${it.displayName?.['zh-CN'] || ''} \${it.summary?.['zh-CN'] || ''} \${it.repo?.owner || ''}\`.toLowerCase();
+            if (!hay.includes(q)) return false;
+          }
+          return true;
+        });
+        if (args.sort === 'stars') filtered = filtered.slice().sort((a, b) => (b.stats?.stars || 0) - (a.stats?.stars || 0));
+        const pageSize = Math.max(1, Number(args.pageSize || 24));
+        const totalPages = Math.max(1, Math.ceil(filtered.length / pageSize));
+        const page = Math.min(Math.max(1, Number(args.page || 1)), totalPages);
+        return {
+          items: filtered.slice((page - 1) * pageSize, page * pageSize),
+          totalCount: sectionCounts.all || items.length,
+          filteredCount: filtered.length,
+          page,
+          pageSize,
+          totalPages,
+          sectionCounts,
+          domainCounts,
+          source: 'preview-seed',
+          syncedAt: new Date().toISOString(),
+          staleWarning: ''
+        };
+      }
+
+      return {
+        iconSvg,
+        initBridge: async () => ({ mode: 'standalone-html-preview' }),
+        openExternalLink: (url) => { if (url) window.open(url, '_blank', 'noopener,noreferrer'); },
+        canSendMessage: () => false,
+        sendChatMessage: async () => ({ sent: false }),
+        callTool: async (name, args = {}) => {
+          if (name === 'host_env_info') return { platform: 'windows', nodeVersion: 'v24.15.0', agyCli: { available: true } };
+          if (name === 'catalog_list') return matchCatalog(args);
+          if (name === 'catalog_readme') return { markdown: '# Preview README\\n\\n> 浏览器独立预览模式。' };
+          if (name === 'installed_list') return { items: installedState.slice() };
+          if (name === 'settings_get') return { ...settingsState };
+          if (name === 'settings_set') { settingsState = { ...settingsState, ...args }; return { ...settingsState }; }
+          if (name === 'snapshots_list') return { snapshots: snapshotsState.slice() };
+          if (name === 'install_prepare') {
+            const found = items.find((i) => i.id === args.source) || { id: args.source, name: 'plugin', type: 'plugin', riskHint: 'medium' };
+            const jobId = 'job-' + Date.now();
+            pendingJobs.set(jobId, found);
+            return {
+              jobId,
+              installDirName: found.name,
+              targetPath: 'C:\\\\Users\\\\Demo\\\\.gemini\\\\config\\\\plugins\\\\' + found.name,
+              detectedType: found.type || 'plugin',
+              hasUnmanagedConflict: false,
+              scanReport: { riskLevel: found.riskHint || 'low', requiresExplicitRiskAck: found.riskHint === 'high', fileCount: 12, findings: [], capabilities: {} }
+            };
+          }
+          if (name === 'install_commit') {
+            const found = pendingJobs.get(args.jobId);
+            pendingJobs.delete(args.jobId);
+            return { activationGuide: { message: '预览模式已模拟完成安装。' } };
+          }
+          if (name === 'updates_check') return { checkedCount: installedState.length, updates: [] };
+          return {};
+        }
+      };
+    })();
+  `;
+}
+
+async function run() {
+  const [srcHtml, rawCss, iconMap, catalogRaw] = await Promise.all([
+    fs.readFile(SRC_HTML, 'utf8'),
+    fs.readFile(SRC_CSS, 'utf8'),
+    extractIconMap(),
+    fs.readFile(CATALOG_PATH, 'utf8')
+  ]);
+
+  const catalog = JSON.parse(catalogRaw);
+  const allItems = catalog.items || [];
+  const { sectionCounts, domainCounts } = computeSectionAndDomainCounts(allItems);
+  const sampleItems = pickDiverseSampleItems(allItems);
+  const mockBridgeJs = buildMockBridgeScript(iconMap, sampleItems, sectionCounts, domainCounts);
+
+  new Function(mockBridgeJs);
+  const safeCss = rawCss.replace(/<\/style>/gi, '<\\/style>');
+  const html = srcHtml
+    .replace('<!-- AGY_STYLE_BUNDLE -->', () => `<style id="obsidian-glass-theme">\n${safeCss}\n  </style>`)
+    .replace('<!-- AGY_BRIDGE_BUNDLE -->', () => `<script id="preview-mock-bridge">\n${mockBridgeJs}\n  </script>`);
+
+  for (const m of html.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script>/gi)) {
+    new Function(m[1]);
+  }
+  await fs.writeFile(OUT_HTML, html, 'utf8');
+  const stat = await fs.stat(OUT_HTML);
+  console.log(`[export-ui-html] Wrote ${OUT_HTML} (${(stat.size / 1024).toFixed(1)} KiB, ${sampleItems.length} sample items)`);
+}
+
+run().catch((err) => {
+  console.error(err);
+  process.exit(1);
+});

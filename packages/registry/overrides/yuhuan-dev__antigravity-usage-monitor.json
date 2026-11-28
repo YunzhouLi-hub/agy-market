@@ -1,0 +1,12 @@
+{
+  "id": "yuhuan-dev__antigravity-usage-monitor",
+  "displayName": {
+    "zh-CN": "Antigravity 实时用量与配额监控",
+    "en": "Antigravity Usage Monitor"
+  },
+  "summary": {
+    "zh-CN": "实时监控 Token 消耗、上下文窗口占用、模型额度、生成速度（TPS）、TTFT 与子代理遥测。",
+    "en": "Real-time monitor for token consumption, context window pressure, quotas, TPS, TTFT, and subagent telemetry."
+  },
+  "featuredWeight": 98
+}

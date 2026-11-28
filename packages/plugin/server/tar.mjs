@@ -120,6 +120,196 @@ export async function safeExtractTarGz(
 }
 
 /**
+ * Pure Node.js .zip extractor using Central Directory + zlib.inflateRawSync
+ * with Zip-Slip, symlink, decompression bomb, and subdir guards.
+ */
+export async function safeExtractZip(
+  zipBuffer,
+  destDir,
+  {
+    stripComponents = 1,
+    subdir = '',
+    maxBytes = DEFAULT_MAX_BYTES,
+    maxFiles = DEFAULT_MAX_FILES
+  } = {}
+) {
+  const buf = Buffer.isBuffer(zipBuffer) ? zipBuffer : Buffer.from(zipBuffer);
+  const resolvedDest = path.resolve(destDir);
+  await fs.mkdir(resolvedDest, { recursive: true });
+  const cleanSubdir = String(subdir || '')
+    .replace(/\\/g, '/')
+    .replace(/^\/+|\/+$/g, '');
+  const subdirPrefix = cleanSubdir ? `${cleanSubdir}/` : '';
+
+  // Locate End of Central Directory (PK\x05\x06)
+  const minOffset = Math.max(0, buf.length - 65557);
+  let eocdOffset = -1;
+  for (let i = buf.length - 22; i >= minOffset; i -= 1) {
+    if (buf.readUInt32LE(i) === 0x06054b50) {
+      eocdOffset = i;
+      break;
+    }
+  }
+  if (eocdOffset === -1) {
+    throw new Error('Invalid ZIP archive: missing End of Central Directory');
+  }
+
+  const totalEntries = buf.readUInt16LE(eocdOffset + 10);
+  const cdOffset = buf.readUInt32LE(eocdOffset + 16);
+  let cursor = cdOffset;
+  let fileCount = 0;
+  let totalBytes = 0;
+
+  for (let idx = 0; idx < totalEntries; idx += 1) {
+    if (cursor + 46 > buf.length || buf.readUInt32LE(cursor) !== 0x02014b50) {
+      throw new Error('Invalid ZIP Central Directory header');
+    }
+    const method = buf.readUInt16LE(cursor + 10);
+    const compressedSize = buf.readUInt32LE(cursor + 20);
+    const uncompressedSize = buf.readUInt32LE(cursor + 24);
+    const nameLen = buf.readUInt16LE(cursor + 28);
+    const extraLen = buf.readUInt16LE(cursor + 30);
+    const commentLen = buf.readUInt16LE(cursor + 32);
+    const extAttrs = buf.readUInt32LE(cursor + 38);
+    const localHeaderOffset = buf.readUInt32LE(cursor + 42);
+    const rawEntryPath = buf.subarray(cursor + 46, cursor + 46 + nameLen).toString('utf8');
+    cursor += 46 + nameLen + extraLen + commentLen;
+
+    // Check Unix symlink bit (0o120000) in upper 16 bits of external attributes
+    if (((extAttrs >>> 16) & 0o170000) === 0o120000) {
+      throw new Error(`Unsafe archive link entry blocked: ${rawEntryPath}`);
+    }
+
+    const isDir = rawEntryPath.endsWith('/') || rawEntryPath.endsWith('\\');
+    const normalizedRel = rawEntryPath.replace(/\\/g, '/').replace(/^\/+/, '');
+    const parts = normalizedRel.split('/').filter(Boolean);
+    const strippedParts = parts.slice(stripComponents);
+    if (strippedParts.length === 0) continue;
+
+    if (strippedParts.some((p) => p === '..')) {
+      throw new Error(`Zip-Slip path traversal blocked: ${rawEntryPath}`);
+    }
+
+    const strippedRel = strippedParts.join('/');
+    if (cleanSubdir && strippedRel !== cleanSubdir && !strippedRel.startsWith(subdirPrefix)) {
+      continue;
+    }
+
+    const outPath = path.resolve(resolvedDest, ...strippedParts);
+    if (outPath !== resolvedDest && !outPath.startsWith(resolvedDest + path.sep)) {
+      throw new Error(`Archive entry escapes target directory: ${rawEntryPath}`);
+    }
+
+    if (isDir) {
+      await fs.mkdir(outPath, { recursive: true });
+      continue;
+    }
+
+    fileCount += 1;
+    if (fileCount > maxFiles) {
+      throw new Error(`Archive exceeds max file count (${maxFiles})`);
+    }
+    if (totalBytes + uncompressedSize > maxBytes) {
+      throw new Error(`Archive exceeds max unpacked size (${maxBytes} bytes)`);
+    }
+
+    if (localHeaderOffset + 30 > buf.length || buf.readUInt32LE(localHeaderOffset) !== 0x04034b50) {
+      throw new Error(`Invalid ZIP Local File Header for ${rawEntryPath}`);
+    }
+    const lNameLen = buf.readUInt16LE(localHeaderOffset + 26);
+    const lExtraLen = buf.readUInt16LE(localHeaderOffset + 28);
+    const dataStart = localHeaderOffset + 30 + lNameLen + lExtraLen;
+    const compData = buf.subarray(dataStart, dataStart + compressedSize);
+
+    let fileData;
+    if (method === 0) {
+      fileData = compData;
+    } else if (method === 8) {
+      fileData = zlib.inflateRawSync(compData, { maxOutputLength: maxBytes - totalBytes });
+    } else {
+      throw new Error(`Unsupported ZIP compression method (${method}) for ${rawEntryPath}`);
+    }
+
+    totalBytes += fileData.length;
+    if (totalBytes > maxBytes) {
+      throw new Error(`Archive exceeds max unpacked size (${maxBytes} bytes)`);
+    }
+    await fs.mkdir(path.dirname(outPath), { recursive: true });
+    await fs.writeFile(outPath, fileData);
+  }
+
+  return { fileCount, totalBytes };
+}
+
+/**
+ * Auto-detects .tar.gz vs .zip by magic bytes and extracts safely.
+ */
+export async function safeExtractArchive(archiveBuffer, destDir, opts = {}) {
+  const buf = Buffer.isBuffer(archiveBuffer) ? archiveBuffer : Buffer.from(archiveBuffer);
+  if (buf.length >= 2 && buf[0] === 0x1f && buf[1] === 0x8b) {
+    return safeExtractTarGz(buf, destDir, opts);
+  }
+  if (buf.length >= 4 && buf[0] === 0x50 && buf[1] === 0x4b && buf[2] === 0x03 && buf[3] === 0x04) {
+    return safeExtractZip(buf, destDir, opts);
+  }
+  throw new Error('Unsupported archive format (expected .tar.gz or .zip)');
+}
+
+/**
+ * Helper used in tests to build a valid .zip buffer from { path, content, symlink? } entries.
+ */
+export function createZipBuffer(entries) {
+  const localParts = [];
+  const cdParts = [];
+  let offset = 0;
+
+  for (const entry of entries) {
+    const nameBuf = Buffer.from(entry.path, 'utf8');
+    const rawBuf = Buffer.isBuffer(entry.content)
+      ? entry.content
+      : Buffer.from(entry.content || '', 'utf8');
+    const compressed = zlib.deflateRawSync(rawBuf);
+    const crc = zlib.crc32 ? zlib.crc32(rawBuf) >>> 0 : 0;
+    const extAttr = entry.symlink ? (0o120777 << 16) >>> 0 : 0;
+
+    const lfh = Buffer.alloc(30);
+    lfh.writeUInt32LE(0x04034b50, 0);
+    lfh.writeUInt16LE(20, 4);
+    lfh.writeUInt16LE(8, 8); // deflate
+    lfh.writeUInt32LE(crc, 14);
+    lfh.writeUInt32LE(compressed.length, 18);
+    lfh.writeUInt32LE(rawBuf.length, 22);
+    lfh.writeUInt16LE(nameBuf.length, 26);
+    localParts.push(lfh, nameBuf, compressed);
+
+    const cdh = Buffer.alloc(46);
+    cdh.writeUInt32LE(0x02014b50, 0);
+    cdh.writeUInt16LE(0x031e, 4); // UNIX version made by
+    cdh.writeUInt16LE(20, 6);
+    cdh.writeUInt16LE(8, 10);
+    cdh.writeUInt32LE(crc, 16);
+    cdh.writeUInt32LE(compressed.length, 20);
+    cdh.writeUInt32LE(rawBuf.length, 24);
+    cdh.writeUInt16LE(nameBuf.length, 28);
+    cdh.writeUInt32LE(extAttr, 38);
+    cdh.writeUInt32LE(offset, 42);
+    cdParts.push(cdh, nameBuf);
+
+    offset += lfh.length + nameBuf.length + compressed.length;
+  }
+
+  const cdBuf = Buffer.concat(cdParts);
+  const eocd = Buffer.alloc(22);
+  eocd.writeUInt32LE(0x06054b50, 0);
+  eocd.writeUInt16LE(entries.length, 8);
+  eocd.writeUInt16LE(entries.length, 10);
+  eocd.writeUInt32LE(cdBuf.length, 12);
+  eocd.writeUInt32LE(offset, 16);
+
+  return Buffer.concat([...localParts, cdBuf, eocd]);
+}
+
+/**
  * Helper used in tests to create a valid .tar.gz buffer from an array of { path, content, typeFlag?, linkName? }
  */
 export function createTarGzBuffer(entries) {

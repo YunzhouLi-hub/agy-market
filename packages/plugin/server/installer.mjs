@@ -2,8 +2,8 @@ import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { parseGitHubUrl, sanitizeDirName } from '../../shared/src/index.mjs';
-import { buildActivationGuide } from './agy-bridge.mjs';
-import { createPatchSnapshot } from './backup.mjs';
+import { buildActivationGuide, validateWithAgyCli } from './agy-bridge.mjs';
+import { createPatchSnapshot, restorePatchSnapshot } from './backup.mjs';
 import { getCatalog } from './catalog.mjs';
 import { convertIfNeeded } from './converter.mjs';
 import { fetchWithFallback } from './network.mjs';
@@ -15,12 +15,41 @@ import {
   loadSettings,
   saveInstalledState
 } from './state.mjs';
-import { safeExtractTarGz } from './tar.mjs';
+import { safeExtractArchive } from './tar.mjs';
 
 const pendingJobs = new Map();
 
 function sleep(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+async function renameWithRetry(src, dest, retries = 5) {
+  let lastErr;
+  for (let i = 0; i < retries; i += 1) {
+    try {
+      await fs.rename(src, dest);
+      return;
+    } catch (err) {
+      lastErr = err;
+      if (err.code === 'EXDEV') {
+        await copyDirRecursive(src, dest);
+        await removeWithRetry(src).catch(() => {});
+        return;
+      }
+      if (err.code === 'EBUSY' || err.code === 'EPERM' || err.code === 'EACCES' || err.code === 'ENOTEMPTY') {
+        await sleep(140 * Math.pow(2, i));
+        continue;
+      }
+      throw err;
+    }
+  }
+  // Fallback when Antigravity / Defender keeps directory handles inside watched plugins folder
+  if (lastErr && (lastErr.code === 'EPERM' || lastErr.code === 'EBUSY' || lastErr.code === 'EACCES')) {
+    await copyDirRecursive(src, dest);
+    await removeWithRetry(src).catch(() => {});
+    return;
+  }
+  throw lastErr;
 }
 
 async function copyDirRecursive(src, dest) {
@@ -153,7 +182,7 @@ export async function installPrepare({
     let sourceMeta;
     let forcePatchHighRisk = false;
 
-    const { catalog } = await getCatalog({ fetchImpl });
+    const { catalog } = await getCatalog({ preferLocal: true, fetchImpl });
     const catalogMatch = catalog.items.find((i) => i.id === source);
 
     if (catalogMatch) {
@@ -230,13 +259,18 @@ export async function installPrepare({
         }
       }
 
-      await safeExtractTarGz(tarball, extractedDir, {
+      await safeExtractArchive(tarball, extractedDir, {
         stripComponents: 1,
         subdir: sourceMeta.subdir || ''
       });
 
       if (!(await dirExists(stagingDir))) {
-        throw new Error(`仓库中未找到指定子目录: ${sourceMeta.subdir}`);
+        const topDirs = await fs
+          .readdir(extractedDir, { withFileTypes: true })
+          .then((list) => list.filter((e) => e.isDirectory()).map((e) => e.name).slice(0, 12))
+          .catch(() => []);
+        const hint = topDirs.length ? `（仓内顶层目录：${topDirs.join(', ')}）` : '';
+        throw new Error(`仓库中未找到指定子目录: ${sourceMeta.subdir}${hint}`);
       }
     }
 
@@ -245,6 +279,23 @@ export async function installPrepare({
     const scanReport = conversionReport
       ? await scanDirectory(stagingDir, { forcePatchHighRisk })
       : preScan;
+
+    const topLevelEntries =
+      scanReport.sourceFormat === 'patch-script' && !sourceMeta.subdir
+        ? await fs
+            .readdir(stagingDir, { withFileTypes: true })
+            .then((list) => list.slice(0, 15).map((e) => (e.isDirectory() ? `${e.name}/` : e.name)))
+            .catch(() => [])
+        : [];
+
+    const settings = await loadSettings();
+    const blockInstallScripts = settings.blockInstallScripts !== false;
+    scanReport.blockInstallScripts = blockInstallScripts;
+
+    const hostValidation =
+      scanReport.detectedType === 'plugin'
+        ? await validateWithAgyCli(stagingDir)
+        : { ran: false, valid: null, output: '' };
 
     const { dirName, targetPath } = await resolveTargetDir(
       scanReport.detectedType,
@@ -263,6 +314,8 @@ export async function installPrepare({
       sourceMeta,
       conversionReport,
       scanReport,
+      hostValidation,
+      blockInstallScripts,
       installDirName: dirName,
       targetPath,
       hasUnmanagedConflict,
@@ -279,6 +332,8 @@ export async function installPrepare({
       targetPath,
       hasUnmanagedConflict,
       conversionReport,
+      hostValidation,
+      topLevelEntries,
       scanReport
     };
   } catch (err) {
@@ -339,18 +394,35 @@ export async function installCommit({
 
   const parentDir = path.dirname(job.targetPath);
   await fs.mkdir(parentDir, { recursive: true });
-  const samePartitionTmp = path.join(parentDir, `.${job.installDirName}.agymarket-${Date.now()}.tmp`);
+  const stageCommitDir = path.join(job.jobRoot, 'commit-stage');
+  await fs.rm(stageCommitDir, { recursive: true, force: true }).catch(() => {});
+  const resolvedTmpRoot = path.resolve(stageCommitDir);
   let backupExistingPath = '';
+  const quarantinedScripts = [];
 
   try {
-    await copyDirRecursive(job.stagingDir, samePartitionTmp);
+    await copyDirRecursive(job.stagingDir, stageCommitDir);
+
+    if (job.blockInstallScripts !== false) {
+      for (const rel of job.scanReport?.capabilities?.installScripts || []) {
+        if (String(rel).includes('#')) continue;
+        const absScript = path.resolve(stageCommitDir, rel);
+        if (!absScript.startsWith(resolvedTmpRoot + path.sep)) continue;
+        try {
+          await fs.rename(absScript, `${absScript}.blocked`);
+          quarantinedScripts.push(rel);
+        } catch {
+          // Skip if missing
+        }
+      }
+    }
 
     if (await dirExists(job.targetPath)) {
       backupExistingPath = `${job.targetPath}.bak-${Date.now()}`;
-      await fs.rename(job.targetPath, backupExistingPath);
+      await renameWithRetry(job.targetPath, backupExistingPath);
     }
 
-    await fs.rename(samePartitionTmp, job.targetPath);
+    await renameWithRetry(stageCommitDir, job.targetPath);
 
     // Clean old backup if this was a managed upgrade; preserve if user asked backup-and-overwrite
     if (backupExistingPath && !job.hasUnmanagedConflict) {
@@ -359,6 +431,13 @@ export async function installCommit({
 
     const state = await loadInstalledState();
     const now = new Date().toISOString();
+    const scanCaps = job.scanReport?.capabilities || {};
+    const installedCapabilities = [
+      ...(scanCaps.hooks?.length ? ['hooks'] : []),
+      ...(scanCaps.mcpServers?.length ? ['mcp'] : []),
+      ...(scanCaps.sidecars?.length ? ['sidecar'] : []),
+      ...(scanCaps.installScripts?.length ? ['install-script'] : [])
+    ];
     state.records[job.sourceMeta.id] = {
       id: job.sourceMeta.id,
       installDirName: job.installDirName,
@@ -374,6 +453,7 @@ export async function installCommit({
       },
       convertedFrom: job.conversionReport?.sourceFormat || null,
       lastScanRisk: job.scanReport.riskLevel,
+      installedCapabilities,
       snapshotId: createdSnapshotId || state.records[job.sourceMeta.id]?.snapshotId || null,
       installedAt: state.records[job.sourceMeta.id]?.installedAt || now,
       updatedAt: now
@@ -385,20 +465,25 @@ export async function installCommit({
       job.installDirName,
       job.targetPath
     );
+    if (quarantinedScripts.length > 0) {
+      activationGuide.mode = 'manual-patch';
+      activationGuide.message += ` 已按安全策略隔离构建脚本为 *.blocked（未执行）：${quarantinedScripts.join(', ')}。`;
+    }
 
     return {
       success: true,
       id: job.sourceMeta.id,
       targetPath: job.targetPath,
       snapshotId: createdSnapshotId,
+      quarantinedScripts,
       backupExistingPath: job.hasUnmanagedConflict ? backupExistingPath : '',
       activationGuide
     };
   } catch (err) {
     // Rollback on failure
-    await fs.rm(samePartitionTmp, { recursive: true, force: true }).catch(() => {});
+    await fs.rm(stageCommitDir, { recursive: true, force: true }).catch(() => {});
     if (backupExistingPath && !(await dirExists(job.targetPath))) {
-      await fs.rename(backupExistingPath, job.targetPath).catch(() => {});
+      await renameWithRetry(backupExistingPath, job.targetPath).catch(() => {});
     }
     throw err;
   } finally {
@@ -419,7 +504,7 @@ export async function installCancel(jobId) {
   return { cleaned: true };
 }
 
-export async function uninstallItem({ id }) {
+export async function uninstallItem({ id, restoreSnapshot = false, forceRestore = false }) {
   const state = await loadInstalledState();
   const record = state.records?.[id];
   if (!record) {
@@ -430,16 +515,36 @@ export async function uninstallItem({ id }) {
     await removeWithRetry(record.targetPath);
   }
 
+  let snapshotRestoreResult = null;
+  if (restoreSnapshot && record.snapshotId) {
+    try {
+      snapshotRestoreResult = await restorePatchSnapshot(record.snapshotId, { force: Boolean(forceRestore) });
+    } catch (err) {
+      snapshotRestoreResult = { restored: false, error: err.message };
+    }
+  }
+
   delete state.records[id];
   await saveInstalledState(state);
+
+  let message = '已卸载并清理目录。若该插件包含 MCP 或 Sidecar，请重启 Antigravity 释放残留进程。';
+  if (snapshotRestoreResult?.restored) {
+    message = `已卸载扩展并同步无损还原安装前快照（恢复 ${snapshotRestoreResult.restoredCount} 个文件）。`;
+  } else if (snapshotRestoreResult && !snapshotRestoreResult.restored) {
+    message = `已卸载扩展，但快照还原因客户端变更暂停（请在「设置与备份」确认强行还原或手动检查）。`;
+  } else if (record.snapshotId) {
+    message += ` 关联快照 ${record.snapshotId} 已保留在「设置与备份」中。`;
+  }
 
   return {
     success: true,
     id,
     removedPath: record.targetPath,
+    snapshotId: record.snapshotId || null,
+    snapshotRestoreResult,
     activationGuide: {
       mode: 'restart-if-needed',
-      message: '已卸载并清理目录。若该插件包含 MCP 或 Sidecar，请重启 Antigravity 释放残留进程。'
+      message
     }
   };
 }

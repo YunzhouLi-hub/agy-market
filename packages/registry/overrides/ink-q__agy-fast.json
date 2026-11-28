@@ -1,0 +1,12 @@
+{
+  "id": "ink-q__agy-fast",
+  "displayName": {
+    "zh-CN": "AGY Fast · 非侵入式 MCP 加速插件",
+    "en": "AGY Fast MCP Accelerator"
+  },
+  "summary": {
+    "zh-CN": "非侵入式 MCP 加速通道（CLI / Desktop / IDE），不破坏原生界面与 Diff，显著降低冗余对话轮次与 Token 消耗。",
+    "en": "Non-invasive MCP accelerator plugin for Antigravity reducing LLM round-trips and token usage."
+  },
+  "featuredWeight": 108
+}

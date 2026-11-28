@@ -34,7 +34,7 @@ export async function loadBundledSeedCatalog() {
   };
 }
 
-export async function getCatalog({ forceRefresh = false, fetchImpl } = {}) {
+export async function getCatalog({ forceRefresh = false, preferLocal = false, fetchImpl } = {}) {
   const p = await ensureMarketDirs();
   const settings = await loadSettings();
 
@@ -45,13 +45,35 @@ export async function getCatalog({ forceRefresh = false, fetchImpl } = {}) {
   const cached = await readJsonSafe(p.catalogCacheFile, null);
   const meta = await readJsonSafe(p.catalogMetaFile, {});
 
+  if (!forceRefresh && cached) {
+    memoryCatalog = {
+      catalog: cached,
+      source: 'cache',
+      syncedAt: meta.syncedAt || cached.generatedAt,
+      staleWarning: ''
+    };
+    return memoryCatalog;
+  }
+
+  // Fast instant path: return bundled seed catalog immediately when local/startup prefers speed
+  if (!forceRefresh && preferLocal) {
+    const bundled = await loadBundledSeedCatalog();
+    memoryCatalog = {
+      catalog: bundled,
+      source: 'bundled-seed',
+      syncedAt: bundled.generatedAt,
+      staleWarning: ''
+    };
+    return memoryCatalog;
+  }
+
   if (forceRefresh || !cached) {
     try {
       const headers = {};
       if (meta.etag && !forceRefresh) headers['If-None-Match'] = meta.etag;
       const { data, sourceKey } = await fetchWithFallback(settings.catalogUrl, {
         expect: 'json',
-        timeoutMs: 12000,
+        timeoutMs: 6000,
         headers,
         settings,
         fetchImpl
@@ -102,12 +124,86 @@ export async function getCatalog({ forceRefresh = false, fetchImpl } = {}) {
   return memoryCatalog;
 }
 
+export function classifyCatalogSection(item) {
+  if (!item) return 'plugins';
+  if (item.category === 'theme-patch' || item.type === 'patch') return 'themes';
+  if (item.type === 'mcp' || item.type === 'skill' || item.category === 'skills-mcp') return 'skills-mcp';
+  return 'plugins';
+}
+
+export function classifyCatalogDomain(item) {
+  const sec = classifyCatalogSection(item);
+  if (sec === 'skills-mcp') {
+    return item.type === 'mcp' ? 'mcp' : 'skill';
+  }
+  if (sec === 'themes') {
+    const txt = `${item.id || ''} ${item.name || ''} ${item.summary?.['zh-CN'] || ''} ${(item.tags || []).join(' ')}`.toLowerCase();
+    if (
+      txt.includes('theme') ||
+      txt.includes('主题') ||
+      txt.includes('美化') ||
+      txt.includes('wallpaper') ||
+      txt.includes('font')
+    ) {
+      return 'theme';
+    }
+    return 'patch';
+  }
+  const txt = `${item.id || ''} ${item.name || ''} ${item.summary?.['zh-CN'] || ''} ${item.category || ''} ${item.type || ''}`.toLowerCase();
+  if (txt.includes('safety') || txt.includes('security') || txt.includes('audit') || txt.includes('guard')) return 'security';
+  if (item.category === 'account-env' || txt.includes('account') || txt.includes('quota-switch') || txt.includes('proxy') || txt.includes('env')) return 'account';
+  if (item.type === 'sidecar' || txt.includes('sidebar') || txt.includes('hangar') || txt.includes('studio') || txt.includes('card') || txt.includes('ui') || txt.includes('hud')) return 'ui';
+  if (item.category === 'monitor' || txt.includes('usage') || txt.includes('quota') || txt.includes('token') || txt.includes('perf') || txt.includes('capsule') || txt.includes('monitor')) return 'usage';
+  return 'workflow';
+}
+
+export function computeSectionAndDomainCounts(items) {
+  const sectionCounts = { all: items.length, plugins: 0, themes: 0, 'skills-mcp': 0 };
+  const domainCounts = {
+    plugins: { all: 0, ui: 0, usage: 0, workflow: 0, account: 0, security: 0 },
+    'skills-mcp': { all: 0, mcp: 0, skill: 0 },
+    themes: { all: 0, theme: 0, patch: 0 }
+  };
+  for (const item of items) {
+    const sec = classifyCatalogSection(item);
+    const dom = classifyCatalogDomain(item);
+    sectionCounts[sec] = (sectionCounts[sec] || 0) + 1;
+    if (domainCounts[sec]) {
+      domainCounts[sec].all += 1;
+      domainCounts[sec][dom] = (domainCounts[sec][dom] || 0) + 1;
+    }
+  }
+  return { sectionCounts, domainCounts };
+}
+
 export function filterCatalogItems(
   items,
-  { query = '', category = 'all', type = 'all', platform = 'all', riskHint = 'all', sort = 'featured' } = {}
+  {
+    query = '',
+    category = 'all',
+    section = 'all',
+    domain = 'all',
+    type = 'all',
+    platform = 'all',
+    riskHint = 'all',
+    statusFilter = 'all',
+    installedIds = null,
+    updatableIds = null,
+    sort = 'featured',
+    ids = null
+  } = {}
 ) {
   const q = String(query || '').trim().toLowerCase();
+  const idSet = Array.isArray(ids) ? new Set(ids) : null;
+  const instSet = Array.isArray(installedIds) ? new Set(installedIds) : null;
+  const updSet = Array.isArray(updatableIds) ? new Set(updatableIds) : null;
   const filtered = items.filter((item) => {
+    if (idSet && !idSet.has(item.id)) return false;
+    if (statusFilter === 'installed' && instSet && !instSet.has(item.id)) return false;
+    if (statusFilter === 'not-installed' && instSet && instSet.has(item.id)) return false;
+    if (statusFilter === 'updatable' && (!updSet || !updSet.has(item.id))) return false;
+    if (section && section !== 'all' && classifyCatalogSection(item) !== section) return false;
+    if (domain && domain !== 'all' && classifyCatalogDomain(item) !== domain) return false;
     if (category && category !== 'all' && item.category !== category) return false;
     if (type && type !== 'all' && item.type !== type) return false;
     if (platform && platform !== 'all' && !(item.platforms || []).includes(platform)) return false;

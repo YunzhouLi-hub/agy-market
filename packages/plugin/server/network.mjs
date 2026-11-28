@@ -40,16 +40,27 @@ function recordSuccess(key) {
 
 export function buildCandidateUrls(targetUrl, settings) {
   const candidates = [];
+  const order = Array.isArray(settings.routeOrder) && settings.routeOrder.length > 0
+    ? settings.routeOrder
+    : ['proxy', 'direct', 'mirror'];
   const prefix = (settings.proxyPrefix || '').trim();
-  if (prefix) {
-    const normalized = prefix.endsWith('/') ? prefix : `${prefix}/`;
-    candidates.push({ key: `proxy:${normalized}`, url: `${normalized}${targetUrl}` });
-  }
-  candidates.push({ key: 'direct', url: targetUrl });
 
-  for (const mirror of settings.mirrors || []) {
-    const normalized = mirror.endsWith('/') ? mirror : `${mirror}/`;
-    candidates.push({ key: `mirror:${normalized}`, url: `${normalized}${targetUrl}` });
+  for (const step of order) {
+    if (step === 'proxy' && prefix) {
+      const normalized = prefix.endsWith('/') ? prefix : `${prefix}/`;
+      candidates.push({ key: `proxy:${normalized}`, url: `${normalized}${targetUrl}` });
+    } else if (step === 'direct') {
+      candidates.push({ key: 'direct', url: targetUrl });
+    } else if (step === 'mirror') {
+      for (const mirror of settings.mirrors || []) {
+        const normalized = mirror.endsWith('/') ? mirror : `${mirror}/`;
+        candidates.push({ key: `mirror:${normalized}`, url: `${normalized}${targetUrl}` });
+      }
+    }
+  }
+
+  if (candidates.length === 0) {
+    candidates.push({ key: 'direct', url: targetUrl });
   }
 
   // jsDelivr fallback for raw.githubusercontent.com static files

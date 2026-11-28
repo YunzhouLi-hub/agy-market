@@ -4,8 +4,10 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { createPatchSnapshot, recordPostPatchHashes, restorePatchSnapshot } from '../server/backup.mjs';
+import { listInstalledExtensions } from '../server/agy-bridge.mjs';
 import { installCommit, installPrepare, uninstallItem } from '../server/installer.mjs';
-import { createTarGzBuffer } from '../server/tar.mjs';
+import { saveSettings } from '../server/state.mjs';
+import { createTarGzBuffer, createZipBuffer, safeExtractArchive } from '../server/tar.mjs';
 
 test('installer prepare -> commit -> conflict protection -> uninstall works in isolated HOME', async () => {
   const fakeHome = await fs.mkdtemp(path.join(os.tmpdir(), 'agy-home-'));
@@ -70,8 +72,29 @@ test('installer prepare -> commit -> conflict protection -> uninstall works in i
       snapshotPaths: [targetToProtect]
     });
     assert.ok(commit3.snapshotId);
+    assert.deepEqual(commit3.quarantinedScripts, ['install.sh']);
     const snapMeta = path.join(fakeHome, '.agy-market', 'snapshots', commit3.snapshotId, 'snapshot-meta.json');
     await fs.access(snapMeta);
+    await fs.access(path.join(commit3.targetPath, 'install.sh.blocked'));
+
+    // Also verify read-only .agents/skills discovery and blockInstallScripts=false bypass
+    const agentsSkillDir = path.join(fakeHome, '.agents', 'skills', 'manual-agent-skill');
+    await fs.mkdir(agentsSkillDir, { recursive: true });
+    await fs.writeFile(path.join(agentsSkillDir, 'SKILL.md'), '# Manual', 'utf8');
+    const discovered = await listInstalledExtensions();
+    const manualFound = discovered.find((x) => x.installDirName === 'manual-agent-skill');
+    assert.ok(manualFound);
+    assert.equal(manualFound.managed, false);
+    assert.equal(manualFound.type, 'skill');
+
+    await saveSettings({ blockInstallScripts: false });
+    const prep4 = await installPrepare({
+      source: 'https://github.com/org/demo-patch-unblocked',
+      archiveBuffer: patchTar
+    });
+    const commit4 = await installCommit({ jobId: prep4.jobId, acceptRisk: true });
+    assert.deepEqual(commit4.quarantinedScripts, []);
+    await fs.access(path.join(commit4.targetPath, 'install.sh'));
   } finally {
     if (prevHome === undefined) delete process.env.AGY_MARKET_HOME_OVERRIDE;
     else process.env.AGY_MARKET_HOME_OVERRIDE = prevHome;
@@ -102,6 +125,52 @@ test('high-risk patch snapshot restores cleanly and detects upstream client upgr
     const forced = await restorePatchSnapshot(snap.snapshotId, { force: true });
     assert.equal(forced.restored, true);
     assert.equal(await fs.readFile(targetFile, 'utf8'), 'original-v1');
+  } finally {
+    if (prevHome === undefined) delete process.env.AGY_MARKET_HOME_OVERRIDE;
+    else process.env.AGY_MARKET_HOME_OVERRIDE = prevHome;
+    await fs.rm(fakeHome, { recursive: true, force: true });
+  }
+});
+
+test('pure-node zip extraction supports archive installs, blocks zip-slip/symlinks, and uninstallItem can restore snapshots', async () => {
+  const fakeHome = await fs.mkdtemp(path.join(os.tmpdir(), 'agy-zip-'));
+  const prevHome = process.env.AGY_MARKET_HOME_OVERRIDE;
+  process.env.AGY_MARKET_HOME_OVERRIDE = fakeHome;
+
+  try {
+    // 1. Zip-Slip and symlink rejection in safeExtractArchive
+    const evilZip = createZipBuffer([{ path: 'repo-main/../../evil.txt', content: 'pwn' }]);
+    const evilDest = path.join(fakeHome, 'evil-extract');
+    await assert.rejects(() => safeExtractArchive(evilZip, evilDest), /Zip-Slip|traversal|escapes/i);
+
+    const symlinkZip = createZipBuffer([{ path: 'repo-main/sym', content: '/etc/passwd', symlink: true }]);
+    const symDest = path.join(fakeHome, 'sym-extract');
+    await assert.rejects(() => safeExtractArchive(symlinkZip, symDest), /link|symlink/i);
+
+    // 2. Valid .zip install + pre-patch snapshot + uninstall restoreSnapshot linkage
+    const clientFile = path.join(fakeHome, 'app.js');
+    await fs.writeFile(clientFile, 'original-app-code', 'utf8');
+
+    const zipBuf = createZipBuffer([
+      { path: 'repo-main/plugin.json', content: JSON.stringify({ name: 'zip-patch', version: '1.0.0' }) },
+      { path: 'repo-main/README.md', content: '# Zip Patch\n' }
+    ]);
+    const prep = await installPrepare({
+      source: 'https://github.com/org/zip-patch',
+      archiveBuffer: zipBuf
+    });
+    const committed = await installCommit({
+      jobId: prep.jobId,
+      acceptRisk: true,
+      snapshotPaths: [clientFile]
+    });
+    assert.ok(committed.snapshotId);
+    await fs.writeFile(clientFile, 'patched-app-code', 'utf8');
+
+    const uninstalled = await uninstallItem({ id: committed.id, restoreSnapshot: true });
+    assert.equal(uninstalled.success, true);
+    assert.equal(uninstalled.snapshotRestoreResult?.restored, true);
+    assert.equal(await fs.readFile(clientFile, 'utf8'), 'original-app-code');
   } finally {
     if (prevHome === undefined) delete process.env.AGY_MARKET_HOME_OVERRIDE;
     else process.env.AGY_MARKET_HOME_OVERRIDE = prevHome;
