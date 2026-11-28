@@ -283,16 +283,6 @@
 
         <!-- Main Dynamic Grid -->
         <section id="catalog-grid" class="market-grid"></section>
-        <div id="pagination-bar" class="pagination-bar glass-slab hidden">
-          <span id="page-summary" class="page-info"></span>
-          <div id="page-controls" class="page-controls"></div>
-          <div class="page-size-group" id="page-size-group">
-            <span data-i18n="perPageLabel">每页</span>
-            <button type="button" class="page-size-btn active" data-pagesize="20">20</button>
-            <button type="button" class="page-size-btn" data-pagesize="50">50</button>
-            <button type="button" class="page-size-btn" data-pagesize="100">100</button>
-          </div>
-        </div>
 
       <!-- Updates & Diagnostics / Settings & Backup Containers -->
       <section id="view-updates" class="panel-stack hidden">
@@ -421,6 +411,18 @@
         <div id="runtime-tracks" class="runtime-tracks"></div>
       </section>
       </div><!-- /.center-scroll-body -->
+
+      <!-- Bottom Pinned Pagination Dock -->
+      <div id="pagination-bar" class="pagination-bar glass-slab hidden">
+        <span id="page-summary" class="page-info"></span>
+        <div id="page-controls" class="page-controls"></div>
+        <div class="page-size-group" id="page-size-group">
+          <span data-i18n="perPageLabel">每页</span>
+          <button type="button" class="page-size-btn active" data-pagesize="20">20</button>
+          <button type="button" class="page-size-btn" data-pagesize="50">50</button>
+          <button type="button" class="page-size-btn" data-pagesize="100">100</button>
+        </div>
+      </div>
     </main>
 
     <!-- RIGHT FLOATING GLASS INSPECTOR PANEL -->
@@ -1482,7 +1484,7 @@
             stage.classList.add('has-active');
             fanHoverTimer = setTimeout(() => {
               el.classList.add('is-extracted');
-            }, 3000);
+            }, 2000);
           });
 
           el.addEventListener('pointerleave', () => {

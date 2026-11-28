@@ -713,13 +713,19 @@ body.aux-sim .aux-nav-bar { display: flex; }
 
 /* === PERSONALIZED FAN RECOMMENDATION ZONE === */
 .rec-zone {
-  padding: 12px 14px 10px;
+  position: relative;
+  z-index: 16;
+  padding: 12px 14px 12px;
   border-radius: var(--r-xl);
   display: flex;
   flex-direction: column;
   gap: 6px;
   overflow: visible;
   transition: padding 220ms var(--ease);
+}
+.rec-zone:has(.is-hovered),
+.rec-zone:has(.is-extracted) {
+  z-index: 32;
 }
 .rec-zone.collapsed {
   padding: 9px 14px;
@@ -781,14 +787,12 @@ body.aux-sim .aux-nav-bar { display: flex; }
 
 .prism-void-stage {
   position: relative;
-  height: 196px;
+  height: 200px;
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 12px 20px 10px;
+  padding: 14px 20px 12px;
   overflow: visible;
-  -webkit-mask-image: linear-gradient(90deg, rgba(0,0,0,0.72) 0%, #000 8%, #000 92%, rgba(0,0,0,0.72) 100%);
-  mask-image: linear-gradient(90deg, rgba(0,0,0,0.72) 0%, #000 8%, #000 92%, rgba(0,0,0,0.72) 100%);
 }
 .prism-void-stage::before {
   content: "";
@@ -806,18 +810,19 @@ body.aux-sim .aux-nav-bar { display: flex; }
 }
 .prism-deck {
   width: 100%;
-  height: 172px;
+  height: 174px;
   position: relative;
   perspective: 1200px;
   z-index: 4;
+  overflow: visible;
 }
 .prism-plate {
   position: absolute;
   left: 50%;
   top: 12px;
-  width: 132px;
-  min-height: 142px;
-  margin-left: -66px;
+  width: 134px;
+  min-height: 144px;
+  margin-left: -67px;
   border-radius: 16px;
   padding: 11px 11px 10px;
   display: flex;
@@ -825,7 +830,7 @@ body.aux-sim .aux-nav-bar { display: flex; }
   justify-content: space-between;
   gap: 5px;
   cursor: pointer;
-  transform-origin: 50% 130%;
+  transform-origin: 50% 60%;
   transform: translate3d(var(--fan-x, 0px), var(--fan-y, 0px), 0) rotate(var(--fan-rot, 0deg)) scale(var(--fan-scale, 1));
   opacity: var(--fan-opacity, 1);
   filter: blur(var(--fan-blur, 0px));
@@ -834,8 +839,8 @@ body.aux-sim .aux-nav-bar { display: flex; }
   overflow: hidden;
   transition:
     transform 340ms var(--ease),
-    opacity 260ms var(--ease),
-    filter 260ms var(--ease),
+    opacity 240ms var(--ease),
+    filter 240ms var(--ease),
     box-shadow 260ms var(--ease),
     border-color 220ms var(--ease),
     background 240ms var(--ease);
@@ -868,13 +873,13 @@ body.aux-sim .aux-nav-bar { display: flex; }
   border-color: rgba(52, 211, 153, 0.62);
   box-shadow: 0 14px 30px -8px rgba(16, 185, 129, 0.34), inset 0 1px 0 rgba(236, 253, 245, 0.65);
 }
-/* Slide highlight: sharp focus, gentle rim glow & 3s dwell progress bar */
+/* Slide highlight: sharp focus, gentle rim glow & 2s dwell progress bar */
 .prism-plate:hover,
 .prism-plate.is-hovered {
-  transform: translate3d(var(--fan-x, 0px), calc(var(--fan-y, 0px) - 8px), 0) rotate(calc(var(--fan-rot, 0deg) * 0.45)) scale(1.05);
+  transform: translate3d(var(--fan-x, 0px), calc(var(--fan-y, 0px) - 6px), 0) rotate(calc(var(--fan-rot, 0deg) * 0.4)) scale(1.06);
   opacity: 1 !important;
   filter: blur(0px) !important;
-  z-index: 35 !important;
+  z-index: 40 !important;
   border-color: rgba(110, 231, 183, 0.78);
   background:
     radial-gradient(90% 65% at 18% 10%, rgba(167, 243, 208, 0.34) 0%, rgba(16, 185, 129, 0.14) 48%, transparent 80%),
@@ -887,7 +892,7 @@ body.aux-sim .aux-nav-bar { display: flex; }
 .prism-plate.is-hovered::after {
   width: 100%;
   opacity: 0.9;
-  transition: width 3000ms linear, opacity 180ms ease;
+  transition: width 2000ms linear, opacity 180ms ease;
 }
 [data-theme="light"] .prism-plate:hover,
 [data-theme="light"] .prism-plate.is-hovered {
@@ -895,19 +900,19 @@ body.aux-sim .aux-nav-bar { display: flex; }
   border-color: #059669;
   color: #0f172a;
 }
-/* Sustained 3s hover pull-out: elevated, straightened & noticeably enlarged */
+/* Sustained 2s hover pull-out: pops out cleanly unclipped above foreground & zooms */
 .prism-plate.is-extracted {
-  transform: translate3d(var(--fan-x, 0px), calc(var(--fan-y, 0px) - 20px), 0) rotate(0deg) scale(1.24);
+  transform: translate3d(var(--fan-x, 0px), calc(var(--fan-y, 0px) - 10px), 0) rotate(0deg) scale(1.26);
   opacity: 1 !important;
   filter: blur(0px) !important;
-  z-index: 50 !important;
+  z-index: 60 !important;
   border: 1.5px solid rgba(167, 243, 208, 0.96);
   background:
     radial-gradient(92% 72% at 16% 10%, rgba(209, 250, 229, 0.72) 0%, rgba(34, 211, 138, 0.44) 36%, transparent 76%),
-    linear-gradient(155deg, rgba(16, 198, 122, 0.90) 0%, rgba(5, 124, 78, 0.94) 52%, rgba(3, 46, 30, 0.98) 100%);
+    linear-gradient(155deg, rgba(16, 198, 122, 0.92) 0%, rgba(5, 124, 78, 0.95) 52%, rgba(3, 46, 30, 0.99) 100%);
   box-shadow:
-    0 28px 52px -8px rgba(16, 185, 129, 0.62),
-    0 0 38px -4px rgba(52, 211, 153, 0.70),
+    0 28px 56px -6px rgba(16, 185, 129, 0.62),
+    0 12px 32px rgba(0, 0, 0, 0.35),
     inset 1px 1px 2px rgba(236, 253, 245, 0.94);
   color: #ffffff;
 }
@@ -966,13 +971,15 @@ body.aux-sim .aux-nav-bar { display: flex; }
 
 /* === PAGINATION BAR (20 / 50 / 100) === */
 .pagination-bar {
-  padding: 10px 14px;
+  flex-shrink: 0;
+  padding: 9px 14px;
   border-radius: 18px;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 10px;
   flex-wrap: wrap;
+  z-index: 15;
 }
 .page-info {
   font-size: 11.5px;
