@@ -31,7 +31,7 @@ import {
   installPrepare,
   uninstallItem
 } from './installer.mjs';
-import { proxyAssetAsDataUri } from './network.mjs';
+import { proxyAssetAsDataUri, resolveItemIconDataUri } from './network.mjs';
 import { cleanupStaleTmpDirs, DEFAULT_SETTINGS, loadSettings, saveSettings } from './state.mjs';
 import { checkUpdates, planBatchUpdates } from './updater.mjs';
 
@@ -135,6 +135,24 @@ export const TOOL_DEFINITIONS = [
       type: 'object',
       required: ['url'],
       properties: { url: { type: 'string' } }
+    },
+    _meta: { ui: { visibility: ['app'] } }
+  },
+  {
+    name: 'item_icon_proxy',
+    description: '解析并代理插件真实图标（本地图标/仓库清单/README徽标/作者头像）为 CSP 安全的 Data URI（App-only）',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        id: { type: 'string' },
+        iconUrl: { type: 'string' },
+        repoOwner: { type: 'string' },
+        repoName: { type: 'string' },
+        branch: { type: 'string' },
+        subdir: { type: 'string' },
+        readmeUrl: { type: 'string' },
+        localIconPath: { type: 'string' }
+      }
     },
     _meta: { ui: { visibility: ['app'] } }
   },
@@ -438,6 +456,8 @@ export async function handleToolCall(name, args = {}) {
       return fetchReadme(args.readmeUrl);
     case 'asset_proxy':
       return proxyAssetAsDataUri(args.url);
+    case 'item_icon_proxy':
+      return resolveItemIconDataUri(args);
     case 'installed_list':
       return { items: await listInstalledExtensions() };
     case 'adopt_installed':

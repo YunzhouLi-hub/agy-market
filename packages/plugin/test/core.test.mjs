@@ -5,7 +5,13 @@ import os from 'node:os';
 import path from 'node:path';
 import { convertIfNeeded } from '../server/converter.mjs';
 import { handleRpcMessage, TOOL_DEFINITIONS } from '../server/index.mjs';
-import { fetchWithFallback, proxyAssetAsDataUri, resetCircuitBreakers } from '../server/network.mjs';
+import {
+  extractIconUrlFromReadme,
+  fetchWithFallback,
+  proxyAssetAsDataUri,
+  resetCircuitBreakers,
+  resolveItemIconDataUri
+} from '../server/network.mjs';
 
 test('network fallback rejects HTTP 200 HTML hijack and succeeds on next mirror', async () => {
   resetCircuitBreakers();
@@ -160,6 +166,71 @@ test('proxyAssetAsDataUri caches valid images and rejects HTML error responses',
         }),
       /Rejected HTML/
     );
+  } finally {
+    if (prevHome === undefined) delete process.env.AGY_MARKET_HOME_OVERRIDE;
+    else process.env.AGY_MARKET_HOME_OVERRIDE = prevHome;
+    await fs.rm(fakeHome, { recursive: true, force: true });
+  }
+});
+
+test('extractIconUrlFromReadme skips badges/sponsor QR and resolves real repo logos via resolveItemIconDataUri', async () => {
+  resetCircuitBreakers();
+  const readmeUrl = extractIconUrlFromReadme(
+    [
+      '<img src="https://img.shields.io/badge/test-1-blue" />',
+      '![sponsor](docs/assets/sponsoring/wechat-pay.png)',
+      '<img src="assets/logo.svg" alt="agy-fast logo" width="80" />'
+    ].join('\n'),
+    'https://raw.githubusercontent.com/INK-Q/agy-fast/main/'
+  );
+  assert.equal(readmeUrl, 'https://raw.githubusercontent.com/INK-Q/agy-fast/main/assets/logo.svg');
+
+  const fakeHome = await fs.mkdtemp(path.join(os.tmpdir(), 'agy-icon-test-'));
+  const prevHome = process.env.AGY_MARKET_HOME_OVERRIDE;
+  process.env.AGY_MARKET_HOME_OVERRIDE = fakeHome;
+  try {
+    const pluginIcon = path.join(fakeHome, '.gemini', 'config', 'plugins', 'demo-plug', 'assets', 'logo.svg');
+    await fs.mkdir(path.dirname(pluginIcon), { recursive: true });
+    await fs.writeFile(pluginIcon, '<svg xmlns="http://www.w3.org/2000/svg"></svg>', 'utf8');
+
+    const localRes = await resolveItemIconDataUri({
+      id: 'local-demo-plug',
+      localIconPath: pluginIcon
+    });
+    assert.ok(localRes.dataUri.startsWith('data:image/svg+xml;base64,'));
+    assert.equal(localRes.sourceUrl, 'local');
+
+    const remoteRes = await resolveItemIconDataUri(
+      {
+        id: 'ink-q__agy-fast',
+        repoOwner: 'INK-Q',
+        repoName: 'agy-fast',
+        branch: 'main',
+        readmeUrl: 'https://raw.githubusercontent.com/INK-Q/agy-fast/main/README.md'
+      },
+      {
+        settings: { proxyPrefix: '', mirrors: [] },
+        fetchImpl: async (url) => {
+          if (url.endsWith('README.md')) {
+            return {
+              ok: true,
+              headers: { get: () => 'text/plain' },
+              arrayBuffer: async () => Buffer.from('<img src="assets/logo.svg" alt="agy-fast logo" width="80" />')
+            };
+          }
+          if (url.endsWith('assets/logo.svg')) {
+            return {
+              ok: true,
+              headers: { get: () => 'image/svg+xml' },
+              arrayBuffer: async () => Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"></svg>')
+            };
+          }
+          return { ok: false, status: 404, headers: { get: () => 'text/plain' } };
+        }
+      }
+    );
+    assert.ok(remoteRes.dataUri.startsWith('data:image/svg+xml;base64,'));
+    assert.equal(remoteRes.sourceUrl, 'https://raw.githubusercontent.com/INK-Q/agy-fast/main/assets/logo.svg');
   } finally {
     if (prevHome === undefined) delete process.env.AGY_MARKET_HOME_OVERRIDE;
     else process.env.AGY_MARKET_HOME_OVERRIDE = prevHome;

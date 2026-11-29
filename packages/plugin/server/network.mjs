@@ -6,11 +6,14 @@ import { ensureMarketDirs, loadSettings } from './state.mjs';
 const FAILURE_THRESHOLD = 3;
 const COOLDOWN_MS = 10 * 60 * 1000;
 const ASSET_CACHE_MAX_BYTES = 50 * 1024 * 1024; // 50 MiB
-
+const VALID_ICON_EXT = /\.(svg|png|jpe?g|webp|ico)(?:[?#].*)?$/i;
+const IGNORE_ICON_PATTERN = /(shields\.io|badgen\.net|\/badge|star-history|komarev|actions\/workflows|glama\.ai|hol\.org|goreportcard|coveralls|codecov|travis-ci|sponsor|donate|wechat|alipay|paypal|buymeacoffee|ko-fi|qr[-_]?code|screenshot|preview|demo|before[-_]?after|infographic|\bhero\b)/i;
+const iconMemoryCache = new Map();
 const circuitState = new Map();
 
 export function resetCircuitBreakers() {
   circuitState.clear();
+  iconMemoryCache.clear();
 }
 
 function isSourceInCooldown(key) {
@@ -122,7 +125,11 @@ export async function fetchWithFallback(
         signal: controller.signal
       });
       if (!res.ok) {
-        throw new Error(`HTTP ${res.status}`);
+        const httpErr = new Error(`HTTP ${res.status}`);
+        if (res.status === 404 || res.status === 400 || res.status === 410) {
+          httpErr.noCircuitBreak = true;
+        }
+        throw httpErr;
       }
       const contentType = res.headers?.get?.('content-type') || '';
       const arrBuf = await res.arrayBuffer();
@@ -153,7 +160,7 @@ export async function fetchWithFallback(
       recordSuccess(candidate.key);
       return { data: buf, buffer: buf, sourceKey: candidate.key, contentType };
     } catch (err) {
-      recordFailure(candidate.key);
+      if (!err.noCircuitBreak) recordFailure(candidate.key);
       errors.push(`${candidate.key}: ${err.message}`);
     } finally {
       clearTimeout(timer);
@@ -213,6 +220,188 @@ export async function proxyAssetAsDataUri(url, opts = {}) {
   await fs.writeFile(cachePath, JSON.stringify(payload), 'utf8');
   await enforceAssetCacheLimit(p.assetsCacheDir);
   return payload;
+}
+
+export function extractIconUrlFromReadme(markdown, rawBaseUrl) {
+  const head = String(markdown || '').slice(0, 5000);
+  const base = rawBaseUrl.endsWith('/') ? rawBaseUrl : `${rawBaseUrl}/`;
+  const matches = [...head.matchAll(/<img\b([^>]*)>|!\[([^\]]*)\]\(([^)\s]+)(?:\s+["'][^"']*["'])?\)/gi)];
+  for (const m of matches) {
+    let rawSrc = '';
+    let alt = '';
+    let width = 0;
+    if (m[1]) {
+      rawSrc = m[1].match(/\bsrc\s*=\s*["']([^"']+)["']/i)?.[1] || '';
+      alt = m[1].match(/\balt\s*=\s*["']([^"']*)["']/i)?.[1] || '';
+      width = Number(m[1].match(/\bwidth\s*=\s*["']?(\d{1,4})/i)?.[1] || 0);
+    } else {
+      alt = m[2] || '';
+      rawSrc = m[3] || '';
+    }
+    rawSrc = rawSrc.trim();
+    if (!rawSrc || rawSrc.startsWith('data:')) continue;
+    if (IGNORE_ICON_PATTERN.test(`${rawSrc} ${alt}`)) continue;
+    if (width > 240 && !/logo|icon|symbol|brand/i.test(`${rawSrc} ${alt}`)) continue;
+    if (!/(logo|icon|avatar|brand|mascot|emblem|symbol)/i.test(`${rawSrc} ${alt}`) && !/\.(svg|ico)(?:[?#].*)?$/i.test(rawSrc)) {
+      continue;
+    }
+    try {
+      if (/^https?:\/\//i.test(rawSrc)) return rawSrc;
+      return new URL(rawSrc.replace(/^\.?\//, ''), base).toString();
+    } catch {
+      // ignore invalid URL
+    }
+  }
+  return '';
+}
+
+async function readLocalIconDataUri(localIconPath, p) {
+  if (!localIconPath) return null;
+  const resolved = path.resolve(localIconPath);
+  const allowedRoots = [p.geminiPluginsDir, p.geminiSkillsDir, p.agentsSkillsDir, p.geminiSidecarsDir, p.patchesDir]
+    .filter(Boolean)
+    .map((r) => path.resolve(r));
+  const inside = allowedRoots.some((root) => {
+    const rel = path.relative(root, resolved);
+    return rel && !rel.startsWith('..') && !path.isAbsolute(rel);
+  });
+  if (!inside || !VALID_ICON_EXT.test(resolved)) return null;
+  try {
+    const stat = await fs.stat(resolved);
+    if (!stat.isFile() || stat.size === 0 || stat.size > 512 * 1024) return null;
+    const buf = await fs.readFile(resolved);
+    const ext = path.extname(resolved).toLowerCase();
+    const mimeMap = {
+      '.svg': 'image/svg+xml',
+      '.png': 'image/png',
+      '.jpg': 'image/jpeg',
+      '.jpeg': 'image/jpeg',
+      '.webp': 'image/webp',
+      '.ico': 'image/x-icon'
+    };
+    const mimeType = mimeMap[ext] || 'image/png';
+    return {
+      dataUri: `data:${mimeType};base64,${buf.toString('base64')}`,
+      mimeType,
+      sourceUrl: 'local'
+    };
+  } catch {
+    return null;
+  }
+}
+
+async function probeRepoLogoUrl({ owner, name, branch = 'main', subdir = '', readmeUrl = '' }, opts = {}) {
+  if (!owner || !name) return '';
+  const sub = subdir ? `${String(subdir).replace(/^\/+|\/+$/g, '')}/` : '';
+  const baseRaw = `https://raw.githubusercontent.com/${owner}/${name}/${branch}/${sub}`;
+  const manifests = ['plugin.json', '.claude-plugin/plugin.json', '.cursor-plugin/plugin.json', 'gemini-extension.json', 'package.json'];
+
+  const results = await Promise.allSettled(
+    manifests.map(async (mf) => {
+      const { data } = await fetchWithFallback(`${baseRaw}${mf}`, {
+        expect: 'json',
+        timeoutMs: 3000,
+        ...opts
+      });
+      const raw = data?.logo || data?.icon;
+      if (typeof raw === 'string' && raw.trim() && VALID_ICON_EXT.test(raw.trim())) {
+        return /^https?:\/\//i.test(raw.trim()) ? raw.trim() : `${baseRaw}${raw.trim().replace(/^\.?\//, '')}`;
+      }
+      return '';
+    })
+  );
+  for (const r of results) {
+    if (r.status === 'fulfilled' && r.value) return r.value;
+  }
+
+  const readmeTarget = readmeUrl || `${baseRaw}README.md`;
+  try {
+    const { data: md } = await fetchWithFallback(readmeTarget, { expect: 'text', timeoutMs: 3500, ...opts });
+    const iconFromMd = extractIconUrlFromReadme(md, baseRaw);
+    if (iconFromMd) return iconFromMd;
+  } catch {
+    // ignore readme miss
+  }
+  return '';
+}
+
+/**
+ * Resolves a plugin's real icon (local disk -> curated/external iconUrl -> repo manifest/README logo -> GitHub owner avatar)
+ * into a CSP-safe base64 data URI, backed by in-memory & disk LRU cache.
+ */
+export async function resolveItemIconDataUri(
+  {
+    id = '',
+    iconUrl = '',
+    repoOwner = '',
+    repoName = '',
+    branch = 'main',
+    subdir = '',
+    readmeUrl = '',
+    localIconPath = ''
+  } = {},
+  opts = {}
+) {
+  const cacheKey = `${id}|${iconUrl}|${repoOwner}/${repoName}|${localIconPath}`;
+  if (iconMemoryCache.has(cacheKey)) {
+    return iconMemoryCache.get(cacheKey);
+  }
+
+  const p = await ensureMarketDirs();
+  const metaHash = crypto.createHash('sha256').update(`item-icon:${cacheKey}`).digest('hex');
+  const iconCachePath = path.join(p.assetsCacheDir, `icon_${metaHash}.json`);
+
+  try {
+    const cached = JSON.parse(await fs.readFile(iconCachePath, 'utf8'));
+    if (cached?.dataUri) {
+      if (iconMemoryCache.size > 600) iconMemoryCache.clear();
+      iconMemoryCache.set(cacheKey, cached);
+      return cached;
+    }
+  } catch {
+    // cache miss
+  }
+
+  const saveAndReturn = async (payload) => {
+    await fs.writeFile(iconCachePath, JSON.stringify(payload), 'utf8').catch(() => {});
+    if (iconMemoryCache.size > 600) iconMemoryCache.clear();
+    iconMemoryCache.set(cacheKey, payload);
+    return payload;
+  };
+
+  const localRes = await readLocalIconDataUri(localIconPath, p);
+  if (localRes) return saveAndReturn(localRes);
+
+  const isGenericAvatar = /avatars\.githubusercontent\.com/i.test(iconUrl || '');
+  const candidates = [];
+  if (iconUrl && !isGenericAvatar) candidates.push(iconUrl);
+
+  if (candidates.length === 0 && repoOwner && repoName && repoOwner !== 'Local' && repoOwner !== 'AGY Market') {
+    const probed = await probeRepoLogoUrl(
+      { owner: repoOwner, name: repoName, branch: branch || 'main', subdir, readmeUrl },
+      opts
+    ).catch(() => '');
+    if (probed) candidates.push(probed);
+  }
+
+  if (iconUrl && !candidates.includes(iconUrl)) candidates.push(iconUrl);
+  if (repoOwner && !/^(local|agy market|community)$/i.test(repoOwner)) {
+    const ghAvatar = `https://github.com/${encodeURIComponent(repoOwner)}.png?size=96`;
+    if (!candidates.includes(ghAvatar)) candidates.push(ghAvatar);
+  }
+
+  for (const url of candidates) {
+    try {
+      const res = await proxyAssetAsDataUri(url, { timeoutMs: 5000, ...opts });
+      if (res?.dataUri) {
+        return saveAndReturn({ ...res, sourceUrl: url });
+      }
+    } catch {
+      // try next fallback icon candidate
+    }
+  }
+
+  return { dataUri: '', mimeType: '', sourceUrl: '' };
 }
 
 async function enforceAssetCacheLimit(dir) {

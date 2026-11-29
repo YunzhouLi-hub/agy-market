@@ -447,7 +447,10 @@
       <div style="display:flex;flex-direction:column;gap:6px;">
         <div class="insp-id" id="insp-id">AGY-MARKET</div>
         <div class="insp-title-row">
-          <h2 class="insp-title" id="insp-title">请选择扩展</h2>
+          <div style="display:flex;align-items:center;gap:9px;min-width:0;">
+            <span class="orig-icon insp-title-icon" id="insp-icon"></span>
+            <h2 class="insp-title" id="insp-title">请选择扩展</h2>
+          </div>
           <span class="pill-tag" id="insp-risk-pill"><span class="dot-ind dot-low"></span>安全</span>
         </div>
         <p class="insp-desc" id="insp-desc"></p>
@@ -476,9 +479,12 @@
   <dialog id="detail-modal" class="native-modal">
     <div class="glass-slab modal-sheet detail-modal-sheet">
       <div style="display:flex;align-items:flex-start;justify-content:space-between;gap:12px;">
-        <div style="min-width:0;">
-          <strong id="detail-title" style="font-size:15px;display:block;">扩展详情</strong>
-          <div id="detail-meta" style="font-size:11px;font-family:var(--font-mono);color:var(--text-3);word-break:break-all;margin-top:3px;"></div>
+        <div style="display:flex;align-items:flex-start;gap:11px;min-width:0;">
+          <span class="orig-icon detail-modal-icon" id="detail-icon"></span>
+          <div style="min-width:0;">
+            <strong id="detail-title" style="font-size:15px;display:block;">扩展详情</strong>
+            <div id="detail-meta" style="font-size:11px;font-family:var(--font-mono);color:var(--text-3);word-break:break-all;margin-top:3px;"></div>
+          </div>
         </div>
         <span id="detail-badge" class="pill-tag"></span>
       </div>
@@ -1173,14 +1179,82 @@
         return found ? (lang === 'en' ? found.en : found.zh) : (lang === 'en' ? 'Extension' : '扩展');
       }
 
-      function pluginIconSvg(item) {
-        if (item.iconUrl) return `<img src="${escapeHtml(item.iconUrl)}" alt="" />`;
-        const type = item.type;
+      const proxiedIconCache = new Map();
+      const iconInFlight = new Set();
+
+      function fallbackIconSvg(item, preferredGlyph = '') {
+        if (preferredGlyph) return Bridge.iconSvg(preferredGlyph, 'w-3.5 h-3.5');
+        const type = item?.type;
         if (type === 'sidecar') return Bridge.iconSvg('Activity', 'w-3.5 h-3.5');
         if (type === 'skill') return Bridge.iconSvg('Sparkles', 'w-3.5 h-3.5');
         if (type === 'mcp') return Bridge.iconSvg('Cpu', 'w-3.5 h-3.5');
         if (type === 'patch') return Bridge.iconSvg('Palette', 'w-3.5 h-3.5');
         return Bridge.iconSvg('Package', 'w-3.5 h-3.5');
+      }
+
+      function pluginIconSvg(item, preferredGlyph = '') {
+        const id = String(item?.id || '');
+        const cached = id ? proxiedIconCache.get(id) : '';
+        if (cached && cached.startsWith('data:image/')) {
+          return `<img src="${cached}" alt="" />`;
+        }
+        return fallbackIconSvg(item, preferredGlyph);
+      }
+
+      function applyResolvedIconToDom(id, dataUri) {
+        if (!id || !dataUri || !dataUri.startsWith('data:image/')) return;
+        const safeSelector = `[data-icon-id="${CSS.escape(id)}"]`;
+        document.querySelectorAll(safeSelector).forEach((el) => {
+          el.classList.add('has-real-icon');
+          el.innerHTML = `<img src="${dataUri}" alt="" />`;
+        });
+      }
+
+      async function hydrateVisibleIcons(items = []) {
+        const queue = [];
+        const seen = new Set();
+        for (const it of items) {
+          if (!it || !it.id) continue;
+          const id = String(it.id);
+          if (seen.has(id)) continue;
+          seen.add(id);
+          if (proxiedIconCache.has(id)) {
+            applyResolvedIconToDom(id, proxiedIconCache.get(id));
+            continue;
+          }
+          if (iconInFlight.has(id)) continue;
+          queue.push(it);
+        }
+        if (queue.length === 0) return;
+
+        for (let i = 0; i < queue.length; i += 6) {
+          const batch = queue.slice(i, i + 6);
+          await Promise.allSettled(
+            batch.map(async (it) => {
+              const id = String(it.id);
+              iconInFlight.add(id);
+              try {
+                const res = await callAppTool('item_icon_proxy', {
+                  id,
+                  iconUrl: it.iconUrl || it.matchedIconUrl || '',
+                  repoOwner: it.repo?.owner || '',
+                  repoName: it.repo?.name || '',
+                  branch: it.repo?.defaultBranch || 'main',
+                  subdir: it.repo?.subdir || '',
+                  readmeUrl: it.readmeUrl || '',
+                  localIconPath: it.localIconPath || ''
+                });
+                const dataUri = res?.dataUri || '';
+                proxiedIconCache.set(id, dataUri);
+                if (dataUri) applyResolvedIconToDom(id, dataUri);
+              } catch {
+                proxiedIconCache.set(id, '');
+              } finally {
+                iconInFlight.delete(id);
+              }
+            })
+          );
+        }
       }
 
       function updateCounters() {
@@ -1469,7 +1543,7 @@
                 style="--fan-x:${fanX}px;--fan-y:${fanY}px;--fan-rot:${fanRot}deg;--fan-scale:${fanScale};--fan-opacity:${fanOpacity};--fan-blur:${fanBlur}px;--fan-z:${fanZ};"
               >
                 <div style="display:flex;align-items:center;justify-content:space-between;gap:4px;">
-                  <span class="orig-icon" style="width:22px;height:22px;border-radius:6px;">${pluginIconSvg(item)}</span>
+                  <span class="orig-icon ${proxiedIconCache.get(item.id) ? 'has-real-icon' : ''}" data-icon-id="${escapeHtml(item.id)}" style="width:22px;height:22px;border-radius:6px;">${pluginIconSvg(item)}</span>
                   <span class="prism-plate-meta">★ ${stars}</span>
                 </div>
                 <span class="prism-plate-reason">${escapeHtml(reason)}</span>
@@ -1519,6 +1593,8 @@
             }
           });
         });
+
+        hydrateVisibleIcons(recs.map((c) => c.item)).catch(() => {});
       }
 
       function selectItem(item, fromUser = false) {
@@ -1544,7 +1620,14 @@
           ? `By ${owner} · ${friendlyFormatLabel(item.sourceFormat)} ${friendlyTypeLabel(item.type)}`
           : `作者 ${owner} · ${friendlyFormatLabel(item.sourceFormat)} · ${friendlyTypeLabel(item.type)}`;
         document.getElementById('insp-title').textContent = title;
+        const inspIconEl = document.getElementById('insp-icon');
+        if (inspIconEl) {
+          inspIconEl.setAttribute('data-icon-id', item.id || '');
+          inspIconEl.classList.toggle('has-real-icon', Boolean(proxiedIconCache.get(item.id)));
+          inspIconEl.innerHTML = pluginIconSvg(item);
+        }
         document.getElementById('insp-risk-pill').innerHTML = `<span class="dot-ind dot-${risk}"></span>${escapeHtml(riskLabel)}`;
+        hydrateVisibleIcons([item]).catch(() => {});
         document.getElementById('insp-desc').textContent = desc;
 
         const enMode = lang === 'en';
@@ -1630,7 +1713,7 @@
           <article class="glass-slab ext-card ${isSel ? 'selected' : ''}" data-card-id="${escapeHtml(item.id)}">
             <div class="card-row-1">
               <div class="card-title-grp">
-                <span class="orig-icon">${pluginIconSvg(item)}</span>
+                <span class="orig-icon ${proxiedIconCache.get(item.id) ? 'has-real-icon' : ''}" data-icon-id="${escapeHtml(item.id)}">${pluginIconSvg(item)}</span>
                 <span class="ext-name" title="${escapeHtml(title)}">${escapeHtml(title)}</span>
               </div>
               ${actionBtn}
@@ -1870,9 +1953,35 @@
         const start = (installedCatalogPage - 1) * currentPageSize;
         const pageSlice = filtered.slice(start, start + currentPageSize);
 
+        const toPseudoCatalogItem = (inst) => {
+          const fromCat = inst.matchedCatalogId
+            ? recommendPoolCache.find((c) => c.id === inst.matchedCatalogId) || catalogItems.find((c) => c.id === inst.matchedCatalogId)
+            : null;
+          if (fromCat) return fromCat;
+          const repoUrl = inst.matchedRepoUrl || inst.source?.repoUrl || '';
+          const m = repoUrl.match(/github\.com\/([^/]+)\/([^/]+)/i);
+          return {
+            id: inst.id,
+            name: inst.installDirName,
+            iconUrl: inst.matchedIconUrl || '',
+            localIconPath: inst.localIconPath || '',
+            displayName: { 'zh-CN': inst.displayName || inst.installDirName, en: inst.displayName || inst.installDirName },
+            summary: { 'zh-CN': inst.summary || `本地目录：${inst.targetPath}`, en: inst.summary || `Local path: ${inst.targetPath}` },
+            type: inst.type || 'plugin',
+            category: inst.type === 'patch' ? 'theme-patch' : 'workflow',
+            riskHint: inst.lastScanRisk || 'low',
+            repo: { owner: m ? m[1] : (inst.managed ? 'AGY Market' : 'Local'), name: m ? m[2] : inst.installDirName, defaultBranch: inst.matchedBranch || 'main', subdir: inst.matchedSubdir || '', url: repoUrl },
+            readmeUrl: m ? `https://raw.githubusercontent.com/${m[1]}/${m[2]}/${inst.matchedBranch || 'main'}/README.md` : '',
+            latest: { version: inst.version || inst.source?.installedVersion || 'local' },
+            stats: { stars: 0 }
+          };
+        };
+
         grid.innerHTML = pageSlice
           .map((item) => {
             const hasSource = Boolean(item.matchedCatalogId || item.matchedRepoUrl || item.source?.repoUrl);
+            const pseudo = toPseudoCatalogItem(item);
+            const iconKey = pseudo.id || item.id;
             const actionButtons = [];
             if (!item.managed) {
               actionButtons.push(`<button class="btn btn-emerald" style="padding:3px 9px;font-size:11px;" data-adopt-id="${escapeHtml(item.id)}">${enMode ? 'Adopt' : '接入管理'}</button>`);
@@ -1891,7 +2000,7 @@
             <article class="glass-slab ext-card ${selectedItem?.id === item.id ? 'selected' : ''}" data-inst-card="${escapeHtml(item.id)}">
               <div class="card-row-1">
                 <div class="card-title-grp">
-                  <span class="orig-icon">${Bridge.iconSvg('PackageCheck', 'w-3.5 h-3.5')}</span>
+                  <span class="orig-icon ${proxiedIconCache.get(iconKey) ? 'has-real-icon' : ''}" data-icon-id="${escapeHtml(iconKey)}">${pluginIconSvg(pseudo, 'PackageCheck')}</span>
                   <span class="ext-name">${escapeHtml(item.displayName || item.installDirName)}</span>
                 </div>
                 <div style="display:flex;align-items:center;gap:5px;flex-wrap:wrap;justify-content:flex-end;">
@@ -1919,27 +2028,7 @@
           })
           .join('');
 
-        const toPseudoCatalogItem = (inst) => {
-          const fromCat = inst.matchedCatalogId
-            ? recommendPoolCache.find((c) => c.id === inst.matchedCatalogId) || catalogItems.find((c) => c.id === inst.matchedCatalogId)
-            : null;
-          if (fromCat) return fromCat;
-          const repoUrl = inst.matchedRepoUrl || inst.source?.repoUrl || '';
-          const m = repoUrl.match(/github\.com\/([^/]+)\/([^/]+)/i);
-          return {
-            id: inst.id,
-            name: inst.installDirName,
-            displayName: { 'zh-CN': inst.displayName || inst.installDirName, en: inst.displayName || inst.installDirName },
-            summary: { 'zh-CN': inst.summary || `本地目录：${inst.targetPath}`, en: inst.summary || `Local path: ${inst.targetPath}` },
-            type: inst.type || 'plugin',
-            category: inst.type === 'patch' ? 'theme-patch' : 'workflow',
-            riskHint: inst.lastScanRisk || 'low',
-            repo: { owner: m ? m[1] : (inst.managed ? 'AGY Market' : 'Local'), name: m ? m[2] : inst.installDirName, url: repoUrl },
-            readmeUrl: m ? `https://raw.githubusercontent.com/${m[1]}/${m[2]}/${inst.matchedBranch || 'main'}/README.md` : '',
-            latest: { version: inst.version || inst.source?.installedVersion || 'local' },
-            stats: { stars: 0 }
-          };
-        };
+        hydrateVisibleIcons(pageSlice.map((inst) => toPseudoCatalogItem(inst))).catch(() => {});
 
         grid.querySelectorAll('[data-inst-card]').forEach((card) => {
           card.addEventListener('click', (e) => {
@@ -2058,6 +2147,7 @@
         }
         grid.innerHTML = catalogItems.map(cardHtml).join('');
         bindCardActions(grid);
+        hydrateVisibleIcons(catalogItems).catch(() => {});
 
         renderPaginationBar({
           totalCount: catalogFilteredTotal,
@@ -2424,11 +2514,13 @@
           })
           .replace(/<(strong|b)\b[^>]*>([\s\S]*?)<\/\1>/gi, '**$2**')
           .replace(/<(em|i)\b[^>]*>([\s\S]*?)<\/\1>/gi, '*$2*')
+          .replace(/^(\|[^\n]*)$/gm, (rowLine) => rowLine.replace(/<br\s*\/?>/gi, '@@TABLE_BR@@'))
           .replace(/<br\s*\/?>/gi, '\n')
           .replace(/<hr\s*\/?>/gi, '\n---\n')
           .replace(/<li\b[^>]*>([\s\S]*?)<\/li>/gi, (_m, body) => `\n- ${body.replace(/\n+/g, ' ').trim()}\n`)
           .replace(/<\/(div|p)>/gi, '\n@@BLOCK_CLOSE@@\n')
-          .replace(/<\/?(?:div|p|span|ul|ol|section|header|footer|article|picture|source|sub|sup|kbd|center|thead|tbody|tr|th|td)\b[^>]*>/gi, '\n');
+          .replace(/<\/?(?:span|sub|sup|kbd)\b[^>]*>/gi, '')
+          .replace(/<\/?(?:div|p|ul|ol|section|header|footer|article|picture|source|center|thead|tbody|tr|th|td)\b[^>]*>/gi, '\n');
 
         // 7. Extract Markdown reference links `[id]: url`
         const refMap = new Map();
@@ -2511,6 +2603,7 @@
 
           // Restore safe pre-escaped tokens
           html = html
+            .replace(/@@TABLE_BR@@/g, '<br />')
             .replace(/@@LINKTOK_(\d+)@@/g, (_m, i) => linkTokens[Number(i)] || '')
             .replace(/@@IMGTOK_(\d+)@@/g, (_m, i) => imgTokens[Number(i)] || '')
             .replace(/@@INLINECODE_(\d+)@@/g, (_m, i) => inlineCodes[Number(i)] || '');
@@ -2777,6 +2870,13 @@
         activeDetailItem = item;
         recordBehavior({ item, weight: 3 });
         document.getElementById('detail-title').textContent = cleanText(item.displayName?.[lang] || item.name);
+        const detailIconEl = document.getElementById('detail-icon');
+        if (detailIconEl) {
+          detailIconEl.setAttribute('data-icon-id', item.id || '');
+          detailIconEl.classList.toggle('has-real-icon', Boolean(proxiedIconCache.get(item.id)));
+          detailIconEl.innerHTML = pluginIconSvg(item);
+        }
+        hydrateVisibleIcons([item]).catch(() => {});
         document.getElementById('detail-meta').textContent =
           `${item.repo?.url || ''}${item.repo?.subdir ? `/${item.repo.subdir}` : ''} · v${item.latest?.version || 'main'} · ★ ${item.stats?.stars || 0}`;
         const risk = item.riskHint || 'medium';

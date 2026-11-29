@@ -224,7 +224,7 @@ function buildMockBridgeScript(iconMap, sampleItems, sectionCounts, domainCounts
                 '',
                 '| Feature | Status |',
                 '| :--- | :--- |',
-                '| Zero Token Index | Ready |',
+                '| Zero Token Index<br><sub>21,400+ Indexed</sub> | Ready |',
                 '| Lossless Snapshot | Supported |',
                 '',
                 '<details><summary>Usage Notes</summary>',
@@ -277,6 +277,12 @@ function buildMockBridgeScript(iconMap, sampleItems, sectionCounts, domainCounts
             return { activationGuide: { message: '预览模式已模拟完成安装。' } };
           }
           if (name === 'updates_check') return { checkedCount: installedState.length, updates: [] };
+          if (name === 'item_icon_proxy') {
+            const label = String(args.repoName || args.id || 'AGY').replace(/[^a-zA-Z0-9]/g, '').slice(0, 2).toUpperCase() || 'AG';
+            const hue = [...String(args.id || label)].reduce((a, ch) => a + ch.charCodeAt(0), 0) % 360;
+            const svg = \`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="hsl(\${hue},72%,48%)"/><stop offset="100%" stop-color="hsl(\${(hue+38)%360},76%,34%)"/></linearGradient></defs><rect width="64" height="64" rx="16" fill="url(#g)"/><text x="50%" y="54%" dominant-baseline="middle" text-anchor="middle" fill="#fff" font-family="system-ui,sans-serif" font-weight="700" font-size="24">\${label}</text></svg>\`;
+            return { dataUri: 'data:image/svg+xml;utf8,' + encodeURIComponent(svg) };
+          }
           return {};
         }
       };

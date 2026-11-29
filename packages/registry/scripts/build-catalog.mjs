@@ -19,6 +19,7 @@ function deepMergeOverride(item, override) {
   return {
     ...item,
     ...override,
+    iconUrl: override.iconUrl || item.iconUrl || '',
     displayName: { ...(item.displayName || {}), ...(override.displayName || {}) },
     summary: { ...(item.summary || {}), ...(override.summary || {}) },
     repo: { ...(item.repo || {}), ...(override.repo || {}) },
@@ -1395,6 +1396,87 @@ async function enrichUniqueRepos(items, token, concurrency = 10) {
   });
 }
 
+const VALID_ICON_EXT_RE = /\.(svg|png|jpe?g|webp|ico)(?:[?#].*)?$/i;
+const IGNORE_ICON_RE = /(shields\.io|badgen\.net|\/badge|star-history|komarev|actions\/workflows|glama\.ai|hol\.org|goreportcard|coveralls|codecov|travis-ci|sponsor|donate|wechat|alipay|paypal|buymeacoffee|ko-fi|qr[-_]?code|screenshot|preview|demo|before[-_]?after|infographic|\bhero\b)/i;
+
+async function probeSingleRepoIcon(item, fetchImpl = fetch) {
+  const owner = item.repo?.owner;
+  const name = item.repo?.name;
+  const branch = item.repo?.defaultBranch || 'main';
+  const sub = item.repo?.subdir ? `${String(item.repo.subdir).replace(/^\/+|\/+$/g, '')}/` : '';
+  if (!owner || !name) return '';
+  const baseRaw = `https://raw.githubusercontent.com/${owner}/${name}/${branch}/${sub}`;
+
+  for (const mf of ['plugin.json', '.claude-plugin/plugin.json', '.cursor-plugin/plugin.json', 'gemini-extension.json', 'package.json']) {
+    try {
+      const r = await fetchImpl(`${baseRaw}${mf}`, {
+        headers: { 'User-Agent': 'agy-market-registry-builder/0.1' },
+        signal: AbortSignal.timeout(3000)
+      });
+      if (!r.ok) continue;
+      const data = await r.json();
+      const raw = data?.logo || data?.icon;
+      if (typeof raw === 'string' && raw.trim() && VALID_ICON_EXT_RE.test(raw.trim())) {
+        return /^https?:\/\//i.test(raw.trim()) ? raw.trim() : `${baseRaw}${raw.trim().replace(/^\.?\//, '')}`;
+      }
+    } catch {
+      // ignore invalid manifest
+    }
+  }
+
+  try {
+    const r = await fetchImpl(item.readmeUrl || `${baseRaw}README.md`, {
+      headers: { 'User-Agent': 'agy-market-registry-builder/0.1' },
+      signal: AbortSignal.timeout(3500)
+    });
+    if (r.ok) {
+      const head = (await r.text()).slice(0, 5000);
+      const matches = [...head.matchAll(/<img\b([^>]*)>|!\[([^\]]*)\]\(([^)\s]+)(?:\s+["'][^"']*["'])?\)/gi)];
+      for (const m of matches) {
+        const rawSrc = (m[1] ? m[1].match(/\bsrc\s*=\s*["']([^"']+)["']/i)?.[1] : m[3]) || '';
+        const alt = (m[1] ? m[1].match(/\balt\s*=\s*["']([^"']*)["']/i)?.[1] : m[2]) || '';
+        const clean = rawSrc.trim();
+        if (!clean || clean.startsWith('data:') || IGNORE_ICON_RE.test(`${clean} ${alt}`)) continue;
+        if (!/(logo|icon|avatar|brand|mascot|emblem|symbol)/i.test(`${clean} ${alt}`) && !/\.(svg|ico)(?:[?#].*)?$/i.test(clean)) continue;
+        return /^https?:\/\//i.test(clean) ? clean : `${baseRaw}${clean.replace(/^\.?\//, '')}`;
+      }
+    }
+  } catch {
+    // ignore readme miss
+  }
+  return '';
+}
+
+async function enrichRepoIconsFromRaw(items, limit = 120, fetchImpl = fetch) {
+  const candidates = items
+    .filter((i) => !i.iconUrl || /avatars\.githubusercontent\.com/i.test(i.iconUrl))
+    .slice()
+    .sort((a, b) => {
+      const w = (b.featuredWeight || 0) - (a.featuredWeight || 0);
+      return w !== 0 ? w : (b.stats?.stars || 0) - (a.stats?.stars || 0);
+    })
+    .slice(0, limit);
+
+  const iconByRepoKey = new Map();
+  let idx = 0;
+  async function worker() {
+    while (idx < candidates.length) {
+      const item = candidates[idx++];
+      const key = `${item.repo.owner}/${item.repo.name}/${item.repo.subdir || ''}`;
+      if (iconByRepoKey.has(key)) continue;
+      const found = await probeSingleRepoIcon(item, fetchImpl).catch(() => '');
+      iconByRepoKey.set(key, found);
+    }
+  }
+  await Promise.all(Array.from({ length: Math.min(12, candidates.length || 1) }, () => worker()));
+  return items.map((item) => {
+    if (item.iconUrl && !/avatars\.githubusercontent\.com/i.test(item.iconUrl)) return item;
+    const key = `${item.repo.owner}/${item.repo.name}/${item.repo.subdir || ''}`;
+    const found = iconByRepoKey.get(key);
+    return found ? { ...item, iconUrl: found } : item;
+  });
+}
+
 export async function buildCatalog({
   offline = false,
   includeTopics = false,
@@ -1513,6 +1595,7 @@ export async function buildCatalog({
   let items = Array.from(deduped.values());
   if (!offline) {
     items = await enrichUniqueRepos(items, githubToken, 10);
+    items = await enrichRepoIconsFromRaw(items, 120, fetchImpl);
   }
 
   items = items.map((item) => (overrides.has(item.id) ? deepMergeOverride(item, overrides.get(item.id)) : item));

@@ -93,22 +93,33 @@ async function scanReadOnlyDir(dirPath, type, sourceLocation) {
         let version = '';
         let summary = '';
         let detectedRepoUrl = '';
+        let localIconPath = '';
 
-        const [manifest, claudeManifest, geminiManifest, skillText, gitConfig] = await Promise.all([
+        const [manifest, claudeManifest, cursorManifest, geminiManifest, pkgManifest, skillText, gitConfig] = await Promise.all([
           readJsonQuiet(path.join(fullPath, 'plugin.json')),
           readJsonQuiet(path.join(fullPath, '.claude-plugin', 'plugin.json')),
+          readJsonQuiet(path.join(fullPath, '.cursor-plugin', 'plugin.json')),
           readJsonQuiet(path.join(fullPath, 'gemini-extension.json')),
+          readJsonQuiet(path.join(fullPath, 'package.json')),
           readTextQuiet(path.join(fullPath, 'SKILL.md')),
           readTextQuiet(path.join(fullPath, '.git', 'config'))
         ]);
 
-        const meta = manifest || claudeManifest || geminiManifest;
+        const meta = manifest || claudeManifest || cursorManifest || geminiManifest || pkgManifest;
         if (meta) {
           displayName = meta.displayName || meta.name || displayName;
           version = meta.version || '';
           summary = meta.description || '';
           const repoField = typeof meta.repository === 'string' ? meta.repository : meta.repository?.url;
           if (repoField && /github\.com/i.test(repoField)) detectedRepoUrl = repoField;
+          const iconRel = typeof meta.logo === 'string' ? meta.logo : typeof meta.icon === 'string' ? meta.icon : '';
+          if (iconRel && !/^https?:\/\//i.test(iconRel)) {
+            const candidate = path.resolve(fullPath, iconRel.replace(/^\.?\//, ''));
+            const relToExt = path.relative(fullPath, candidate);
+            if (relToExt && !relToExt.startsWith('..') && !path.isAbsolute(relToExt)) {
+              localIconPath = candidate;
+            }
+          }
         }
         if (skillText) {
           const fm = parseSkillFrontmatterSummary(skillText);
@@ -128,7 +139,8 @@ async function scanReadOnlyDir(dirPath, type, sourceLocation) {
           displayName,
           version,
           summary,
-          detectedRepoUrl
+          detectedRepoUrl,
+          localIconPath
         };
       })
     );
@@ -252,6 +264,8 @@ export async function listInstalledExtensions() {
         summary: diskItem.summary || matchedCatalog?.summary?.['zh-CN'] || '',
         matchedCatalogId: matchedCatalog?.id || (managed.id && !String(managed.id).startsWith('external__') ? managed.id : ''),
         matchedRepoUrl: matchedCatalog?.repo?.url || managed.source?.repoUrl || diskItem.detectedRepoUrl || '',
+        matchedIconUrl: matchedCatalog?.iconUrl || '',
+        localIconPath: diskItem.localIconPath || '',
         matchedVersion: matchedCatalog?.latest?.version || '',
         hostEnabled: hostInfo ? hostInfo.hostEnabled : null
       });
@@ -268,6 +282,8 @@ export async function listInstalledExtensions() {
         detectedRepoUrl: diskItem.detectedRepoUrl || '',
         matchedCatalogId: matchedCatalog?.id || '',
         matchedRepoUrl: matchedCatalog?.repo?.url || diskItem.detectedRepoUrl || '',
+        matchedIconUrl: matchedCatalog?.iconUrl || '',
+        localIconPath: diskItem.localIconPath || '',
         matchedSubdir: matchedCatalog?.repo?.subdir || '',
         matchedBranch: matchedCatalog?.repo?.defaultBranch || 'main',
         matchedVersion: matchedCatalog?.latest?.version || '',
