@@ -1,27 +1,33 @@
 <div align="center">
 
-<img src="packages/plugin/assets/logo.svg" alt="AGY Market Logo" width="88" />
+<img src="packages/plugin/assets/logo.svg" alt="AGY Market Logo" width="80" />
 
 # AGY Market
 
-**In-App Community Extension Marketplace for Google Antigravity (MCP App + Zero-Dependency Node.js MCP Server + Companion Skill)**
+**In-App Community Extension Marketplace for Google Antigravity**
 
-[![Version](https://img.shields.io/badge/version-v0.1.0-10b981?style=flat-square)](packages/plugin/plugin.json)
-[![CI Verify](https://github.com/YunzhouLi-hub/agy-market/actions/workflows/ci.yml/badge.svg)](https://github.com/YunzhouLi-hub/agy-market/actions/workflows/ci.yml)
-[![Sync Catalog](https://github.com/YunzhouLi-hub/agy-market/actions/workflows/sync-catalog.yml/badge.svg)](https://github.com/YunzhouLi-hub/agy-market/actions/workflows/sync-catalog.yml)
-[![Catalog](https://img.shields.io/badge/catalog-13%2C195%2B_items-0ea5e9?style=flat-square)](packages/registry/sources.json)
-[![Node.js](https://img.shields.io/badge/node-%3E%3D18.18%20(20%2B)-22c55e?style=flat-square)](package.json)
-[![License: MIT](https://img.shields.io/badge/License-MIT-f59e0b?style=flat-square)](LICENSE)
+21,400+ Indexed Extensions, Behavior-Driven Fan Recommendations, Existing Extension Adoption, 9-Rule Static Security & Multi-Mirror Acceleration
 
-[简体中文主页](./README.md) · [Visual Preview](#visual-showcase) · [PRD Specification](./docs/PRD.md)
+[![Version](https://img.shields.io/badge/Version-v0.1.0-3b82f6?style=flat-square)](packages/plugin/plugin.json)
+[![CI](https://github.com/YunzhouLi-hub/agy-market/actions/workflows/ci.yml/badge.svg?style=flat-square)](https://github.com/YunzhouLi-hub/agy-market/actions/workflows/ci.yml)
+[![License](https://img.shields.io/badge/License-MIT-10b981?style=flat-square)](LICENSE)
+[![Catalog](https://img.shields.io/badge/Catalog-21%2C400%2B-0ea5e9?style=flat-square)](packages/registry/sources.json)
+[![Node.js](https://img.shields.io/badge/Node.js-%3E%3D18.18%20(20%2B)-22c55e?style=flat-square)](package.json)
+[![Platform](https://img.shields.io/badge/Platform-Windows%20%7C%20macOS%20%7C%20Linux-475569?style=flat-square)](package.json)
+
+[简体中文](./README.md) | **English**
+
+[Visual Preview](#visual-preview) | [Key Features](#key-features) | [Existing Extensions](#adopting-installed-extensions) | [Quick Start](#quick-start) | [Configuration](#configuration)
 
 </div>
 
 ---
 
-## Visual Showcase
+<a id="visual-preview"></a>
 
-| Obsidian Dark Workspace & Fan Recommendations | Light Theme & English Localization |
+## Visual Preview
+
+| Obsidian Dark Workspace & Fan Recommendations | Porcelain Light Theme & English UI |
 | :---: | :---: |
 | ![AGY Market Dark Theme](docs/assets/preview-dark.png) | ![AGY Market Light Theme](docs/assets/preview-light.png) |
 
@@ -33,34 +39,42 @@
 
 ---
 
-## Version & Runtime Matrix
+<a id="key-features"></a>
 
-| Item | Value | Notes |
+## Key Features
+
+| Module | Capabilities | Notes |
 | :--- | :--- | :--- |
-| **Current Version** | `v0.1.0` | Synced across [`plugin.json`](packages/plugin/plugin.json) and workspace packages |
-| **Catalog Coverage** | `13,195+` | 850+ plugins, 77+ themes/patches, 12,268+ Skills & MCP servers |
-| **Runtime Requirement** | `Node.js >= 18.18.0` (`20+` recommended) | Zero runtime `node_modules` inside the standalone distributed plugin |
-| **UI Protocol** | `SEP-1865 MCP Apps` | Single-file inline UI (`web/dist/app.html` &lt; `1 MiB`) |
-| **Supported Platforms** | Windows / macOS / Linux | Strictly read-only toward host settings; never modifies `~/.gemini/config/config.json` |
+| **Three-Form Workspace** | `global` sidebar, `aux_pane`, and `/find-plugin` inline chat cards | Single-file bundle via `@modelcontextprotocol/ext-apps` (`< 1 MiB`) |
+| **Fan Recommendation Deck** | Local behavior scoring, gentle edge fade & **2s dwell extract zoom** | 0 Tokens & purely local; unclipped foreground zoom & collapsible header |
+| **Fixed Docks & Pagination** | Sticky top search/category bar & bottom-pinned pagination dock | Supports `20 / 50 / 100` items per page with independent list scrolling |
+| **Zero-Token Everyday Use** | Search, 4-status filters, security scan, install/uninstall, cloud sync | Only calls model tools when explicitly invoking `/find-plugin` or AI Search |
+| **Installed Adoption** | Discovers pre-existing plugins/skills & brings them under management | Covers `.gemini/config/*` & `.agents/skills` with self-uninstall guard |
+| **9-Rule Static Audit** | Pure-Node `.zip`/`.tar.gz` extraction blocking Zip-Slip & symlinks | Quarantines install scripts (`*.blocked`) with SHA-256 snapshot rollback |
+| **Cross-Ecosystem Bridge** | Aggregates 37+ lists, Cline, Templates, MCP Registry & Open VSX (`21,400+` entries) | Auto-converts Claude Code / Cursor plugins & Gemini CLI extensions cleanly |
+| **Resilient Networking** | Custom proxy / direct / mirror fallback + `50 MiB` LRU asset cache | Exports JSON manifests (Dry-Run diff), Private Gist & WebDAV sync |
 
 ---
 
-## Core Capabilities
+<a id="adopting-installed-extensions"></a>
 
-1. **Three-Form Obsidian Liquid-Glass UI**: Single-file bundle (`< 1 MiB`) supporting Antigravity's full **Global** sidebar pane, **Auxiliary Pane (`aux_pane`)**, and `/find-plugin` **Inline Chat Cards**, with full Dark/Light themes and EN/ZH localization.
-2. **Behavior-Driven Fan Recommendation Deck & Sticky Pagination**:
-   - Scores recent local searches, category clicks, inspected items, favorites, and installed extensions (0 Tokens, never leaves your machine).
-   - Arranged in a radial arc fan with progressive edge fade/blur, slide highlight glow, **260ms hover-dwell pull-out card drawer**, and one-click collapse.
-   - Sticky top search/category/filter dock paired with independent grid scrolling and **`20 / 50 / 100` items per page** pagination.
-3. **Rich GitHub README Previewer**: Safely renders `<div align="center">`, theme-aware `<picture>` logos, nested/reference badges, GFM tables, ordered/task lists, collapsible `<details>` panels, and multi-batch proxied SVG/PNG assets.
-4. **0-Token Everyday Operations**: Browsing, filtering (`all / not-installed / installed / updatable`), static scanning, installing, uninstalling, update diffs, and cloud sync all execute via `_meta.ui.visibility: ["app"]`.
-5. **9-Rule Static Scanner, Pure-Node Unpacker & Snapshot Rollback**: Pure-Node `.zip` & `.tar.gz` extraction blocking Zip-Slip and symlinks; quarantines install scripts (`*.blocked`); creates pre/post-patch SHA-256 snapshots for lossless rollback; supports Windows atomic staging under host file locks.
-6. **Multi-Ecosystem Ingestion & Conversion**: Daily ingestion across 14 registries & GitHub Topics discovery with automatic **Claude Code Plugin** and **Gemini CLI Extension** translation.
-7. **Resilient Networking & Cloud Sync**: Configurable 4-tier route fallback (`proxy -> direct -> mirror/jsDelivr -> cache/seed`), HTTP 200 HTML-hijack rejection, circuit breaker, `50 MiB` LRU image cache, plus Private GitHub Gist & WebDAV backup sync.
+## Adopting Pre-Existing Installed Extensions
+
+Extensions and skills placed on disk manually prior to installing AGY Market can be managed seamlessly:
+
+1. **Read-Only Discovery & Catalog Matching**: Scans `.gemini/config/plugins`, `.gemini/config/skills`, `.agents/skills`, `.gemini/config/sidecars`, and `.agy-market/patches`, reading `plugin.json`, `SKILL.md` frontmatter, and `.git/config` origins to match items against the `13,195+` catalog index automatically.
+2. **One-Click Bulk or Per-Card Adoption**: Open **Installed** and click **Adopt All Into Market** (or **Adopt** on an individual card) to run an instant offline security scan and register management metadata in `~/.agy-market/installed.json` without altering your files or `~/.gemini/config/config.json`.
+3. **Unified Management**: Adopted items immediately gain README detail inspection, update checking, backup export inclusion, and safe uninstallation (with built-in protection preventing accidental removal of `agy-market` itself).
 
 ---
+
+<a id="quick-start"></a>
 
 ## Quick Start
+
+- **Version**: `v0.1.0`
+- **Runtime**: `Node.js >= 18.18.0` (`20+` recommended, zero runtime `node_modules` dependencies inside the plugin)
+- **Platforms**: `Windows` / `macOS` / `Linux`
 
 ```bash
 git clone https://github.com/YunzhouLi-hub/agy-market.git
@@ -68,10 +82,19 @@ cd agy-market
 npm install
 npm run build      # Build single-file web/dist/app.html
 npm run validate   # Validate manifest & bundle size (< 8 MiB)
-npm test           # Cross-platform test runner across 30 unit tests
+npm test           # Run all 31 cross-platform unit tests
 npm run install:local
 ```
 
-After running `npm run install:local`, reload `agy-market_agy-market` inside Antigravity MCP Servers settings (or restart Antigravity) to pick up any server or UI updates.
+After running `npm run install:local`, reload `agy-market_agy-market` inside Antigravity MCP Servers settings (or restart Antigravity) to apply any updates.
 
-For full technical architecture and security specifications, see [docs/PRD.md](./docs/PRD.md). Released under the [MIT License](LICENSE).
+---
+
+<a id="configuration"></a>
+
+## Configuration & Publishing
+
+- **Acceleration Routes**: Configure a custom HTTPS proxy prefix, reorder the 4-tier fallback (`proxy -> direct -> mirror -> cache`), edit mirror prefixes, or supply an optional GitHub PAT under **Settings & Backup**.
+- **Catalog Rebuilds**: Run `npm run build:catalog` (online) or `npm run build:catalog:offline` (offline seed/overrides); GitHub Actions publishes `catalog-latest` daily.
+- **Privacy**: Tokens and credentials are never included in exported JSON manifests, Gist syncs, or WebDAV uploads, and `~/.gemini/config/config.json` is never modified.
+- **License**: Released under the [MIT License](LICENSE).

@@ -24,7 +24,13 @@ import {
   getCatalog,
   invalidateCatalogMemoryCache
 } from './catalog.mjs';
-import { installCancel, installCommit, installPrepare, uninstallItem } from './installer.mjs';
+import {
+  adoptInstalledExtensions,
+  installCancel,
+  installCommit,
+  installPrepare,
+  uninstallItem
+} from './installer.mjs';
 import { proxyAssetAsDataUri } from './network.mjs';
 import { cleanupStaleTmpDirs, DEFAULT_SETTINGS, loadSettings, saveSettings } from './state.mjs';
 import { checkUpdates, planBatchUpdates } from './updater.mjs';
@@ -136,6 +142,18 @@ export const TOOL_DEFINITIONS = [
     name: 'installed_list',
     description: '只读盘点本机已安装插件与扩展（App-only）',
     inputSchema: { type: 'object', properties: {} },
+    _meta: { ui: { visibility: ['app'] } }
+  },
+  {
+    name: 'adopt_installed',
+    description: '将本机已安装但未纳管的扩展接入 AGY Market 统一管理（App-only，只写入市场状态索引与体检结果，不改客户端配置）',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        ids: { type: 'array', items: { type: 'string' } },
+        adoptAll: { type: 'boolean' }
+      }
+    },
     _meta: { ui: { visibility: ['app'] } }
   },
   {
@@ -422,6 +440,11 @@ export async function handleToolCall(name, args = {}) {
       return proxyAssetAsDataUri(args.url);
     case 'installed_list':
       return { items: await listInstalledExtensions() };
+    case 'adopt_installed':
+      return adoptInstalledExtensions({
+        ids: args.ids || null,
+        adoptAll: Boolean(args.adoptAll)
+      });
     case 'install_prepare':
       return installPrepare({ source: args.source });
     case 'install_commit':

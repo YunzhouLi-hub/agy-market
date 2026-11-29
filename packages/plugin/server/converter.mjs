@@ -25,22 +25,29 @@ export async function convertIfNeeded(stagingDir, sourceFormat) {
 
   if (sourceFormat === 'claude-plugin') {
     const claudeManifestPath = path.join(stagingDir, '.claude-plugin', 'plugin.json');
-    const raw = JSON.parse(await fs.readFile(claudeManifestPath, 'utf8'));
+    const cursorManifestPath = path.join(stagingDir, '.cursor-plugin', 'plugin.json');
+    const useCursor = !(await fileExists(claudeManifestPath)) && (await fileExists(cursorManifestPath));
+    const manifestPath = useCursor ? cursorManifestPath : claudeManifestPath;
+    const raw = JSON.parse(await fs.readFile(manifestPath, 'utf8'));
 
     const pluginJson = {
-      name: sanitizeDirName(raw.name || 'converted-claude-plugin'),
-      displayName: raw.displayName || raw.name || 'Converted Claude Plugin',
+      name: sanitizeDirName(raw.name || (useCursor ? 'converted-cursor-plugin' : 'converted-claude-plugin')),
+      displayName: raw.displayName || raw.name || (useCursor ? 'Converted Cursor Plugin' : 'Converted Claude Plugin'),
       version: raw.version || '0.1.0',
-      description: raw.description || 'Converted from Claude Code plugin',
+      description: raw.description || (useCursor ? 'Converted from Cursor plugin' : 'Converted from Claude Code plugin'),
       author: typeof raw.author === 'string' ? raw.author : raw.author?.name || 'community',
-      convertedFrom: 'claude-plugin'
+      convertedFrom: useCursor ? 'cursor-plugin' : 'claude-plugin'
     };
     await fs.writeFile(
       path.join(stagingDir, 'plugin.json'),
       JSON.stringify(pluginJson, null, 2) + '\n',
       'utf8'
     );
-    converted.push('已将 .claude-plugin/plugin.json 映射生成标准 plugin.json');
+    converted.push(
+      useCursor
+        ? '已将 .cursor-plugin/plugin.json 映射生成标准 plugin.json'
+        : '已将 .claude-plugin/plugin.json 映射生成标准 plugin.json'
+    );
 
     // Move hooks/hooks.json -> hooks.json if present
     const nestedHooks = path.join(stagingDir, 'hooks', 'hooks.json');

@@ -114,10 +114,28 @@ function buildMockBridgeScript(iconMap, sampleItems, sectionCounts, domainCounts
           installDirName: 'agy-fast',
           displayName: items[0]?.displayName?.['zh-CN'] || 'AGY Fast',
           type: 'plugin',
+          sourceLocation: '.gemini/config/plugins',
           managed: true,
           hostEnabled: true,
+          existsOnDisk: true,
+          matchedCatalogId: items[0]?.id || '',
           version: '1.4.2',
           targetPath: 'C:\\\\Users\\\\Demo\\\\.gemini\\\\config\\\\plugins\\\\agy-fast'
+        },
+        {
+          id: 'external__skill__demo-local-skill',
+          installDirName: 'demo-local-skill',
+          displayName: 'Demo Pre-Installed Skill',
+          type: 'skill',
+          sourceLocation: '.agents/skills',
+          managed: false,
+          hostEnabled: null,
+          existsOnDisk: true,
+          matchedCatalogId: items[2]?.id || '',
+          matchedRepoUrl: items[2]?.repo?.url || '',
+          summary: '在安装 AGY Market 前已存在于本机目录的扩展，支持一键接入市场统一管理。',
+          version: 'local',
+          targetPath: 'C:\\\\Users\\\\Demo\\\\.agents\\\\skills\\\\demo-local-skill'
         }
       ];
       let settingsState = {
@@ -225,6 +243,18 @@ function buildMockBridgeScript(iconMap, sampleItems, sectionCounts, domainCounts
             };
           }
           if (name === 'installed_list') return { items: installedState.slice() };
+          if (name === 'adopt_installed') {
+            const idSet = Array.isArray(args.ids) && args.ids.length > 0 ? new Set(args.ids) : null;
+            let count = 0;
+            for (const entry of installedState) {
+              if (!entry.managed && (args.adoptAll || (idSet && idSet.has(entry.id)))) {
+                entry.managed = true;
+                if (entry.matchedCatalogId) entry.id = entry.matchedCatalogId;
+                count += 1;
+              }
+            }
+            return { adoptedCount: count, skippedCount: 0, recordsCount: installedState.filter((e) => e.managed).length };
+          }
           if (name === 'settings_get') return { ...settingsState };
           if (name === 'settings_set') { settingsState = { ...settingsState, ...args }; return { ...settingsState }; }
           if (name === 'snapshots_list') return { snapshots: snapshotsState.slice() };

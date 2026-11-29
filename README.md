@@ -1,47 +1,51 @@
 <div align="center">
 
-<img src="packages/plugin/assets/logo.svg" alt="AGY Market Logo" width="88" />
+<img src="packages/plugin/assets/logo.svg" alt="AGY Market Logo" width="80" />
 
 # AGY Market
 
-**Google Antigravity 应用内社区插件市场（MCP App + 零依赖 Node.js MCP Server + 伴生 Skill）**
+**Antigravity 应用内社区扩展市场**
 
-*In-App Community Extension Marketplace for Google Antigravity — 0-Token Browsing, Multi-Ecosystem Adaptation & Static Pre-Install Security Audit*
+21,400+ 扩展索引、行为推荐扇形区、已有扩展一键纳管、九大安全体检、快照回滚与多路加速
 
-[![Version](https://img.shields.io/badge/version-v0.1.0-10b981?style=flat-square)](packages/plugin/plugin.json)
-[![CI Verify](https://github.com/YunzhouLi-hub/agy-market/actions/workflows/ci.yml/badge.svg)](https://github.com/YunzhouLi-hub/agy-market/actions/workflows/ci.yml)
-[![Sync Catalog](https://github.com/YunzhouLi-hub/agy-market/actions/workflows/sync-catalog.yml/badge.svg)](https://github.com/YunzhouLi-hub/agy-market/actions/workflows/sync-catalog.yml)
-[![Catalog](https://img.shields.io/badge/catalog-13%2C195%2B_items-0ea5e9?style=flat-square)](packages/registry/sources.json)
-[![Node.js](https://img.shields.io/badge/node-%3E%3D18.18%20(20%2B)-22c55e?style=flat-square)](package.json)
-[![License: MIT](https://img.shields.io/badge/License-MIT-f59e0b?style=flat-square)](LICENSE)
+[![Version](https://img.shields.io/badge/Version-v0.1.0-3b82f6?style=flat-square)](packages/plugin/plugin.json)
+[![CI](https://github.com/YunzhouLi-hub/agy-market/actions/workflows/ci.yml/badge.svg?style=flat-square)](https://github.com/YunzhouLi-hub/agy-market/actions/workflows/ci.yml)
+[![License](https://img.shields.io/badge/License-MIT-10b981?style=flat-square)](LICENSE)
+[![Catalog](https://img.shields.io/badge/Catalog-21%2C400%2B-0ea5e9?style=flat-square)](packages/registry/sources.json)
+[![Node.js](https://img.shields.io/badge/Node.js-%3E%3D18.18%20(20%2B)-22c55e?style=flat-square)](package.json)
+[![Platform](https://img.shields.io/badge/Platform-Windows%20%7C%20macOS%20%7C%20Linux-475569?style=flat-square)](package.json)
 
-[简体中文文档](#简体中文文档) · [English Documentation](#english-documentation) · [English Standalone (`README.en.md`)](./README.en.md) · [PRD 技术规格](./docs/PRD.md)
+**简体中文** | [English](./README.en.md)
+
+[界面预览](#界面预览) | [主要功能](#主要功能) | [已装纳管](#已装纳管) | [安装与使用](#安装与使用) | [配置说明](#配置说明)
 
 </div>
 
 ---
 
-## 界面预览 / Visual Showcase
+<a id="界面预览"></a>
+
+## 界面预览
 
 <table>
   <tr>
     <td width="50%" align="center">
       <strong>Obsidian 深色工作台（桌面端全屏 + 行为推荐扇形区）</strong><br/>
-      <sub>Obsidian Dark Workspace · Fan Recommendations & Sticky Dock</sub>
+      <sub>固定顶/底导航、2 秒悬停突出放大与独立列表滚动</sub>
       <br/><br/>
       <img src="docs/assets/preview-dark.png" alt="AGY Market Dark Theme" />
     </td>
     <td width="50%" align="center">
-      <strong>Porcelain 浅色模式 + 完整英文化界面</strong><br/>
-      <sub>Light Theme & Full English Localization</sub>
+      <strong>Porcelain 浅色模式（完整英文界面）</strong><br/>
+      <sub>暗/亮双主题隔离渲染与实时中英双语切换</sub>
       <br/><br/>
       <img src="docs/assets/preview-light.png" alt="AGY Market Light Theme" />
     </td>
   </tr>
   <tr>
     <td colspan="2" align="center">
-      <strong>富文本 README 详情弹窗（居中徽章 / GFM 表格 / 折叠面板 / 代码块）</strong><br/>
-      <sub>Rich README Preview Modal (Badges, GFM Tables, Collapsible Details & Code Blocks)</sub>
+      <strong>富文本 README 详情预览弹窗</strong><br/>
+      <sub>支持居中区块、自适应徽章、GFM 表格、折叠详情与代码块</sub>
       <br/><br/>
       <img src="docs/assets/preview-detail.png" alt="AGY Market README Detail Modal" width="760" />
     </td>
@@ -50,197 +54,97 @@
 
 ---
 
-<a id="简体中文文档"></a>
+<a id="主要功能"></a>
 
-## 简体中文文档
+## 主要功能
 
-### 版本信息
-
-| 项目 | 当前值 | 说明 |
+| 模块 | 核心能力 | 说明 |
 | :--- | :--- | :--- |
-| **当前版本** | `v0.1.0` | 插件清单与工作区 Monorepo 统一版本（见 [`plugin.json`](packages/plugin/plugin.json)） |
-| **目录规模** | `13,195+` | 涵盖 850+ 插件、77+ 主题补丁、12,268+ Skills 与 MCP 服务 |
-| **运行时要求** | `Node.js >= 18.18.0`（推荐 `20+`） | 构建产物**零外部运行依赖**（不含 `node_modules`） |
-| **UI 协议** | `SEP-1865 MCP Apps` | 单文件打包（`web/dist/app.html` &lt; `1 MiB`） |
-| **宿主兼容性** | Windows / macOS / Linux | 严格只读 Antigravity 核心配置，不修改 `~/.gemini/config/config.json` |
+| **三形态工作台** | `global` 全屏 + `aux_pane` 辅助栏 + `/find-plugin` 内联卡 | 基于 `@modelcontextprotocol/ext-apps` 单文件内联打包（`< 1 MiB`） |
+| **行为推荐扇形区** | 本地行为偏好评测 · 边缘柔和虚化 · 2 秒悬停浮出放大 | 纯本机统计（0 Token、不上传），支持一键刷新与折叠收纳 |
+| **上下固定与分页** | 搜索/分类固定顶栏 + 分页栏固定底栏 + 中间独立滚动 | 支持 `20 / 50 / 100` 条/页切换，过滤结果再少也稳贴底部 |
+| **日常 0 Token** | 搜索、筛选、体检、安装卸载、更新对比、备份全部本地执行 | 仅主动 `/find-plugin` 或开启「AI 搜索」回车时消耗对话额度 |
+| **已有扩展纳管** | 自动扫描本机已装插件/Skills/补丁，一键接入市场统一管理 | 兼容 `.gemini/config/*` 与 `.agents/skills`，支持自保护防误删 |
+| **九大安全体检** | 纯 Node 解压 `.zip`/`.tar.gz`，拦截 Zip-Slip 与危险路径 | 安装脚本默认 `*.blocked` 隔离，支持安装前/后 SHA-256 快照回滚 |
+| **多源生态转换** | 聚合 37+ 社区源、Cline 市场、Templates、MCP Registry 与 Open VSX（`21,400+` 扩展） | 自动转换 Claude Code / Cursor 插件与 Gemini Extension 为 Antigravity 格式 |
+| **网络与云同步** | 自定义代理 / 直连 / 多镜像 + `50 MiB` 图床缓存 | 支持 JSON Dry-Run 导入导出、GitHub Private Gist 与 WebDAV 同步 |
 
 ---
 
-### 核心特性
+<a id="已装纳管"></a>
 
-1. **三形态 Obsidian Liquid-Glass 界面**
-   - 基于 `@modelcontextprotocol/ext-apps` 单文件内联打包（`esbuild` 构建 `< 1 MiB`），同时支持 Antigravity **左侧全屏扩展视图（`global`）**、**右侧辅助栏（`aux_pane`）** 以及聊天区 **`/find-plugin` 内联推荐卡片**。
-   - **个性化行为推荐扇形区**：纯本地行为偏好打分（`0 Token`、不上传数据），结合近期搜索、分类点击、详情浏览、收藏与已装生态推荐扩展；支持**扇形弧面排列**、**边缘渐变虚化**、**滑过高亮聚焦**、**长悬停（`260ms`）抽出展示详情并移开复原**，整区支持一键折叠。
-   - **顶部固定控制区 + 分页浏览**：搜索栏、`AI 搜索` 开关、分类胶囊、状态/风险/平台筛选与排序全部锁定在顶部玻璃面板中，下方列表独立滚动并支持 **`20 / 50 / 100` 项/页** 自由切换。
-   - **富文本详情预览与双主题双语**：内置完整 Markdown + 安全 HTML 子集渲染器（支持居中排版、主题自适应 `<picture>`、嵌套引用徽章、GFM 表格、`<details>` 折叠与安全外链），支持深/浅色实时切换与完整中英双语。
+## 本机已安装扩展纳管
 
-2. **日常操作 0 Token 消耗**
-   - 所有目录检索、四态筛选（`全部状态 / 未安装 / 已安装 / 可更新`）、静态安全体检、安装/卸载、更新比对及备份恢复均通过 `_meta.ui.visibility: ["app"]` 在本地闭环执行，**零对话额度消耗**。
-   - 仅当用户主动调用 `/find-plugin` 或显式开启搜框旁的「AI 搜索」并按回车时，才调用精简的 `search_catalog_for_agent` 工具。
+在安装 AGY Market 之前通过其他方式或手动放入本机目录的扩展与 Skills，无需重新下载即可直接纳入统一管理：
 
-3. **九大静态安全规则与无损回滚**
-   - **纯 Node 双格式安全解压**：内置零外部依赖的 `.zip` 与 `.tar.gz` 解析器，强制拦截 Zip-Slip 路径穿越、符号链接逃逸及隐藏混淆脚本，安装前按九大规则给出明确风险评级（`低 / 中 / 高`）。
-   - **高危脚本默认隔离**：安装脚本（`install-script` 等）默认以 `*.blocked` 重命名隔离执行权限，并持久化安装能力指纹。
-   - **Windows 占用安全写入 + 快照回滚**：针对 Windows 下 Antigravity 文件锁采用 `~/.agy-market/tmp/` 暂存与原子重试替换；针对补丁类扩展支持安装前 SHA-256 快照创建、改后哈希补录（`snapshot_record_post_patch`）及卸载时联动还原（可检测客户端是否已升级）。
-   - **绝对不碰客户端核心配置**：严格只读 Antigravity 状态与 `~/.agents/skills`、`~/.gemini/config/` 目录，**绝不写入 `~/.gemini/config/config.json`**。
-
-4. **多源生态聚合与跨平台自动转换**
-   - 每日定时从 **14 大社区/官方聚合源** 与 **GitHub Topics 增量发现引擎** 构建并发布全量索引（含 Antigravity 生态、Anthropic 官方 Claude 插件集、MCP Servers 聚合库、Gemini CLI 扩展集与社区 Skill 索引库）。
-   - 支持 **Claude Code Plugin**（`.claude-plugin/plugin.json` / `.mcp.json`）与 **Gemini Extension**（`gemini-extension.json`）自动转换为 Antigravity 兼容结构（`plugin.json` + `mcp_config.json`）。
-
-5. **国内网络四级回退与云备份同步**
-   - 支持可调整优先级的**四级网络回退**：自定义 HTTPS 代理前缀 → GitHub 直连 → 内置多镜像（`ghfast.top`、`ghproxy.net`）+ `jsDelivr` → 本地缓存与内置离线种子目录。
-   - 自动拦截代理返回 `HTTP 200 HTML` 劫持页，支持域名熔断保护与 `50 MiB` LRU 图片缓存。
-   - 支持本地 JSON 清单导入导出（带 **Dry-Run 差异预览**）、**GitHub Private Gist** 与 **WebDAV** 云同步（任何清单永不导出代理或访问令牌）。
+1. **自动只读盘点与匹配**：启动时只读扫描 `.gemini/config/plugins`、`.gemini/config/skills`、`.agents/skills`、`.gemini/config/sidecars` 与 `.agy-market/patches`，自动解析 `plugin.json`、`SKILL.md` Frontmatter 与 `.git/config` 仓库信息，并与 `13,195+` 社区目录自动匹配。
+2. **一键全部接入 / 单项接入**：在左侧「已安装」视图顶栏点击 **「一键全部接入市场管理」**，或单独点击某张卡片上的 **「接入管理」**，即可瞬间完成本地静态安全体检并录入市场状态记录（**零网络下载、零文件破坏、绝不改写 `~/.gemini/config/config.json`**）。
+3. **统一生命周期**：纳入管理后即可享受与市场直装扩展一致的**详情预览、版本更新检查、云备份导出与一键安全卸载**，并内置对 `agy-market` 本体的防误删保护。
 
 ---
 
-### 快速开始
+<a id="安装与使用"></a>
 
-#### 1. 克隆并验证构建
+## 安装与使用
+
+### 版本与环境要求
+
+- **当前版本**：`v0.1.0`
+- **Node.js**：`>= 18.18.0`（推荐 `20+`，构建产物**零外部运行依赖**，不含 `node_modules`）
+- **支持平台**：`Windows` / `macOS` / `Linux`
+
+### 1. 构建与校验
 
 ```bash
 git clone https://github.com/YunzhouLi-hub/agy-market.git
 cd agy-market
 npm install
 npm run build      # 构建单文件前端 web/dist/app.html
-npm run validate   # 校验插件清单、结构规范与体积（< 8 MiB）
-npm test           # 运行 shared / registry / plugin 全部 30 项单元测试
+npm run validate   # 校验插件清单与包体积限制（< 8 MiB）
+npm test           # 跨平台运行全部 31 项单元测试
 ```
 
-> 如需从远端重新拉取并聚合最新社区全量目录：
->
-> ```bash
-> npm run build:catalog          # 联网聚合最新索引（可选设置 GITHUB_TOKEN 提升限额）
-> npm run build:catalog:offline  # 仅使用内置数据源离线重建目录
-> ```
-
-#### 2. 一键安装到本地 Google Antigravity
+### 2. 一键安装到本机 Antigravity
 
 ```bash
 npm run install:local
 ```
 
-该脚本会将独立可运行的零依赖插件包与内置种子目录复制到 `~/.gemini/config/plugins/agy-market/`（支持 Windows 目录占用下的就地热更新）：
-- 安装完成后 Antigravity 会自动发现并加载扩展；
-- 若刚覆盖更新了服务端代码，在 Antigravity 的「自定义扩展 / MCP Servers」中刷新一次 `agy-market_agy-market`（或重启客户端）即可使用最新版本。
-
-#### 3. 社区插件投稿与校验
-
-欢迎通过 [Submit Plugin Issue 模板](./.github/ISSUE_TEMPLATE/submit-plugin.yml) 提交开源插件或 Skill，提交前可在本地先执行格式与合法性校验：
-
-```bash
-npm run validate:submission -- path/to/submission.json
-```
+脚本会将独立可运行的插件包与内置种子目录复制到 `~/.gemini/config/plugins/agy-market/`（支持 Windows 目录占用下的就地热更新）：
+- 首次安装后 Antigravity 会自动发现并加载插件；
+- 若更新了本地服务端或界面，在 Antigravity 的「自定义扩展 / MCP Servers」中刷新一次 `agy-market_agy-market`（或重启客户端）即可生效。
 
 ---
 
-### 目录结构
+<a id="配置说明"></a>
 
-```text
-agy-market/
-├── packages/
-│   ├── plugin/                  # 独立可分发插件包（零外部运行时依赖）
-│   │   ├── plugin.json          # Antigravity 插件元数据（v0.1.0）
-│   │   ├── mcp_config.json      # stdio MCP Server 启动配置
-│   │   ├── assets/logo.svg      # Obsidian Orbital A-Prism SVG 图标
-│   │   ├── skills/find-plugin/  # 伴生 /find-plugin 对话引导 Skill
-│   │   ├── server/              # Node.js MCP Server（安装/扫描/解压/备份/快照）
-│   │   ├── web/src/             # Obsidian UI 源码（index.html / styles.css / bridge.mjs）
-│   │   └── web/dist/app.html    # 单文件内联构建产物（< 1 MiB）
-│   ├── registry/                # 14 大多源社区索引聚合脚本与 Seed/Override 数据
-│   └── shared/                  # 前后端与索引共享校验 Schema 与 URL 工具
-├── scripts/
-│   ├── install-local.mjs        # 一键安装/热更新至 ~/.gemini/config/plugins/agy-market
-│   ├── export-ui-html.mjs       # 导出可脱离宿主直接预览的 agy-market-ui-preview.html
-│   └── run-tests.mjs            # 跨平台（Windows/macOS/Linux + Node 18/20/24）测试运行器
-├── docs/
-│   ├── PRD.md                   # 完整产品需求与技术架构规格
-│   └── assets/                  # README 预览截图资源
-└── .github/workflows/
-    ├── ci.yml                   # Ubuntu + Windows 双平台构建、校验与单测 CI
-    └── sync-catalog.yml         # 每日定时聚合目录并发布 catalog-latest Release
-```
+## 配置说明
+
+- **下载加速线路**：可在界面右上角进入「设置与备份」自定义 HTTPS 代理前缀、调整四级回退顺序（代理 / 直连 / 镜像），或配置内置镜像源（默认含 `ghfast.top`、`ghproxy.net`）及 `GitHub PAT` 提高限额。
+- **社区索引同步**：日常浏览默认秒开本机离线/缓存索引；运行 `npm run build:catalog`（联网）或 `npm run build:catalog:offline`（离线）可手动重建本地目录索引，GitHub Actions 每日定时更新 `catalog-latest`。
+- **隐私与宿主保护**：市场严格只读宿主机配置，代理令牌与个人凭证绝不写入任何导出清单或上传至第三方。
+- **插件投稿**：欢迎通过 [Submit Plugin Issue 模板](./.github/ISSUE_TEMPLATE/submit-plugin.yml) 提交新插件，本地可使用 `npm run validate:submission -- path/to/submission.json` 校验格式。
 
 ---
 
-### 内置 MCP 工具权限矩阵
+## English Overview
 
-| 可见性 | 工具名 | 用途说明 |
-| :--- | :--- | :--- |
-| `model` + `app` | `open_market` | 打开 AGY Market 完整界面（支持 `global` 全屏与 `aux_pane` 辅助栏） |
-| `model` + `app` | `search_catalog_for_agent` | 响应 `/find-plugin` 或用户主动 AI 搜索，返回精简候选并渲染内联卡片 |
-| `app` (0 Token) | `catalog_list` / `catalog_readme` / `asset_proxy` | 目录分页筛选、多路 README 拉取与防劫持图片代理缓存 |
-| `app` (0 Token) | `install_prepare` / `install_commit` / `install_cancel` / `uninstall_item` | 安全体检、双格式安全解压、跨生态转换与卸载回滚 |
-| `app` (0 Token) | `installed_list` / `host_env_info` / `updates_check` / `updates_batch_plan` | 本机只读盘点、权限增量对比与高风险批量更新拦截 |
-| `app` (0 Token) | `backup_*` / `snapshot_*` / `settings_get` / `settings_set` | JSON / Private Gist / WebDAV 云同步、文件级无损快照与加速线路设置 |
+> Full standalone English documentation: **[README.en.md](./README.en.md)**
 
----
+**AGY Market** (`v0.1.0`) is an in-app community extension marketplace for **Google Antigravity** built on the SEP-1865 MCP Apps protocol with zero external runtime dependencies.
 
-<a id="english-documentation"></a>
-
-## English Documentation
-
-### Version & Runtime Matrix
-
-| Item | Value | Notes |
-| :--- | :--- | :--- |
-| **Current Version** | `v0.1.0` | Synced across [`plugin.json`](packages/plugin/plugin.json) and workspace packages |
-| **Catalog Coverage** | `13,195+` | 850+ plugins, 77+ themes/patches, 12,268+ Skills & MCP servers |
-| **Runtime Requirement** | `Node.js >= 18.18.0` (`20+` recommended) | **Zero runtime `node_modules`** required inside the distributed plugin |
-| **UI Protocol** | `SEP-1865 MCP Apps` | Single-file bundled UI (`web/dist/app.html` &lt; `1 MiB`) |
-| **Host Safety** | Windows / macOS / Linux | Strictly read-only toward host config; never writes `~/.gemini/config/config.json` |
-
----
-
-### Key Features
-
-1. **Three-Form Obsidian Liquid-Glass UI**
-   - Single-file bundle built with `@modelcontextprotocol/ext-apps` and `esbuild`, supporting Antigravity **Left Global Panel (`global`)**, **Right Auxiliary Pane (`aux_pane`)**, and **In-Chat Inline Suggestion Cards (`/find-plugin`)**.
-   - **Behavior-Driven Fan Recommendation Deck**: Locally scores recent searches, category clicks, inspected items, favorites, and installed extensions with **0 Tokens**. Features radial fan geometry, progressive edge blur/fade, hover highlight glow, **260ms dwell pull-out drawer**, and a collapsible header toggle.
-   - **Sticky Search & Category Dock + Pagination**: Search bar, AI search toggle, category pills, and filters stay pinned at the top while the catalog body scrolls independently with **`20 / 50 / 100` items per page** pagination.
-   - **Rich README Preview, Dual Theme & Bilingual UI**: Renders GitHub READMEs cleanly (centered `<div align="center">`, theme-aware `<picture>` logos, nested/reference badges, GFM tables, `<details>`, and fenced code blocks) with Dark/Light theme switching and full EN/ZH localization.
-
-2. **Zero-Token Everyday Operations**
-   - All browsing, 4-status filtering (`All / Not Installed / Installed / Updatable`), static security audits, install/uninstall, update diffs, and cloud sync execute locally over `_meta.ui.visibility: ["app"]` without consuming LLM tokens.
-
-3. **9-Rule Static Security Scanner & Lossless Rollback**
-   - Pure-Node `.zip` & `.tar.gz` extraction blocking Zip-Slip path traversal and symlink escapes.
-   - Automatically quarantines install scripts (`*.blocked`) and flags sensitive paths, client patches, remote pipe-execs, and obfuscation patterns.
-   - Supports atomic staging for Windows file locks and pre/post-patch SHA-256 snapshots for conflict-aware lossless rollback.
-
-4. **Multi-Ecosystem Aggregation & Auto-Conversion**
-   - Daily automated ingestion across **14 official & community registries** plus GitHub Topics discovery.
-   - Automatically converts **Claude Code Plugins** and **Gemini CLI Extensions** into Antigravity-compatible `plugin.json` + `mcp_config.json`.
-
-5. **Resilient Multi-Route Networking & Backup Sync**
-   - Configurable 4-tier fallback (`Custom Proxy -> Direct -> Mirrors & jsDelivr -> Cache / Bundled Seed`), HTTP 200 HTML-hijack rejection, circuit breaker, and `50 MiB` LRU image proxy cache.
-   - Export/Import JSON manifests with Dry-Run diffing plus Private GitHub Gist and WebDAV sync (secrets are never exported).
-
----
+- **Obsidian Liquid-Glass UI**: Supports full left sidebar (`global`), right auxiliary pane (`aux_pane`), and `/find-plugin` inline chat cards with Dark/Light themes and EN/中文 switching.
+- **Behavior-Driven Fan Recommendations & Sticky Pagination**: Local 0-token recommendation fan with 2s hover-dwell zoom extract, collapsible header, sticky top search/filter bar, and bottom-pinned `20 / 50 / 100` pagination.
+- **Adopt Existing Installed Extensions**: Automatically discovers pre-existing plugins & skills across `.gemini/config/*` and `.agents/skills`, matches them against `13,195+` catalog entries, and brings them under unified update/backup/uninstall management with 1 click.
+- **9-Rule Static Security & Rollback**: Pure-Node `.zip`/`.tar.gz` extraction blocking Zip-Slip and symlinks, quarantine for install scripts (`*.blocked`), pre/post-patch SHA-256 snapshots, and strict read-only safety toward `~/.gemini/config/config.json`.
 
 ### Quick Start (English)
 
 ```bash
-# 1. Install dev dependencies, build single-file UI, validate & test
 git clone https://github.com/YunzhouLi-hub/agy-market.git
 cd agy-market
-npm install
-npm run build
-npm run validate
-npm test
-
-# 2. Deploy standalone plugin directly into local Google Antigravity
+npm install && npm run build && npm run validate && npm test
 npm run install:local
 ```
-
-Optional commands:
-- `npm run build:catalog` — Rebuild the latest multi-ecosystem catalog from upstream sources.
-- `npm run build:catalog:offline` — Rebuild catalog offline from bundled seeds and overrides.
-- `node scripts/export-ui-html.mjs` — Export `agy-market-ui-preview.html` for standalone browser preview.
-
----
-
-### License
 
 Released under the [MIT License](LICENSE).

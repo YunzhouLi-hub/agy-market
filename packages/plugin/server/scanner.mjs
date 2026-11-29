@@ -96,6 +96,9 @@ export async function detectExtensionStructure(dirPath) {
   if (await exists('.claude-plugin/plugin.json')) {
     return { detectedType: 'plugin', sourceFormat: 'claude-plugin' };
   }
+  if (await exists('.cursor-plugin/plugin.json')) {
+    return { detectedType: 'plugin', sourceFormat: 'claude-plugin' };
+  }
   if (await exists('gemini-extension.json')) {
     return { detectedType: 'plugin', sourceFormat: 'gemini-extension' };
   }
@@ -104,6 +107,10 @@ export async function detectExtensionStructure(dirPath) {
   }
   if (await exists('mcp_config.json')) {
     return { detectedType: 'mcp', sourceFormat: 'antigravity' };
+  }
+  const pkg = await readJsonFileSafe(path.join(dirPath, 'package.json'));
+  if (pkg && (pkg.contributes?.themes || pkg.contributes?.iconThemes || pkg.contributes?.productIconThemes)) {
+    return { detectedType: 'plugin', sourceFormat: 'antigravity' };
   }
   return { detectedType: 'patch', sourceFormat: 'patch-script' };
 }

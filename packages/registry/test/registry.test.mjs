@@ -7,10 +7,16 @@ import {
   applyOverridesToExistingCatalog,
   buildCatalog,
   parseAwesomeMarkdown,
+  parseClaudeCodeTemplatesJson,
   parseClaudeMarketplaceJson,
+  parseClineEntryJson,
+  parseGitHubSkillTree,
   parseHangarRegistryJson,
+  parseMcpRegistryServer,
+  parseOpenVsxExtension,
   parsePluginMarketJson,
   parseRmyndharisCatalogJson,
+  parseSkillMarkdownFrontmatter,
   parseSickn33SkillsIndex,
   parseTopicRepoItem
 } from '../scripts/build-catalog.mjs';
@@ -226,4 +232,95 @@ test('parseTopicRepoItem normalizes GitHub topic search results and merges clean
   } finally {
     await fs.rm(tmpDir, { recursive: true, force: true });
   }
+});
+
+test('extended parsers support table star columns, HTML details blocks, official skill trees, MCP Registry, OpenVSX, and Cursor marketplace', () => {
+  const md = [
+    '| [pro-workflow](https://github.com/rohitg00/pro-workflow) | 1,800+ | Battle-tested workflows |',
+    '<div id="themes"></div>',
+    '<details><summary><b>opencode-catppuccin</b> - <i>Pastel theme</i></summary><blockquote>Soothing pastel palette.<br><a href="https://github.com/demo/opencode-catppuccin">Repo</a></blockquote></details>'
+  ].join('\n');
+  const parsedMd = parseAwesomeMarkdown(md, 'workflow', { defaultRiskHint: 'low' });
+  assert.equal(parsedMd.length, 2);
+  assert.equal(parsedMd[0].stats.stars, 1800);
+  assert.equal(parsedMd[0].summary.en, 'Battle-tested workflows');
+  assert.equal(parsedMd[1].category, 'theme-patch');
+  assert.equal(parsedMd[1].riskHint, 'low');
+
+  const fm = parseSkillMarkdownFrontmatter('---\nname: pdf-pro\ndescription: Read and edit PDF files\n---\n# PDF');
+  assert.equal(fm.name, 'pdf-pro');
+  const treeItems = parseGitHubSkillTree(
+    { tree: [{ type: 'blob', path: 'skills/pdf-pro/SKILL.md' }] },
+    'anthropics/skills',
+    new Map([['skills/pdf-pro/SKILL.md', fm]])
+  );
+  assert.equal(treeItems.length, 1);
+  assert.equal(treeItems[0].id, 'anthropics__skills__pdf-pro');
+  assert.equal(treeItems[0].summary.en, 'Read and edit PDF files');
+
+  const mcpItem = parseMcpRegistryServer({
+    server: {
+      name: 'io.github.demo/db-mcp',
+      title: 'Demo DB MCP',
+      description: 'SQL MCP server',
+      version: '1.2.0',
+      repository: { url: 'https://github.com/demo/db-mcp.git' }
+    },
+    _meta: {
+      'io.modelcontextprotocol.registry/official': { status: 'active', isLatest: true }
+    }
+  });
+  assert.equal(mcpItem.id, 'demo__db-mcp');
+  assert.equal(mcpItem.type, 'mcp');
+
+  const ovsxItem = parseOpenVsxExtension({
+    namespace: 'Catppuccin',
+    name: 'catppuccin-vsc',
+    displayName: 'Catppuccin',
+    description: 'Soothing pastel theme',
+    downloadCount: 600000,
+    version: '3.15.0',
+    repository: 'https://github.com/catppuccin/vscode.git',
+    files: { icon: 'https://open-vsx.org/api/Catppuccin/catppuccin-vsc/logo.png' }
+  });
+  assert.equal(ovsxItem.id, 'catppuccin__vscode');
+  assert.equal(ovsxItem.category, 'theme-patch');
+  assert.equal(ovsxItem.riskHint, 'low');
+  assert.equal(ovsxItem.featuredWeight, 74);
+
+  const cursorParsed = parseClaudeMarketplaceJson(
+    { plugins: [{ name: 'teaching', source: 'teaching', description: 'Skill mapping' }] },
+    'cursor/plugins',
+    { extraTags: ['cursor-port'] }
+  );
+  assert.equal(cursorParsed[0].repo.subdir, 'teaching');
+  assert.ok(cursorParsed[0].tags.includes('cursor-port'));
+
+  const clinePlugin = parseClineEntryJson(
+    {
+      id: 'agent-browser',
+      type: 'plugin',
+      name: 'Agent Browser',
+      tagline: 'Browser automation',
+      repo: 'https://github.com/cline/plugins/tree/main/plugins/agent-browser',
+      icon: './icon.svg',
+      tags: ['software'],
+      verified: true,
+      featured: true
+    },
+    'registry/plugins/agent-browser/entry.json'
+  );
+  assert.equal(clinePlugin.id, 'cline__plugins__plugins-agent-browser');
+  assert.equal(clinePlugin.type, 'plugin');
+  assert.match(clinePlugin.iconUrl, /cline\/marketplace\/main\/registry\/plugins\/agent-browser\/icon\.svg/);
+
+  const tplSkills = parseClaudeCodeTemplatesJson({
+    skills: [
+      { name: 'agent-management', path: 'ai-maestro/agent-management', category: 'ai-maestro', description: 'Manage agents' },
+      { name: 'single-md-ignored', path: 'foo/bar.md', category: 'misc' }
+    ]
+  });
+  assert.equal(tplSkills.length, 1);
+  assert.equal(tplSkills[0].repo.subdir, 'cli-tool/components/skills/ai-maestro/agent-management');
+  assert.equal(tplSkills[0].type, 'skill');
 });

@@ -2,7 +2,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { parseGitHubUrl, sanitizeDirName } from '../../shared/src/index.mjs';
-import { buildActivationGuide, validateWithAgyCli } from './agy-bridge.mjs';
+import { buildActivationGuide, listInstalledExtensions, validateWithAgyCli } from './agy-bridge.mjs';
 import { createPatchSnapshot, restorePatchSnapshot } from './backup.mjs';
 import { getCatalog } from './catalog.mjs';
 import { convertIfNeeded } from './converter.mjs';
@@ -504,11 +504,116 @@ export async function installCancel(jobId) {
   return { cleaned: true };
 }
 
+function isInsideAllowedExtensionRoot(targetPath) {
+  const p = getMarketPaths();
+  const resolved = path.resolve(targetPath);
+  const roots = [p.geminiPluginsDir, p.geminiSkillsDir, p.agentsSkillsDir, p.geminiSidecarsDir, p.patchesDir].map((r) =>
+    path.resolve(r) + path.sep
+  );
+  return roots.some((root) => resolved.startsWith(root));
+}
+
+export async function adoptInstalledExtensions({ ids = null, adoptAll = false } = {}) {
+  const discovered = await listInstalledExtensions();
+  const idSet = Array.isArray(ids) && ids.length > 0 ? new Set(ids) : null;
+  const targets = discovered.filter(
+    (item) =>
+      !item.managed &&
+      item.existsOnDisk &&
+      (adoptAll || (idSet && idSet.has(item.id)))
+  );
+
+  if (targets.length === 0) {
+    const state = await loadInstalledState();
+    return {
+      adoptedCount: 0,
+      skippedCount: 0,
+      recordsCount: Object.keys(state.records || {}).length,
+      adoptedIds: []
+    };
+  }
+
+  const state = await loadInstalledState();
+  state.records = state.records || {};
+  const now = new Date().toISOString();
+  const adoptedIds = [];
+  let skippedCount = 0;
+
+  for (const item of targets) {
+    if (!isInsideAllowedExtensionRoot(item.targetPath)) {
+      skippedCount += 1;
+      continue;
+    }
+
+    // Choose matched catalog ID if not already occupied by another installed path
+    let recordId = item.id;
+    if (
+      item.matchedCatalogId &&
+      (!state.records[item.matchedCatalogId] ||
+        path.resolve(state.records[item.matchedCatalogId].targetPath) === path.resolve(item.targetPath))
+    ) {
+      recordId = item.matchedCatalogId;
+    }
+
+    let scanReport = { riskLevel: 'low', capabilities: {} };
+    try {
+      scanReport = await scanDirectory(item.targetPath);
+    } catch {
+      // keep fallback risk
+    }
+
+    const scanCaps = scanReport.capabilities || {};
+    const installedCapabilities = [
+      ...(scanCaps.hooks?.length ? ['hooks'] : []),
+      ...(scanCaps.mcpServers?.length ? ['mcp'] : []),
+      ...(scanCaps.sidecars?.length ? ['sidecar'] : []),
+      ...(scanCaps.installScripts?.length ? ['install-script'] : [])
+    ];
+
+    state.records[recordId] = {
+      id: recordId,
+      installDirName: item.installDirName,
+      targetPath: item.targetPath,
+      type: item.type,
+      source: {
+        type: item.matchedCatalogId ? 'catalog-adopted' : item.matchedRepoUrl ? 'github-adopted' : 'local-adopted',
+        repoUrl: item.matchedRepoUrl || '',
+        branch: item.matchedBranch || 'main',
+        subdir: item.matchedSubdir || '',
+        installedVersion: item.version || 'local',
+        installedCommitSha: ''
+      },
+      convertedFrom: null,
+      lastScanRisk: scanReport.riskLevel || 'low',
+      installedCapabilities,
+      snapshotId: state.records[recordId]?.snapshotId || null,
+      adoptedAt: now,
+      installedAt: state.records[recordId]?.installedAt || now,
+      updatedAt: now
+    };
+    adoptedIds.push(recordId);
+  }
+
+  await saveInstalledState(state);
+  return {
+    adoptedCount: adoptedIds.length,
+    skippedCount,
+    recordsCount: Object.keys(state.records).length,
+    adoptedIds
+  };
+}
+
 export async function uninstallItem({ id, restoreSnapshot = false, forceRestore = false }) {
   const state = await loadInstalledState();
   const record = state.records?.[id];
   if (!record) {
     throw new Error(`未找到由 AGY Market 纳管的安装记录: ${id}`);
+  }
+  if (record.installDirName === 'agy-market') {
+    throw new Error('不能在 AGY Market 界面内卸载正在运行 Market 自身的扩展本体。');
+  }
+  if (!isInsideAllowedExtensionRoot(record.targetPath)) {
+    throw new Error('安全策略拦截：该目录超出允许管理的扩展根路径范围。');
   }
 
   if (await dirExists(record.targetPath)) {

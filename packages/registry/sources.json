@@ -134,20 +134,403 @@
       "featuredWeight": 38,
       "lockCategory": true,
       "enabled": true
+    },
+    {
+      "name": "cursor-plugins-official",
+      "repo": "cursor/plugins",
+      "file": ".cursor-plugin/marketplace.json",
+      "type": "claude-marketplace",
+      "featuredWeight": 54,
+      "extraTags": ["cursor-port"],
+      "enabled": true
+    },
+    {
+      "name": "anthropic-knowledge-work-plugins",
+      "repo": "anthropics/knowledge-work-plugins",
+      "file": ".claude-plugin/marketplace.json",
+      "type": "claude-marketplace",
+      "featuredWeight": 52,
+      "enabled": true
+    },
+    {
+      "name": "cc-marketplace-ananddtyagi",
+      "repo": "ananddtyagi/cc-marketplace",
+      "file": ".claude-plugin/marketplace.json",
+      "type": "claude-marketplace",
+      "featuredWeight": 44,
+      "enabled": true
+    },
+    {
+      "name": "glincker-claude-marketplace",
+      "repo": "glincker/claude-code-marketplace",
+      "file": ".claude-plugin/marketplace.json",
+      "type": "claude-marketplace",
+      "featuredWeight": 44,
+      "enabled": true
+    },
+    {
+      "name": "classmethod-claude-marketplace",
+      "repo": "classmethod/claude-code-marketplace",
+      "file": ".claude-plugin/marketplace.json",
+      "type": "claude-marketplace",
+      "featuredWeight": 38,
+      "enabled": true
+    },
+    {
+      "name": "awesome-gemini-cli-extensions",
+      "repo": "Piebald-AI/awesome-gemini-cli-extensions",
+      "file": "README.md",
+      "type": "markdown-list",
+      "defaultCategory": "workflow",
+      "defaultType": "plugin",
+      "defaultSourceFormat": "gemini-extension",
+      "featuredWeight": 48,
+      "extraTags": ["gemini-extension"],
+      "enabled": true
+    },
+    {
+      "name": "awesome-claude-plugins-quemsah",
+      "repo": "quemsah/awesome-claude-plugins",
+      "file": "README.md",
+      "type": "markdown-list",
+      "defaultCategory": "workflow",
+      "defaultType": "plugin",
+      "defaultSourceFormat": "claude-plugin",
+      "featuredWeight": 45,
+      "extraTags": ["claude-port"],
+      "enabled": true
+    },
+    {
+      "name": "awesome-claude-code-plugins",
+      "repo": "ccplugins/awesome-claude-code-plugins",
+      "file": "README.md",
+      "type": "markdown-list",
+      "defaultCategory": "workflow",
+      "defaultType": "plugin",
+      "defaultSourceFormat": "claude-plugin",
+      "featuredWeight": 45,
+      "extraTags": ["claude-port"],
+      "enabled": true
+    },
+    {
+      "name": "awesome-claude-code-toolkit",
+      "repo": "rohitg00/awesome-claude-code-toolkit",
+      "file": "README.md",
+      "type": "markdown-list",
+      "defaultCategory": "workflow",
+      "defaultType": "plugin",
+      "defaultSourceFormat": "claude-plugin",
+      "featuredWeight": 46,
+      "extraTags": ["claude-port"],
+      "enabled": true
+    },
+    {
+      "name": "awesome-claude-code-jquery",
+      "repo": "jqueryscript/awesome-claude-code",
+      "file": "README.md",
+      "type": "markdown-list",
+      "defaultCategory": "workflow",
+      "defaultType": "plugin",
+      "defaultSourceFormat": "claude-plugin",
+      "featuredWeight": 44,
+      "extraTags": ["claude-port"],
+      "enabled": true
+    },
+    {
+      "name": "awesome-opencode",
+      "repo": "awesome-opencode/awesome-opencode",
+      "file": "README.md",
+      "type": "markdown-list",
+      "defaultCategory": "workflow",
+      "defaultType": "plugin",
+      "defaultSourceFormat": "antigravity",
+      "defaultRiskHint": "low",
+      "featuredWeight": 46,
+      "extraTags": ["opencode"],
+      "enabled": true
+    },
+    {
+      "name": "awesome-antigravity-zhangyu",
+      "repo": "ZhangYu-zjut/awesome-Antigravity",
+      "file": "README.md",
+      "type": "markdown-list",
+      "defaultCategory": "workflow",
+      "defaultType": "plugin",
+      "defaultSourceFormat": "antigravity",
+      "featuredWeight": 52,
+      "enabled": true
+    },
+    {
+      "name": "awesome-antigravity-skills-nathanabay",
+      "repo": "nathanabay/antigravity-awesome-skills",
+      "file": "README.md",
+      "type": "markdown-list",
+      "defaultCategory": "skills-mcp",
+      "defaultType": "skill",
+      "defaultSourceFormat": "skill-md",
+      "featuredWeight": 38,
+      "lockCategory": true,
+      "enabled": true
+    },
+    {
+      "name": "awesome-agent-skills-voltagent",
+      "repo": "VoltAgent/awesome-agent-skills",
+      "file": "README.md",
+      "type": "markdown-list",
+      "defaultCategory": "skills-mcp",
+      "defaultType": "skill",
+      "defaultSourceFormat": "skill-md",
+      "featuredWeight": 42,
+      "lockCategory": true,
+      "enabled": true
+    },
+    {
+      "name": "awesome-claude-skills-karanb192",
+      "repo": "karanb192/awesome-claude-skills",
+      "file": "README.md",
+      "type": "markdown-list",
+      "defaultCategory": "skills-mcp",
+      "defaultType": "skill",
+      "defaultSourceFormat": "skill-md",
+      "featuredWeight": 38,
+      "lockCategory": true,
+      "enabled": true
+    },
+    {
+      "name": "awesome-claude-skills-behisecc",
+      "repo": "behisecc/awesome-claude-skills",
+      "file": "README.md",
+      "type": "markdown-list",
+      "defaultCategory": "skills-mcp",
+      "defaultType": "skill",
+      "defaultSourceFormat": "skill-md",
+      "featuredWeight": 38,
+      "lockCategory": true,
+      "enabled": true
+    },
+    {
+      "name": "awesome-claude-skills-travisvn",
+      "repo": "travisvn/awesome-claude-skills",
+      "file": "README.md",
+      "type": "markdown-list",
+      "defaultCategory": "skills-mcp",
+      "defaultType": "skill",
+      "defaultSourceFormat": "skill-md",
+      "featuredWeight": 36,
+      "lockCategory": true,
+      "enabled": true
+    },
+    {
+      "name": "awesome-mcp-servers-appcypher",
+      "repo": "appcypher/awesome-mcp-servers",
+      "file": "README.md",
+      "type": "markdown-list",
+      "defaultCategory": "skills-mcp",
+      "defaultType": "mcp",
+      "defaultSourceFormat": "antigravity",
+      "featuredWeight": 45,
+      "lockCategory": true,
+      "enabled": true
+    },
+    {
+      "name": "awesome-remote-mcp-servers",
+      "repo": "jaw9c/awesome-remote-mcp-servers",
+      "file": "README.md",
+      "type": "markdown-list",
+      "defaultCategory": "skills-mcp",
+      "defaultType": "mcp",
+      "defaultSourceFormat": "antigravity",
+      "featuredWeight": 44,
+      "lockCategory": true,
+      "enabled": true
+    },
+    {
+      "name": "awesome-mcp-servers-tensorblock",
+      "repo": "TensorBlock/awesome-mcp-servers",
+      "file": "README.md",
+      "type": "markdown-list",
+      "defaultCategory": "skills-mcp",
+      "defaultType": "mcp",
+      "defaultSourceFormat": "antigravity",
+      "featuredWeight": 42,
+      "lockCategory": true,
+      "enabled": true
+    },
+    {
+      "name": "awesome-cursorrules",
+      "repo": "PatrickJS/awesome-cursorrules",
+      "file": "README.md",
+      "type": "markdown-list",
+      "defaultCategory": "workflow",
+      "defaultType": "plugin",
+      "defaultSourceFormat": "antigravity",
+      "defaultRiskHint": "low",
+      "featuredWeight": 46,
+      "extraTags": ["cursor-rules"],
+      "enabled": true
+    },
+    {
+      "name": "awesome-cline-skills",
+      "repo": "TheArchitectit/awesome-cline-skills",
+      "file": "README.md",
+      "type": "markdown-list",
+      "defaultCategory": "skills-mcp",
+      "defaultType": "skill",
+      "defaultSourceFormat": "skill-md",
+      "featuredWeight": 40,
+      "lockCategory": true,
+      "extraTags": ["cline"],
+      "enabled": true
     }
   ],
+  "clineMarketplace": {
+    "repo": "cline/marketplace",
+    "branch": "main",
+    "enabled": true
+  },
+  "claudeCodeTemplates": {
+    "repo": "davila7/claude-code-templates",
+    "branch": "main",
+    "file": "docs/components.json",
+    "featuredWeight": 34,
+    "enabled": true
+  },
+  "githubOrgs": [
+    {
+      "org": "gemini-cli-extensions",
+      "minStars": 0,
+      "type": "plugin",
+      "sourceFormat": "gemini-extension",
+      "category": "workflow",
+      "featuredWeight": 54,
+      "extraTags": ["gemini-extension", "official-org"],
+      "enabled": true
+    },
+    {
+      "org": "modelcontextprotocol",
+      "minStars": 5,
+      "type": "mcp",
+      "sourceFormat": "antigravity",
+      "category": "skills-mcp",
+      "featuredWeight": 58,
+      "extraTags": ["mcp", "official-org"],
+      "enabled": true
+    }
+  ],
+  "skillTrees": [
+    {
+      "repo": "anthropics/skills",
+      "branch": "main",
+      "featuredWeight": 62,
+      "extraTags": ["anthropic-official"],
+      "enabled": true
+    },
+    {
+      "repo": "openai/skills",
+      "branch": "main",
+      "featuredWeight": 58,
+      "extraTags": ["openai-official", "codex"],
+      "enabled": true
+    },
+    {
+      "repo": "cloudflare/skills",
+      "branch": "main",
+      "featuredWeight": 56,
+      "extraTags": ["cloudflare-official"],
+      "enabled": true
+    },
+    {
+      "repo": "vercel-labs/agent-skills",
+      "branch": "main",
+      "featuredWeight": 56,
+      "extraTags": ["vercel-official"],
+      "enabled": true
+    }
+  ],
+  "mcpRegistry": {
+    "enabled": true,
+    "url": "https://registry.modelcontextprotocol.io/v0.1/servers",
+    "maxPages": 60
+  },
+  "openVsx": {
+    "enabled": true,
+    "searches": [
+      {
+        "category": "Themes",
+        "limit": 400,
+        "type": "plugin",
+        "riskHint": "low",
+        "extraTags": ["theme", "openvsx"]
+      },
+      {
+        "category": "AI",
+        "defaultCategory": "workflow",
+        "limit": 300,
+        "type": "plugin",
+        "riskHint": "low",
+        "extraTags": ["ai-ide", "openvsx"]
+      },
+      {
+        "category": "Extension Packs",
+        "defaultCategory": "workflow",
+        "limit": 150,
+        "type": "plugin",
+        "riskHint": "low",
+        "extraTags": ["extension-pack", "openvsx"]
+      },
+      {
+        "category": "Formatters",
+        "defaultCategory": "workflow",
+        "limit": 150,
+        "type": "plugin",
+        "riskHint": "low",
+        "extraTags": ["formatter", "openvsx"]
+      },
+      {
+        "category": "Linters",
+        "defaultCategory": "workflow",
+        "limit": 150,
+        "type": "plugin",
+        "riskHint": "low",
+        "extraTags": ["linter", "openvsx"]
+      },
+      {
+        "category": "Keymaps",
+        "defaultCategory": "workflow",
+        "limit": 100,
+        "type": "plugin",
+        "riskHint": "low",
+        "extraTags": ["keymap", "openvsx"]
+      }
+    ]
+  },
   "topicsDiscovery": {
     "enabled": true,
-    "perTopic": 50,
+    "perTopic": 100,
     "minStars": 3,
-    "delayMs": 1500,
+    "delayMs": 2100,
     "topics": [
-      { "topic": "antigravity-plugin", "minStars": 1, "type": "plugin", "sourceFormat": "antigravity" },
-      { "topic": "antigravity-sidecar", "minStars": 1, "type": "sidecar", "sourceFormat": "antigravity" },
-      { "topic": "antigravity-theme", "minStars": 1, "type": "patch", "category": "theme-patch", "sourceFormat": "patch-script" },
-      { "topic": "gemini-cli-extension", "minStars": 5, "type": "plugin", "sourceFormat": "gemini-extension", "category": "workflow" },
-      { "topic": "claude-code-plugin", "minStars": 5, "type": "plugin", "sourceFormat": "claude-plugin", "category": "workflow" },
-      { "topic": "mcp-server", "minStars": 25, "type": "mcp", "sourceFormat": "antigravity", "category": "skills-mcp" }
+      { "topic": "antigravity-plugin", "minStars": 1, "pages": 2, "type": "plugin", "sourceFormat": "antigravity", "featuredWeight": 52 },
+      { "topic": "antigravity-plugins", "minStars": 1, "pages": 1, "type": "plugin", "sourceFormat": "antigravity", "featuredWeight": 50 },
+      { "topic": "antigravity-ide", "minStars": 1, "pages": 4, "type": "plugin", "sourceFormat": "antigravity", "featuredWeight": 48 },
+      { "topic": "antigravity-extension", "minStars": 1, "pages": 1, "type": "plugin", "sourceFormat": "antigravity", "featuredWeight": 50 },
+      { "topic": "antigravity-sidecar", "minStars": 1, "pages": 1, "type": "sidecar", "sourceFormat": "antigravity", "featuredWeight": 52 },
+      { "topic": "agy-plugin", "minStars": 1, "pages": 1, "type": "plugin", "sourceFormat": "antigravity", "featuredWeight": 52 },
+      { "topic": "antigravity-theme", "minStars": 1, "pages": 1, "type": "patch", "category": "theme-patch", "sourceFormat": "patch-script", "featuredWeight": 50 },
+      { "topic": "antigravity-skills", "minStars": 1, "pages": 2, "type": "skill", "category": "skills-mcp", "sourceFormat": "skill-md", "featuredWeight": 42 },
+      { "topic": "gemini-cli-extension", "minStars": 2, "pages": 4, "type": "plugin", "sourceFormat": "gemini-extension", "category": "workflow", "featuredWeight": 46 },
+      { "topic": "gemini-extension", "minStars": 1, "pages": 1, "type": "plugin", "sourceFormat": "gemini-extension", "category": "workflow", "featuredWeight": 45 },
+      { "topic": "claude-code-plugin", "minStars": 5, "pages": 4, "type": "plugin", "sourceFormat": "claude-plugin", "category": "workflow", "featuredWeight": 46 },
+      { "topic": "claude-plugin", "minStars": 10, "pages": 3, "type": "plugin", "sourceFormat": "claude-plugin", "category": "workflow", "featuredWeight": 45 },
+      { "topic": "claude-code-marketplace", "minStars": 5, "pages": 2, "type": "plugin", "sourceFormat": "claude-plugin", "category": "workflow", "featuredWeight": 44 },
+      { "topic": "cursor-plugin", "minStars": 1, "pages": 3, "type": "plugin", "sourceFormat": "claude-plugin", "category": "workflow", "featuredWeight": 45, "extraTags": ["cursor-port"] },
+      { "topic": "opencode-plugin", "minStars": 3, "pages": 3, "type": "plugin", "sourceFormat": "antigravity", "category": "workflow", "featuredWeight": 45, "extraTags": ["opencode"] },
+      { "topic": "vscode-extension", "minStars": 300, "pages": 3, "type": "plugin", "sourceFormat": "antigravity", "category": "workflow", "riskHint": "low", "featuredWeight": 48, "extraTags": ["ide-extension"] },
+      { "topic": "vscode-theme", "minStars": 25, "pages": 4, "type": "plugin", "category": "theme-patch", "sourceFormat": "antigravity", "riskHint": "low", "featuredWeight": 50, "extraTags": ["theme"] },
+      { "topic": "color-theme", "minStars": 15, "pages": 2, "type": "plugin", "category": "theme-patch", "sourceFormat": "antigravity", "riskHint": "low", "featuredWeight": 48, "extraTags": ["theme"] },
+      { "topic": "icon-theme", "minStars": 10, "pages": 2, "type": "plugin", "category": "theme-patch", "sourceFormat": "antigravity", "riskHint": "low", "featuredWeight": 48, "extraTags": ["theme", "icon"] },
+      { "topic": "mcp-server", "minStars": 25, "pages": 3, "type": "mcp", "sourceFormat": "antigravity", "category": "skills-mcp", "featuredWeight": 44 },
+      { "topic": "agent-skills", "minStars": 20, "pages": 2, "type": "skill", "sourceFormat": "skill-md", "category": "skills-mcp", "featuredWeight": 40 }
     ]
   },
   "curated": [
@@ -473,6 +856,230 @@
       "capabilities": ["plugin"],
       "status": "active",
       "featuredWeight": 78
+    },
+    {
+      "id": "whitebr1ck__agy-powertools",
+      "name": "agy-powertools",
+      "displayName": {
+        "zh-CN": "AGY Powertools · Antigravity 全能增强套件",
+        "en": "AGY Powertools"
+      },
+      "summary": {
+        "zh-CN": "Antigravity 2.0 原生增强插件：多语界面、上下文用量面板、会话分支编辑、多账号切换、免 TUN 代理与 SSH/WSL2 支持。",
+        "en": "Native Antigravity 2.0 powertools with session branching, context telemetry, multi-account switching, and SSH/WSL2."
+      },
+      "category": "workflow",
+      "type": "plugin",
+      "sourceFormat": "antigravity",
+      "repo": {
+        "owner": "WhiteBr1ck",
+        "name": "agy-powertools",
+        "defaultBranch": "main",
+        "subdir": "",
+        "url": "https://github.com/WhiteBr1ck/agy-powertools"
+      },
+      "latest": { "version": "main", "tag": "", "commitSha": "", "publishedAt": "2026-11-28T00:00:00Z" },
+      "platforms": ["windows", "macos", "linux"],
+      "tags": ["powertools", "antigravity", "workflow", "account", "usage"],
+      "iconUrl": "",
+      "readmeUrl": "https://raw.githubusercontent.com/WhiteBr1ck/agy-powertools/main/README.md",
+      "stats": { "stars": 2123, "forks": 0 },
+      "riskHint": "medium",
+      "capabilities": ["plugin"],
+      "status": "active",
+      "featuredWeight": 97
+    },
+    {
+      "id": "n2ns__antigravity-panel",
+      "name": "antigravity-panel",
+      "displayName": {
+        "zh-CN": "Antigravity Panel · 配额与缓存面板",
+        "en": "Antigravity Panel"
+      },
+      "summary": {
+        "zh-CN": "可视化配额监控、消耗速率预测、上下文窗口统计与 Brain/Code Tracker 缓存清理面板。",
+        "en": "Quota monitor, usage runway predictor, context stats, and cache manager for Antigravity IDE."
+      },
+      "category": "monitor",
+      "type": "plugin",
+      "sourceFormat": "antigravity",
+      "repo": {
+        "owner": "n2ns",
+        "name": "antigravity-panel",
+        "defaultBranch": "main",
+        "subdir": "",
+        "url": "https://github.com/n2ns/antigravity-panel"
+      },
+      "latest": { "version": "main", "tag": "", "commitSha": "", "publishedAt": "2026-11-28T00:00:00Z" },
+      "platforms": ["windows", "macos", "linux"],
+      "tags": ["monitor", "quota", "cache", "antigravity"],
+      "iconUrl": "",
+      "readmeUrl": "https://raw.githubusercontent.com/n2ns/antigravity-panel/main/README.md",
+      "stats": { "stars": 944, "forks": 0 },
+      "riskHint": "low",
+      "capabilities": ["sidecar"],
+      "status": "active",
+      "featuredWeight": 92
+    },
+    {
+      "id": "lumidarin__agy-capsule",
+      "name": "agy-capsule",
+      "displayName": {
+        "zh-CN": "AGY Capsule · 状态栏胶囊与配额指示器",
+        "en": "AGY Capsule"
+      },
+      "summary": {
+        "zh-CN": "轻量级 Antigravity 状态栏胶囊组件，实时展示上下文占用、模型配额与分模型 Token 统计。",
+        "en": "Compact status bar capsule tracking context usage, model quotas, and token breakdowns."
+      },
+      "category": "monitor",
+      "type": "sidecar",
+      "sourceFormat": "antigravity",
+      "repo": {
+        "owner": "Lumidarin",
+        "name": "agy-capsule",
+        "defaultBranch": "main",
+        "subdir": "",
+        "url": "https://github.com/Lumidarin/agy-capsule"
+      },
+      "latest": { "version": "main", "tag": "", "commitSha": "", "publishedAt": "2026-11-28T00:00:00Z" },
+      "platforms": ["windows", "macos", "linux"],
+      "tags": ["capsule", "statusline", "monitor", "quota"],
+      "iconUrl": "",
+      "readmeUrl": "https://raw.githubusercontent.com/Lumidarin/agy-capsule/main/README.md",
+      "stats": { "stars": 400, "forks": 0 },
+      "riskHint": "low",
+      "capabilities": ["sidecar"],
+      "status": "active",
+      "featuredWeight": 89
+    },
+    {
+      "id": "google-deepmind__robotics-antigravity-plugin",
+      "name": "robotics-antigravity-plugin",
+      "displayName": {
+        "zh-CN": "Google DeepMind Robotics · 机器人仿真技能套件",
+        "en": "GDM Robotics Antigravity Plugin"
+      },
+      "summary": {
+        "zh-CN": "Google DeepMind 官方机器人研究与工程技能包，内置 MuJoCo 仿真、3D 感知、运动规划与真机部署工作流。",
+        "en": "Official Google DeepMind robotics skills for MuJoCo simulation, 3D perception, and motion planning."
+      },
+      "category": "workflow",
+      "type": "plugin",
+      "sourceFormat": "antigravity",
+      "repo": {
+        "owner": "google-deepmind",
+        "name": "robotics-antigravity-plugin",
+        "defaultBranch": "main",
+        "subdir": "",
+        "url": "https://github.com/google-deepmind/robotics-antigravity-plugin"
+      },
+      "latest": { "version": "main", "tag": "", "commitSha": "", "publishedAt": "2026-11-28T00:00:00Z" },
+      "platforms": ["windows", "macos", "linux"],
+      "tags": ["official", "robotics", "mujoco", "antigravity"],
+      "iconUrl": "",
+      "readmeUrl": "https://raw.githubusercontent.com/google-deepmind/robotics-antigravity-plugin/main/README.md",
+      "stats": { "stars": 420, "forks": 0 },
+      "riskHint": "low",
+      "capabilities": ["skill"],
+      "status": "active",
+      "featuredWeight": 93
+    },
+    {
+      "id": "catppuccin__vscode",
+      "name": "vscode",
+      "displayName": {
+        "zh-CN": "Catppuccin · 柔和粉彩护眼主题套件",
+        "en": "Catppuccin Theme Suite"
+      },
+      "summary": {
+        "zh-CN": "开源社区最受欢迎的柔和低对比主题系列（Latte / Frappé / Macchiato / Mocha），支持一键切换高对比语义高亮。",
+        "en": "Soothing pastel theme suite (Latte, Frappe, Macchiato, Mocha) for VS Code & Antigravity IDE."
+      },
+      "category": "theme-patch",
+      "type": "plugin",
+      "sourceFormat": "antigravity",
+      "repo": {
+        "owner": "catppuccin",
+        "name": "vscode",
+        "defaultBranch": "main",
+        "subdir": "",
+        "url": "https://github.com/catppuccin/vscode"
+      },
+      "latest": { "version": "main", "tag": "", "commitSha": "", "publishedAt": "2026-11-28T00:00:00Z" },
+      "platforms": ["windows", "macos", "linux"],
+      "tags": ["theme-patch", "theme", "catppuccin", "pastel"],
+      "iconUrl": "",
+      "readmeUrl": "https://raw.githubusercontent.com/catppuccin/vscode/main/README.md",
+      "stats": { "stars": 2600, "forks": 0 },
+      "riskHint": "low",
+      "capabilities": [],
+      "status": "active",
+      "featuredWeight": 84
+    },
+    {
+      "id": "enkia__tokyo-night-vscode-theme",
+      "name": "tokyo-night-vscode-theme",
+      "displayName": {
+        "zh-CN": "Tokyo Night · 东京夜景暗色主题",
+        "en": "Tokyo Night Theme"
+      },
+      "summary": {
+        "zh-CN": "灵感源自东京霓虹夜景的深邃低眩光配色方案，内置 Tokyo Night / Storm / Light 三套精致皮肤。",
+        "en": "Clean dark theme celebrating Tokyo downtown lights with Night, Storm, and Light variants."
+      },
+      "category": "theme-patch",
+      "type": "plugin",
+      "sourceFormat": "antigravity",
+      "repo": {
+        "owner": "enkia",
+        "name": "tokyo-night-vscode-theme",
+        "defaultBranch": "master",
+        "subdir": "",
+        "url": "https://github.com/enkia/tokyo-night-vscode-theme"
+      },
+      "latest": { "version": "master", "tag": "", "commitSha": "", "publishedAt": "2026-11-28T00:00:00Z" },
+      "platforms": ["windows", "macos", "linux"],
+      "tags": ["theme-patch", "theme", "tokyo-night", "dark"],
+      "iconUrl": "",
+      "readmeUrl": "https://raw.githubusercontent.com/enkia/tokyo-night-vscode-theme/master/README.md",
+      "stats": { "stars": 1900, "forks": 0 },
+      "riskHint": "low",
+      "capabilities": [],
+      "status": "active",
+      "featuredWeight": 82
+    },
+    {
+      "id": "primer__github-vscode-theme",
+      "name": "github-vscode-theme",
+      "displayName": {
+        "zh-CN": "GitHub Official Theme · 官方亮暗双主题",
+        "en": "GitHub Theme"
+      },
+      "summary": {
+        "zh-CN": "GitHub Primer 设计系统官方出品，含 GitHub Dark Default / Dark Dimmed / Light Default 与色盲友好配色。",
+        "en": "Official GitHub Dark, Light, Dimmed, and High Contrast color themes by Primer."
+      },
+      "category": "theme-patch",
+      "type": "plugin",
+      "sourceFormat": "antigravity",
+      "repo": {
+        "owner": "primer",
+        "name": "github-vscode-theme",
+        "defaultBranch": "main",
+        "subdir": "",
+        "url": "https://github.com/primer/github-vscode-theme"
+      },
+      "latest": { "version": "main", "tag": "", "commitSha": "", "publishedAt": "2026-11-28T00:00:00Z" },
+      "platforms": ["windows", "macos", "linux"],
+      "tags": ["theme-patch", "theme", "github", "light", "dark"],
+      "iconUrl": "",
+      "readmeUrl": "https://raw.githubusercontent.com/primer/github-vscode-theme/main/README.md",
+      "stats": { "stars": 1500, "forks": 0 },
+      "riskHint": "low",
+      "capabilities": [],
+      "status": "active",
+      "featuredWeight": 83
     }
   ]
 }

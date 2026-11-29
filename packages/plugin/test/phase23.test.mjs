@@ -15,9 +15,11 @@ import {
   syncBackupToGist,
   syncBackupToWebDav
 } from '../server/backup.mjs';
+import { listInstalledExtensions } from '../server/agy-bridge.mjs';
 import { convertIfNeeded } from '../server/converter.mjs';
 import { filterCatalogItems } from '../server/catalog.mjs';
 import { handleRpcMessage } from '../server/index.mjs';
+import { adoptInstalledExtensions, uninstallItem } from '../server/installer.mjs';
 import { buildCandidateUrls } from '../server/network.mjs';
 import { saveInstalledState } from '../server/state.mjs';
 import { checkUpdates, planBatchUpdates } from '../server/updater.mjs';
@@ -367,6 +369,70 @@ test('real stdio MCP Server subprocess handles initialize, tools/list, resources
     assert.ok(byId.get(4).result.structuredContent.platform);
     assert.equal(byId.get(5).result.structuredContent.items.length, 3);
   } finally {
+    await fs.rm(fakeHome, { recursive: true, force: true });
+  }
+});
+
+test('listInstalledExtensions auto-matches pre-existing extensions and adoptInstalledExtensions brings them under management', async () => {
+  const fakeHome = await fs.mkdtemp(path.join(os.tmpdir(), 'agy-adopt-'));
+  const prevHome = process.env.AGY_MARKET_HOME_OVERRIDE;
+  process.env.AGY_MARKET_HOME_OVERRIDE = fakeHome;
+
+  try {
+    const skillDir = path.join(fakeHome, '.agents', 'skills', 'custom-helper-skill');
+    const matchedPluginDir = path.join(fakeHome, '.gemini', 'config', 'plugins', 'agy-fast');
+    const selfDir = path.join(fakeHome, '.gemini', 'config', 'plugins', 'agy-market');
+
+    await fs.mkdir(skillDir, { recursive: true });
+    await fs.mkdir(matchedPluginDir, { recursive: true });
+    await fs.mkdir(selfDir, { recursive: true });
+
+    await fs.writeFile(
+      path.join(skillDir, 'SKILL.md'),
+      '---\nname: Custom Helper Skill\ndescription: Pre-installed user skill\n---\n# Helper\n',
+      'utf8'
+    );
+    await fs.writeFile(
+      path.join(matchedPluginDir, 'plugin.json'),
+      JSON.stringify({ name: 'agy-fast', version: '0.2.0', repository: 'https://github.com/INK-Q/agy-fast' }),
+      'utf8'
+    );
+    await fs.writeFile(
+      path.join(selfDir, 'plugin.json'),
+      JSON.stringify({ name: 'agy-market', version: '0.1.0' }),
+      'utf8'
+    );
+
+    const before = await listInstalledExtensions();
+    assert.equal(before.length, 3);
+    assert.ok(before.every((x) => !x.managed));
+
+    const matchedExt = before.find((x) => x.installDirName === 'agy-fast');
+    assert.equal(matchedExt.matchedCatalogId, 'ink-q__agy-fast');
+
+    const skillExt = before.find((x) => x.installDirName === 'custom-helper-skill');
+    assert.equal(skillExt.displayName, 'Custom Helper Skill');
+    assert.equal(skillExt.summary, 'Pre-installed user skill');
+
+    const adopted = await adoptInstalledExtensions({ adoptAll: true });
+    assert.equal(adopted.adoptedCount, 3);
+
+    const after = await listInstalledExtensions();
+    assert.ok(after.every((x) => x.managed));
+
+    const manifest = await exportBackupManifest();
+    assert.equal(manifest.itemCount, 3);
+
+    // Prevent self-uninstall of agy-market, allow clean uninstall of adopted custom skill
+    await assert.rejects(
+      () => uninstallItem({ id: after.find((x) => x.installDirName === 'agy-market').id }),
+      /不能在 AGY Market 界面内卸载/
+    );
+    const removed = await uninstallItem({ id: after.find((x) => x.installDirName === 'custom-helper-skill').id });
+    assert.equal(removed.success, true);
+  } finally {
+    if (prevHome === undefined) delete process.env.AGY_MARKET_HOME_OVERRIDE;
+    else process.env.AGY_MARKET_HOME_OVERRIDE = prevHome;
     await fs.rm(fakeHome, { recursive: true, force: true });
   }
 });

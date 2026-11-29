@@ -12,9 +12,11 @@ const BUNDLED_CANDIDATES = [
 ];
 
 let memoryCatalog = null;
+let memoryCatalogHome = '';
 
 export function invalidateCatalogMemoryCache() {
   memoryCatalog = null;
+  memoryCatalogHome = '';
 }
 
 export async function loadBundledSeedCatalog() {
@@ -38,7 +40,7 @@ export async function getCatalog({ forceRefresh = false, preferLocal = false, fe
   const p = await ensureMarketDirs();
   const settings = await loadSettings();
 
-  if (!forceRefresh && memoryCatalog) {
+  if (!forceRefresh && memoryCatalog && memoryCatalogHome === p.root) {
     return memoryCatalog;
   }
 
@@ -52,6 +54,7 @@ export async function getCatalog({ forceRefresh = false, preferLocal = false, fe
       syncedAt: meta.syncedAt || cached.generatedAt,
       staleWarning: ''
     };
+    memoryCatalogHome = p.root;
     return memoryCatalog;
   }
 
@@ -64,6 +67,7 @@ export async function getCatalog({ forceRefresh = false, preferLocal = false, fe
       syncedAt: bundled.generatedAt,
       staleWarning: ''
     };
+    memoryCatalogHome = p.root;
     return memoryCatalog;
   }
 
@@ -93,6 +97,7 @@ export async function getCatalog({ forceRefresh = false, preferLocal = false, fe
         syncedAt: new Date().toISOString(),
         staleWarning: ''
       };
+      memoryCatalogHome = p.root;
       return memoryCatalog;
     } catch (err) {
       if (cached) {
@@ -102,6 +107,7 @@ export async function getCatalog({ forceRefresh = false, preferLocal = false, fe
           syncedAt: meta.syncedAt || cached.generatedAt,
           staleWarning: `远程索引拉取失败，当前展示本地缓存目录（${err.message}）`
         };
+        memoryCatalogHome = p.root;
         return memoryCatalog;
       }
       const bundled = await loadBundledSeedCatalog();
@@ -111,6 +117,7 @@ export async function getCatalog({ forceRefresh = false, preferLocal = false, fe
         syncedAt: bundled.generatedAt,
         staleWarning: '当前处于离线或无缓存状态，已自动加载内置精选种子目录'
       };
+      memoryCatalogHome = p.root;
       return memoryCatalog;
     }
   }
@@ -121,6 +128,7 @@ export async function getCatalog({ forceRefresh = false, preferLocal = false, fe
     syncedAt: meta.syncedAt || cached.generatedAt,
     staleWarning: ''
   };
+  memoryCatalogHome = p.root;
   return memoryCatalog;
 }
 
@@ -137,13 +145,22 @@ export function classifyCatalogDomain(item) {
     return item.type === 'mcp' ? 'mcp' : 'skill';
   }
   if (sec === 'themes') {
-    const txt = `${item.id || ''} ${item.name || ''} ${item.summary?.['zh-CN'] || ''} ${(item.tags || []).join(' ')}`.toLowerCase();
+    const txt = `${item.id || ''} ${item.name || ''} ${item.summary?.['zh-CN'] || ''} ${item.summary?.en || ''} ${(item.tags || []).join(' ')}`.toLowerCase();
     if (
       txt.includes('theme') ||
       txt.includes('主题') ||
       txt.includes('美化') ||
       txt.includes('wallpaper') ||
-      txt.includes('font')
+      txt.includes('font') ||
+      txt.includes('icon') ||
+      txt.includes('color') ||
+      txt.includes('powerline') ||
+      txt.includes('statusline') ||
+      txt.includes('catppuccin') ||
+      txt.includes('dracula') ||
+      txt.includes('nord') ||
+      txt.includes('gruvbox') ||
+      txt.includes('tokyo')
     ) {
       return 'theme';
     }

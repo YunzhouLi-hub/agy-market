@@ -3,7 +3,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { parseGitHubUrl, sanitizeDirName, validateCatalog } from '../../shared/src/index.mjs';
+import { CATEGORIES, parseGitHubUrl, sanitizeDirName, validateCatalog } from '../../shared/src/index.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const REGISTRY_DIR = path.resolve(__dirname, '..');
@@ -88,22 +88,99 @@ function stripMarkdownNoise(s) {
     .trim();
 }
 
+function parseHumanCount(raw) {
+  const m = String(raw || '').trim().match(/^([\d,]+(?:\.\d+)?)\s*(k|m)?\+?$/i);
+  if (!m) return 0;
+  const num = Number(m[1].replace(/,/g, ''));
+  if (!Number.isFinite(num)) return 0;
+  const unit = (m[2] || '').toLowerCase();
+  if (unit === 'm') return Math.round(num * 1000000);
+  if (unit === 'k') return Math.round(num * 1000);
+  return Math.round(num);
+}
+
+function buildParsedAwesomeItem({
+  url,
+  title,
+  desc,
+  rawHint = '',
+  stars = 0,
+  currentCategory,
+  options = {}
+}) {
+  const parsed = parseGitHubUrl(url);
+  if (parsed.owner.toLowerCase() === 'topics') return null;
+  const id = parsed.subdir
+    ? `${parsed.owner.toLowerCase()}__${sanitizeDirName(parsed.name)}__${sanitizeDirName(parsed.subdir)}`
+    : `${parsed.owner.toLowerCase()}__${sanitizeDirName(parsed.name)}`;
+  const inferred = inferTypeAndRisk(currentCategory, `${title} ${rawHint || desc}`);
+  const isPureThemeCat = currentCategory === 'theme-patch' && options.defaultRiskHint === 'low';
+  const itemType = options.defaultType || (isPureThemeCat ? 'plugin' : inferred.type);
+  const itemFormat = isPureThemeCat
+    ? (options.defaultSourceFormat || 'antigravity')
+    : inferred.type === 'patch'
+      ? 'patch-script'
+      : (options.defaultSourceFormat || inferred.sourceFormat);
+  const itemRisk = options.defaultRiskHint || (itemType === 'patch' ? 'high' : (options.defaultType === 'mcp' ? 'medium' : inferred.riskHint));
+  const finalTitle = title || parsed.name;
+  const tags = [...new Set([currentCategory, itemType, ...(options.extraTags || [])])];
+
+  return {
+    id,
+    name: parsed.subdir ? path.posix.basename(parsed.subdir) || parsed.name : parsed.name,
+    displayName: { 'zh-CN': finalTitle, en: finalTitle },
+    summary: {
+      'zh-CN': desc || `${finalTitle} 社区扩展`,
+      en: desc || `${finalTitle} community extension`
+    },
+    category: currentCategory,
+    type: itemType,
+    sourceFormat: itemFormat,
+    repo: {
+      owner: parsed.owner,
+      name: parsed.name,
+      defaultBranch: parsed.branch,
+      subdir: parsed.subdir,
+      url: parsed.url
+    },
+    latest: {
+      version: 'main',
+      tag: '',
+      commitSha: '',
+      publishedAt: new Date().toISOString()
+    },
+    platforms: ['windows', 'macos', 'linux'],
+    tags,
+    iconUrl: '',
+    readmeUrl: parsed.subdir
+      ? `https://raw.githubusercontent.com/${parsed.owner}/${parsed.name}/${parsed.branch}/${parsed.subdir}/README.md`
+      : `https://raw.githubusercontent.com/${parsed.owner}/${parsed.name}/${parsed.branch}/README.md`,
+    stats: { stars: Number.isFinite(stars) ? stars : 0, forks: 0 },
+    riskHint: itemRisk,
+    capabilities: itemType === 'mcp' ? ['mcp'] : [],
+    status: 'active',
+    featuredWeight: options.featuredWeight ?? 42
+  };
+}
+
 /**
- * Parses awesome-style Markdown lists AND tables:
+ * Parses awesome-style Markdown lists, tables, AND HTML <details> blocks:
  * - **[Name](https://github.com/owner/repo)** — Description text
- * - [Name](https://github.com/owner/repo) [![badge](...)](...) - Description text
- * - [Name](https://github.com/owner/repo) by [Author](...) - Description text
- * | **Name** | `catalog-id`（[源码](https://github.com/owner/repo)） | Description |
+ * - | [Name](https://github.com/owner/repo) | 1,800+ | Description |
+ * - <details><summary><b>Name</b> - <i>desc</i></summary>...<a href="https://github.com/owner/repo">
  */
 export function parseAwesomeMarkdown(markdown, defaultCategory = 'workflow', options = {}) {
   const items = [];
-  const lines = String(markdown || '').split(/\r?\n/);
+  const rawText = String(markdown || '');
+  const lines = rawText.split(/\r?\n/);
   const lockCategory = options.lockCategory === true;
   let currentCategory = defaultCategory;
 
   for (const line of lines) {
-    const heading = line.match(/^#{2,3}\s+(.+)$/);
-    if (heading) {
+    const heading = line.match(/^#{2,3}\s+(.+)$/)
+      || line.match(/<div\s+id=["']([a-z0-9_-]+)["']\s*>/i)
+      || line.match(/<(?:h[2-4]|strong)[^>]*>([^<]{2,60})<\/(?:h[2-4]|strong)>/i);
+    if (heading && !/https:\/\/github\.com\//.test(line)) {
       currentCategory = lockCategory ? defaultCategory : mapHeadingCategory(heading[1], defaultCategory);
       continue;
     }
@@ -111,50 +188,27 @@ export function parseAwesomeMarkdown(markdown, defaultCategory = 'workflow', opt
     // Table row with GitHub repo link
     if (line.trim().startsWith('|')) {
       const cols = line.split('|').map((c) => c.trim()).filter(Boolean);
-      if (cols.length >= 3 && !/^:?-+:?$/.test(cols[0])) {
-        const ghMatch = line.match(/https:\/\/github\.com\/[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+/);
+      if (cols.length >= 2 && !/^:?-+:?$/.test(cols[0])) {
+        const ghMatch = line.match(/https:\/\/github\.com\/[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+(?:\/tree\/[^\s|)]+)?/);
         if (ghMatch && isRepoUrl(ghMatch[0])) {
-          const title = stripMarkdownNoise(cols[0]);
-          const desc = stripMarkdownNoise(cols[2]);
+          const linkTitleMatch = cols[0].match(/\[([^\]]+)\]\(https:\/\/github\.com\/[^)]+\)/);
+          const title = stripMarkdownNoise(linkTitleMatch ? linkTitleMatch[1] : cols[0]);
+          let stars = 0;
+          let desc = '';
+          for (let ci = 1; ci < cols.length; ci += 1) {
+            const plain = stripMarkdownNoise(cols[ci]);
+            const countVal = parseHumanCount(plain);
+            if (countVal > 0 && !stars) {
+              stars = countVal;
+              continue;
+            }
+            if (plain && !/^!\[/.test(cols[ci]) && plain.length > desc.length) {
+              desc = plain;
+            }
+          }
           try {
-            const parsed = parseGitHubUrl(ghMatch[0]);
-            const id = parsed.subdir
-              ? `${parsed.owner.toLowerCase()}__${sanitizeDirName(parsed.name)}__${sanitizeDirName(parsed.subdir)}`
-              : `${parsed.owner.toLowerCase()}__${sanitizeDirName(parsed.name)}`;
-            const inferred = inferTypeAndRisk(currentCategory, `${title} ${desc}`);
-            const itemType = inferred.type === 'patch' ? 'patch' : (options.defaultType || inferred.type);
-            const itemFormat = inferred.type === 'patch' ? 'patch-script' : (options.defaultSourceFormat || inferred.sourceFormat);
-            const itemRisk = itemType === 'patch' ? 'high' : (options.defaultType === 'mcp' ? 'medium' : inferred.riskHint);
-            const finalTitle = title || parsed.name;
-            items.push({
-              id,
-              name: parsed.subdir ? path.posix.basename(parsed.subdir) || parsed.name : parsed.name,
-              displayName: { 'zh-CN': finalTitle, en: finalTitle },
-              summary: {
-                'zh-CN': desc || `${finalTitle} 社区扩展`,
-                en: desc || `${finalTitle} community extension`
-              },
-              category: currentCategory,
-              type: itemType,
-              sourceFormat: itemFormat,
-              repo: {
-                owner: parsed.owner,
-                name: parsed.name,
-                defaultBranch: parsed.branch,
-                subdir: parsed.subdir,
-                url: parsed.url
-              },
-              latest: { version: 'main', tag: '', commitSha: '', publishedAt: new Date().toISOString() },
-              platforms: ['windows', 'macos', 'linux'],
-              tags: [currentCategory, itemType],
-              iconUrl: '',
-              readmeUrl: `https://raw.githubusercontent.com/${parsed.owner}/${parsed.name}/${parsed.branch}/README.md`,
-              stats: { stars: 0, forks: 0 },
-              riskHint: itemRisk,
-              capabilities: itemType === 'mcp' ? ['mcp'] : [],
-              status: 'active',
-              featuredWeight: options.featuredWeight ?? 45
-            });
+            const built = buildParsedAwesomeItem({ url: ghMatch[0], title, desc, stars, currentCategory, options });
+            if (built) items.push(built);
           } catch {
             // ignore invalid link
           }
@@ -182,57 +236,53 @@ export function parseAwesomeMarkdown(markdown, defaultCategory = 'workflow', opt
     const title = stripMarkdownNoise(rawTitle.replace(/\s*\([^)]*\)\s*$/, ''));
 
     try {
-      const parsed = parseGitHubUrl(url);
-      if (parsed.owner.toLowerCase() === 'topics') continue;
-      const id = parsed.subdir
-        ? `${parsed.owner.toLowerCase()}__${sanitizeDirName(parsed.name)}__${sanitizeDirName(parsed.subdir)}`
-        : `${parsed.owner.toLowerCase()}__${sanitizeDirName(parsed.name)}`;
-      const inferred = inferTypeAndRisk(currentCategory, `${title} ${rawDesc}`);
-      const itemType = inferred.type === 'patch' ? 'patch' : (options.defaultType || inferred.type);
-      const itemFormat = inferred.type === 'patch' ? 'patch-script' : (options.defaultSourceFormat || inferred.sourceFormat);
-      const itemRisk = itemType === 'patch' ? 'high' : (options.defaultType === 'mcp' ? 'medium' : inferred.riskHint);
-      const finalTitle = title || parsed.name;
-
-      items.push({
-        id,
-        name: parsed.subdir ? path.posix.basename(parsed.subdir) || parsed.name : parsed.name,
-        displayName: { 'zh-CN': finalTitle, en: finalTitle },
-        summary: {
-          'zh-CN': desc || `${finalTitle} 社区扩展`,
-          en: desc || `${finalTitle} community extension`
-        },
-        category: currentCategory,
-        type: itemType,
-        sourceFormat: itemFormat,
-        repo: {
-          owner: parsed.owner,
-          name: parsed.name,
-          defaultBranch: parsed.branch,
-          subdir: parsed.subdir,
-          url: parsed.url
-        },
-        latest: {
-          version: 'main',
-          tag: '',
-          commitSha: '',
-          publishedAt: new Date().toISOString()
-        },
-        platforms: ['windows', 'macos', 'linux'],
-        tags: [currentCategory, itemType],
-        iconUrl: '',
-        readmeUrl: parsed.subdir
-          ? `https://raw.githubusercontent.com/${parsed.owner}/${parsed.name}/${parsed.branch}/${parsed.subdir}/README.md`
-          : `https://raw.githubusercontent.com/${parsed.owner}/${parsed.name}/${parsed.branch}/README.md`,
-        stats: { stars: 0, forks: 0 },
-        riskHint: itemRisk,
-        capabilities: itemType === 'mcp' ? ['mcp'] : [],
-        status: 'active',
-        featuredWeight: options.featuredWeight ?? 40
-      });
+      const built = buildParsedAwesomeItem({ url, title, desc, rawHint: rawDesc, stars: 0, currentCategory, options });
+      if (built) items.push(built);
     } catch {
       // skip non-repo links
     }
   }
+
+  // Extract <details>...</details> blocks (e.g. awesome-opencode plugins/themes/agents)
+  const detailsRegex = /<details>\s*<summary>([\s\S]*?)<\/summary>([\s\S]*?)<\/details>/gi;
+  let detMatch;
+  while ((detMatch = detailsRegex.exec(rawText)) !== null) {
+    const [, summaryHtml, bodyHtml] = detMatch;
+    const linkMatch = (bodyHtml + ' ' + summaryHtml).match(/href=["'](https:\/\/github\.com\/[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+)["']/i);
+    if (!linkMatch || !isRepoUrl(linkMatch[1])) continue;
+
+    const beforeDet = rawText.slice(0, detMatch.index);
+    const lastSection = beforeDet.match(/<div\s+id=["']([a-z0-9_-]+)["'][^>]*>/gi)?.pop() || '';
+    const secId = lastSection.match(/id=["']([a-z0-9_-]+)["']/i)?.[1] || '';
+    const detCategory = lockCategory ? defaultCategory : mapHeadingCategory(secId, defaultCategory);
+
+    const rawName = summaryHtml.match(/<b[^>]*>([^<]+)<\/b>/i)?.[1]
+      || summaryHtml.replace(/<[^>]+>/g, ' ').split(/\s+-\s+/)[0]
+      || '';
+    const title = stripMarkdownNoise(rawName);
+    const italicDesc = summaryHtml.match(/<i[^>]*>([^<]+)<\/i>/i)?.[1] || '';
+    const bodyText = stripMarkdownNoise(
+      bodyHtml
+        .replace(/<a[^>]*>[\s\S]*?<\/a>/gi, '')
+        .replace(/<[^>]+>/g, ' ')
+    );
+    const desc = bodyText.length > italicDesc.length ? bodyText.slice(0, 260) : stripMarkdownNoise(italicDesc);
+
+    try {
+      const built = buildParsedAwesomeItem({
+        url: linkMatch[1],
+        title,
+        desc,
+        stars: 0,
+        currentCategory: detCategory,
+        options
+      });
+      if (built) items.push(built);
+    } catch {
+      // skip invalid url
+    }
+  }
+
   return items;
 }
 
@@ -368,12 +418,15 @@ export function parseHangarRegistryJson(jsonData) {
 }
 
 /**
- * Parses Claude Code marketplace.json (e.g., wshobson/agents).
+ * Parses Claude Code or Cursor marketplace.json (e.g., wshobson/agents, cursor/plugins, ananddtyagi/cc-marketplace).
  */
-export function parseClaudeMarketplaceJson(jsonData, repoFullName) {
+export function parseClaudeMarketplaceJson(jsonData, repoFullName, options = {}) {
   const [defaultOwner, defaultRepoName] = repoFullName.split('/');
   const plugins = Array.isArray(jsonData?.plugins) ? jsonData.plugins : [];
   const items = [];
+  const extraTags = Array.isArray(options.extraTags) ? options.extraTags : [];
+  const isCursor = extraTags.includes('cursor-port') || repoFullName === 'cursor/plugins';
+
   for (const p of plugins) {
     let owner = defaultOwner;
     let repoName = defaultRepoName;
@@ -406,18 +459,18 @@ export function parseClaudeMarketplaceJson(jsonData, repoFullName) {
       const itemId = subdir
         ? `${owner.toLowerCase()}__${sanitizeDirName(repoName)}__${safeName}`
         : `${owner.toLowerCase()}__${sanitizeDirName(repoName)}`;
-      const title = String(p.name || safeName).trim();
+      const title = String(p.displayName || p.name || safeName).trim();
       const desc = stripMarkdownNoise(p.description || '');
-      const defaultCatFallback = repoFullName.startsWith('anthropics/') ? 'workflow' : 'skills-mcp';
+      const defaultCatFallback = repoFullName.startsWith('anthropics/') || isCursor ? 'workflow' : 'skills-mcp';
       const category = normalizeSkillCategory(p.category || '', defaultCatFallback);
-      const isOfficial = repoFullName.startsWith('anthropics/');
+      const isOfficial = repoFullName.startsWith('anthropics/') || repoFullName === 'cursor/plugins';
       items.push({
         id: itemId,
         name: safeName,
         displayName: { 'zh-CN': title, en: title },
         summary: {
-          'zh-CN': desc || `${title} (Claude 生态自动转换插件)`,
-          en: desc || `${title} (Auto-converted Claude plugin)`
+          'zh-CN': desc || `${title} (${isCursor ? 'Cursor 官方插件生态适配' : 'Claude 生态自动转换插件'})`,
+          en: desc || `${title} (${isCursor ? 'Official Cursor plugin' : 'Auto-converted Claude plugin'})`
         },
         category,
         type: 'plugin',
@@ -436,7 +489,7 @@ export function parseClaudeMarketplaceJson(jsonData, repoFullName) {
           publishedAt: new Date().toISOString()
         },
         platforms: ['windows', 'macos', 'linux'],
-        tags: ['claude-port', String(p.category || 'plugin').toLowerCase()],
+        tags: [...new Set([isCursor ? 'cursor-port' : 'claude-port', String(p.category || 'plugin').toLowerCase(), ...extraTags])],
         iconUrl: '',
         readmeUrl: subdir
           ? `https://raw.githubusercontent.com/${owner}/${repoName}/${branch}/${subdir}/README.md`
@@ -445,7 +498,7 @@ export function parseClaudeMarketplaceJson(jsonData, repoFullName) {
         riskHint: 'medium',
         capabilities: ['claude-plugin'],
         status: 'active',
-        featuredWeight: isOfficial ? 52 : 32
+        featuredWeight: options.featuredWeight ?? (isOfficial ? 54 : 34)
       });
     } catch {
       // skip malformed plugin entry
@@ -548,6 +601,205 @@ export function parseSickn33SkillsIndex(jsonArray, repoFullName) {
   return items;
 }
 
+export function parseSkillMarkdownFrontmatter(markdown = '') {
+  const m = String(markdown || '').match(/^---\r?\n([\s\S]*?)\r?\n---/);
+  if (!m) return {};
+  const yaml = m[1];
+  const getField = (key) => {
+    const match = yaml.match(new RegExp(`^${key}\\s*:\\s*["']?(.+?)["']?\\s*$`, 'm'));
+    return match ? match[1].trim() : '';
+  };
+  return {
+    name: getField('name'),
+    description: getField('description'),
+    category: getField('category')
+  };
+}
+
+/**
+ * Parses recursive GitHub tree response for official skill monorepos (e.g. anthropics/skills, openai/skills).
+ */
+export function parseGitHubSkillTree(treeData, repoFullName, skillMetaByPath = new Map(), options = {}) {
+  const [owner, repoName] = repoFullName.split('/');
+  const branch = options.branch || 'main';
+  const entries = Array.isArray(treeData?.tree) ? treeData.tree : [];
+  const items = [];
+  const seenDirs = new Set();
+
+  for (const node of entries) {
+    if (node.type !== 'blob' || !/(^|\/)SKILL\.md$/i.test(node.path || '')) continue;
+    const skillDir = path.posix.dirname(node.path);
+    if (!skillDir || skillDir === '.' || seenDirs.has(skillDir)) continue;
+    seenDirs.add(skillDir);
+
+    const baseName = path.posix.basename(skillDir);
+    if (!baseName || baseName.startsWith('.')) continue;
+    const safeName = sanitizeDirName(baseName);
+    const meta = skillMetaByPath.get(node.path) || {};
+    const title = String(meta.name || baseName).trim();
+    const desc = stripMarkdownNoise(meta.description || '');
+    const category = normalizeSkillCategory(meta.category || options.defaultCategory || '');
+
+    items.push({
+      id: `${owner.toLowerCase()}__${sanitizeDirName(repoName)}__${safeName}`,
+      name: safeName,
+      displayName: { 'zh-CN': title, en: title },
+      summary: {
+        'zh-CN': desc || `${title} (${owner} 官方 Skill)`,
+        en: desc || `${title} (${owner} official skill)`
+      },
+      category,
+      type: 'skill',
+      sourceFormat: 'skill-md',
+      repo: {
+        owner,
+        name: repoName,
+        defaultBranch: branch,
+        subdir: skillDir,
+        url: `https://github.com/${repoFullName}`
+      },
+      latest: { version: branch, tag: '', commitSha: '', publishedAt: new Date().toISOString() },
+      platforms: ['windows', 'macos', 'linux'],
+      tags: ['skill', 'official-skill', ...(options.extraTags || [])],
+      iconUrl: '',
+      readmeUrl: `https://raw.githubusercontent.com/${repoFullName}/${branch}/${node.path}`,
+      stats: { stars: 0, forks: 0 },
+      riskHint: 'low',
+      capabilities: ['skill'],
+      status: 'active',
+      featuredWeight: options.featuredWeight ?? 52
+    });
+  }
+  return items;
+}
+
+/**
+ * Parses an entry from the Official MCP Registry (registry.modelcontextprotocol.io/v0.1/servers).
+ */
+export function parseMcpRegistryServer(entry) {
+  const srv = entry?.server;
+  const meta = entry?._meta?.['io.modelcontextprotocol.registry/official'];
+  if (!srv || !meta || meta.status !== 'active' || meta.isLatest === false) return null;
+  const repoUrl = String(srv.repository?.url || '').replace(/\.git$/i, '').trim();
+  if (!repoUrl || !isRepoUrl(repoUrl)) return null;
+
+  try {
+    const parsed = parseGitHubUrl(repoUrl);
+    if (parsed.owner.toLowerCase() === 'topics') return null;
+    const id = parsed.subdir
+      ? `${parsed.owner.toLowerCase()}__${sanitizeDirName(parsed.name)}__${sanitizeDirName(parsed.subdir)}`
+      : `${parsed.owner.toLowerCase()}__${sanitizeDirName(parsed.name)}`;
+    const title = stripMarkdownNoise(srv.title || srv.name?.split('/').pop() || parsed.name);
+    const desc = stripMarkdownNoise(srv.description || '');
+    return {
+      id,
+      name: parsed.subdir ? path.posix.basename(parsed.subdir) || parsed.name : parsed.name,
+      displayName: { 'zh-CN': title, en: title },
+      summary: {
+        'zh-CN': desc || `${title} (官方 MCP Registry 收录)`,
+        en: desc || `${title} (Official MCP Registry server)`
+      },
+      category: 'skills-mcp',
+      type: 'mcp',
+      sourceFormat: 'antigravity',
+      repo: {
+        owner: parsed.owner,
+        name: parsed.name,
+        defaultBranch: parsed.branch,
+        subdir: parsed.subdir,
+        url: parsed.url
+      },
+      latest: {
+        version: srv.version || parsed.branch || '1.0.0',
+        tag: '',
+        commitSha: '',
+        publishedAt: meta.updatedAt || meta.publishedAt || new Date().toISOString()
+      },
+      platforms: ['windows', 'macos', 'linux'],
+      tags: ['skills-mcp', 'mcp', 'mcp-registry'],
+      iconUrl: '',
+      readmeUrl: parsed.subdir
+        ? `https://raw.githubusercontent.com/${parsed.owner}/${parsed.name}/${parsed.branch}/${parsed.subdir}/README.md`
+        : `https://raw.githubusercontent.com/${parsed.owner}/${parsed.name}/${parsed.branch}/README.md`,
+      stats: { stars: 0, forks: 0 },
+      riskHint: 'medium',
+      capabilities: ['mcp'],
+      status: 'active',
+      featuredWeight: 44
+    };
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Parses an Open VSX extension detail object into a normalized theme or plugin catalog item.
+ */
+export function parseOpenVsxExtension(det, options = {}) {
+  if (!det || det.deprecated) return null;
+  const repoUrl = String(det.repository || '').replace(/\.git$/i, '').trim();
+  if (!repoUrl || !isRepoUrl(repoUrl)) return null;
+
+  try {
+    const parsed = parseGitHubUrl(repoUrl);
+    const rawCat = options.defaultCategory || options.category || 'theme-patch';
+    let category = CATEGORIES.includes(rawCat)
+      ? rawCat
+      : (/theme/i.test(rawCat) ? 'theme-patch' : 'workflow');
+    const itemType = options.type || 'plugin';
+    const title = stripMarkdownNoise(det.displayName || det.name || parsed.name);
+    const desc = stripMarkdownNoise(det.description || '');
+    const ovsxCats = Array.isArray(det.categories) ? det.categories : [];
+    const hasLangCat = ovsxCats.some((c) => /Programming Languages|Debuggers|Linters/i.test(c));
+    const looksLikePureTheme = /theme|icon|color|dracula|catppuccin|tokyo|nord|gruvbox|vibrancy|glass|dark|light/i.test(`${title} ${parsed.name}`);
+    if (category === 'theme-patch' && hasLangCat && !looksLikePureTheme) {
+      category = 'workflow';
+    }
+    const downloads = Number(det.downloadCount || 0);
+    const tierWeight = downloads >= 500000 ? 74 : downloads >= 100000 ? 68 : downloads >= 20000 ? 62 : 54;
+    const id = parsed.subdir
+      ? `${parsed.owner.toLowerCase()}__${sanitizeDirName(parsed.name)}__${sanitizeDirName(parsed.subdir)}`
+      : `${parsed.owner.toLowerCase()}__${sanitizeDirName(parsed.name)}`;
+
+    return {
+      id,
+      name: parsed.name,
+      displayName: { 'zh-CN': title, en: title },
+      summary: {
+        'zh-CN': desc || `${title} (Open VSX 开源扩展)`,
+        en: desc || `${title} (Open VSX extension)`
+      },
+      category,
+      type: itemType,
+      sourceFormat: 'antigravity',
+      repo: {
+        owner: parsed.owner,
+        name: parsed.name,
+        defaultBranch: parsed.branch,
+        subdir: parsed.subdir,
+        url: parsed.url
+      },
+      latest: {
+        version: det.version || 'main',
+        tag: '',
+        commitSha: '',
+        publishedAt: det.timestamp ? new Date(det.timestamp).toISOString() : new Date().toISOString()
+      },
+      platforms: ['windows', 'macos', 'linux'],
+      tags: [...new Set([category, category === 'theme-patch' ? 'theme' : itemType, 'openvsx', ...(options.extraTags || [])])],
+      iconUrl: typeof det.files?.icon === 'string' ? det.files.icon : '',
+      readmeUrl: `https://raw.githubusercontent.com/${parsed.owner}/${parsed.name}/${parsed.branch}/README.md`,
+      stats: { stars: 0, forks: 0 },
+      riskHint: options.riskHint || 'low',
+      capabilities: [],
+      status: 'active',
+      featuredWeight: options.featuredWeight ?? tierWeight
+    };
+  } catch {
+    return null;
+  }
+}
+
 export function parseTopicRepoItem(repo, topicOverride = {}) {
   if (!repo || !repo.full_name || !repo.html_url || !isRepoUrl(repo.html_url)) return null;
   const [owner, name] = String(repo.full_name).split('/');
@@ -555,11 +807,21 @@ export function parseTopicRepoItem(repo, topicOverride = {}) {
   const desc = String(repo.description || '').trim();
   const topics = Array.isArray(repo.topics) ? repo.topics : [];
   const hint = `${name} ${desc} ${topics.join(' ')}`;
-  const category = topicOverride.category || mapHeadingCategory(hint, 'workflow');
+  const isAwesomeList = /^awesome[-_]/i.test(name);
+  const category = (topicOverride.category === 'theme-patch' && isAwesomeList)
+    ? 'workflow'
+    : (topicOverride.category || mapHeadingCategory(hint, 'workflow'));
   const inferred = inferTypeAndRisk(category, hint);
   const branch = repo.default_branch || 'main';
-  const itemType = topicOverride.type || inferred.type;
+  const itemType = (topicOverride.category === 'theme-patch' && isAwesomeList)
+    ? 'plugin'
+    : (topicOverride.type || inferred.type);
   const sourceFormat = topicOverride.sourceFormat || inferred.sourceFormat;
+  const riskHint = (topicOverride.category === 'theme-patch' && isAwesomeList)
+    ? 'low'
+    : (topicOverride.riskHint || inferred.riskHint);
+  const extraTags = Array.isArray(topicOverride.extraTags) ? topicOverride.extraTags : [];
+
   return {
     id: `${owner.toLowerCase()}__${sanitizeDirName(name)}`,
     name,
@@ -585,17 +847,17 @@ export function parseTopicRepoItem(repo, topicOverride = {}) {
       publishedAt: repo.pushed_at ? new Date(repo.pushed_at).toISOString() : new Date().toISOString()
     },
     platforms: ['windows', 'macos', 'linux'],
-    tags: [...new Set([category, itemType, ...topics.slice(0, 6)])],
+    tags: [...new Set([category, itemType, ...extraTags, ...topics.slice(0, 6)])],
     iconUrl: repo.owner?.avatar_url || '',
     readmeUrl: `https://raw.githubusercontent.com/${owner}/${name}/${branch}/README.md`,
     stats: {
       stars: Number(repo.stargazers_count || 0),
       forks: Number(repo.forks_count || 0)
     },
-    riskHint: inferred.riskHint,
+    riskHint,
     capabilities: itemType === 'mcp' ? ['mcp'] : [],
     status: repo.archived ? 'archived' : 'active',
-    featuredWeight: 38
+    featuredWeight: topicOverride.featuredWeight ?? (Number(repo.stargazers_count || 0) >= 500 ? 48 : 38)
   };
 }
 
@@ -603,7 +865,7 @@ export async function fetchTopicsDiscovery(topicsConfig, token = '', fetchImpl =
   const topics = Array.isArray(topicsConfig?.topics) ? topicsConfig.topics : [];
   if (topics.length === 0) return [];
   const defaultMinStars = Number(topicsConfig?.minStars ?? 5);
-  const perPage = Math.min(Number(topicsConfig?.perTopic || 50), 100);
+  const perPage = Math.min(Number(topicsConfig?.perTopic || 100), 100);
   const delayMs = Number(topicsConfig?.delayMs ?? (token ? 200 : 1200));
   const headers = {
     'User-Agent': 'agy-market-registry-builder/0.1',
@@ -617,22 +879,392 @@ export async function fetchTopicsDiscovery(topicsConfig, token = '', fetchImpl =
     const topicName = typeof entry === 'string' ? entry : entry.topic;
     if (!topicName) continue;
     const minStars = Number(entry?.minStars ?? defaultMinStars);
+    const maxPages = token
+      ? Math.min(Math.max(Number(entry?.pages ?? topicsConfig?.pages ?? 1), 1), 8)
+      : 1;
     const q = `topic:${topicName} stars:>=${minStars}`;
-    const url = `https://api.github.com/search/repositories?q=${encodeURIComponent(q)}&sort=stars&order=desc&per_page=${perPage}`;
-    try {
-      const res = await fetchImpl(url, { headers, signal: AbortSignal.timeout(10000) });
-      if (res.ok) {
+
+    for (let page = 1; page <= maxPages; page += 1) {
+      const url = `https://api.github.com/search/repositories?q=${encodeURIComponent(q)}&sort=stars&order=desc&per_page=${perPage}&page=${page}`;
+      try {
+        let res = await fetchImpl(url, { headers, signal: AbortSignal.timeout(10000) });
+        if ((res.status === 403 || res.status === 429) && token) {
+          const retryAfter = Math.min(Math.max(Number(res.headers?.get?.('retry-after') || 20), 10), 45);
+          await new Promise((r) => setTimeout(r, retryAfter * 1000));
+          res = await fetchImpl(url, { headers, signal: AbortSignal.timeout(10000) });
+        }
+        if (!res.ok) break;
         const data = await res.json();
-        for (const repo of data?.items || []) {
+        const pageItems = data?.items || [];
+        for (const repo of pageItems) {
           const parsed = parseTopicRepoItem(repo, typeof entry === 'object' ? entry : {});
           if (parsed) collected.push(parsed);
         }
+        if (pageItems.length < perPage) break;
+      } catch {
+        break;
       }
-    } catch {
-      // skip topic query errors gracefully
+      if (delayMs > 0 && page < maxPages) {
+        await new Promise((r) => setTimeout(r, delayMs));
+      }
     }
+
     if (i + 1 < topics.length && delayMs > 0) {
       await new Promise((r) => setTimeout(r, delayMs));
+    }
+  }
+  return collected;
+}
+
+/**
+ * Parses a Cline Official Marketplace registry/<type>/<id>/entry.json record.
+ */
+export function parseClineEntryJson(entry, entryRelPath = '') {
+  const repoUrl = String(entry?.repo || '').trim();
+  if (!entry || !repoUrl || !isRepoUrl(repoUrl)) return null;
+  try {
+    const parsed = parseGitHubUrl(repoUrl);
+    const rawType = String(entry.type || '').toLowerCase();
+    const isMcp = rawType === 'mcp' || /registry\/mcps\//i.test(entryRelPath);
+    const isSkill = rawType === 'skill' || /registry\/skills\//i.test(entryRelPath);
+    const itemType = isMcp ? 'mcp' : isSkill ? 'skill' : 'plugin';
+    const category = isMcp || isSkill ? 'skills-mcp' : normalizeSkillCategory((entry.tags || []).join(' '), 'workflow');
+    const sourceFormat = isSkill ? 'skill-md' : 'antigravity';
+    const title = stripMarkdownNoise(entry.name || entry.id || parsed.name);
+    const desc = stripMarkdownNoise(entry.description || entry.tagline || '');
+    const id = parsed.subdir
+      ? `${parsed.owner.toLowerCase()}__${sanitizeDirName(parsed.name)}__${sanitizeDirName(parsed.subdir)}`
+      : `${parsed.owner.toLowerCase()}__${sanitizeDirName(parsed.name)}`;
+    const iconRel = String(entry.icon || '').replace(/^\.\//, '');
+    const entryDir = entryRelPath ? path.posix.dirname(entryRelPath) : '';
+    const iconUrl = iconRel && entryDir && !/^https?:\/\//i.test(iconRel)
+      ? `https://raw.githubusercontent.com/cline/marketplace/main/${entryDir}/${iconRel}`
+      : (/^https?:\/\//i.test(iconRel) ? iconRel : '');
+
+    return {
+      id,
+      name: parsed.subdir ? path.posix.basename(parsed.subdir) || parsed.name : parsed.name,
+      displayName: { 'zh-CN': title, en: title },
+      summary: {
+        'zh-CN': desc || `${title} (Cline 官方市场收录)`,
+        en: desc || `${title} (Cline Official Marketplace)`
+      },
+      category,
+      type: itemType,
+      sourceFormat,
+      repo: {
+        owner: parsed.owner,
+        name: parsed.name,
+        defaultBranch: parsed.branch,
+        subdir: parsed.subdir,
+        url: parsed.url
+      },
+      latest: { version: parsed.branch || 'main', tag: '', commitSha: '', publishedAt: new Date().toISOString() },
+      platforms: ['windows', 'macos', 'linux'],
+      tags: [...new Set([category, itemType, 'cline-marketplace', ...(Array.isArray(entry.tags) ? entry.tags.slice(0, 5).map((t) => String(t).toLowerCase()) : [])])],
+      iconUrl,
+      readmeUrl: parsed.subdir
+        ? `https://raw.githubusercontent.com/${parsed.owner}/${parsed.name}/${parsed.branch}/${parsed.subdir}/README.md`
+        : `https://raw.githubusercontent.com/${parsed.owner}/${parsed.name}/${parsed.branch}/README.md`,
+      stats: { stars: 0, forks: 0 },
+      riskHint: isSkill ? 'low' : 'medium',
+      capabilities: isMcp ? ['mcp'] : isSkill ? ['skill'] : ['plugin'],
+      status: 'active',
+      featuredWeight: entry.featured ? 56 : entry.verified ? 50 : 42
+    };
+  } catch {
+    return null;
+  }
+}
+
+export async function fetchClineMarketplace(cfg = {}, token = '', fetchImpl = fetch) {
+  if (!cfg?.enabled) return [];
+  const repo = cfg.repo || 'cline/marketplace';
+  const branch = cfg.branch || 'main';
+  const headers = {
+    'User-Agent': 'agy-market-registry-builder/0.1',
+    Accept: 'application/vnd.github+json'
+  };
+  if (token) headers.Authorization = `Bearer ${token}`;
+
+  try {
+    const treeRes = await fetchImpl(
+      `https://api.github.com/repos/${repo}/git/trees/${branch}?recursive=1`,
+      { headers, signal: AbortSignal.timeout(12000) }
+    );
+    if (!treeRes.ok) return [];
+    const treeData = await treeRes.json();
+    const entryPaths = (treeData?.tree || [])
+      .filter((f) => f.type === 'blob' && /^registry\/(plugins|mcps|skills)\/[^/]+\/entry\.json$/i.test(f.path || ''))
+      .map((f) => f.path);
+
+    const collected = [];
+    for (let i = 0; i < entryPaths.length; i += 25) {
+      const slice = entryPaths.slice(i, i + 25);
+      const batch = await Promise.all(
+        slice.map(async (relPath) => {
+          try {
+            const r = await fetchImpl(`https://raw.githubusercontent.com/${repo}/${branch}/${relPath}`, {
+              headers: { 'User-Agent': 'agy-market-registry-builder/0.1' },
+              signal: AbortSignal.timeout(8000)
+            });
+            if (!r.ok) return null;
+            const json = await r.json();
+            return parseClineEntryJson(json, relPath);
+          } catch {
+            return null;
+          }
+        })
+      );
+      for (const item of batch) {
+        if (item) collected.push(item);
+      }
+    }
+    return collected;
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * Parses davila7/claude-code-templates docs/components.json skills folders (each maps to a real SKILL.md directory).
+ */
+export function parseClaudeCodeTemplatesJson(jsonData, options = {}) {
+  const repoFullName = options.repo || 'davila7/claude-code-templates';
+  const [owner, repoName] = repoFullName.split('/');
+  const branch = options.branch || 'main';
+  const skills = Array.isArray(jsonData?.skills) ? jsonData.skills : [];
+  const items = [];
+  const seen = new Set();
+
+  for (const s of skills) {
+    const relPath = String(s?.path || '').replace(/^\/+|\/+$/g, '');
+    if (!relPath || relPath.endsWith('.md') || relPath.endsWith('.json')) continue;
+    const subdir = `cli-tool/components/skills/${relPath}`;
+    const safeName = sanitizeDirName(path.posix.basename(relPath) || s.name);
+    const id = `${owner.toLowerCase()}__${sanitizeDirName(repoName)}__${sanitizeDirName(relPath)}`;
+    if (seen.has(id)) continue;
+    seen.add(id);
+
+    const title = stripMarkdownNoise(s.name || safeName);
+    const desc = stripMarkdownNoise(s.description || '');
+    const category = normalizeSkillCategory(s.category || '', 'skills-mcp');
+    items.push({
+      id,
+      name: safeName,
+      displayName: { 'zh-CN': title, en: title },
+      summary: {
+        'zh-CN': desc || `${title} (Claude Code Templates 收录技能)`,
+        en: desc || `${title} (Claude Code Templates skill)`
+      },
+      category,
+      type: 'skill',
+      sourceFormat: 'skill-md',
+      repo: {
+        owner,
+        name: repoName,
+        defaultBranch: branch,
+        subdir,
+        url: `https://github.com/${repoFullName}`
+      },
+      latest: { version: branch, tag: '', commitSha: '', publishedAt: new Date().toISOString() },
+      platforms: ['windows', 'macos', 'linux'],
+      tags: ['skill', 'claude-code-templates', String(s.category || 'general').toLowerCase()],
+      iconUrl: '',
+      readmeUrl: `https://raw.githubusercontent.com/${repoFullName}/${branch}/${subdir}/SKILL.md`,
+      stats: { stars: 0, forks: 0 },
+      riskHint: 'low',
+      capabilities: ['skill'],
+      status: 'active',
+      featuredWeight: options.featuredWeight ?? 32
+    });
+  }
+  return items;
+}
+
+export async function fetchClaudeCodeTemplates(cfg = {}, fetchImpl = fetch) {
+  if (!cfg?.enabled) return [];
+  const repo = cfg.repo || 'davila7/claude-code-templates';
+  const branch = cfg.branch || 'main';
+  const filePath = cfg.file || 'docs/components.json';
+  try {
+    const res = await fetchImpl(`https://raw.githubusercontent.com/${repo}/${branch}/${filePath}`, {
+      headers: { 'User-Agent': 'agy-market-registry-builder/0.1' },
+      signal: AbortSignal.timeout(15000)
+    });
+    if (!res.ok) return [];
+    const json = await res.json();
+    return parseClaudeCodeTemplatesJson(json, cfg);
+  } catch {
+    return [];
+  }
+}
+
+export async function fetchGitHubOrgRepos(orgConfigs = [], token = '', fetchImpl = fetch) {
+  if (!Array.isArray(orgConfigs) || orgConfigs.length === 0) return [];
+  const headers = {
+    'User-Agent': 'agy-market-registry-builder/0.1',
+    Accept: 'application/vnd.github+json'
+  };
+  if (token) headers.Authorization = `Bearer ${token}`;
+
+  const collected = [];
+  for (const cfg of orgConfigs) {
+    if (!cfg.enabled || !cfg.org) continue;
+    try {
+      const res = await fetchImpl(
+        `https://api.github.com/orgs/${cfg.org}/repos?type=public&sort=updated&per_page=100`,
+        { headers, signal: AbortSignal.timeout(12000) }
+      );
+      if (!res.ok) continue;
+      const repos = await res.json();
+      for (const r of Array.isArray(repos) ? repos : []) {
+        if (r.fork && !cfg.includeForks) continue;
+        if (Number(r.stargazers_count || 0) < Number(cfg.minStars ?? 0)) continue;
+        const parsed = parseTopicRepoItem(r, cfg);
+        if (parsed) collected.push(parsed);
+      }
+    } catch {
+      // ignore org lookup errors
+    }
+  }
+  return collected;
+}
+
+export async function fetchGitHubSkillTrees(skillTreeConfigs = [], token = '', fetchImpl = fetch) {
+  if (!Array.isArray(skillTreeConfigs) || skillTreeConfigs.length === 0) return [];
+  const headers = {
+    'User-Agent': 'agy-market-registry-builder/0.1',
+    Accept: 'application/vnd.github+json'
+  };
+  if (token) headers.Authorization = `Bearer ${token}`;
+
+  const collected = [];
+  for (const cfg of skillTreeConfigs) {
+    if (!cfg.enabled || !cfg.repo) continue;
+    const branch = cfg.branch || 'main';
+    try {
+      const treeRes = await fetchImpl(
+        `https://api.github.com/repos/${cfg.repo}/git/trees/${branch}?recursive=1`,
+        { headers, signal: AbortSignal.timeout(12000) }
+      );
+      if (!treeRes.ok) continue;
+      const treeData = await treeRes.json();
+      const skillPaths = (treeData?.tree || [])
+        .filter((f) => f.type === 'blob' && /(^|\/)SKILL\.md$/i.test(f.path || ''))
+        .map((f) => f.path)
+        .slice(0, 120);
+
+      const skillMetaByPath = new Map();
+      // Fetch SKILL.md frontmatter via raw.githubusercontent in small parallel batches
+      for (let i = 0; i < skillPaths.length; i += 15) {
+        const slice = skillPaths.slice(i, i + 15);
+        await Promise.all(
+          slice.map(async (relPath) => {
+            try {
+              const r = await fetchImpl(`https://raw.githubusercontent.com/${cfg.repo}/${branch}/${relPath}`, {
+                headers: { 'User-Agent': 'agy-market-registry-builder/0.1' },
+                signal: AbortSignal.timeout(8000)
+              });
+              if (r.ok) {
+                const text = await r.text();
+                skillMetaByPath.set(relPath, parseSkillMarkdownFrontmatter(text));
+              }
+            } catch {
+              // ignore individual SKILL.md fetch errors
+            }
+          })
+        );
+      }
+
+      collected.push(...parseGitHubSkillTree(treeData, cfg.repo, skillMetaByPath, cfg));
+    } catch {
+      // ignore repo tree failure
+    }
+  }
+  return collected;
+}
+
+export async function fetchMcpRegistry(config = {}, fetchImpl = fetch) {
+  if (!config?.enabled) return [];
+  const baseUrl = config.url || 'https://registry.modelcontextprotocol.io/v0.1/servers';
+  const maxPages = Math.min(Number(config.maxPages || 50), 100);
+  const items = [];
+  let cursor = '';
+
+  for (let p = 0; p < maxPages; p += 1) {
+    const url = `${baseUrl}?limit=100${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''}`;
+    try {
+      const res = await fetchImpl(url, {
+        headers: { 'User-Agent': 'agy-market-registry-builder/0.1' },
+        signal: AbortSignal.timeout(12000)
+      });
+      if (!res.ok) break;
+      const data = await res.json();
+      for (const entry of data?.servers || []) {
+        const item = parseMcpRegistryServer(entry);
+        if (item) items.push(item);
+      }
+      cursor = data?.metadata?.nextCursor || '';
+      if (!cursor) break;
+    } catch {
+      break;
+    }
+  }
+  return items;
+}
+
+export async function fetchOpenVsxRegistry(config = {}, fetchImpl = fetch) {
+  if (!config?.enabled) return [];
+  const searches = Array.isArray(config.searches) ? config.searches : [];
+  const collected = [];
+
+  for (const s of searches) {
+    const size = Math.min(Number(s.limit || 200), 500);
+    const params = new URLSearchParams({
+      size: String(Math.min(size, 100)),
+      sortBy: 'downloadCount',
+      sortOrder: 'desc'
+    });
+    if (s.category) params.set('category', s.category);
+    if (s.query) params.set('query', s.query);
+
+    const extUrls = [];
+    for (let offset = 0; offset < size; offset += 100) {
+      params.set('offset', String(offset));
+      try {
+        const res = await fetchImpl(`https://open-vsx.org/api/-/search?${params.toString()}`, {
+          headers: { 'User-Agent': 'agy-market-registry-builder/0.1' },
+          signal: AbortSignal.timeout(12000)
+        });
+        if (!res.ok) break;
+        const data = await res.json();
+        const batch = data?.extensions || [];
+        for (const ext of batch) {
+          if (ext?.url) extUrls.push(ext.url);
+        }
+        if (batch.length < 100) break;
+      } catch {
+        break;
+      }
+    }
+
+    for (let i = 0; i < extUrls.length; i += 25) {
+      const slice = extUrls.slice(i, i + 25);
+      const dets = await Promise.all(
+        slice.map((u) =>
+          fetchImpl(u, {
+            headers: { 'User-Agent': 'agy-market-registry-builder/0.1' },
+            signal: AbortSignal.timeout(8000)
+          })
+            .then((r) => (r.ok ? r.json() : null))
+            .catch(() => null)
+        )
+      );
+      for (const det of dets) {
+        const item = parseOpenVsxExtension(det, s);
+        if (item) collected.push(item);
+      }
     }
   }
   return collected;
@@ -679,6 +1311,12 @@ async function fetchRepoMetadataOnce(owner, name, token) {
 
   const apiUrl = `https://api.github.com/repos/${owner}/${name}`;
   const res = await fetch(apiUrl, { headers, signal: AbortSignal.timeout(8000) });
+  const remainingRaw = res.headers?.get?.('x-ratelimit-remaining');
+  if (remainingRaw !== null && remainingRaw !== undefined && Number(remainingRaw) < 200) {
+    const rateErr = new Error('GitHub API rate limit reserve reached');
+    rateErr.rateLimited = true;
+    throw rateErr;
+  }
   if (res.status === 403 || res.status === 429) {
     const rateErr = new Error('GitHub API rate limit reached');
     rateErr.rateLimited = true;
@@ -693,18 +1331,23 @@ async function fetchRepoMetadataOnce(owner, name, token) {
 
 /**
  * Deduplicates repo API lookups so a 3,151-skill monorepo only consumes 1 GitHub API call.
+ * Skips repos that already carry GitHub star metrics from Topics Discovery and caps lookup volume for CI speed.
  */
-async function enrichUniqueRepos(items, token, concurrency = 6) {
+async function enrichUniqueRepos(items, token, concurrency = 10) {
   const weightByKey = new Map();
+  const hasStarsByKey = new Set();
   for (const item of items) {
     const key = `${item.repo.owner}/${item.repo.name}`;
+    if ((item.stats?.stars || 0) > 0 && item.featuredWeight < 80) {
+      hasStarsByKey.add(key);
+    }
     const cur = weightByKey.get(key) ?? -1;
     if ((item.featuredWeight || 0) > cur) weightByKey.set(key, item.featuredWeight || 0);
   }
-  let repoKeys = Array.from(weightByKey.keys()).sort((a, b) => (weightByKey.get(b) || 0) - (weightByKey.get(a) || 0));
-  if (!token) {
-    repoKeys = repoKeys.slice(0, 40);
-  }
+  let repoKeys = Array.from(weightByKey.keys())
+    .filter((k) => !hasStarsByKey.has(k) || (weightByKey.get(k) || 0) >= 80)
+    .sort((a, b) => (weightByKey.get(b) || 0) - (weightByKey.get(a) || 0));
+  repoKeys = repoKeys.slice(0, token ? 150 : 40);
   const repoMetaCache = new Map();
   let idx = 0;
   let rateLimited = false;
@@ -776,36 +1419,81 @@ export async function buildCatalog({
   };
 
   if (!offline) {
-    for (const src of sources.communityLists || []) {
-      if (!src.enabled || !src.repo) continue;
-      const rawText = await fetchRawFromRepo(src.repo, src.file || 'README.md');
-      if (!rawText) continue;
-
-      if (src.type === 'markdown-list') {
-        addItems(parseAwesomeMarkdown(rawText, src.defaultCategory || 'workflow', {
-          defaultType: src.defaultType,
-          defaultSourceFormat: src.defaultSourceFormat,
-          featuredWeight: src.featuredWeight,
-          lockCategory: Boolean(src.lockCategory)
-        }));
-      } else {
-        try {
-          const json = JSON.parse(rawText);
-          if (src.type === 'json-index') addItems(parsePluginMarketJson(json), true);
-          else if (src.type === 'hangar-registry') addItems(parseHangarRegistryJson(json), true);
-          else if (src.type === 'claude-marketplace') addItems(parseClaudeMarketplaceJson(json, src.repo));
-          else if (src.type === 'rmyndharis-catalog') addItems(parseRmyndharisCatalogJson(json, src.repo));
-          else if (src.type === 'sickn33-skills') addItems(parseSickn33SkillsIndex(json, src.repo));
-        } catch {
-          // ignore malformed remote json
-        }
+    const enabledLists = (sources.communityLists || []).filter((src) => src.enabled && src.repo);
+    const fetchCommunityLists = async () => {
+      const parsed = [];
+      for (let i = 0; i < enabledLists.length; i += 8) {
+        const slice = enabledLists.slice(i, i + 8);
+        const batchResults = await Promise.all(
+          slice.map(async (src) => {
+            const rawText = await fetchRawFromRepo(src.repo, src.file || 'README.md');
+            if (!rawText) return { items: [], preferNew: false };
+            if (src.type === 'markdown-list') {
+              return {
+                preferNew: false,
+                items: parseAwesomeMarkdown(rawText, src.defaultCategory || 'workflow', {
+                  defaultType: src.defaultType,
+                  defaultSourceFormat: src.defaultSourceFormat,
+                  defaultRiskHint: src.defaultRiskHint,
+                  extraTags: src.extraTags,
+                  featuredWeight: src.featuredWeight,
+                  lockCategory: Boolean(src.lockCategory)
+                })
+              };
+            }
+            try {
+              const json = JSON.parse(rawText);
+              if (src.type === 'json-index') return { preferNew: true, items: parsePluginMarketJson(json) };
+              if (src.type === 'hangar-registry') return { preferNew: true, items: parseHangarRegistryJson(json) };
+              if (src.type === 'claude-marketplace') return { preferNew: false, items: parseClaudeMarketplaceJson(json, src.repo, src) };
+              if (src.type === 'rmyndharis-catalog') return { preferNew: false, items: parseRmyndharisCatalogJson(json, src.repo) };
+              if (src.type === 'sickn33-skills') return { preferNew: false, items: parseSickn33SkillsIndex(json, src.repo) };
+            } catch {
+              // ignore malformed remote json
+            }
+            return { items: [], preferNew: false };
+          })
+        );
+        parsed.push(...batchResults);
       }
-    }
+      return parsed;
+    };
 
-    if (includeTopics || sources.topicsDiscovery?.enabled) {
-      const topicItems = await fetchTopicsDiscovery(sources.topicsDiscovery, githubToken, fetchImpl);
-      addItems(topicItems, false);
+    const [communityRes, treeItems, clineItems, templateItems, orgItems, regItems, ovsxItems, topicItems] = await Promise.all([
+      fetchCommunityLists().then((r) => { console.log(`[registry] communityLists loaded (${r.length} sources)`); return r; }),
+      Array.isArray(sources.skillTrees) && sources.skillTrees.length > 0
+        ? fetchGitHubSkillTrees(sources.skillTrees, githubToken, fetchImpl).then((r) => { console.log(`[registry] skillTrees: ${r.length} items`); return r; })
+        : Promise.resolve([]),
+      sources.clineMarketplace?.enabled
+        ? fetchClineMarketplace(sources.clineMarketplace, githubToken, fetchImpl).then((r) => { console.log(`[registry] clineMarketplace: ${r.length} items`); return r; })
+        : Promise.resolve([]),
+      sources.claudeCodeTemplates?.enabled
+        ? fetchClaudeCodeTemplates(sources.claudeCodeTemplates, fetchImpl).then((r) => { console.log(`[registry] claudeCodeTemplates: ${r.length} items`); return r; })
+        : Promise.resolve([]),
+      Array.isArray(sources.githubOrgs) && sources.githubOrgs.length > 0
+        ? fetchGitHubOrgRepos(sources.githubOrgs, githubToken, fetchImpl).then((r) => { console.log(`[registry] githubOrgs: ${r.length} items`); return r; })
+        : Promise.resolve([]),
+      sources.mcpRegistry?.enabled
+        ? fetchMcpRegistry(sources.mcpRegistry, fetchImpl).then((r) => { console.log(`[registry] mcpRegistry: ${r.length} items`); return r; })
+        : Promise.resolve([]),
+      sources.openVsx?.enabled
+        ? fetchOpenVsxRegistry(sources.openVsx, fetchImpl).then((r) => { console.log(`[registry] openVsx: ${r.length} items`); return r; })
+        : Promise.resolve([]),
+      includeTopics || sources.topicsDiscovery?.enabled
+        ? fetchTopicsDiscovery(sources.topicsDiscovery, githubToken, fetchImpl).then((r) => { console.log(`[registry] topicsDiscovery: ${r.length} items`); return r; })
+        : Promise.resolve([])
+    ]);
+
+    for (const batch of communityRes) {
+      addItems(batch.items, batch.preferNew);
     }
+    addItems(treeItems, false);
+    addItems(clineItems, false);
+    addItems(templateItems, false);
+    addItems(orgItems, false);
+    addItems(regItems, false);
+    addItems(ovsxItems, false);
+    addItems(topicItems, false);
   }
 
   for (const rawRepo of extraTopicRepos) {
@@ -824,7 +1512,7 @@ export async function buildCatalog({
 
   let items = Array.from(deduped.values());
   if (!offline) {
-    items = await enrichUniqueRepos(items, githubToken, 6);
+    items = await enrichUniqueRepos(items, githubToken, 10);
   }
 
   items = items.map((item) => (overrides.has(item.id) ? deepMergeOverride(item, overrides.get(item.id)) : item));

@@ -2,6 +2,8 @@ import { execFile } from 'node:child_process';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { promisify } from 'node:util';
+import { sanitizeDirName } from '../../shared/src/index.mjs';
+import { getCatalog } from './catalog.mjs';
 import { getMarketPaths, loadInstalledState } from './state.mjs';
 
 const execFileAsync = promisify(execFile);
@@ -42,31 +44,95 @@ export async function validateWithAgyCli(targetDir) {
   }
 }
 
+function extractGitHubSlugFromUrl(rawUrl) {
+  const m = String(rawUrl || '').match(/github\.com[:/]([^/\s]+)\/([^/\s#.]+)/i);
+  if (!m) return '';
+  return `${m[1]}/${m[2].replace(/\.git$/i, '')}`.toLowerCase();
+}
+
+function parseSkillFrontmatterSummary(raw) {
+  const match = String(raw || '').match(/^---\r?\n([\s\S]*?)\r?\n---/);
+  if (!match) return { name: '', description: '' };
+  let name = '';
+  let description = '';
+  for (const line of match[1].split(/\r?\n/)) {
+    const kv = line.match(/^([a-zA-Z0-9_-]+):\s*(.+)$/);
+    if (!kv) continue;
+    const val = kv[2].trim().replace(/^["']|["']$/g, '');
+    if (kv[1].toLowerCase() === 'name' && !name) name = val;
+    if (kv[1].toLowerCase() === 'description' && !description) description = val;
+  }
+  return { name, description };
+}
+
+async function readJsonQuiet(filePath) {
+  try {
+    return JSON.parse(await fs.readFile(filePath, 'utf8'));
+  } catch {
+    return null;
+  }
+}
+
+async function readTextQuiet(filePath) {
+  try {
+    return await fs.readFile(filePath, 'utf8');
+  } catch {
+    return '';
+  }
+}
+
 async function scanReadOnlyDir(dirPath, type, sourceLocation) {
   const items = [];
   try {
     const entries = await fs.readdir(dirPath, { withFileTypes: true });
-    for (const entry of entries) {
-      if (!entry.isDirectory()) continue;
-      const fullPath = path.join(dirPath, entry.name);
-      let displayName = entry.name;
-      let version = '';
-      try {
-        const manifest = JSON.parse(await fs.readFile(path.join(fullPath, 'plugin.json'), 'utf8'));
-        displayName = manifest.displayName || manifest.name || entry.name;
-        version = manifest.version || '';
-      } catch {
-        // non-plugin or missing plugin.json
-      }
-      items.push({
-        installDirName: entry.name,
-        targetPath: fullPath,
-        type,
-        sourceLocation,
-        displayName,
-        version
-      });
-    }
+    const dirEntries = entries.filter((e) => e.isDirectory());
+    const parsedList = await Promise.all(
+      dirEntries.map(async (entry) => {
+        const fullPath = path.join(dirPath, entry.name);
+        let displayName = entry.name;
+        let version = '';
+        let summary = '';
+        let detectedRepoUrl = '';
+
+        const [manifest, claudeManifest, geminiManifest, skillText, gitConfig] = await Promise.all([
+          readJsonQuiet(path.join(fullPath, 'plugin.json')),
+          readJsonQuiet(path.join(fullPath, '.claude-plugin', 'plugin.json')),
+          readJsonQuiet(path.join(fullPath, 'gemini-extension.json')),
+          readTextQuiet(path.join(fullPath, 'SKILL.md')),
+          readTextQuiet(path.join(fullPath, '.git', 'config'))
+        ]);
+
+        const meta = manifest || claudeManifest || geminiManifest;
+        if (meta) {
+          displayName = meta.displayName || meta.name || displayName;
+          version = meta.version || '';
+          summary = meta.description || '';
+          const repoField = typeof meta.repository === 'string' ? meta.repository : meta.repository?.url;
+          if (repoField && /github\.com/i.test(repoField)) detectedRepoUrl = repoField;
+        }
+        if (skillText) {
+          const fm = parseSkillFrontmatterSummary(skillText);
+          if (displayName === entry.name && fm.name) displayName = fm.name;
+          if (!summary && fm.description) summary = fm.description;
+        }
+        if (!detectedRepoUrl && gitConfig) {
+          const slug = extractGitHubSlugFromUrl(gitConfig);
+          if (slug) detectedRepoUrl = `https://github.com/${slug}`;
+        }
+
+        return {
+          installDirName: entry.name,
+          targetPath: fullPath,
+          type,
+          sourceLocation,
+          displayName,
+          version,
+          summary,
+          detectedRepoUrl
+        };
+      })
+    );
+    items.push(...parsedList);
   } catch (err) {
     if (err.code !== 'ENOENT') throw err;
   }
@@ -114,14 +180,53 @@ export async function listInstalledExtensions() {
     managedByPath.set(path.resolve(record.targetPath), record);
   }
 
-  const [plugins, skills, agentsSkills, sidecars, patches, hostPlugins] = await Promise.all([
+  const [plugins, skills, agentsSkills, sidecars, patches, hostPlugins, catalogRes] = await Promise.all([
     scanReadOnlyDir(p.geminiPluginsDir, 'plugin', '.gemini/config/plugins'),
     scanReadOnlyDir(p.geminiSkillsDir, 'skill', '.gemini/config/skills'),
     scanReadOnlyDir(p.agentsSkillsDir, 'skill', '.agents/skills'),
     scanReadOnlyDir(p.geminiSidecarsDir, 'sidecar', '.gemini/config/sidecars'),
     scanReadOnlyDir(p.patchesDir, 'patch', '.agy-market/patches'),
-    fetchHostPluginsReadOnly()
+    fetchHostPluginsReadOnly(),
+    getCatalog({ preferLocal: true }).catch(() => ({ catalog: { items: [] } }))
   ]);
+
+  // Build fast catalog lookup index to auto-recognize pre-existing installed extensions
+  const byRepoSlug = new Map();
+  const byDirSlug = new Map();
+  for (const cItem of catalogRes?.catalog?.items || []) {
+    const slug = extractGitHubSlugFromUrl(cItem.repo?.url);
+    if (slug && !cItem.repo?.subdir) {
+      const existing = byRepoSlug.get(slug);
+      if (!existing || (cItem.stats?.stars || 0) > (existing.stats?.stars || 0)) {
+        byRepoSlug.set(slug, cItem);
+      }
+    }
+    const candidates = new Set();
+    try { candidates.add(sanitizeDirName(cItem.name)); } catch {}
+    if (cItem.repo?.subdir) {
+      try { candidates.add(sanitizeDirName(path.basename(cItem.repo.subdir))); } catch {}
+    } else if (cItem.repo?.name) {
+      try { candidates.add(sanitizeDirName(cItem.repo.name)); } catch {}
+    }
+    for (const key of candidates) {
+      if (!byDirSlug.has(key)) byDirSlug.set(key, []);
+      byDirSlug.get(key).push(cItem);
+    }
+  }
+
+  const findCatalogMatch = (diskItem) => {
+    const repoSlug = extractGitHubSlugFromUrl(diskItem.detectedRepoUrl);
+    if (repoSlug && byRepoSlug.has(repoSlug)) {
+      return byRepoSlug.get(repoSlug);
+    }
+    let dirKey = '';
+    try { dirKey = sanitizeDirName(diskItem.installDirName); } catch { dirKey = diskItem.installDirName.toLowerCase(); }
+    const candidates = byDirSlug.get(dirKey);
+    if (!candidates || candidates.length === 0) return null;
+    const sameType = candidates.filter((c) => c.type === diskItem.type || (diskItem.type === 'plugin' && c.type === 'sidecar'));
+    const pool = sameType.length > 0 ? sameType : candidates;
+    return pool.slice().sort((a, b) => (b.stats?.stars || 0) - (a.stats?.stars || 0))[0] || null;
+  };
 
   const diskItems = [...plugins, ...skills, ...agentsSkills, ...sidecars, ...patches];
   const merged = [];
@@ -132,13 +237,22 @@ export async function listInstalledExtensions() {
     seenPaths.add(resolved);
     const managed = managedByPath.get(resolved);
     const hostInfo = diskItem.type === 'plugin' ? hostPlugins.get(diskItem.installDirName) : null;
+    const matchedCatalog = findCatalogMatch(diskItem);
+    const isSelfHost = diskItem.installDirName === 'agy-market';
+
     if (managed) {
       merged.push({
         ...managed,
         sourceLocation: diskItem.sourceLocation,
         managed: true,
         existsOnDisk: true,
-        displayName: diskItem.displayName,
+        isSelfHost,
+        displayName: diskItem.displayName || managed.installDirName,
+        version: diskItem.version || managed.source?.installedVersion || '',
+        summary: diskItem.summary || matchedCatalog?.summary?.['zh-CN'] || '',
+        matchedCatalogId: matchedCatalog?.id || (managed.id && !String(managed.id).startsWith('external__') ? managed.id : ''),
+        matchedRepoUrl: matchedCatalog?.repo?.url || managed.source?.repoUrl || diskItem.detectedRepoUrl || '',
+        matchedVersion: matchedCatalog?.latest?.version || '',
         hostEnabled: hostInfo ? hostInfo.hostEnabled : null
       });
     } else {
@@ -150,6 +264,14 @@ export async function listInstalledExtensions() {
         type: diskItem.type,
         displayName: diskItem.displayName,
         version: diskItem.version,
+        summary: diskItem.summary || matchedCatalog?.summary?.['zh-CN'] || '',
+        detectedRepoUrl: diskItem.detectedRepoUrl || '',
+        matchedCatalogId: matchedCatalog?.id || '',
+        matchedRepoUrl: matchedCatalog?.repo?.url || diskItem.detectedRepoUrl || '',
+        matchedSubdir: matchedCatalog?.repo?.subdir || '',
+        matchedBranch: matchedCatalog?.repo?.defaultBranch || 'main',
+        matchedVersion: matchedCatalog?.latest?.version || '',
+        isSelfHost,
         managed: false,
         existsOnDisk: true,
         hostEnabled: hostInfo ? hostInfo.hostEnabled : null
@@ -161,6 +283,7 @@ export async function listInstalledExtensions() {
     if (!seenPaths.has(resolved)) {
       merged.push({
         ...record,
+        isSelfHost: record.installDirName === 'agy-market',
         managed: true,
         existsOnDisk: false
       });

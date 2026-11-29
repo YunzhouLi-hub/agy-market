@@ -146,7 +146,7 @@
           <div class="search-cluster">
             <label class="omnibox">
               <span data-icon="Search" style="color:var(--text-3);"></span>
-              <input id="search-input" type="search" data-i18n-placeholder="searchPlaceholder" placeholder="搜索 13,000+ 插件、作者或粘贴 GitHub 链接..." />
+              <input id="search-input" type="search" data-i18n-placeholder="searchPlaceholder" placeholder="搜索 21,000+ 插件、作者或粘贴 GitHub 链接..." />
               <button type="button" id="btn-search-clear" class="search-icon-btn hidden" title="清空搜索">
                 <span data-icon="X"></span>
               </button>
@@ -279,6 +279,15 @@
           <div class="prism-void-stage" id="prism-stage">
             <div class="prism-deck" id="prism-deck"></div>
           </div>
+        </section>
+
+        <!-- Installed Adoption & Management Strip (Shown on Installed tab) -->
+        <section id="installed-manage-bar" class="glass-slab panel-card hidden" style="padding:12px 14px;gap:10px;">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;">
+            <span id="installed-manage-summary" style="font-size:12px;color:var(--text-2);"></span>
+            <button type="button" id="btn-adopt-all" class="btn btn-emerald hidden">一键全部接入市场管理</button>
+          </div>
+          <div class="cat-pills" id="installed-subfilters"></div>
         </section>
 
         <!-- Main Dynamic Grid -->
@@ -685,7 +694,9 @@
       }
 
       let installedItems = [];
+      let managedIds = new Set();
       let installedIds = new Set();
+      let currentInstalledFilter = 'all'; // all | managed | unmanaged | matched
       let updatableIds = new Set();
       let savedIds = new Set();
       let activeThemeId = '';
@@ -720,7 +731,7 @@
           kpiThemes: '主题与补丁',
           inlineTitle: '/find-plugin 推荐结果',
           btnOpenFullStore: '打开完整商店',
-          searchPlaceholder: '搜索 13,000+ 插件、作者或粘贴 GitHub 链接...',
+          searchPlaceholder: '搜索 21,000+ 插件、作者或粘贴 GitHub 链接...',
           aiSearchLabel: 'AI 搜索',
           filterAllStatus: '全部状态',
           filterNotInstalled: '未安装',
@@ -807,7 +818,7 @@
           kpiThemes: 'Themes & Patches',
           inlineTitle: '/find-plugin Suggestions',
           btnOpenFullStore: 'Open Full Market',
-          searchPlaceholder: 'Search 13,000+ items or paste GitHub URL...',
+          searchPlaceholder: 'Search 21,000+ items or paste GitHub URL...',
           aiSearchLabel: 'AI Search',
           filterAllStatus: 'All Status',
           filterNotInstalled: 'Not Installed',
@@ -1759,19 +1770,99 @@
         });
       }
 
+      async function adoptInstalled(targetIds = null, adoptAll = false) {
+        const enMode = lang === 'en';
+        try {
+          const res = await callAppTool('adopt_installed', adoptAll ? { adoptAll: true } : { ids: targetIds || [] });
+          await loadInstalled();
+          renderCurrentView();
+          if (selectedItem) selectItem(selectedItem, false);
+          if (res?.adoptedCount > 0) {
+            showToast(
+              enMode
+                ? `Adopted ${res.adoptedCount} existing extension(s) into AGY Market.`
+                : `已将 ${res.adoptedCount} 项已装扩展接入市场统一管理（可执行体检、更新、备份与卸载）。`
+            );
+          } else {
+            showToast(enMode ? 'All existing extensions are already managed.' : '所有本机扩展均已纳入市场管理。');
+          }
+        } catch (err) {
+          showToast(`${enMode ? 'Adoption failed' : '接入管理失败'}：${humanizeError(err)}`, 'error');
+        }
+      }
+
       function renderInstalledGrid() {
         const grid = document.getElementById('catalog-grid');
-        const q = document.getElementById('search-input').value.trim().toLowerCase();
-        const filtered = q
-          ? installedItems.filter((i) =>
-              `${i.displayName || ''} ${i.installDirName || ''} ${i.targetPath || ''}`.toLowerCase().includes(q)
-            )
-          : installedItems;
-
+        const manageBar = document.getElementById('installed-manage-bar');
+        const subFiltersWrap = document.getElementById('installed-subfilters');
+        const adoptAllBtn = document.getElementById('btn-adopt-all');
+        const summaryEl = document.getElementById('installed-manage-summary');
         const enMode = lang === 'en';
+
+        const q = document.getElementById('search-input').value.trim().toLowerCase();
+        const managedCount = installedItems.filter((i) => i.managed).length;
+        const unmanagedCount = installedItems.filter((i) => !i.managed && i.existsOnDisk !== false).length;
+        const matchedCount = installedItems.filter((i) => Boolean(i.matchedCatalogId || i.matchedRepoUrl || i.source?.repoUrl)).length;
+
+        if (manageBar) {
+          manageBar.classList.toggle('hidden', installedItems.length === 0);
+          if (summaryEl) {
+            summaryEl.textContent = enMode
+              ? `${installedItems.length} detected · ${managedCount} managed · ${unmanagedCount} pending adoption (${matchedCount} matched to catalog)`
+              : `本机共发现 ${installedItems.length} 项扩展：已纳管 ${managedCount} 项，待接入 ${unmanagedCount} 项（${matchedCount} 项已自动匹配社区源）`;
+          }
+          if (adoptAllBtn) {
+            adoptAllBtn.classList.toggle('hidden', unmanagedCount === 0);
+            adoptAllBtn.textContent = enMode
+              ? `Adopt All Into Market (${unmanagedCount})`
+              : `一键全部接入市场管理 (${unmanagedCount})`;
+            adoptAllBtn.onclick = async () => {
+              adoptAllBtn.disabled = true;
+              adoptAllBtn.textContent = enMode ? 'Scanning & adopting...' : '正在体检并接入...';
+              try {
+                await adoptInstalled(null, true);
+              } finally {
+                adoptAllBtn.disabled = false;
+              }
+            };
+          }
+          if (subFiltersWrap) {
+            const tabs = [
+              { id: 'all', zh: '全部已装', en: 'All', cnt: installedItems.length },
+              { id: 'managed', zh: '已接入纳管', en: 'Managed', cnt: managedCount },
+              { id: 'unmanaged', zh: '待接入市场', en: 'Pending Adopt', cnt: unmanagedCount },
+              { id: 'matched', zh: '已匹配社区目录', en: 'Catalog Matched', cnt: matchedCount }
+            ];
+            subFiltersWrap.innerHTML = tabs
+              .map(
+                (tItem) =>
+                  `<button type="button" class="cat-pill ${currentInstalledFilter === tItem.id ? 'active' : ''}" data-inst-filter="${tItem.id}"><span>${escapeHtml(enMode ? tItem.en : tItem.zh)}</span><span class="cat-pill-cnt">${tItem.cnt}</span></button>`
+              )
+              .join('');
+            subFiltersWrap.querySelectorAll('[data-inst-filter]').forEach((b) => {
+              b.addEventListener('click', () => {
+                currentInstalledFilter = b.getAttribute('data-inst-filter');
+                installedCatalogPage = 1;
+                renderInstalledGrid();
+              });
+            });
+          }
+        }
+
+        let filtered = installedItems;
+        if (currentInstalledFilter === 'managed') filtered = filtered.filter((i) => i.managed);
+        else if (currentInstalledFilter === 'unmanaged') filtered = filtered.filter((i) => !i.managed && i.existsOnDisk !== false);
+        else if (currentInstalledFilter === 'matched') filtered = filtered.filter((i) => Boolean(i.matchedCatalogId || i.matchedRepoUrl || i.source?.repoUrl));
+
+        if (q) {
+          filtered = filtered.filter((i) =>
+            `${i.displayName || ''} ${i.installDirName || ''} ${i.targetPath || ''} ${i.summary || ''}`.toLowerCase().includes(q)
+          );
+        }
+
         if (filtered.length === 0) {
           document.getElementById('pagination-bar').classList.add('hidden');
-          grid.innerHTML = `<div class="glass-slab" style="grid-column:1/-1;padding:28px;text-align:center;color:var(--text-3);">${enMode ? 'No matching installed extensions found (strictly read-only, client settings untouched).' : '暂未发现匹配的已安装扩展（严格只读盘点，绝不改动客户端核心配置）。'}</div>`;
+          grid.innerHTML = `<div class="glass-slab" style="grid-column:1/-1;padding:28px;text-align:center;color:var(--text-3);">${enMode ? 'No matching installed extensions found (strictly read-only, client settings untouched).' : '当前筛选下暂无匹配的已安装扩展（严格只读盘点，绝不改动客户端核心配置）。'}</div>`;
           return;
         }
         const totalPages = Math.max(1, Math.ceil(filtered.length / currentPageSize));
@@ -1780,63 +1871,97 @@
         const pageSlice = filtered.slice(start, start + currentPageSize);
 
         grid.innerHTML = pageSlice
-          .map((item) => `
+          .map((item) => {
+            const hasSource = Boolean(item.matchedCatalogId || item.matchedRepoUrl || item.source?.repoUrl);
+            const actionButtons = [];
+            if (!item.managed) {
+              actionButtons.push(`<button class="btn btn-emerald" style="padding:3px 9px;font-size:11px;" data-adopt-id="${escapeHtml(item.id)}">${enMode ? 'Adopt' : '接入管理'}</button>`);
+            }
+            if (hasSource) {
+              actionButtons.push(`<button class="btn" style="padding:3px 9px;font-size:11px;" data-reinstall-id="${escapeHtml(item.matchedCatalogId || item.matchedRepoUrl || item.source?.repoUrl)}">${enMode ? 'Update' : '扫描更新'}</button>`);
+            }
+            if (item.managed && !item.isSelfHost) {
+              actionButtons.push(`<button class="btn btn-danger" style="padding:3px 9px;font-size:11px;" data-uninstall="${escapeHtml(item.id)}">${enMode ? 'Uninstall' : '卸载'}</button>`);
+            }
+            if (item.isSelfHost) {
+              actionButtons.push(`<span class="pill-tag info">${enMode ? 'Market Host' : '市场本体'}</span>`);
+            }
+
+            return `
             <article class="glass-slab ext-card ${selectedItem?.id === item.id ? 'selected' : ''}" data-inst-card="${escapeHtml(item.id)}">
               <div class="card-row-1">
                 <div class="card-title-grp">
                   <span class="orig-icon">${Bridge.iconSvg('PackageCheck', 'w-3.5 h-3.5')}</span>
                   <span class="ext-name">${escapeHtml(item.displayName || item.installDirName)}</span>
                 </div>
-                <div style="display:flex;align-items:center;gap:6px;">
-                  ${item.managed
-                    ? `<button class="btn btn-danger" style="padding:3px 9px;font-size:11px;" data-uninstall="${escapeHtml(item.id)}">${enMode ? 'Uninstall' : '卸载'}</button>`
-                    : ''}
+                <div style="display:flex;align-items:center;gap:5px;flex-wrap:wrap;justify-content:flex-end;">
+                  ${actionButtons.join('')}
                 </div>
               </div>
               <div class="card-meta">
-                <span>${escapeHtml(item.type || 'plugin')}</span>
+                <span>${escapeHtml(friendlyTypeLabel(item.type || 'plugin'))}</span>
                 <span>·</span>
-                <span>${item.managed ? (enMode ? 'Managed by AGY Market' : 'AGY Market 纳管') : escapeHtml(item.sourceLocation || (enMode ? 'Manual / External' : '外部手动安装'))}</span>
-                ${item.hostEnabled === true ? `<span>·</span><span style="color:var(--emerald-bright);">${enMode ? '● Host Enabled' : '● 宿主已启用'}</span>` : ''}
-                ${item.hostEnabled === false ? `<span>·</span><span style="color:var(--med);">${enMode ? '○ Host Disabled' : '○ 宿主已停用'}</span>` : ''}
+                <span style="color:${item.managed ? 'var(--emerald-bright)' : 'var(--med)'};">${item.managed ? (enMode ? '● Managed' : '● 已接入纳管') : (enMode ? '○ Pending Adopt' : '○ 待接入市场')}</span>
+                ${hasSource ? `<span>·</span><span style="color:#38bdf8;">${enMode ? 'Catalog Matched' : '已匹配社区源'}</span>` : ''}
+                ${item.hostEnabled === true ? `<span>·</span><span style="color:var(--emerald-bright);">${enMode ? 'Enabled' : '宿主已启用'}</span>` : ''}
+                ${item.hostEnabled === false ? `<span>·</span><span style="color:var(--med);">${enMode ? 'Disabled' : '宿主已停用'}</span>` : ''}
               </div>
-              <p class="card-desc" style="font-family:var(--font-mono);font-size:11px;">${escapeHtml(item.targetPath)}</p>
+              <p class="card-desc">${escapeHtml(item.summary || item.sourceLocation || item.targetPath)}</p>
               <div class="card-foot">
-                <span style="font-size:11px;color:var(--text-3);">${enMode ? 'Read-Only Audit' : '只读审计'}</span>
-                <button class="btn" style="padding:3px 9px;font-size:11px;" data-copy-uri="customization://${escapeHtml(item.installDirName)}">${enMode ? 'Copy Host URI' : '复制宿主链接'}</button>
+                <span style="font-size:10.5px;color:var(--text-3);font-family:var(--font-mono);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:180px;" title="${escapeHtml(item.targetPath)}">${escapeHtml(item.sourceLocation || item.targetPath)}</span>
+                <div style="display:flex;align-items:center;gap:5px;">
+                  ${hasSource ? `<button class="btn" style="padding:2px 8px;font-size:10.5px;" data-inst-detail="${escapeHtml(item.id)}">${enMode ? 'Details' : '详情'}</button>` : ''}
+                  <button class="btn" style="padding:2px 8px;font-size:10.5px;" data-copy-uri="customization://${escapeHtml(item.installDirName)}">${enMode ? 'Host URI' : '宿主链接'}</button>
+                </div>
               </div>
             </article>
-          `)
+          `;
+          })
           .join('');
+
+        const toPseudoCatalogItem = (inst) => {
+          const fromCat = inst.matchedCatalogId
+            ? recommendPoolCache.find((c) => c.id === inst.matchedCatalogId) || catalogItems.find((c) => c.id === inst.matchedCatalogId)
+            : null;
+          if (fromCat) return fromCat;
+          const repoUrl = inst.matchedRepoUrl || inst.source?.repoUrl || '';
+          const m = repoUrl.match(/github\.com\/([^/]+)\/([^/]+)/i);
+          return {
+            id: inst.id,
+            name: inst.installDirName,
+            displayName: { 'zh-CN': inst.displayName || inst.installDirName, en: inst.displayName || inst.installDirName },
+            summary: { 'zh-CN': inst.summary || `本地目录：${inst.targetPath}`, en: inst.summary || `Local path: ${inst.targetPath}` },
+            type: inst.type || 'plugin',
+            category: inst.type === 'patch' ? 'theme-patch' : 'workflow',
+            riskHint: inst.lastScanRisk || 'low',
+            repo: { owner: m ? m[1] : (inst.managed ? 'AGY Market' : 'Local'), name: m ? m[2] : inst.installDirName, url: repoUrl },
+            readmeUrl: m ? `https://raw.githubusercontent.com/${m[1]}/${m[2]}/${inst.matchedBranch || 'main'}/README.md` : '',
+            latest: { version: inst.version || inst.source?.installedVersion || 'local' },
+            stats: { stars: 0 }
+          };
+        };
 
         grid.querySelectorAll('[data-inst-card]').forEach((card) => {
           card.addEventListener('click', (e) => {
             if (e.target.closest('button')) return;
             const inst = installedItems.find((x) => x.id === card.getAttribute('data-inst-card'));
             if (!inst) return;
-            selectedItem = {
-              id: inst.id,
-              name: inst.installDirName,
-              displayName: { 'zh-CN': inst.displayName || inst.installDirName, en: inst.displayName || inst.installDirName },
-              summary: { 'zh-CN': `本地安装路径：${inst.targetPath}`, en: `Local path: ${inst.targetPath}` },
-              type: inst.type || 'plugin',
-              category: inst.type === 'patch' ? 'theme-patch' : 'workflow',
-              riskHint: inst.lastScanRisk || 'low',
-              repo: { owner: inst.managed ? 'AGY Market' : 'Local / Manual', url: inst.source?.repoUrl || '' },
-              latest: { version: inst.version || inst.source?.installedVersion || 'local' },
-              stats: { stars: 0 }
-            };
+            selectedItem = toPseudoCatalogItem(inst);
             grid.querySelectorAll('[data-inst-card]').forEach((el) => {
               el.classList.toggle('selected', el.getAttribute('data-inst-card') === inst.id);
             });
             selectItem(selectedItem, false);
             const instBtn = document.getElementById('btn-insp-install');
-            if (inst.managed) {
-              instBtn.textContent = '卸载扩展';
+            if (!inst.managed) {
+              instBtn.textContent = enMode ? 'Adopt Into Market' : '接入市场管理';
+              instBtn.className = 'btn btn-emerald';
+              instBtn.onclick = () => adoptInstalled([inst.id], false);
+            } else if (!inst.isSelfHost) {
+              instBtn.textContent = enMode ? 'Uninstall Extension' : '卸载扩展';
               instBtn.className = 'btn btn-danger';
               instBtn.onclick = () => performUninstall(inst);
             } else {
-              instBtn.textContent = '复制宿主链接';
+              instBtn.textContent = enMode ? 'Copy Host URI' : '复制宿主链接';
               instBtn.className = 'btn';
               instBtn.onclick = () => {
                 navigator.clipboard?.writeText(`customization://${inst.installDirName}`).catch(() => {});
@@ -1845,11 +1970,31 @@
             }
           });
         });
+        grid.querySelectorAll('[data-adopt-id]').forEach((btn) => {
+          btn.addEventListener('click', async (e) => {
+            e.stopPropagation();
+            btn.disabled = true;
+            await adoptInstalled([btn.getAttribute('data-adopt-id')], false);
+          });
+        });
+        grid.querySelectorAll('[data-reinstall-id]').forEach((btn) => {
+          btn.addEventListener('click', (e) => {
+            e.stopPropagation();
+            startInstallPrepare(btn.getAttribute('data-reinstall-id'));
+          });
+        });
+        grid.querySelectorAll('[data-inst-detail]').forEach((btn) => {
+          btn.addEventListener('click', (e) => {
+            e.stopPropagation();
+            const inst = installedItems.find((x) => x.id === btn.getAttribute('data-inst-detail'));
+            if (inst) openDetailModal(toPseudoCatalogItem(inst));
+          });
+        });
         grid.querySelectorAll('[data-copy-uri]').forEach((btn) => {
           btn.addEventListener('click', (e) => {
             e.stopPropagation();
             navigator.clipboard?.writeText(btn.getAttribute('data-copy-uri')).catch(() => {});
-            btn.textContent = '已复制';
+            btn.textContent = enMode ? 'Copied' : '已复制';
             showToast('已复制 customization:// 链接，可在 Antigravity 宿主设置中启停');
           });
         });
@@ -2040,7 +2185,13 @@
       async function loadInstalled() {
         const res = await callAppTool('installed_list', {});
         installedItems = res.items || [];
-        installedIds = new Set(installedItems.filter((i) => i.managed).map((i) => i.id));
+        managedIds = new Set(installedItems.filter((i) => i.managed).map((i) => i.id));
+        const ids = new Set();
+        for (const item of installedItems) {
+          if (item.managed && item.id) ids.add(item.id);
+          if (item.matchedCatalogId) ids.add(item.matchedCatalogId);
+        }
+        installedIds = ids;
         updateCounters();
       }
 
@@ -2071,6 +2222,7 @@
         const isCatalogLike = ['plugins', 'themes', 'skills-mcp', 'installed', 'saved'].includes(currentPage);
         document.getElementById('kpi-section').classList.toggle('hidden', currentPage !== 'plugins');
         document.getElementById('filter-bar').classList.toggle('hidden', !['plugins', 'themes', 'skills-mcp', 'saved'].includes(currentPage));
+        document.getElementById('installed-manage-bar').classList.toggle('hidden', currentPage !== 'installed');
         document.getElementById('catalog-grid').classList.toggle('hidden', !isCatalogLike);
         if (!isCatalogLike) document.getElementById('pagination-bar').classList.add('hidden');
         document.getElementById('view-updates').classList.toggle('hidden', currentPage !== 'updates');

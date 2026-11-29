@@ -61,9 +61,13 @@ export async function checkUpdates({ ids = null, includeChangelog = false, fetch
       const latestSha = remote.latest?.commitSha || '';
       const latestVersion = remote.latest?.version || '';
       const currentSha = rec.source?.installedCommitSha || '';
+      const currentVersion = rec.source?.installedVersion || '';
+      const isAdoptedGeneric = ['local', 'main', 'master', ''].includes(currentVersion);
+      const hasSemanticRemoteVer = Boolean(latestVersion && !['main', 'master', 'local'].includes(latestVersion));
       const hasUpdate = Boolean(
         (latestSha && currentSha && latestSha !== currentSha) ||
-          (latestVersion && rec.source?.installedVersion && latestVersion !== rec.source.installedVersion)
+          (!isAdoptedGeneric && latestVersion && latestVersion !== currentVersion) ||
+          (rec.adoptedAt && !currentSha && hasSemanticRemoteVer)
       );
       if (hasUpdate) {
         const whatChanged = includeChangelog
