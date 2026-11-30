@@ -2,6 +2,9 @@ import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
+import { parseWebDavUrl } from './outbound.mjs';
+
+export const UNINSTALL_STAGING_PREFIX = '.agy-uninstall-';
 
 export function getHomeDir() {
   return process.env.AGY_MARKET_HOME_OVERRIDE || os.homedir();
@@ -67,11 +70,12 @@ export async function ensureMarketDirs() {
   return p;
 }
 
-export async function atomicWriteJson(filePath, data) {
+export async function atomicWriteJson(filePath, data, { beforeReplace } = {}) {
   await fs.mkdir(path.dirname(filePath), { recursive: true });
   const tmpPath = `${filePath}.${crypto.randomUUID()}.tmp`;
   await fs.writeFile(tmpPath, JSON.stringify(data, null, 2) + '\n', { encoding: 'utf8', mode: 0o600, flag: 'wx' });
   try {
+    if (beforeReplace) await beforeReplace();
     await fs.rename(tmpPath, filePath);
   } catch (err) {
     try {
@@ -99,8 +103,16 @@ export async function loadSettings() {
   return { ...DEFAULT_SETTINGS, ...saved };
 }
 
-export function publicSettings({ githubToken, ...settings }) {
-  return { ...settings, hasGitHubToken: Boolean(githubToken) };
+export function publicSettings({ githubToken, webdavUrl, ...settings }) {
+  const result = { ...settings, hasGitHubToken: Boolean(githubToken), webdavUrl: '', webdavUrlNeedsReview: false };
+  if (webdavUrl) {
+    try {
+      result.webdavUrl = parseWebDavUrl(webdavUrl).href;
+    } catch {
+      result.webdavUrlNeedsReview = true;
+    }
+  }
+  return result;
 }
 
 export async function saveSettings(patch) {
@@ -121,6 +133,14 @@ export async function loadInstalledState() {
     schemaVersion: '1.0.0',
     records: {}
   });
+}
+
+export function isAdoptedRecord(record) {
+  return ['local-adopted', 'catalog-adopted', 'github-adopted'].includes(record?.source?.type);
+}
+
+export function hasConfirmedAdoptedSource(record) {
+  return record?.source?.binding === 'confirmed' && Boolean(record.source.repoUrl);
 }
 
 export async function saveInstalledState(state) {

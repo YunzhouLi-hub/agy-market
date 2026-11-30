@@ -4,7 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import readline from 'node:readline';
 import { fileURLToPath } from 'node:url';
-import { listInstalledExtensions, probeAgyCli } from './agy-bridge.mjs';
+import { probeAgyCli } from './agy-bridge.mjs';
 import {
   applyBackupPreferences,
   createPatchSnapshot,
@@ -32,12 +32,14 @@ import {
   installPrepare,
   uninstallItem
 } from './installer.mjs';
+import { connectLocalExtensions, listAntigravityExtensions, scanLocalExtensions } from './local-extensions.mjs';
 import {
   clearMarketCaches,
   getNetworkDiagnostics,
   proxyAssetAsDataUri,
   resolveItemIconDataUri
 } from './network.mjs';
+import { parseWebDavUrl } from './outbound.mjs';
 import { cleanupStaleTmpDirs, DEFAULT_SETTINGS, loadSettings, publicSettings, saveSettings } from './state.mjs';
 import { checkUpdates, planBatchUpdates } from './updater.mjs';
 
@@ -164,8 +166,27 @@ export const TOOL_DEFINITIONS = [
   },
   {
     name: 'installed_list',
-    description: '只读盘点本机已安装插件与扩展（App-only）',
+    description: '只读盘点已接入 Antigravity 全局的插件、Skills 和 MCP（App-only）',
     inputSchema: { type: 'object', properties: {} },
+    _meta: { ui: { visibility: ['app'] } }
+  },
+  {
+    name: 'scan_local_extensions',
+    description: '只读扫描其他本机 Agent 的插件、Skills 和 MCP，并检查是否能接入 Antigravity 全局（App-only）',
+    inputSchema: { type: 'object', properties: {} },
+    _meta: { ui: { visibility: ['app'] } }
+  },
+  {
+    name: 'connect_local_extensions',
+    description: '确认后接入已扫描的本机扩展，写入 Antigravity 全局引用或 MCP 配置（App-only）',
+    inputSchema: {
+      type: 'object',
+      required: ['ids', 'confirmed'],
+      properties: {
+        ids: { type: 'array', items: { type: 'string' } },
+        confirmed: { type: 'boolean' }
+      }
+    },
     _meta: { ui: { visibility: ['app'] } }
   },
   {
@@ -175,7 +196,17 @@ export const TOOL_DEFINITIONS = [
       type: 'object',
       properties: {
         ids: { type: 'array', items: { type: 'string' } },
-        adoptAll: { type: 'boolean' }
+        adoptAll: { type: 'boolean' },
+        confirmedSource: {
+          type: 'object',
+          required: ['catalogId', 'repoUrl', 'branch', 'subdir'],
+          properties: {
+            catalogId: { type: 'string' },
+            repoUrl: { type: 'string' },
+            branch: { type: 'string' },
+            subdir: { type: 'string' }
+          }
+        }
       }
     },
     _meta: { ui: { visibility: ['app'] } }
@@ -201,7 +232,8 @@ export const TOOL_DEFINITIONS = [
         acceptRisk: { type: 'boolean' },
         acceptUpdateReview: { type: 'boolean', description: '用户已在安全体检中确认本次更新变更' },
         conflictPolicy: { type: 'string', enum: ['abort', 'backup-and-overwrite'] },
-        snapshotPaths: { type: 'array', items: { type: 'string' } }
+        snapshotPaths: { type: 'array', items: { type: 'string' } },
+        acceptCoverageReview: { type: 'boolean' }
       }
     },
     _meta: { ui: { visibility: ['app'] } }
@@ -506,11 +538,16 @@ export async function handleToolCall(name, args = {}) {
     case 'item_icon_proxy':
       return resolveItemIconDataUri(args);
     case 'installed_list':
-      return { items: await listInstalledExtensions() };
+      return listAntigravityExtensions();
+    case 'scan_local_extensions':
+      return scanLocalExtensions();
+    case 'connect_local_extensions':
+      return connectLocalExtensions({ ids: args.ids, confirmed: args.confirmed });
     case 'adopt_installed':
       return adoptInstalledExtensions({
         ids: args.ids || null,
-        adoptAll: Boolean(args.adoptAll)
+        adoptAll: Boolean(args.adoptAll),
+        confirmedSource: args.confirmedSource
       });
     case 'install_prepare':
       return installPrepare({ source: args.source });
@@ -522,7 +559,7 @@ export async function handleToolCall(name, args = {}) {
       return uninstallItem({
         id: args.id,
         restoreSnapshot: Boolean(args.restoreSnapshot),
-        forceRestore: Boolean(args.forceRestore)
+        forceRestore: args.forceRestore === true
       });
     case 'updates_check':
       return checkUpdates({ ids: args.ids || null, includeChangelog: Boolean(args.includeChangelog) });
@@ -536,10 +573,14 @@ export async function handleToolCall(name, args = {}) {
       return syncBackupToGist(args);
     case 'backup_gist_pull':
       return pullBackupFromGist(args);
-    case 'backup_webdav_push':
-      return syncBackupToWebDav(args);
-    case 'backup_webdav_pull':
-      return pullBackupFromWebDav(args);
+    case 'backup_webdav_push': {
+      const { url, username, password } = args;
+      return syncBackupToWebDav({ url, username, password });
+    }
+    case 'backup_webdav_pull': {
+      const { url, username, password } = args;
+      return pullBackupFromWebDav({ url, username, password });
+    }
     case 'snapshots_list':
       return { snapshots: await listPatchSnapshots() };
     case 'snapshot_create':
@@ -548,7 +589,7 @@ export async function handleToolCall(name, args = {}) {
         (args.paths || []).map((p) => String(p || '').trim()).filter(Boolean)
       );
     case 'snapshot_restore':
-      return restorePatchSnapshot(args.snapshotId, { force: Boolean(args.force) });
+      return restorePatchSnapshot(args.snapshotId, { force: args.force === true });
     case 'snapshot_record_post_patch':
       return recordPostPatchHashes(args.snapshotId);
     case 'settings_get':
@@ -596,11 +637,8 @@ export async function handleToolCall(name, args = {}) {
         patch.savedIds = [...new Set(patch.savedIds.map((x) => String(x || '').trim()).filter(Boolean))];
       }
       if (patch.webdavUrl !== undefined) {
-        const cleanDav = String(patch.webdavUrl).trim();
-        if (cleanDav && !/^https?:\/\//i.test(cleanDav)) {
-          throw new Error('webdavUrl 必须以 http:// 或 https:// 开头');
-        }
-        patch.webdavUrl = cleanDav;
+        const cleanDav = typeof patch.webdavUrl === 'string' ? patch.webdavUrl.trim() : patch.webdavUrl;
+        patch.webdavUrl = cleanDav === '' ? '' : parseWebDavUrl(cleanDav).href;
       }
       if (patch.gistId !== undefined) patch.gistId = String(patch.gistId).trim();
       if (patch.webdavUser !== undefined) patch.webdavUser = String(patch.webdavUser).trim();
@@ -645,7 +683,7 @@ export async function handleRpcMessage(msg) {
         id,
         result: {
           protocolVersion: '2024-11-05',
-          serverInfo: { name: 'agy-market', version: '0.1.2' },
+          serverInfo: { name: 'agy-market', version: '0.1.4' },
           capabilities: { tools: {}, resources: {} }
         }
       };

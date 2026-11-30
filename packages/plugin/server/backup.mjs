@@ -5,20 +5,26 @@ import os from 'node:os';
 import path from 'node:path';
 import { Transform } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
-import { getHomeDir, getMarketPaths, loadInstalledState, loadSettings, saveSettings } from './state.mjs';
+import { disposeResponse, parseWebDavUrl, readResponseBuffer } from './outbound.mjs';
+import { getHomeDir, getMarketPaths, hasConfirmedAdoptedSource, isAdoptedRecord, loadInstalledState, loadSettings, saveSettings } from './state.mjs';
 
 export async function exportBackupManifest() {
   const [state, settings] = await Promise.all([loadInstalledState(), loadSettings()]);
-  const items = Object.values(state.records || {}).map((r) => ({
-    id: r.id,
-    installDirName: r.installDirName,
-    type: r.type,
-    repoUrl: r.source?.repoUrl || '',
-    branch: r.source?.branch || 'main',
-    subdir: r.source?.subdir || '',
-    commitSha: r.source?.installedCommitSha || '',
-    version: r.source?.installedVersion || ''
-  }));
+  const items = Object.values(state.records || {}).map((r) => {
+    const sourceRequiresConfirmation = isAdoptedRecord(r) && !hasConfirmedAdoptedSource(r);
+    const source = sourceRequiresConfirmation ? null : r.source;
+    return {
+      id: r.id,
+      installDirName: r.installDirName,
+      type: r.type,
+      repoUrl: source?.repoUrl || '',
+      branch: source?.branch || 'main',
+      subdir: source?.subdir || '',
+      commitSha: source?.installedCommitSha || '',
+      version: r.source?.installedVersion || '',
+      ...(sourceRequiresConfirmation ? { sourceRequiresConfirmation: true } : {})
+    };
+  });
   // Never include tokens or passwords in exported manifest
   return {
     schemaVersion: '1.0.0',
@@ -45,10 +51,15 @@ export async function dryRunImportManifest(manifest) {
     toInstall: [],
     toUpdate: [],
     skipped: [],
+    needsSourceConfirmation: [],
     hasPreferences: Boolean(manifest.preferences && typeof manifest.preferences === 'object')
   };
 
   for (const item of manifest.items) {
+    if (item.sourceRequiresConfirmation === true) {
+      plan.needsSourceConfirmation.push(item);
+      continue;
+    }
     const existing = records[item.id];
     if (!existing) {
       plan.toInstall.push(item);
@@ -115,7 +126,7 @@ export async function syncBackupToGist({
   const res = await fetchImpl(url, {
     method,
     headers: {
-      'User-Agent': 'agy-market/0.1.2',
+      'User-Agent': 'agy-market/0.1.4',
       Accept: 'application/vnd.github+json',
       Authorization: `Bearer ${authToken}`,
       'Content-Type': 'application/json'
@@ -155,7 +166,7 @@ export async function pullBackupFromGist({
   const settings = await loadSettings();
   const authToken = (token || settings.githubToken || '').trim();
   const headers = {
-    'User-Agent': 'agy-market/0.1.2',
+    'User-Agent': 'agy-market/0.1.4',
     Accept: 'application/vnd.github+json'
   };
   if (authToken) headers.Authorization = `Bearer ${authToken}`;
@@ -176,29 +187,48 @@ export async function pullBackupFromGist({
   return { manifest, dryRun };
 }
 
-/**
- * Push / pull backup-manifest.json via WebDAV (HTTP PUT / GET with Basic Auth).
- */
+const WEBDAV_TIMEOUT_MS = 15_000;
+const MAX_WEBDAV_BACKUP_BYTES = 4 * 1024 * 1024;
+
+async function requestWebDavFile(url, { method, username, password, body, fetchImpl }) {
+  const headers = {};
+  if (username || password) headers.Authorization = `Basic ${Buffer.from(`${username}:${password}`).toString('base64')}`;
+  if (body !== undefined) headers['Content-Type'] = 'application/json; charset=utf-8';
+  const signal = AbortSignal.timeout(WEBDAV_TIMEOUT_MS);
+  const action = method === 'PUT' ? '上传' : '拉取';
+  let response;
+  try {
+    response = await fetchImpl(url.href, { method, headers, body, redirect: 'manual', signal });
+    if (response.redirected || (response.status >= 300 && response.status < 400)) {
+      throw new Error(`WebDAV ${action}收到重定向（HTTP ${response.status}），请填写最终的 HTTPS 文件 URL`);
+    }
+    if (!response.ok) throw new Error(`WebDAV ${action}失败（HTTP ${response.status}）`);
+    if (method === 'GET') return await readResponseBuffer(response, MAX_WEBDAV_BACKUP_BYTES);
+  } catch (error) {
+    if (signal.aborted) throw new Error(`WebDAV ${action}超时（${WEBDAV_TIMEOUT_MS / 1000} 秒）`, { cause: error });
+    if (error.code === 'RESPONSE_TOO_LARGE') {
+      throw new Error('WebDAV 备份超过 4 MiB 大小限制', { cause: error });
+    }
+    if (error instanceof TypeError && error.cause?.code) {
+      throw new Error(`WebDAV ${action}连接失败（${error.cause.code}）`, { cause: error });
+    }
+    throw error;
+  } finally {
+    disposeResponse(response);
+  }
+}
+
 export async function syncBackupToWebDav({
   url,
   username = '',
   password = '',
   fetchImpl = globalThis.fetch
 } = {}) {
-  if (!url) throw new Error('请提供 WebDAV 目标文件 URL');
+  const target = parseWebDavUrl(url);
   const manifest = await exportBackupManifest();
-  const headers = { 'Content-Type': 'application/json; charset=utf-8' };
-  if (username || password) {
-    headers.Authorization = `Basic ${Buffer.from(`${username}:${password}`).toString('base64')}`;
-  }
-  const res = await fetchImpl(url, {
-    method: 'PUT',
-    headers,
-    body: JSON.stringify(manifest, null, 2) + '\n'
-  });
-  if (!res.ok) {
-    throw new Error(`WebDAV 上传失败（HTTP ${res.status}）`);
-  }
+  const body = JSON.stringify(manifest, null, 2) + '\n';
+  if (Buffer.byteLength(body) > MAX_WEBDAV_BACKUP_BYTES) throw new Error('WebDAV 备份超过 4 MiB 大小限制');
+  await requestWebDavFile(target, { method: 'PUT', username, password, body, fetchImpl });
   return { uploaded: true, url, itemCount: manifest.itemCount, exportedAt: manifest.exportedAt };
 }
 
@@ -208,16 +238,14 @@ export async function pullBackupFromWebDav({
   password = '',
   fetchImpl = globalThis.fetch
 } = {}) {
-  if (!url) throw new Error('请提供 WebDAV 文件 URL');
-  const headers = {};
-  if (username || password) {
-    headers.Authorization = `Basic ${Buffer.from(`${username}:${password}`).toString('base64')}`;
+  const target = parseWebDavUrl(url);
+  const bytes = await requestWebDavFile(target, { method: 'GET', username, password, fetchImpl });
+  let manifest;
+  try {
+    manifest = JSON.parse(new TextDecoder().decode(bytes));
+  } catch (error) {
+    throw new Error('WebDAV 文件不是有效的备份 JSON', { cause: error });
   }
-  const res = await fetchImpl(url, { method: 'GET', headers });
-  if (!res.ok) {
-    throw new Error(`WebDAV 拉取失败（HTTP ${res.status}）`);
-  }
-  const manifest = JSON.parse(await res.text());
   const dryRun = await dryRunImportManifest(manifest);
   return { manifest, dryRun };
 }
@@ -492,21 +520,36 @@ export async function listPatchSnapshots() {
 
 export async function recordPostPatchHashes(snapshotId) {
   const { home, snapshots } = await snapshotStorage();
-  const { metadata, meta } = await readSnapshot(snapshots, snapshotId);
-  const originalPaths = meta.entries.map((entry) => entry.originalPath);
-  const roots = await allowedPatchRoots(home, originalPaths);
-  const targets = await getTargets(originalPaths, roots);
-  for (const [index, target] of targets.entries()) {
-    meta.entries[index].postPatchSha256 = await digestFile(target);
-  }
-  const pending = metadata + '.' + crypto.randomUUID() + '.tmp';
+  const { dir } = await readSnapshot(snapshots, snapshotId);
+  const lock = path.join(dir, '.post-patch-recording');
   try {
-    await fs.writeFile(pending, JSON.stringify(meta, null, 2) + '\n', { flag: 'wx', mode: 0o600 });
-    await fs.rename(pending, metadata);
+    await fs.writeFile(lock, '', { flag: 'wx', mode: 0o600 });
   } catch (err) {
-    return cleanupAfterFailure(err, () => unlinkStagedFile(pending));
+    if (err.code === 'EEXIST') throw new Error('此快照正在记录，或上次记录未正常结束', { cause: err });
+    throw err;
   }
-  return meta;
+  try {
+    const { metadata, meta } = await readSnapshot(snapshots, snapshotId);
+    if (meta.entries.some((entry) => entry.postPatchSha256)) {
+      throw new Error('此快照已记录补丁后哈希。如需记录下一次补丁，请新建快照');
+    }
+    const originalPaths = meta.entries.map((entry) => entry.originalPath);
+    const roots = await allowedPatchRoots(home, originalPaths);
+    const targets = await getTargets(originalPaths, roots);
+    for (const [index, target] of targets.entries()) {
+      meta.entries[index].postPatchSha256 = await digestFile(target);
+    }
+    const pending = metadata + '.' + crypto.randomUUID() + '.tmp';
+    try {
+      await fs.writeFile(pending, JSON.stringify(meta, null, 2) + '\n', { flag: 'wx', mode: 0o600 });
+      await fs.rename(pending, metadata);
+    } catch (err) {
+      return await cleanupAfterFailure(err, () => unlinkStagedFile(pending));
+    }
+    return meta;
+  } finally {
+    await unlinkStagedFile(lock);
+  }
 }
 
 export async function restorePatchSnapshot(snapshotId, { force = false } = {}) {
@@ -519,11 +562,12 @@ export async function restorePatchSnapshot(snapshotId, { force = false } = {}) {
     const conflicts = [];
     for (const [index, target] of targets.entries()) {
       const expected = meta.entries[index].postPatchSha256;
-      if (!target.stat || (expected && await digestFile(target) !== expected)) {
-        conflicts.push({
-          path: target.path,
-          reason: target.stat ? '检测到目标文件在打补丁后已发生变化（可能是客户端已升级）' : '目标文件已不存在'
-        });
+      if (!target.stat) {
+        conflicts.push({ path: target.path, code: 'target-missing', reason: '目标文件已不存在' });
+      } else if (!expected) {
+        conflicts.push({ path: target.path, code: 'post-patch-hash-missing', reason: '未记录补丁后的 SHA-256，无法确认当前文件状态' });
+      } else if (await digestFile(target) !== expected) {
+        conflicts.push({ path: target.path, code: 'target-changed', reason: '目标文件在记录补丁后哈希之后已发生变化' });
       }
     }
     if (conflicts.length) return { restored: false, conflicts };

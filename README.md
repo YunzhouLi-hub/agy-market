@@ -8,7 +8,7 @@
 
 21,400+ 扩展索引、行为推荐扇形区、已有扩展一键纳管、安装前静态体检、快照回滚与多路加速
 
-[![Version](https://img.shields.io/badge/Version-v0.1.3-3b82f6?style=flat-square)](packages/plugin/plugin.json)
+[![Version](https://img.shields.io/badge/Version-v0.1.4-3b82f6?style=flat-square)](packages/plugin/plugin.json)
 [![CI](https://github.com/YunzhouLi-hub/agy-market/actions/workflows/ci.yml/badge.svg?style=flat-square)](https://github.com/YunzhouLi-hub/agy-market/actions/workflows/ci.yml)
 [![License](https://img.shields.io/badge/License-MIT-10b981?style=flat-square)](LICENSE)
 [![Catalog](https://img.shields.io/badge/Catalog-21%2C400%2B-0ea5e9?style=flat-square)](packages/registry/sources.json)
@@ -78,8 +78,9 @@
 在安装 AGY Market 之前通过其他方式或手动放入本机目录的扩展与 Skills，无需重新下载即可直接纳入统一管理：
 
 1. **自动只读盘点与匹配**：启动时只读扫描 `.gemini/config/plugins`、`.gemini/config/skills`、`.agents/skills`、`.gemini/config/sidecars` 与 `.agy-market/patches`，自动解析 `plugin.json`、`SKILL.md` Frontmatter 与 `.git/config` 仓库信息，并与 `13,195+` 社区目录自动匹配。
-2. **一键全部接入 / 单项接入**：在左侧「已安装」视图顶栏点击 **「一键全部接入市场管理」**，或单独点击某张卡片上的 **「接入管理」**，即可瞬间完成本地静态安全体检并录入市场状态记录（**零网络下载、零文件破坏、绝不改写 `~/.gemini/config/config.json`**）。
-3. **统一生命周期**：纳入管理后即可享受与市场直装扩展一致的**详情预览、版本更新检查、云备份导出与一键安全卸载**，并内置对 `agy-market` 本体的防误删保护。
+2. **按类型接入与更新**：在「已安装」页切换 **「插件」** 或 **「Skills & MCP」**，每组可独立筛选和翻页。点击 **「接入本组全部」** 或卡片上的 **「接入管理」**，即可运行本地静态体检并保存纳管记录。
+3. **统一生命周期**：纳管扩展可以查看详情、导出备份及卸载。在扩展卡片点击 **「确认来源」**，核对仓库、分支和子目录后开启更新。旧版纳管记录也需确认一次。
+4. **接入其他本机 Agent 的扩展**：默认列表显示 Antigravity 全局扩展。点击 **「扫描本机扩展」**，勾选兼容项后点 **「接入所选」**。Skill 和原生插件用 Antigravity 的全局发现清单引用原目录，独立 MCP 只新增连接定义。重名、格式不兼容或含凭据的条目会提示处理原因。
 
 ---
 
@@ -89,7 +90,7 @@
 
 ### 版本与环境要求
 
-- **当前版本**：`v0.1.3`
+- **当前版本**：`v0.1.4`
 - **Node.js**：`>= 18.18.0`（推荐 `20+`，构建产物**零外部运行依赖**，不含 `node_modules`）
 - **支持平台**：`Windows` / `macOS` / `Linux`
 
@@ -123,6 +124,8 @@ npm run install:local
 - **下载线路**：README 与图标可按「设置与备份」中的顺序使用代理和镜像。云端索引通过 HTTPS 直连下载。安装通过 GitHub 直连固定提交并逐文件核对 Git 对象哈希。
 - **社区索引同步**：日常浏览默认秒开本机离线/缓存索引；运行 `npm run build:catalog`（联网）或 `npm run build:catalog:offline`（离线）可手动重建本地目录索引，GitHub Actions 每日定时更新 `catalog-latest`。
 - **凭据与快照**：GitHub PAT 仅发送到 GitHub 官方 API，设置页面只显示保存状态。补丁快照限于 Antigravity 应用目录。便携版可在启动 MCP 服务时设置 `AGY_MARKET_PATCH_ROOTS`，以本机绝对目录替换默认列表。多个目录在 Windows 用分号分隔，在 macOS 或 Linux 用冒号分隔。
+- **体检与还原**：体检列出未扫描的随包依赖等覆盖限制，此类安装或更新需单独确认。补丁完成后可记录改后哈希，普通还原只覆盖当前哈希与该记录一致的文件。
+- **WebDAV 备份**：填写最终的 HTTPS 文件地址，将用户名和密码填入各自的字段。每次请求限时 15 秒，上传和下载的备份上限为 4 MiB。服务器返回重定向时，需要改填最终地址。
 - **插件投稿**：欢迎通过 [Submit Plugin Issue 模板](./.github/ISSUE_TEMPLATE/submit-plugin.yml) 提交新插件，本地可使用 `npm run validate:submission -- path/to/submission.json` 校验格式。
 
 ---
@@ -131,7 +134,7 @@ npm run install:local
 
 > Full standalone English documentation: **[README.en.md](./README.en.md)**
 
-**AGY Market** (`v0.1.3`) is an in-app community extension marketplace for **Google Antigravity** built on the SEP-1865 MCP Apps protocol with zero external runtime dependencies.
+**AGY Market** (`v0.1.4`) is an in-app community extension marketplace for **Google Antigravity** built on the SEP-1865 MCP Apps protocol with zero external runtime dependencies.
 
 - **Obsidian Liquid-Glass UI**: Supports full left sidebar (`global`), right auxiliary pane (`aux_pane`), and `/find-plugin` inline chat cards with Dark/Light themes and EN/中文 switching.
 - **Behavior-Driven Fan Recommendations & Sticky Pagination**: Local 0-token recommendation fan with 2s hover-dwell zoom extract, collapsible header, sticky top search/filter bar, and bottom-pinned `20 / 50 / 100` pagination.

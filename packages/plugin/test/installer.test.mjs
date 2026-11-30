@@ -208,6 +208,7 @@ test('pure-node zip extraction supports archive installs, blocks zip-slip/symlin
     });
     assert.ok(committed.snapshotId);
     await fs.writeFile(clientFile, 'patched-app-code', 'utf8');
+    await recordPostPatchHashes(committed.snapshotId);
 
     const uninstalled = await uninstallItem({ id: committed.id, restoreSnapshot: true });
     assert.equal(uninstalled.success, true);
@@ -218,6 +219,30 @@ test('pure-node zip extraction supports archive installs, blocks zip-slip/symlin
     else process.env.AGY_MARKET_HOME_OVERRIDE = prevHome;
     await fs.rm(fakeHome, { recursive: true, force: true });
   }
+});
+
+test('an update with bundled dependencies always requires manual scan review', async (t) => {
+  const home = await fs.mkdtemp(path.join(os.tmpdir(), 'agy-coverage-update-'));
+  const previous = process.env.AGY_MARKET_HOME_OVERRIDE;
+  process.env.AGY_MARKET_HOME_OVERRIDE = home;
+  t.after(async () => {
+    if (previous === undefined) delete process.env.AGY_MARKET_HOME_OVERRIDE;
+    else process.env.AGY_MARKET_HOME_OVERRIDE = previous;
+    await fs.rm(home, { recursive: true, force: true });
+  });
+  const source = 'example/coverage-plugin';
+  const prepare = (version) => installPrepare({ source, archiveBuffer: createTarGzBuffer([
+    { path: 'repo/plugin.json', content: JSON.stringify({ name: 'coverage-plugin', version }) },
+    { path: 'repo/node_modules/example/index.js', content: 'export const value = 1;\n' }
+  ]) });
+  const initial = await prepare('1.0.0');
+  assert.ok(initial.scanReport.findings.some((finding) => finding.kind === 'coverage' && finding.file === 'node_modules'));
+  await installCommit({ jobId: initial.jobId, acceptCoverageReview: true });
+  const update = await prepare('1.1.0');
+  assert.equal(update.updateComparison.requiresManualReview, true);
+  await assert.rejects(installCommit({ jobId: update.jobId }), /扫描覆盖/);
+  const result = await installCommit({ jobId: update.jobId, acceptCoverageReview: true, acceptUpdateReview: true });
+  assert.equal(result.success, true);
 });
 
 test('installPrepare reports updateComparison (current vs target version, update-available vs up-to-date)', async () => {

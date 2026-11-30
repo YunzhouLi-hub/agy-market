@@ -8,7 +8,7 @@
 
 21,400+ Indexed Extensions, Behavior-Driven Fan Recommendations, Existing Extension Adoption, Static Security Review & Multi-Mirror Acceleration
 
-[![Version](https://img.shields.io/badge/Version-v0.1.3-3b82f6?style=flat-square)](packages/plugin/plugin.json)
+[![Version](https://img.shields.io/badge/Version-v0.1.4-3b82f6?style=flat-square)](packages/plugin/plugin.json)
 [![CI](https://github.com/YunzhouLi-hub/agy-market/actions/workflows/ci.yml/badge.svg?style=flat-square)](https://github.com/YunzhouLi-hub/agy-market/actions/workflows/ci.yml)
 [![License](https://img.shields.io/badge/License-MIT-10b981?style=flat-square)](LICENSE)
 [![Catalog](https://img.shields.io/badge/Catalog-21%2C400%2B-0ea5e9?style=flat-square)](packages/registry/sources.json)
@@ -63,8 +63,9 @@
 Extensions and skills placed on disk manually prior to installing AGY Market can be managed seamlessly:
 
 1. **Read-Only Discovery & Catalog Matching**: Scans `.gemini/config/plugins`, `.gemini/config/skills`, `.agents/skills`, `.gemini/config/sidecars`, and `.agy-market/patches`, reading `plugin.json`, `SKILL.md` frontmatter, and `.git/config` origins to match items against the `13,195+` catalog index automatically.
-2. **One-Click Bulk or Per-Card Adoption**: Open **Installed** and click **Adopt All Into Market** (or **Adopt** on an individual card) to run an instant offline security scan and register management metadata in `~/.agy-market/installed.json` without altering your files or `~/.gemini/config/config.json`.
-3. **Unified Management**: Adopted items immediately gain README detail inspection, update checking, backup export inclusion, and safe uninstallation (with built-in protection preventing accidental removal of `agy-market` itself).
+2. **Adoption and Updates by Type**: In **Installed**, switch between **Plugins** and **Skills & MCP**. Each group has its own filters and pagination. Click **Adopt This Group** or **Adopt** on a card to run a local static scan and save the management record.
+3. **Unified Management**: Adopted items support details, backup export, and uninstall. Use **Confirm source** to verify the repository, branch, and subdirectory before enabling updates. Records adopted by earlier versions also require confirmation.
+4. **Connect Extensions from Other Local Agents**: The Installed view starts with Antigravity global extensions. Select **Scan Local Extensions**, review the results, and connect compatible selections. Skills and native plugins use Antigravity discovery manifests to reuse their source folders. Standalone MCP servers add only a connection definition. Conflicting, incompatible, and credential-bearing entries show why they need follow-up.
 
 ---
 
@@ -72,7 +73,7 @@ Extensions and skills placed on disk manually prior to installing AGY Market can
 
 ## Quick Start
 
-- **Version**: `v0.1.3`
+- **Version**: `v0.1.4`
 - **Runtime**: `Node.js >= 18.18.0` (`20+` recommended, zero runtime `node_modules` dependencies inside the plugin)
 - **Platforms**: `Windows` / `macOS` / `Linux`
 

@@ -2,7 +2,7 @@ import fs from 'node:fs/promises';
 import { compareRiskLevel } from '../../shared/src/index.mjs';
 import { getCatalog } from './catalog.mjs';
 import { fetchWithFallback } from './network.mjs';
-import { loadInstalledState, loadSettings } from './state.mjs';
+import { hasConfirmedAdoptedSource, isAdoptedRecord, loadInstalledState, loadSettings } from './state.mjs';
 
 export const OFFICIAL_MARKET_REPOSITORY = 'YunzhouLi-hub/agy-market';
 
@@ -90,12 +90,16 @@ export async function checkUpdates({ ids = null, includeChangelog = false, fetch
   const catalogMap = new Map(catalog.items.map((item) => [item.id, item]));
 
   const records = Object.values(state.records || {}).filter(
-    (r) => !ids || ids.includes(r.id)
+    (r) => (!ids || ids.includes(r.id)) && (!isAdoptedRecord(r) || hasConfirmedAdoptedSource(r))
   );
 
   const updates = [];
   for (const rec of records) {
-    const remote = catalogMap.get(rec.id);
+    const adopted = isAdoptedRecord(rec);
+    const catalogItem = catalogMap.get(adopted ? rec.source.catalogId : rec.id);
+    const remote = !adopted || (catalogItem?.repo?.url?.toLowerCase() === rec.source.repoUrl.toLowerCase() &&
+        (catalogItem.repo.subdir || '') === rec.source.subdir &&
+        (catalogItem.repo.defaultBranch || 'main') === rec.source.branch) ? catalogItem : null;
     if (remote) {
       const latestSha = remote.latest?.commitSha || '';
       const latestVersion = remote.latest?.version || '';

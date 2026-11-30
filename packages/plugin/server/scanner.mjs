@@ -116,23 +116,25 @@ const TEXT_RULES = [
   }
 ];
 
-async function walkFiles(rootDir, currentDir = rootDir, acc = []) {
+async function walkFiles(rootDir, currentDir = rootDir, result = { files: [], excludedDependencies: [] }) {
   const entries = await fs.readdir(currentDir, { withFileTypes: true });
   for (const entry of entries) {
-    if (entry.name === '.git' || entry.name === 'node_modules') continue;
+    if (entry.name === '.git') continue;
     const full = path.join(currentDir, entry.name);
+    const relPath = path.relative(rootDir, full).replace(/\\/g, '/');
     if (entry.isDirectory()) {
-      await walkFiles(rootDir, full, acc);
+      if (entry.name.toLowerCase() === 'node_modules') result.excludedDependencies.push(relPath);
+      else await walkFiles(rootDir, full, result);
     } else if (entry.isFile()) {
       const stat = await fs.stat(full);
-      acc.push({
+      result.files.push({
         fullPath: full,
-        relPath: path.relative(rootDir, full).replace(/\\/g, '/'),
+        relPath,
         size: stat.size
       });
     }
   }
-  return acc;
+  return result;
 }
 
 async function readJsonFileSafe(filePath) {
@@ -238,7 +240,7 @@ export async function scanDirectory(dirPath, { forcePatchHighRisk = false, forIn
   const { detectedType, sourceFormat } = await detectExtensionStructure(dirPath, {
     forInstall: forInstall && !forcePatchHighRisk
   });
-  const files = await walkFiles(dirPath);
+  const { files, excludedDependencies } = await walkFiles(dirPath);
   const sidecarEntry = files.find((file) => file.relPath === 'sidecar.json');
   const sidecarManifest = sidecarEntry ? await readScanManifest(sidecarEntry.fullPath) : null;
   const sidecarScript = /^node\s+(?:\.\/)?([\w./-]+\.[cm]?js)(?:\s|$)/.exec(sidecarManifest?.command || '')?.[1];
@@ -251,7 +253,10 @@ export async function scanDirectory(dirPath, { forcePatchHighRisk = false, forIn
     installScripts: [],
     npmLifecycleHooks: []
   };
-  const coverage = { scannedTextFiles: 0, unscannedTextFiles: 0, maxTextFileBytes: MAX_TEXT_SCAN_BYTES };
+  const coverage = {
+    scannedTextFiles: 0, unscannedTextFiles: 0, maxTextFileBytes: MAX_TEXT_SCAN_BYTES,
+    excludedDependencyDirectoryCount: excludedDependencies.length
+  };
 
   let riskLevel = 'low';
   const elevate = (level) => {
@@ -261,6 +266,19 @@ export async function scanDirectory(dirPath, { forcePatchHighRisk = false, forIn
     elevate(finding.severity);
     findings.push(finding);
   };
+
+  for (const file of excludedDependencies) {
+    addFinding({
+      ruleId: 'SCAN_BUNDLED_DEPENDENCIES',
+      kind: 'coverage',
+      category: '未扫描随包依赖',
+      severity: 'medium',
+      file,
+      line: 0,
+      explanation: '此依赖目录随包保留，静态体检未逐个检查其中的运行文件。',
+      action: '核对依赖来源和锁文件，审查后再确认安装或更新。'
+    });
+  }
 
   let totalBytes = 0;
 
@@ -506,6 +524,7 @@ export async function scanDirectory(dirPath, { forcePatchHighRisk = false, forIn
     fileCount: files.length,
     totalBytes,
     coverage,
+    requiresCoverageReview: findings.some((finding) => finding.kind === 'coverage'),
     capabilities,
     findings,
     requiresExplicitRiskAck: riskLevel === 'high'
