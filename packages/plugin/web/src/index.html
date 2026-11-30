@@ -2054,8 +2054,10 @@
             if (!item.managed) {
               actionButtons.push(`<button class="btn btn-emerald" style="padding:3px 9px;font-size:11px;" data-adopt-id="${escapeHtml(item.id)}">${enMode ? 'Adopt' : '接入管理'}</button>`);
             }
-            if (hasSource) {
-              actionButtons.push(`<button class="btn" style="padding:3px 9px;font-size:11px;" data-reinstall-id="${escapeHtml(item.matchedCatalogId || item.matchedRepoUrl || item.source?.repoUrl)}">${enMode ? 'Update' : '扫描更新'}</button>`);
+            if (item.isSelfHost || hasSource) {
+              const label = item.isSelfHost ? (enMode ? 'Check version' : '检查版本') : (enMode ? 'Update' : '扫描更新');
+              const source = item.isSelfHost ? 'https://github.com/YunzhouLi-hub/agy-market' : item.matchedCatalogId || item.matchedRepoUrl || item.source?.repoUrl;
+              actionButtons.push(`<button class="btn" style="padding:3px 9px;font-size:11px;" data-reinstall-id="${escapeHtml(source)}">${label}</button>`);
             }
             if (item.managed && !item.isSelfHost) {
               actionButtons.push(`<button class="btn btn-danger" style="padding:3px 9px;font-size:11px;" data-uninstall="${escapeHtml(item.id)}">${enMode ? 'Uninstall' : '卸载'}</button>`);
@@ -3057,6 +3059,32 @@
         }
       }
 
+      function renderOfficialMarketRelease(release) {
+        const en = lang === 'en';
+        const titles = en
+          ? { 'up-to-date': 'Already on the latest official release', 'update-available': 'New official release available', ahead: 'Installed version is ahead of the latest official release', unavailable: 'Could not check the latest release' }
+          : { 'up-to-date': '当前已是最新正式版', 'update-available': '发现新的正式版', ahead: '本机版本高于最新正式版', unavailable: '暂时无法查询最新正式版' };
+        setScanModalState({ loading: false, allowConfirm: false });
+        document.getElementById('scan-title').textContent = en ? 'AGY Market version check' : 'AGY Market 版本检查';
+        document.getElementById('btn-scan-confirm').classList.add('hidden');
+        document.getElementById('btn-scan-cancel').textContent = en ? 'Close' : '关闭';
+        const card = document.getElementById('scan-version-card');
+        card.className = 'scan-box ' + (release.status === 'up-to-date' ? 'ok' : 'info');
+        const versionText = [
+          (en ? 'Installed' : '本机版本') + ' v' + release.installedVersion,
+          release.latestVersion ? (en ? 'Latest' : '最新正式版') + ' v' + release.latestVersion : ''
+        ].filter(Boolean).join(' · ');
+        card.innerHTML = `<strong>${escapeHtml(titles[release.status])}</strong>
+          <div>${escapeHtml(versionText)}</div>
+          <div>${en ? 'AGY Market updates are provided as standalone ZIP packages on the official release page.' : 'AGY Market 的更新以独立 ZIP 安装包发布。'}</div>`;
+        const link = document.createElement('button');
+        link.type = 'button';
+        link.className = 'btn';
+        link.textContent = en ? 'Open official releases' : '打开官方发布页';
+        link.addEventListener('click', () => Bridge.openExternalLink(release.releaseUrl));
+        card.append(link);
+      }
+
       async function startInstallPrepare(source) {
         const knownItem = catalogItems.find((x) => x.id === source) || recommendPoolCache.find((x) => x.id === source);
         if (knownItem) recordBehavior({ item: knownItem, weight: 4 });
@@ -3087,8 +3115,8 @@
         setScanModalState({
           loading: true,
           loadingText: lang === 'en'
-            ? 'Downloading the package and inspecting its files…'
-            : '正在下载插件包并检查文件…',
+            ? 'Checking the extension source…'
+            : '正在检查扩展来源…',
           allowConfirm: false
         });
         openModal('scan-modal');
@@ -3097,6 +3125,10 @@
           const prep = await callAppTool('install_prepare', { source });
           if (seq !== prepareSeq || !document.getElementById('scan-modal').open) {
             if (prep?.jobId) callAppTool('install_cancel', { jobId: prep.jobId }).catch(() => {});
+            return;
+          }
+          if (prep.officialRelease) {
+            renderOfficialMarketRelease(prep.officialRelease);
             return;
           }
           activeJob = prep;
@@ -3485,6 +3517,10 @@
                     ? `Updating (${doneCount}/${safeQueue.length})...`
                     : `正在更新 (${doneCount}/${safeQueue.length})...`;
                   const prep = await callAppTool('install_prepare', { source: item.id });
+                  if (prep.officialRelease) {
+                    if (prep.officialRelease.status !== 'up-to-date') reviewQueue.push(item);
+                    continue;
+                  }
                   if (prep.scanReport?.requiresExplicitRiskAck || prep.updateComparison?.requiresManualReview) {
                     await callAppTool('install_cancel', { jobId: prep.jobId });
                     reviewQueue.push(item);
@@ -3535,8 +3571,12 @@
               runBtn.textContent = enMode ? `Restoring (${i + 1}/${pendingItems.length})...` : `恢复中 (${i + 1}/${pendingItems.length})...`;
               try {
                 const prep = await callAppTool('install_prepare', { source });
-                if (prep.scanReport?.requiresExplicitRiskAck || prep.updateComparison?.requiresManualReview || prep.hasUnmanagedConflict) {
-                  await callAppTool('install_cancel', { jobId: prep.jobId }).catch(() => {});
+                if (prep.officialRelease?.status === 'up-to-date') {
+                  skipped += 1;
+                  continue;
+                }
+                if (prep.officialRelease || prep.scanReport?.requiresExplicitRiskAck || prep.updateComparison?.requiresManualReview || prep.hasUnmanagedConflict) {
+                  if (prep.jobId) await callAppTool('install_cancel', { jobId: prep.jobId }).catch(() => {});
                   const go = await showConfirm(
                     enMode ? `${item.id} requires review before restore. Open security scan?` : `恢复项 ${item.id} 需要人工确认。是否打开体检报告？`,
                     enMode ? 'Backup Restore Security Check' : '备份恢复安全拦截'
