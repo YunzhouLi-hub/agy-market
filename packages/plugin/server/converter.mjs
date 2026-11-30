@@ -104,5 +104,91 @@ export async function convertIfNeeded(stagingDir, sourceFormat) {
     return { sourceFormat, converted, incompatible };
   }
 
+  if (sourceFormat === 'mcp-repo') {
+    const pkgPath = path.join(stagingDir, 'package.json');
+    const pyprojectPath = path.join(stagingDir, 'pyproject.toml');
+
+    if (await fileExists(pkgPath)) {
+      const pkg = JSON.parse(await fs.readFile(pkgPath, 'utf8'));
+      const rawName = String(pkg.name || 'converted-mcp-server').replace(/^@[^/]+\//, '');
+      const cleanName = sanitizeDirName(rawName);
+      const binEntry = typeof pkg.bin === 'string'
+        ? pkg.bin
+        : pkg.bin && typeof pkg.bin === 'object'
+          ? Object.values(pkg.bin)[0]
+          : '';
+      const entry = String(binEntry || pkg.main || 'index.js').replace(/^\.\//, '');
+
+      await fs.writeFile(
+        path.join(stagingDir, 'plugin.json'),
+        JSON.stringify(
+          {
+            name: cleanName,
+            displayName: pkg.displayName || pkg.name || cleanName,
+            version: pkg.version || '0.1.0',
+            description: pkg.description || 'Adapted Node.js MCP Server',
+            convertedFrom: 'mcp-repo'
+          },
+          null,
+          2
+        ) + '\n',
+        'utf8'
+      );
+      converted.push('已从 package.json 提取元数据生成标准 plugin.json');
+
+      const mcpJson = {
+        mcpServers: {
+          [cleanName]: {
+            command: 'node',
+            args: [`\${PLUGIN_ROOT}/${entry}`]
+          }
+        }
+      };
+      await fs.writeFile(path.join(stagingDir, 'mcp_config.json'), JSON.stringify(mcpJson, null, 2) + '\n', 'utf8');
+      converted.push(`已生成 mcp_config.json（启动入口：${entry}）`);
+      incompatible.push('独立 Node.js MCP 仓库可能需要先在插件目录安装依赖（npm install / 构建），并按 README 补充 API Key 环境变量');
+      return { sourceFormat, converted, incompatible };
+    }
+
+    if (await fileExists(pyprojectPath)) {
+      const pyText = await fs.readFile(pyprojectPath, 'utf8');
+      const pyName = pyText.match(/^\s*name\s*=\s*["']([^"']+)["']/m)?.[1] || 'converted-python-mcp';
+      const pyVer = pyText.match(/^\s*version\s*=\s*["']([^"']+)["']/m)?.[1] || '0.1.0';
+      const pyDesc = pyText.match(/^\s*description\s*=\s*["']([^"']+)["']/m)?.[1] || 'Adapted Python MCP Server';
+      const scriptName = pyText.match(/\[project\.scripts\][\s\S]*?^\s*([A-Za-z0-9_.-]+)\s*=/m)?.[1] || pyName;
+      const cleanName = sanitizeDirName(pyName);
+
+      await fs.writeFile(
+        path.join(stagingDir, 'plugin.json'),
+        JSON.stringify(
+          {
+            name: cleanName,
+            displayName: pyName,
+            version: pyVer,
+            description: pyDesc,
+            convertedFrom: 'mcp-repo'
+          },
+          null,
+          2
+        ) + '\n',
+        'utf8'
+      );
+      converted.push('已从 pyproject.toml 提取元数据生成标准 plugin.json');
+
+      const mcpJson = {
+        mcpServers: {
+          [cleanName]: {
+            command: 'uv',
+            args: ['--directory', '${PLUGIN_ROOT}', 'run', scriptName]
+          }
+        }
+      };
+      await fs.writeFile(path.join(stagingDir, 'mcp_config.json'), JSON.stringify(mcpJson, null, 2) + '\n', 'utf8');
+      converted.push(`已生成 mcp_config.json（uv 启动脚本：${scriptName}）`);
+      incompatible.push('独立 Python MCP 仓库依赖本机 uv / Python 环境，使用前请按 README 核对环境变量');
+      return { sourceFormat, converted, incompatible };
+    }
+  }
+
   return null;
 }

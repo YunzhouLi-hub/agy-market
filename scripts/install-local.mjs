@@ -58,7 +58,7 @@ async function main() {
   }
   await copyDir(PLUGIN_SRC, TARGET_DIR);
   await copyDir(SHARED_SRC, path.join(TARGET_DIR, 'vendor', 'shared'));
-  await copyDir(REGISTRY_DATA_SRC, path.join(TARGET_DIR, 'vendor', 'registry-data'));
+  await copyDir(REGISTRY_DATA_SRC, path.join(TARGET_DIR, 'vendor', 'registry-data'), new Set(['catalog.min.json']));
   await rewriteSharedImports(path.join(TARGET_DIR, 'server'));
   console.log(
     inPlaceUpdate

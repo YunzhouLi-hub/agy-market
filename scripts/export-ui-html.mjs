@@ -277,6 +277,28 @@ function buildMockBridgeScript(iconMap, sampleItems, sectionCounts, domainCounts
             return { activationGuide: { message: '预览模式已模拟完成安装。' } };
           }
           if (name === 'updates_check') return { checkedCount: installedState.length, updates: [] };
+          if (name === 'diagnostics_info') {
+            return {
+              network: { cooldowns: [], memoryIconCount: 12 },
+              cache: { assetFiles: 12, assetBytes: 184320, maxAssetBytes: 50 * 1024 * 1024, hasCatalogCache: false, catalogCacheBytes: 0 },
+              host: { platform: 'windows', nodeVersion: 'v24.15.0', agyCli: { available: false } }
+            };
+          }
+          if (name === 'cache_clear') return { resetCircuit: true, clearedAssets: Boolean(args.assets), clearedCatalog: Boolean(args.catalog) };
+          if (name === 'backup_export') {
+            return {
+              schemaVersion: '1.0.0',
+              exportedAt: new Date().toISOString(),
+              itemCount: installedState.length,
+              items: installedState.map((i) => ({ id: i.id, installDirName: i.installDirName, type: i.type, repoUrl: i.matchedRepoUrl || '', branch: 'main', subdir: '', commitSha: '', version: i.version || '' })),
+              preferences: { savedIds: settingsState.savedIds || [], activeThemeId: '', proxyPrefix: '', mirrors: [], routeOrder: ['proxy', 'direct', 'mirror'] }
+            };
+          }
+          if (name === 'backup_import_dry_run') {
+            const itemsList = Array.isArray(args.manifest?.items) ? args.manifest.items : [];
+            return { toInstall: itemsList, toUpdate: [], skipped: [], hasPreferences: Boolean(args.manifest?.preferences) };
+          }
+          if (name === 'backup_apply_preferences') return { applied: true, settings: settingsState };
           if (name === 'item_icon_proxy') {
             const label = String(args.repoName || args.id || 'AGY').replace(/[^a-zA-Z0-9]/g, '').slice(0, 2).toUpperCase() || 'AG';
             const hue = [...String(args.id || label)].reduce((a, ch) => a + ch.charCodeAt(0), 0) % 360;

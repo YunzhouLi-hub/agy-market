@@ -546,13 +546,21 @@ export async function adoptInstalledExtensions({ ids = null, adoptAll = false } 
     }
 
     // Choose matched catalog ID if not already occupied by another installed path
+    const sameResolvedPath = (a, b) => {
+      const ra = path.resolve(a || '');
+      const rb = path.resolve(b || '');
+      return process.platform === 'win32' ? ra.toLowerCase() === rb.toLowerCase() : ra === rb;
+    };
     let recordId = item.id;
     if (
       item.matchedCatalogId &&
       (!state.records[item.matchedCatalogId] ||
-        path.resolve(state.records[item.matchedCatalogId].targetPath) === path.resolve(item.targetPath))
+        sameResolvedPath(state.records[item.matchedCatalogId].targetPath, item.targetPath))
     ) {
       recordId = item.matchedCatalogId;
+    }
+    if (state.records[recordId] && !sameResolvedPath(state.records[recordId].targetPath, item.targetPath)) {
+      recordId = item.id;
     }
 
     let scanReport = { riskLevel: 'low', capabilities: {} };

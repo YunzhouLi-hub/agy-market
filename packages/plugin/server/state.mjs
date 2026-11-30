@@ -45,6 +45,9 @@ export const DEFAULT_SETTINGS = {
     'https://ghproxy.net/'
   ],
   githubToken: '',
+  gistId: '',
+  webdavUrl: '',
+  webdavUser: '',
   catalogUrl:
     process.env.AGY_MARKET_CATALOG_URL ||
     'https://github.com/YunzhouLi-hub/agy-market/releases/download/catalog-latest/catalog.json'

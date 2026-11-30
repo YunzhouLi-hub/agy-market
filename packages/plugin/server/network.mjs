@@ -427,3 +427,78 @@ async function enforceAssetCacheLimit(dir) {
     // non-fatal
   }
 }
+
+export async function getNetworkDiagnostics() {
+  const p = await ensureMarketDirs();
+  const now = Date.now();
+  const cooldowns = [];
+  for (const [key, entry] of circuitState.entries()) {
+    if (entry.cooldownUntil && now < entry.cooldownUntil) {
+      cooldowns.push({
+        source: key,
+        failures: entry.failures,
+        remainingSec: Math.ceil((entry.cooldownUntil - now) / 1000)
+      });
+    }
+  }
+
+  let assetFiles = 0;
+  let assetBytes = 0;
+  try {
+    const entries = await fs.readdir(p.assetsCacheDir, { withFileTypes: true });
+    for (const entry of entries) {
+      if (!entry.isFile()) continue;
+      const st = await fs.stat(path.join(p.assetsCacheDir, entry.name)).catch(() => null);
+      if (st) {
+        assetFiles += 1;
+        assetBytes += st.size;
+      }
+    }
+  } catch {
+    // ignore missing dir
+  }
+
+  const catStat = await fs.stat(p.catalogCacheFile).catch(() => null);
+  return {
+    network: {
+      cooldowns,
+      memoryIconCount: iconMemoryCache.size
+    },
+    cache: {
+      assetFiles,
+      assetBytes,
+      maxAssetBytes: ASSET_CACHE_MAX_BYTES,
+      hasCatalogCache: Boolean(catStat?.isFile()),
+      catalogCacheBytes: catStat ? catStat.size : 0
+    }
+  };
+}
+
+export async function clearMarketCaches({ assets = true, catalog = false } = {}) {
+  const p = await ensureMarketDirs();
+  resetCircuitBreakers();
+  let clearedAssets = false;
+  let clearedCatalog = false;
+
+  if (assets) {
+    try {
+      const entries = await fs.readdir(p.assetsCacheDir, { withFileTypes: true });
+      for (const entry of entries) {
+        if (entry.isFile()) {
+          await fs.rm(path.join(p.assetsCacheDir, entry.name), { force: true });
+        }
+      }
+      clearedAssets = true;
+    } catch {
+      clearedAssets = true;
+    }
+  }
+
+  if (catalog) {
+    await fs.rm(p.catalogCacheFile, { force: true }).catch(() => {});
+    await fs.rm(p.catalogMetaFile, { force: true }).catch(() => {});
+    clearedCatalog = true;
+  }
+
+  return { resetCircuit: true, clearedAssets, clearedCatalog };
+}

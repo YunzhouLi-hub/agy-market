@@ -133,6 +133,8 @@ test('MCP Server handles search_catalog_for_agent inline mode and host_env_info'
   const payload = res.result.structuredContent;
   assert.equal(payload.ui.mode, 'inline');
   assert.ok(payload.count >= 1);
+  assert.ok(payload.matches[0].repo?.owner, 'inline match must include repo.owner for cardHtml');
+  assert.ok(payload.matches[0].readmeUrl !== undefined, 'inline match must include readmeUrl for detail modal');
 
   const envRes = await handleRpcMessage({
     jsonrpc: '2.0',
@@ -430,6 +432,126 @@ test('listInstalledExtensions auto-matches pre-existing extensions and adoptInst
     );
     const removed = await uninstallItem({ id: after.find((x) => x.installDirName === 'custom-helper-skill').id });
     assert.equal(removed.success, true);
+  } finally {
+    if (prevHome === undefined) delete process.env.AGY_MARKET_HOME_OVERRIDE;
+    else process.env.AGY_MARKET_HOME_OVERRIDE = prevHome;
+    await fs.rm(fakeHome, { recursive: true, force: true });
+  }
+});
+
+test('diagnostics_info, cache_clear, and cloud settings persistence with portable backup preferences work end-to-end', async () => {
+  const fakeHome = await fs.mkdtemp(path.join(os.tmpdir(), 'agy-diag-backup-'));
+  const prevHome = process.env.AGY_MARKET_HOME_OVERRIDE;
+  process.env.AGY_MARKET_HOME_OVERRIDE = fakeHome;
+
+  try {
+    await handleRpcMessage({
+      jsonrpc: '2.0',
+      id: 70,
+      method: 'tools/call',
+      params: {
+        name: 'settings_set',
+        arguments: {
+          gistId: 'my_gist_42',
+          webdavUrl: 'https://dav.example.com/agy.json',
+          webdavUser: 'alice',
+          savedIds: ['ink-q__agy-fast'],
+          githubToken: 'ghp_never_export_secret'
+        }
+      }
+    });
+
+    const manifest = await exportBackupManifest();
+    assert.deepEqual(manifest.preferences.savedIds, ['ink-q__agy-fast']);
+    assert.ok(!JSON.stringify(manifest).includes('ghp_never_export_secret'));
+
+    const dry = await dryRunImportManifest(manifest);
+    assert.equal(dry.hasPreferences, true);
+
+    const getRes = await handleRpcMessage({
+      jsonrpc: '2.0',
+      id: 71,
+      method: 'tools/call',
+      params: { name: 'settings_get', arguments: {} }
+    });
+    assert.equal(getRes.result.structuredContent.gistId, 'my_gist_42');
+    assert.equal(getRes.result.structuredContent.webdavUrl, 'https://dav.example.com/agy.json');
+    assert.equal(getRes.result.structuredContent.webdavUser, 'alice');
+
+    const assetFile = path.join(fakeHome, '.agy-market', 'cache', 'assets', 'sample.json');
+    await fs.mkdir(path.dirname(assetFile), { recursive: true });
+    await fs.writeFile(assetFile, '{"dataUri":"data:image/png;base64,AA=="}', 'utf8');
+
+    const diagRes = await handleRpcMessage({
+      jsonrpc: '2.0',
+      id: 72,
+      method: 'tools/call',
+      params: { name: 'diagnostics_info', arguments: {} }
+    });
+    assert.equal(diagRes.result.structuredContent.cache.assetFiles, 1);
+    assert.ok(diagRes.result.structuredContent.cache.assetBytes > 0);
+    assert.ok(Array.isArray(diagRes.result.structuredContent.network.cooldowns));
+
+    const clearRes = await handleRpcMessage({
+      jsonrpc: '2.0',
+      id: 73,
+      method: 'tools/call',
+      params: { name: 'cache_clear', arguments: { assets: true, catalog: false } }
+    });
+    assert.equal(clearRes.result.structuredContent.clearedAssets, true);
+    const diagAfter = await handleRpcMessage({
+      jsonrpc: '2.0',
+      id: 74,
+      method: 'tools/call',
+      params: { name: 'diagnostics_info', arguments: {} }
+    });
+    assert.equal(diagAfter.result.structuredContent.cache.assetFiles, 0);
+  } finally {
+    if (prevHome === undefined) delete process.env.AGY_MARKET_HOME_OVERRIDE;
+    else process.env.AGY_MARKET_HOME_OVERRIDE = prevHome;
+    await fs.rm(fakeHome, { recursive: true, force: true });
+  }
+});
+
+test('same-named skills in separate directories get path-unique IDs so adopting or uninstalling one never affects the other', async () => {
+  const fakeHome = await fs.mkdtemp(path.join(os.tmpdir(), 'agy-dup-skill-'));
+  const prevHome = process.env.AGY_MARKET_HOME_OVERRIDE;
+  process.env.AGY_MARKET_HOME_OVERRIDE = fakeHome;
+
+  try {
+    const geminiSkillDir = path.join(fakeHome, '.gemini', 'config', 'skills', 'dup-skill');
+    const agentsSkillDir = path.join(fakeHome, '.agents', 'skills', 'dup-skill');
+    await fs.mkdir(geminiSkillDir, { recursive: true });
+    await fs.mkdir(agentsSkillDir, { recursive: true });
+    await fs.writeFile(path.join(geminiSkillDir, 'SKILL.md'), '---\nname: Dup Gemini\n---\n# Gemini copy\n', 'utf8');
+    await fs.writeFile(path.join(agentsSkillDir, 'SKILL.md'), '---\nname: Dup Agents\n---\n# Agents copy\n', 'utf8');
+
+    const discovered = await listInstalledExtensions();
+    const gemItem = discovered.find((x) => path.resolve(x.targetPath) === path.resolve(geminiSkillDir));
+    const agtItem = discovered.find((x) => path.resolve(x.targetPath) === path.resolve(agentsSkillDir));
+    assert.ok(gemItem && agtItem);
+    assert.notEqual(gemItem.id, agtItem.id, 'Same-named directories in different roots must have distinct IDs');
+
+    // Adopt ONLY the .gemini/config/skills copy
+    const res1 = await adoptInstalledExtensions({ ids: [gemItem.id] });
+    assert.equal(res1.adoptedCount, 1);
+
+    const afterFirstAdopt = await listInstalledExtensions();
+    const gemManaged = afterFirstAdopt.find((x) => path.resolve(x.targetPath) === path.resolve(geminiSkillDir));
+    const agtStillUnmanaged = afterFirstAdopt.find((x) => path.resolve(x.targetPath) === path.resolve(agentsSkillDir));
+    assert.equal(gemManaged.managed, true);
+    assert.equal(agtStillUnmanaged.managed, false);
+
+    // Adopt the .agents/skills copy separately
+    const res2 = await adoptInstalledExtensions({ ids: [agtItem.id] });
+    assert.equal(res2.adoptedCount, 1);
+
+    // Uninstall ONLY the .gemini/config/skills copy and verify .agents/skills copy remains intact
+    const uninst = await uninstallItem({ id: gemManaged.id });
+    assert.equal(uninst.success, true);
+    assert.equal(path.resolve(uninst.removedPath), path.resolve(geminiSkillDir));
+    await assert.rejects(() => fs.access(geminiSkillDir));
+    await fs.access(path.join(agentsSkillDir, 'SKILL.md'));
   } finally {
     if (prevHome === undefined) delete process.env.AGY_MARKET_HOME_OVERRIDE;
     else process.env.AGY_MARKET_HOME_OVERRIDE = prevHome;

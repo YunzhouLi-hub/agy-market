@@ -18,7 +18,9 @@ import {
   parseRmyndharisCatalogJson,
   parseSkillMarkdownFrontmatter,
   parseSickn33SkillsIndex,
-  parseTopicRepoItem
+  parseTopicRepoItem,
+  enrichReposViaGraphQL,
+  synthesizeZhSummary
 } from '../scripts/build-catalog.mjs';
 import { validateSubmissionFile } from '../scripts/validate-submission.mjs';
 import { validateCatalog } from '../../shared/src/index.mjs';
@@ -323,4 +325,56 @@ test('extended parsers support table star columns, HTML details blocks, official
   assert.equal(tplSkills.length, 1);
   assert.equal(tplSkills[0].repo.subdir, 'cli-tool/components/skills/ai-maestro/agent-management');
   assert.equal(tplSkills[0].type, 'skill');
+});
+
+test('enrichReposViaGraphQL batches repo lookups for commitSha/stars/releases and synthesizeZhSummary enriches English summaries', async () => {
+  const queries = [];
+  const mockFetch = async (url, opts) => {
+    assert.equal(url, 'https://api.github.com/graphql');
+    const body = JSON.parse(opts.body);
+    queries.push(body.query);
+    return {
+      ok: true,
+      json: async () => ({
+        data: {
+          rateLimit: { remaining: 4800 },
+          r0: {
+            defaultBranchRef: { name: 'main', target: { oid: 'deadbeef1234567890' } },
+            latestRelease: { tagName: 'v2.4.1', publishedAt: '2026-11-29T10:00:00Z' },
+            stargazerCount: 345,
+            forkCount: 28,
+            isArchived: false,
+            pushedAt: '2026-11-29T12:00:00Z',
+            usesCustomOpenGraphImage: true,
+            openGraphImageUrl: 'https://opengraph.githubassets.com/123/org/mcp-db'
+          }
+        }
+      })
+    };
+  };
+
+  const map = await enrichReposViaGraphQL(['org/mcp-db'], 'ghp_test', mockFetch);
+  assert.equal(queries.length, 1);
+  assert.equal(map.get('org/mcp-db').commitSha, 'deadbeef1234567890');
+  assert.equal(map.get('org/mcp-db').tag, 'v2.4.1');
+  assert.equal(map.get('org/mcp-db').stars, 345);
+  assert.equal(map.get('org/mcp-db').customOgImage, 'https://opengraph.githubassets.com/123/org/mcp-db');
+
+  const enMcp = {
+    type: 'mcp',
+    category: 'skills-mcp',
+    tags: ['postgres', 'database'],
+    displayName: { 'zh-CN': 'Postgres MCP', en: 'Postgres MCP' },
+    summary: { 'zh-CN': 'Read-only PostgreSQL database MCP server for SQL queries', en: 'Read-only PostgreSQL database MCP server for SQL queries' }
+  };
+  const zhRes = synthesizeZhSummary(enMcp);
+  assert.ok(/[\u4e00-\u9fa5]/.test(zhRes['zh-CN']), 'Should add Chinese semantic prefix/summary');
+  assert.ok(zhRes['zh-CN'].includes('数据库') || zhRes['zh-CN'].includes('MCP'));
+
+  const curated = {
+    type: 'plugin',
+    category: 'workflow',
+    summary: { 'zh-CN': '人工翻译的中文简介', en: 'English description' }
+  };
+  assert.equal(synthesizeZhSummary(curated)['zh-CN'], '人工翻译的中文简介');
 });

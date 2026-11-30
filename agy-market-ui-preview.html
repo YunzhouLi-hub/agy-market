@@ -1754,18 +1754,37 @@ dialog.native-modal::backdrop { background: rgba(0,0,0,0.74); backdrop-filter: b
           </div>
         </div>
         <div class="glass-slab panel-card">
-          <strong>本机服务与安全状态</strong>
-          <div class="panel-row">
-            <span>扩展市场后台服务</span>
-            <span id="diag-mcp-status" style="color:var(--emerald-bright);font-size:11.5px;">● 已连接 · 本地极速运行（不消耗额度）</span>
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
+            <strong data-i18n="diagTitle">本机服务、网络熔断与缓存诊断</strong>
+            <div style="display:flex;gap:6px;flex-wrap:wrap;">
+              <button type="button" id="btn-refresh-diag" class="btn" style="padding:3px 10px;" data-i18n="btnRefreshDiag">刷新状态</button>
+              <button type="button" id="btn-clear-asset-cache" class="btn" style="padding:3px 10px;" data-i18n="btnClearAssets">重置网络 &amp; 清图标缓存</button>
+              <button type="button" id="btn-clear-all-cache" class="btn" style="padding:3px 10px;" data-i18n="btnClearAllCache">清全量缓存并重建</button>
+            </div>
           </div>
           <div class="panel-row">
-            <span>目录来源与更新时间</span>
+            <span data-i18n="diagBackendLabel">扩展市场后台服务</span>
+            <span id="diag-mcp-status" style="color:var(--emerald-bright);font-size:11.5px;">● 已连接 · 本地极速运行（0 Token）</span>
+          </div>
+          <div class="panel-row">
+            <span data-i18n="diagCatalogLabel">目录来源与更新时间</span>
             <span id="diag-catalog-src" style="font-size:11.5px;color:var(--text-2);">-</span>
           </div>
           <div class="panel-row">
-            <span>系统核心配置保护</span>
-            <span style="color:var(--emerald-bright);font-size:11.5px;">● 严格只读，绝不擅自修改客户端核心配置</span>
+            <span data-i18n="diagCliLabel">本机 agy CLI 探测</span>
+            <span id="diag-cli-status" style="font-size:11.5px;color:var(--text-2);">-</span>
+          </div>
+          <div class="panel-row">
+            <span data-i18n="diagCooldownLabel">镜像熔断冷却状态</span>
+            <span id="diag-net-cooldowns" style="font-size:11.5px;color:var(--text-2);">-</span>
+          </div>
+          <div class="panel-row">
+            <span data-i18n="diagCacheLabel">本地图标 / 目录缓存占用</span>
+            <span id="diag-cache-usage" style="font-size:11.5px;color:var(--text-2);">-</span>
+          </div>
+          <div class="panel-row">
+            <span data-i18n="diagConfigProtectLabel">系统核心配置保护</span>
+            <span id="diag-config-protect" style="color:var(--emerald-bright);font-size:11.5px;" data-i18n-text="diagConfigProtectVal">● 严格只读，绝不擅自修改客户端核心配置</span>
           </div>
         </div>
       </section>
@@ -1792,11 +1811,11 @@ dialog.native-modal::backdrop { background: rgba(0,0,0,0.74); backdrop-filter: b
             <label style="font-size:11.5px;color:var(--text-2);" data-i18n="settingsTokenLabel">GitHub 访问令牌（可选，提高下载限额与云同步用，永不外传）</label>
             <input id="setting-token" class="field-input" type="password" placeholder="可选填写" />
             <div class="panel-row">
-              <span>默认禁用高危安装脚本（安全模式，绝不自动运行）</span>
+              <span data-i18n="settingBlockScriptsLabel">默认禁用高危安装脚本（安全模式，绝不自动运行）</span>
               <button type="button" id="setting-block-scripts" class="toggle-switch on" aria-label="拦截高风险脚本"></button>
             </div>
             <div class="panel-row">
-              <span>启用后台更新静默提醒（打开面板时对比目录）</span>
+              <span data-i18n="settingAutoUpdatesLabel">启用后台更新静默提醒（打开面板时对比目录）</span>
               <button type="button" id="setting-auto-updates" class="toggle-switch" aria-label="自动检查更新"></button>
             </div>
             <div style="display:flex;gap:8px;flex-wrap:wrap;padding-top:4px;">
@@ -1812,7 +1831,10 @@ dialog.native-modal::backdrop { background: rgba(0,0,0,0.74); backdrop-filter: b
             </div>
             <div style="display:flex;gap:8px;flex-wrap:wrap;">
               <button id="btn-export-backup" class="btn" data-i18n="btnExportBackup">导出 JSON 清单</button>
+              <button id="btn-download-backup" class="btn" data-i18n="btnDownloadBackup">下载 .json 文件</button>
+              <button id="btn-upload-backup" class="btn" data-i18n="btnUploadBackup">从文件导入</button>
               <button id="btn-import-dryrun" class="btn btn-emerald" data-i18n="btnImportDryRun">执行导入差异预览</button>
+              <input id="backup-file-input" type="file" accept=".json,application/json" style="display:none;" />
             </div>
             <textarea id="backup-json" class="field-textarea" style="min-height:130px;" data-i18n-placeholder="backupPlaceholder" placeholder="导出结果将显示在此处；也可粘贴备份 JSON 执行 Dry-Run 差异预览..."></textarea>
             <div id="dryrun-result" style="font-size:11.5px;color:var(--text-2);display:flex;flex-wrap:wrap;align-items:center;gap:8px;"></div>
@@ -1849,9 +1871,9 @@ dialog.native-modal::backdrop { background: rgba(0,0,0,0.74); backdrop-filter: b
               <button id="btn-reload-snaps" class="btn" style="padding:3px 10px;" data-i18n="btnReloadSnaps">刷新快照</button>
             </div>
             <div style="display:flex;gap:6px;flex-wrap:wrap;">
-              <input id="snapshot-plugin-id" class="field-input" style="width:130px;" placeholder="补丁标识" />
-              <input id="snapshot-paths" class="field-input" style="flex:1;min-width:140px;" placeholder="保护文件路径（逗号分隔）" />
-              <button id="btn-create-snap" class="btn">新建快照</button>
+              <input id="snapshot-plugin-id" class="field-input" style="width:130px;" data-i18n-placeholder="snapIdPlaceholder" placeholder="补丁标识" />
+              <input id="snapshot-paths" class="field-input" style="flex:1;min-width:140px;" data-i18n-placeholder="snapPathsPlaceholder" placeholder="保护文件路径（逗号分隔）" />
+              <button id="btn-create-snap" class="btn" data-i18n="btnCreateSnap">新建快照</button>
             </div>
             <div id="snapshots-list" style="display:flex;flex-direction:column;gap:8px;font-size:12px;color:var(--text-2);" data-i18n="snapshotsEmpty">
               暂无补丁快照记录。
@@ -2613,7 +2635,7 @@ dialog.native-modal::backdrop { background: rgba(0,0,0,0.74); backdrop-filter: b
       "en": "Astro"
     },
     "summary": {
-      "zh-CN": "Language support for Astro",
+      "zh-CN": "【社区插件 · 测试调试与代码质量/Agent 编排与工作流】Language support for Astro",
       "en": "Language support for Astro"
     },
     "category": "workflow",
@@ -2662,7 +2684,7 @@ dialog.native-modal::backdrop { background: rgba(0,0,0,0.74); backdrop-filter: b
       "en": "Kilo Code: AI Coding Agent, Copilot, and Autocomplete"
     },
     "summary": {
-      "zh-CN": "Open Source AI coding agent that generates code from natural language, automates tasks, and runs terminal commands. Features inline autocomplete, browser automation, automated refactoring, and custom modes for planning, coding, and debugging. Supports 500+ AI models including Claude (Anthropic), Gemini, Grok, GPT, Codex and GLM.",
+      "zh-CN": "【社区插件 · 浏览器与网页抓取/测试调试与代码质量】Open Source AI coding agent that generates code from natural language, automates tasks, and runs terminal commands. Features inline autocomplete, browser automation, automated refactoring, and custom modes for planning, coding, and debugging. Supports 500+ AI models including Claude (Anthropic), Gemini, Grok, GPT, Codex and GLM.",
       "en": "Open Source AI coding agent that generates code from natural language, automates tasks, and runs terminal commands. Features inline autocomplete, browser automation, automated refactoring, and custom modes for planning, coding, and debugging. Supports 500+ AI models including Claude (Anthropic), Gemini, Grok, GPT, Codex and GLM."
     },
     "category": "workflow",
@@ -2711,7 +2733,7 @@ dialog.native-modal::backdrop { background: rgba(0,0,0,0.74); backdrop-filter: b
       "en": "Roo Code"
     },
     "summary": {
-      "zh-CN": "A whole dev team of AI agents in your editor.",
+      "zh-CN": "【社区插件 · Agent 编排与工作流】A whole dev team of AI agents in your editor.",
       "en": "A whole dev team of AI agents in your editor."
     },
     "category": "workflow",
@@ -2760,7 +2782,7 @@ dialog.native-modal::backdrop { background: rgba(0,0,0,0.74); backdrop-filter: b
       "en": "rust-analyzer"
     },
     "summary": {
-      "zh-CN": "Rust language support for Visual Studio Code",
+      "zh-CN": "【社区插件 · 测试调试与代码质量/Agent 编排与工作流】Rust language support for Visual Studio Code",
       "en": "Rust language support for Visual Studio Code"
     },
     "category": "workflow",
@@ -2809,7 +2831,7 @@ dialog.native-modal::backdrop { background: rgba(0,0,0,0.74); backdrop-filter: b
       "en": "GraphQL: Language Feature Support"
     },
     "summary": {
-      "zh-CN": "GraphQL LSP extension that adds autocompletion, validation, go to definition, hover, outline and more.",
+      "zh-CN": "【社区插件 · 测试调试与代码质量/API 集成与接口】GraphQL LSP extension that adds autocompletion, validation, go to definition, hover, outline and more.",
       "en": "GraphQL LSP extension that adds autocompletion, validation, go to definition, hover, outline and more."
     },
     "category": "workflow",
@@ -2858,7 +2880,7 @@ dialog.native-modal::backdrop { background: rgba(0,0,0,0.74); backdrop-filter: b
       "en": "Vim"
     },
     "summary": {
-      "zh-CN": "Vim emulation for Visual Studio Code",
+      "zh-CN": "【社区插件 · Agent 编排与工作流】Vim emulation for Visual Studio Code",
       "en": "Vim emulation for Visual Studio Code"
     },
     "category": "workflow",
@@ -2907,7 +2929,7 @@ dialog.native-modal::backdrop { background: rgba(0,0,0,0.74); backdrop-filter: b
       "en": "LaTeX Workshop"
     },
     "summary": {
-      "zh-CN": "Boost LaTeX typesetting efficiency with preview, compile, autocomplete, colorize, and more.",
+      "zh-CN": "【社区插件 · 主题与视觉外观/测试调试与代码质量】Boost LaTeX typesetting efficiency with preview, compile, autocomplete, colorize, and more.",
       "en": "Boost LaTeX typesetting efficiency with preview, compile, autocomplete, colorize, and more."
     },
     "category": "workflow",
@@ -2956,7 +2978,7 @@ dialog.native-modal::backdrop { background: rgba(0,0,0,0.74); backdrop-filter: b
       "en": "Kimi Code"
     },
     "summary": {
-      "zh-CN": "Official Kimi Code plugin for VS Code",
+      "zh-CN": "【社区插件 · Agent 编排与工作流】Official Kimi Code plugin for VS Code",
       "en": "Official Kimi Code plugin for VS Code"
     },
     "category": "workflow",
@@ -3005,7 +3027,7 @@ dialog.native-modal::backdrop { background: rgba(0,0,0,0.74); backdrop-filter: b
       "en": "Pyrefly - Python Language Tooling"
     },
     "summary": {
-      "zh-CN": "Python autocomplete, typechecking, code navigation and more! Powered by Pyrefly, an open-source language server",
+      "zh-CN": "【社区插件 · 测试调试与代码质量/Agent 编排与工作流】Python autocomplete, typechecking, code navigation and more! Powered by Pyrefly, an open-source language server",
       "en": "Python autocomplete, typechecking, code navigation and more! Powered by Pyrefly, an open-source language server"
     },
     "category": "workflow",
@@ -3054,7 +3076,7 @@ dialog.native-modal::backdrop { background: rgba(0,0,0,0.74); backdrop-filter: b
       "en": "Prettier - Code formatter"
     },
     "summary": {
-      "zh-CN": "Code formatter using prettier",
+      "zh-CN": "【社区插件 · 测试调试与代码质量/Agent 编排与工作流】Code formatter using prettier",
       "en": "Code formatter using prettier"
     },
     "category": "workflow",
@@ -3103,7 +3125,7 @@ dialog.native-modal::backdrop { background: rgba(0,0,0,0.74); backdrop-filter: b
       "en": "Lua"
     },
     "summary": {
-      "zh-CN": "Lua Language Server coded by Lua",
+      "zh-CN": "【社区插件 · 测试调试与代码质量/Agent 编排与工作流】Lua Language Server coded by Lua",
       "en": "Lua Language Server coded by Lua"
     },
     "category": "workflow",
@@ -3152,7 +3174,7 @@ dialog.native-modal::backdrop { background: rgba(0,0,0,0.74); backdrop-filter: b
       "en": "Go"
     },
     "summary": {
-      "zh-CN": "Rich Go language support for Visual Studio Code",
+      "zh-CN": "【社区插件 · 测试调试与代码质量/Agent 编排与工作流】Rich Go language support for Visual Studio Code",
       "en": "Rich Go language support for Visual Studio Code"
     },
     "category": "workflow",
@@ -3201,7 +3223,7 @@ dialog.native-modal::backdrop { background: rgba(0,0,0,0.74); backdrop-filter: b
       "en": "Thunder Client"
     },
     "summary": {
-      "zh-CN": "Lightweight Rest API Client for VS Code",
+      "zh-CN": "【社区插件 · 主题与视觉外观/API 集成与接口】Lightweight Rest API Client for VS Code",
       "en": "Lightweight Rest API Client for VS Code"
     },
     "category": "workflow",
@@ -3250,7 +3272,7 @@ dialog.native-modal::backdrop { background: rgba(0,0,0,0.74); backdrop-filter: b
       "en": "Tailwind CSS IntelliSense"
     },
     "summary": {
-      "zh-CN": "Intelligent Tailwind CSS tooling for VS Code",
+      "zh-CN": "【社区插件 · 前端与界面设计/测试调试与代码质量】Intelligent Tailwind CSS tooling for VS Code",
       "en": "Intelligent Tailwind CSS tooling for VS Code"
     },
     "category": "workflow",
@@ -3299,7 +3321,7 @@ dialog.native-modal::backdrop { background: rgba(0,0,0,0.74); backdrop-filter: b
       "en": "Markdown All in One"
     },
     "summary": {
-      "zh-CN": "All you need to write Markdown (keyboard shortcuts, table of contents, auto preview and more)",
+      "zh-CN": "【社区插件 · 文档与知识库/测试调试与代码质量】All you need to write Markdown (keyboard shortcuts, table of contents, auto preview and more)",
       "en": "All you need to write Markdown (keyboard shortcuts, table of contents, auto preview and more)"
     },
     "category": "workflow",
@@ -3348,7 +3370,7 @@ dialog.native-modal::backdrop { background: rgba(0,0,0,0.74); backdrop-filter: b
       "en": "C#"
     },
     "summary": {
-      "zh-CN": "Base language support for C#",
+      "zh-CN": "【社区插件 · 测试调试与代码质量/Agent 编排与工作流】Base language support for C#",
       "en": "Base language support for C#"
     },
     "category": "workflow",
@@ -3397,7 +3419,7 @@ dialog.native-modal::backdrop { background: rgba(0,0,0,0.74); backdrop-filter: b
       "en": "MySQL"
     },
     "summary": {
-      "zh-CN": "Database Management for MySQL/MariaDB, PostgreSQL, Redis and ElasticSearch.",
+      "zh-CN": "【社区插件 · 数据库与存储/Agent 编排与工作流】Database Management for MySQL/MariaDB, PostgreSQL, Redis and ElasticSearch.",
       "en": "Database Management for MySQL/MariaDB, PostgreSQL, Redis and ElasticSearch."
     },
     "category": "workflow",
@@ -3446,7 +3468,7 @@ dialog.native-modal::backdrop { background: rgba(0,0,0,0.74); backdrop-filter: b
       "en": "GitHub Pull Requests"
     },
     "summary": {
-      "zh-CN": "Pull Request and Issue Provider for GitHub",
+      "zh-CN": "【社区插件 · 代码托管与协作/Agent 编排与工作流】Pull Request and Issue Provider for GitHub",
       "en": "Pull Request and Issue Provider for GitHub"
     },
     "category": "workflow",
@@ -3495,7 +3517,7 @@ dialog.native-modal::backdrop { background: rgba(0,0,0,0.74); backdrop-filter: b
       "en": "Even Better TOML"
     },
     "summary": {
-      "zh-CN": "Fully-featured TOML support",
+      "zh-CN": "【社区插件 · 测试调试与代码质量/Agent 编排与工作流】Fully-featured TOML support",
       "en": "Fully-featured TOML support"
     },
     "category": "workflow",
@@ -3544,7 +3566,7 @@ dialog.native-modal::backdrop { background: rgba(0,0,0,0.74); backdrop-filter: b
       "en": "Language Support for Java(TM) by Red Hat"
     },
     "summary": {
-      "zh-CN": "Java Linting, Intellisense, formatting, refactoring, Maven/Gradle support and more...",
+      "zh-CN": "【社区插件 · 测试调试与代码质量/Agent 编排与工作流】Java Linting, Intellisense, formatting, refactoring, Maven/Gradle support and more...",
       "en": "Java Linting, Intellisense, formatting, refactoring, Maven/Gradle support and more..."
     },
     "category": "workflow",
@@ -3593,7 +3615,7 @@ dialog.native-modal::backdrop { background: rgba(0,0,0,0.74); backdrop-filter: b
       "en": "Ruby LSP"
     },
     "summary": {
-      "zh-CN": "VS Code plugin for connecting with the Ruby LSP",
+      "zh-CN": "【社区插件 · Agent 编排与工作流】VS Code plugin for connecting with the Ruby LSP",
       "en": "VS Code plugin for connecting with the Ruby LSP"
     },
     "category": "workflow",
@@ -3842,7 +3864,7 @@ dialog.native-modal::backdrop { background: rgba(0,0,0,0.74); backdrop-filter: b
       "en": "C/C++ Themes"
     },
     "summary": {
-      "zh-CN": "UI Themes for C/C++ extension.",
+      "zh-CN": "【社区插件 · 前端与界面设计/主题与视觉外观】UI Themes for C/C++ extension.",
       "en": "UI Themes for C/C++ extension."
     },
     "category": "theme-patch",
@@ -3890,7 +3912,7 @@ dialog.native-modal::backdrop { background: rgba(0,0,0,0.74); backdrop-filter: b
       "en": "vscode-icons"
     },
     "summary": {
-      "zh-CN": "Icons for Visual Studio Code",
+      "zh-CN": "【社区插件 · 主题与视觉外观】Icons for Visual Studio Code",
       "en": "Icons for Visual Studio Code"
     },
     "category": "theme-patch",
@@ -3938,7 +3960,7 @@ dialog.native-modal::backdrop { background: rgba(0,0,0,0.74); backdrop-filter: b
       "en": "Material Icon Theme"
     },
     "summary": {
-      "zh-CN": "Material Design Icons for Visual Studio Code",
+      "zh-CN": "【社区插件 · 主题与视觉外观】Material Design Icons for Visual Studio Code",
       "en": "Material Design Icons for Visual Studio Code"
     },
     "category": "theme-patch",
@@ -3986,7 +4008,7 @@ dialog.native-modal::backdrop { background: rgba(0,0,0,0.74); backdrop-filter: b
       "en": "One Dark Pro"
     },
     "summary": {
-      "zh-CN": "Atom's iconic One Dark theme for Visual Studio Code",
+      "zh-CN": "【社区插件 · 主题与视觉外观】Atom's iconic One Dark theme for Visual Studio Code",
       "en": "Atom's iconic One Dark theme for Visual Studio Code"
     },
     "category": "theme-patch",
@@ -4178,7 +4200,7 @@ dialog.native-modal::backdrop { background: rgba(0,0,0,0.74); backdrop-filter: b
       "en": "Catppuccin Icons for VSCode"
     },
     "summary": {
-      "zh-CN": "🦊 Soothing pastel icon theme for VSCode",
+      "zh-CN": "【社区插件 · 主题与视觉外观】🦊 Soothing pastel icon theme for VSCode",
       "en": "🦊 Soothing pastel icon theme for VSCode"
     },
     "category": "theme-patch",
@@ -4226,7 +4248,7 @@ dialog.native-modal::backdrop { background: rgba(0,0,0,0.74); backdrop-filter: b
       "en": "Dracula Theme Official"
     },
     "summary": {
-      "zh-CN": "The official Dracula Theme: a dark theme for many editors, shells, and more. 🦇",
+      "zh-CN": "【社区插件 · 主题与视觉外观】The official Dracula Theme: a dark theme for many editors, shells, and more. 🦇",
       "en": "The official Dracula Theme: a dark theme for many editors, shells, and more. 🦇"
     },
     "category": "theme-patch",
@@ -4274,7 +4296,7 @@ dialog.native-modal::backdrop { background: rgba(0,0,0,0.74); backdrop-filter: b
       "en": "Vibrancy Continued"
     },
     "summary": {
-      "zh-CN": "Vibrancy Effect for Visual Studio Code",
+      "zh-CN": "【社区插件 · 主题与视觉外观】Vibrancy Effect for Visual Studio Code",
       "en": "Vibrancy Effect for Visual Studio Code"
     },
     "category": "theme-patch",
@@ -4322,7 +4344,7 @@ dialog.native-modal::backdrop { background: rgba(0,0,0,0.74); backdrop-filter: b
       "en": "Bearded Theme"
     },
     "summary": {
-      "zh-CN": "The theme with a long beard.",
+      "zh-CN": "【社区插件 · 主题与视觉外观】The theme with a long beard.",
       "en": "The theme with a long beard."
     },
     "category": "theme-patch",
@@ -4370,7 +4392,7 @@ dialog.native-modal::backdrop { background: rgba(0,0,0,0.74); backdrop-filter: b
       "en": "Ayu"
     },
     "summary": {
-      "zh-CN": "A simple theme with bright colors and comes in three versions — dark, light and mirage for all day long comfortable work.",
+      "zh-CN": "【社区插件 · 主题与视觉外观/Agent 编排与工作流】A simple theme with bright colors and comes in three versions — dark, light and mirage for all day long comfortable work.",
       "en": "A simple theme with bright colors and comes in three versions — dark, light and mirage for all day long comfortable work."
     },
     "category": "theme-patch",
@@ -4418,7 +4440,7 @@ dialog.native-modal::backdrop { background: rgba(0,0,0,0.74); backdrop-filter: b
       "en": "servers"
     },
     "summary": {
-      "zh-CN": "Model Context Protocol Reference Servers",
+      "zh-CN": "【MCP 工具 · Agent 编排与工作流】Model Context Protocol Reference Servers",
       "en": "Model Context Protocol Reference Servers"
     },
     "category": "skills-mcp",
@@ -4468,7 +4490,7 @@ dialog.native-modal::backdrop { background: rgba(0,0,0,0.74); backdrop-filter: b
       "en": "inspector"
     },
     "summary": {
-      "zh-CN": "Deterministic testing tools for MCP servers",
+      "zh-CN": "【MCP 工具 · 前端与界面设计/测试调试与代码质量】Deterministic testing tools for MCP servers",
       "en": "Deterministic testing tools for MCP servers"
     },
     "category": "skills-mcp",
@@ -4523,7 +4545,7 @@ dialog.native-modal::backdrop { background: rgba(0,0,0,0.74); backdrop-filter: b
       "en": "registry"
     },
     "summary": {
-      "zh-CN": "A community driven registry service for Model Context Protocol (MCP) servers.",
+      "zh-CN": "【MCP 工具 · Agent 编排与工作流】A community driven registry service for Model Context Protocol (MCP) servers.",
       "en": "A community driven registry service for Model Context Protocol (MCP) servers."
     },
     "category": "skills-mcp",
@@ -4574,7 +4596,7 @@ dialog.native-modal::backdrop { background: rgba(0,0,0,0.74); backdrop-filter: b
       "en": "ext-apps"
     },
     "summary": {
-      "zh-CN": "Official repo for spec & SDK of MCP Apps protocol - standard for UIs embedded AI chatbots, served by MCP servers",
+      "zh-CN": "【MCP 工具 · 前端与界面设计/Agent 编排与工作流】Official repo for spec & SDK of MCP Apps protocol - standard for UIs embedded AI chatbots, served by MCP servers",
       "en": "Official repo for spec & SDK of MCP Apps protocol - standard for UIs embedded AI chatbots, served by MCP servers"
     },
     "category": "skills-mcp",
@@ -4629,7 +4651,7 @@ dialog.native-modal::backdrop { background: rgba(0,0,0,0.74); backdrop-filter: b
       "en": "mcpb"
     },
     "summary": {
-      "zh-CN": "Desktop Extensions: One-click local MCP server installation in desktop apps",
+      "zh-CN": "【MCP 工具】Desktop Extensions: One-click local MCP server installation in desktop apps",
       "en": "Desktop Extensions: One-click local MCP server installation in desktop apps"
     },
     "category": "skills-mcp",
@@ -4679,7 +4701,7 @@ dialog.native-modal::backdrop { background: rgba(0,0,0,0.74); backdrop-filter: b
       "en": "quickstart-resources"
     },
     "summary": {
-      "zh-CN": "A repository of servers and clients from the Model Context Protocol tutorials",
+      "zh-CN": "【MCP 工具 · Agent 编排与工作流】A repository of servers and clients from the Model Context Protocol tutorials",
       "en": "A repository of servers and clients from the Model Context Protocol tutorials"
     },
     "category": "skills-mcp",
@@ -4779,7 +4801,7 @@ dialog.native-modal::backdrop { background: rgba(0,0,0,0.74); backdrop-filter: b
       "en": "ext-skills"
     },
     "summary": {
-      "zh-CN": "MCP Extension for Skills discovery and distribution through MCP primitives. Maintained by the Skills Over MCP Working Group.",
+      "zh-CN": "【MCP 工具】MCP Extension for Skills discovery and distribution through MCP primitives. Maintained by the Skills Over MCP Working Group.",
       "en": "MCP Extension for Skills discovery and distribution through MCP primitives. Maintained by the Skills Over MCP Working Group."
     },
     "category": "skills-mcp",
@@ -4829,7 +4851,7 @@ dialog.native-modal::backdrop { background: rgba(0,0,0,0.74); backdrop-filter: b
       "en": "create-python-server"
     },
     "summary": {
-      "zh-CN": "Create a Python MCP server",
+      "zh-CN": "【MCP 工具】Create a Python MCP server",
       "en": "Create a Python MCP server"
     },
     "category": "skills-mcp",
@@ -4879,7 +4901,7 @@ dialog.native-modal::backdrop { background: rgba(0,0,0,0.74); backdrop-filter: b
       "en": "docs"
     },
     "summary": {
-      "zh-CN": "Documentation for the Model Context Protocol (MCP)",
+      "zh-CN": "【MCP 工具 · 文档与知识库/Agent 编排与工作流】Documentation for the Model Context Protocol (MCP)",
       "en": "Documentation for the Model Context Protocol (MCP)"
     },
     "category": "skills-mcp",
@@ -4929,7 +4951,7 @@ dialog.native-modal::backdrop { background: rgba(0,0,0,0.74); backdrop-filter: b
       "en": "servers-archived"
     },
     "summary": {
-      "zh-CN": "Reference MCP servers that are no longer maintained",
+      "zh-CN": "【MCP 工具】Reference MCP servers that are no longer maintained",
       "en": "Reference MCP servers that are no longer maintained"
     },
     "category": "skills-mcp",
@@ -4979,7 +5001,7 @@ dialog.native-modal::backdrop { background: rgba(0,0,0,0.74); backdrop-filter: b
       "en": "ext-auth"
     },
     "summary": {
-      "zh-CN": "Extensions to authorization",
+      "zh-CN": "【MCP 工具 · 安全审计与鉴权】Extensions to authorization",
       "en": "Extensions to authorization"
     },
     "category": "skills-mcp",
@@ -5129,7 +5151,7 @@ dialog.native-modal::backdrop { background: rgba(0,0,0,0.74); backdrop-filter: b
       "en": "academy-guide"
     },
     "summary": {
-      "zh-CN": ">",
+      "zh-CN": "【Agent 技能】>",
       "en": ">"
     },
     "category": "skills-mcp",
@@ -5179,7 +5201,7 @@ dialog.native-modal::backdrop { background: rgba(0,0,0,0.74); backdrop-filter: b
       "en": "algorithmic-art"
     },
     "summary": {
-      "zh-CN": "Creating algorithmic art using p5.js with seeded randomness and interactive parameter exploration. Use this when users request creating art using code, generative art, algorithmic art, flow fields, or particle systems. Create original algorithmic art rather than copying existing artists' work to avoid copyright violations.",
+      "zh-CN": "【Agent 技能】Creating algorithmic art using p5.js with seeded randomness and interactive parameter exploration. Use this when users request creating art using code, generative art, algorithmic art, flow fields, or particle systems. Create original algorithmic art rather than copying existing artists' work to avoid copyright violations.",
       "en": "Creating algorithmic art using p5.js with seeded randomness and interactive parameter exploration. Use this when users request creating art using code, generative art, algorithmic art, flow fields, or particle systems. Create original algorithmic art rather than copying existing artists' work to avoid copyright violations."
     },
     "category": "skills-mcp",
@@ -5229,7 +5251,7 @@ dialog.native-modal::backdrop { background: rgba(0,0,0,0.74); backdrop-filter: b
       "en": "brand-guidelines"
     },
     "summary": {
-      "zh-CN": "Applies Anthropic's official brand colors and typography to any sort of artifact that may benefit from having Anthropic's look-and-feel. Use it when brand colors or style guidelines, visual formatting, or company design standards apply.",
+      "zh-CN": "【Agent 技能 · 主题与视觉外观/测试调试与代码质量】Applies Anthropic's official brand colors and typography to any sort of artifact that may benefit from having Anthropic's look-and-feel. Use it when brand colors or style guidelines, visual formatting, or company design standards apply.",
       "en": "Applies Anthropic's official brand colors and typography to any sort of artifact that may benefit from having Anthropic's look-and-feel. Use it when brand colors or style guidelines, visual formatting, or company design standards apply."
     },
     "category": "skills-mcp",
@@ -5279,7 +5301,7 @@ dialog.native-modal::backdrop { background: rgba(0,0,0,0.74); backdrop-filter: b
       "en": "canvas-design"
     },
     "summary": {
-      "zh-CN": "Create beautiful visual art in .png and .pdf documents using design philosophy. You should use this skill when the user asks to create a poster, piece of art, design, or other static piece. Create original visual designs, never copying existing artists' work to avoid copyright violations.",
+      "zh-CN": "【Agent 技能 · 文档与知识库/前端与界面设计】Create beautiful visual art in .png and .pdf documents using design philosophy. You should use this skill when the user asks to create a poster, piece of art, design, or other static piece. Create original visual designs, never copying existing artists' work to avoid copyright violations.",
       "en": "Create beautiful visual art in .png and .pdf documents using design philosophy. You should use this skill when the user asks to create a poster, piece of art, design, or other static piece. Create original visual designs, never copying existing artists' work to avoid copyright violations."
     },
     "category": "skills-mcp",
@@ -5329,7 +5351,7 @@ dialog.native-modal::backdrop { background: rgba(0,0,0,0.74); backdrop-filter: b
       "en": "claude-api"
     },
     "summary": {
-      "zh-CN": "|-",
+      "zh-CN": "【Agent 技能 · API 集成与接口】|-",
       "en": "|-"
     },
     "category": "skills-mcp",
@@ -5379,7 +5401,7 @@ dialog.native-modal::backdrop { background: rgba(0,0,0,0.74); backdrop-filter: b
       "en": "discernment-nudge"
     },
     "summary": {
-      "zh-CN": ">",
+      "zh-CN": "【Agent 技能】>",
       "en": ">"
     },
     "category": "skills-mcp",
@@ -5429,7 +5451,7 @@ dialog.native-modal::backdrop { background: rgba(0,0,0,0.74); backdrop-filter: b
       "en": "doc-coauthoring"
     },
     "summary": {
-      "zh-CN": "Guide users through a structured workflow for co-authoring documentation. Use when user wants to write documentation, proposals, technical specs, decision docs, or similar structured content. This workflow helps users efficiently transfer context, refine content through iteration, and verify the doc works for readers. Trigger when user mentions writing docs, creating proposals, drafting specs, or similar documentation tasks.",
+      "zh-CN": "【Agent 技能 · 文档与知识库/安全审计与鉴权】Guide users through a structured workflow for co-authoring documentation. Use when user wants to write documentation, proposals, technical specs, decision docs, or similar structured content. This workflow helps users efficiently transfer context, refine content through iteration, and verify the doc works for readers. Trigger when user mentions writing docs, creating proposals, drafting specs, or similar documentation tasks.",
       "en": "Guide users through a structured workflow for co-authoring documentation. Use when user wants to write documentation, proposals, technical specs, decision docs, or similar structured content. This workflow helps users efficiently transfer context, refine content through iteration, and verify the doc works for readers. Trigger when user mentions writing docs, creating proposals, drafting specs, or similar documentation tasks."
     },
     "category": "skills-mcp",
@@ -5479,7 +5501,7 @@ dialog.native-modal::backdrop { background: rgba(0,0,0,0.74); backdrop-filter: b
       "en": "docx"
     },
     "summary": {
-      "zh-CN": "Use this skill whenever the user wants to create, read, edit, or manipulate Word documents (.docx files) or Word templates (.dotx files). Triggers include: any mention of 'Word doc', 'word document', '.docx', '.dotx', or requests to produce professional documents with formatting like tables of contents, headings, page numbers, or letterheads. Also use when extracting or reorganizing content from .docx or .dotx files, inserting or replacing images in documents, performing find-and-replace in Word files, working with tracked changes or comments, or converting content into a polished Word document. If the user asks for a 'report', 'memo', 'letter', 'template', or similar deliverable as a Word or .docx file, use this skill. Do NOT use for PDFs, spreadsheets, Google Docs, or general coding tasks unrelated to document generation.",
+      "zh-CN": "【Agent 技能 · 文档与知识库/测试调试与代码质量】Use this skill whenever the user wants to create, read, edit, or manipulate Word documents (.docx files) or Word templates (.dotx files). Triggers include: any mention of 'Word doc', 'word document', '.docx', '.dotx', or requests to produce professional documents with formatting like tables of contents, headings, page numbers, or letterheads. Also use when extracting or reorganizing content from .docx or .dotx files, inserting or replacing images in documents, performing find-and-replace in Word files, working with tracked changes or comments, or converting content into a polished Word document. If the user asks for a 'report', 'memo', 'letter', 'template', or similar deliverable as a Word or .docx file, use this skill. Do NOT use for PDFs, spreadsheets, Google Docs, or general coding tasks unrelated to document generation.",
       "en": "Use this skill whenever the user wants to create, read, edit, or manipulate Word documents (.docx files) or Word templates (.dotx files). Triggers include: any mention of 'Word doc', 'word document', '.docx', '.dotx', or requests to produce professional documents with formatting like tables of contents, headings, page numbers, or letterheads. Also use when extracting or reorganizing content from .docx or .dotx files, inserting or replacing images in documents, performing find-and-replace in Word files, working with tracked changes or comments, or converting content into a polished Word document. If the user asks for a 'report', 'memo', 'letter', 'template', or similar deliverable as a Word or .docx file, use this skill. Do NOT use for PDFs, spreadsheets, Google Docs, or general coding tasks unrelated to document generation."
     },
     "category": "skills-mcp",
@@ -5529,7 +5551,7 @@ dialog.native-modal::backdrop { background: rgba(0,0,0,0.74); backdrop-filter: b
       "en": "frontend-design"
     },
     "summary": {
-      "zh-CN": "Guidance for distinctive, intentional visual design when building new UI or reshaping an existing one. Helps with aesthetic direction, typography, and making choices that don't read as templated defaults.",
+      "zh-CN": "【Agent 技能 · 前端与界面设计/API 集成与接口】Guidance for distinctive, intentional visual design when building new UI or reshaping an existing one. Helps with aesthetic direction, typography, and making choices that don't read as templated defaults.",
       "en": "Guidance for distinctive, intentional visual design when building new UI or reshaping an existing one. Helps with aesthetic direction, typography, and making choices that don't read as templated defaults."
     },
     "category": "skills-mcp",
@@ -5579,7 +5601,7 @@ dialog.native-modal::backdrop { background: rgba(0,0,0,0.74); backdrop-filter: b
       "en": "internal-comms"
     },
     "summary": {
-      "zh-CN": "A set of resources to help me write all kinds of internal communications, using the formats that my company likes to use. Claude should use this skill whenever asked to write some sort of internal communications (status reports, leadership updates, 3P updates, company newsletters, FAQs, incident reports, project updates, etc.).",
+      "zh-CN": "【Agent 技能 · 测试调试与代码质量】A set of resources to help me write all kinds of internal communications, using the formats that my company likes to use. Claude should use this skill whenever asked to write some sort of internal communications (status reports, leadership updates, 3P updates, company newsletters, FAQs, incident reports, project updates, etc.).",
       "en": "A set of resources to help me write all kinds of internal communications, using the formats that my company likes to use. Claude should use this skill whenever asked to write some sort of internal communications (status reports, leadership updates, 3P updates, company newsletters, FAQs, incident reports, project updates, etc.)."
     },
     "category": "skills-mcp",
@@ -5629,7 +5651,7 @@ dialog.native-modal::backdrop { background: rgba(0,0,0,0.74); backdrop-filter: b
       "en": "mcp-builder"
     },
     "summary": {
-      "zh-CN": "Guide for creating high-quality MCP (Model Context Protocol) servers that enable LLMs to interact with external services through well-designed tools. Use when building MCP servers to integrate external APIs or services, whether in Python (FastMCP) or Node/TypeScript (MCP SDK).",
+      "zh-CN": "【Agent 技能 · API 集成与接口/Agent 编排与工作流】Guide for creating high-quality MCP (Model Context Protocol) servers that enable LLMs to interact with external services through well-designed tools. Use when building MCP servers to integrate external APIs or services, whether in Python (FastMCP) or Node/TypeScript (MCP SDK).",
       "en": "Guide for creating high-quality MCP (Model Context Protocol) servers that enable LLMs to interact with external services through well-designed tools. Use when building MCP servers to integrate external APIs or services, whether in Python (FastMCP) or Node/TypeScript (MCP SDK)."
     },
     "category": "skills-mcp",
@@ -5679,7 +5701,7 @@ dialog.native-modal::backdrop { background: rgba(0,0,0,0.74); backdrop-filter: b
       "en": "pdf"
     },
     "summary": {
-      "zh-CN": "Use this skill whenever the user wants to do anything with PDF files. This includes reading or extracting text/tables from PDFs, combining or merging multiple PDFs into one, splitting PDFs apart, rotating pages, adding watermarks, creating new PDFs, filling PDF forms, encrypting/decrypting PDFs, extracting images, and OCR on scanned PDFs to make them searchable. If the user mentions a .pdf file or asks to produce one, use this skill.",
+      "zh-CN": "【Agent 技能 · 文档与知识库/安全审计与鉴权】Use this skill whenever the user wants to do anything with PDF files. This includes reading or extracting text/tables from PDFs, combining or merging multiple PDFs into one, splitting PDFs apart, rotating pages, adding watermarks, creating new PDFs, filling PDF forms, encrypting/decrypting PDFs, extracting images, and OCR on scanned PDFs to make them searchable. If the user mentions a .pdf file or asks to produce one, use this skill.",
       "en": "Use this skill whenever the user wants to do anything with PDF files. This includes reading or extracting text/tables from PDFs, combining or merging multiple PDFs into one, splitting PDFs apart, rotating pages, adding watermarks, creating new PDFs, filling PDF forms, encrypting/decrypting PDFs, extracting images, and OCR on scanned PDFs to make them searchable. If the user mentions a .pdf file or asks to produce one, use this skill."
     },
     "category": "skills-mcp",
@@ -5729,7 +5751,7 @@ dialog.native-modal::backdrop { background: rgba(0,0,0,0.74); backdrop-filter: b
       "en": "pptx"
     },
     "summary": {
-      "zh-CN": "Use this skill any time a .pptx or .potx file is involved in any way — as input, output, or both. This includes: creating slide decks, pitch decks, or presentations; reading, parsing, or extracting text from any .pptx or .potx file (even if the extracted content will be used elsewhere, like in an email or summary); editing, modifying, or updating existing presentations; combining or splitting slide files; working with templates (.potx), layouts, speaker notes, or comments. Trigger whenever the user mentions \\\"deck,\\\" \\\"slides,\\\" \\\"presentation,\\\" or references a .pptx or .potx filename, regardless of what they plan to do with the content afterward. If a .pptx or .potx file needs to be opened, created, or touched, use this skill.",
+      "zh-CN": "【Agent 技能 · 文档与知识库/消息通知与办公协作】Use this skill any time a .pptx or .potx file is involved in any way — as input, output, or both. This includes: creating slide decks, pitch decks, or presentations; reading, parsing, or extracting text from any .pptx or .potx file (even if the extracted content will be used elsewhere, like in an email or summary); editing, modifying, or updating existing presentations; combining or splitting slide files; working with templates (.potx), layouts, speaker notes, or comments. Trigger whenever the user mentions \\\"deck,\\\" \\\"slides,\\\" \\\"presentation,\\\" or references a .pptx or .potx filename, regardless of what they plan to do with the content afterward. If a .pptx or .potx file needs to be opened, created, or touched, use this skill.",
       "en": "Use this skill any time a .pptx or .potx file is involved in any way — as input, output, or both. This includes: creating slide decks, pitch decks, or presentations; reading, parsing, or extracting text from any .pptx or .potx file (even if the extracted content will be used elsewhere, like in an email or summary); editing, modifying, or updating existing presentations; combining or splitting slide files; working with templates (.potx), layouts, speaker notes, or comments. Trigger whenever the user mentions \\\"deck,\\\" \\\"slides,\\\" \\\"presentation,\\\" or references a .pptx or .potx filename, regardless of what they plan to do with the content afterward. If a .pptx or .potx file needs to be opened, created, or touched, use this skill."
     },
     "category": "skills-mcp",
@@ -5779,7 +5801,7 @@ dialog.native-modal::backdrop { background: rgba(0,0,0,0.74); backdrop-filter: b
       "en": "skill-creator"
     },
     "summary": {
-      "zh-CN": "Create new skills, modify and improve existing skills, and measure skill performance. Use when users want to create a skill from scratch, edit, or optimize an existing skill, run evals to test a skill, benchmark skill performance with variance analysis, or optimize a skill's description for better triggering accuracy.",
+      "zh-CN": "【Agent 技能 · 测试调试与代码质量】Create new skills, modify and improve existing skills, and measure skill performance. Use when users want to create a skill from scratch, edit, or optimize an existing skill, run evals to test a skill, benchmark skill performance with variance analysis, or optimize a skill's description for better triggering accuracy.",
       "en": "Create new skills, modify and improve existing skills, and measure skill performance. Use when users want to create a skill from scratch, edit, or optimize an existing skill, run evals to test a skill, benchmark skill performance with variance analysis, or optimize a skill's description for better triggering accuracy."
     },
     "category": "skills-mcp",
@@ -5829,7 +5851,7 @@ dialog.native-modal::backdrop { background: rgba(0,0,0,0.74); backdrop-filter: b
       "en": "slack-gif-creator"
     },
     "summary": {
-      "zh-CN": "Knowledge and utilities for creating animated GIFs optimized for Slack. Provides constraints, validation tools, and animation concepts. Use when users request animated GIFs for Slack like \"make me a GIF of X doing Y for Slack.",
+      "zh-CN": "【Agent 技能 · 消息通知与办公协作】Knowledge and utilities for creating animated GIFs optimized for Slack. Provides constraints, validation tools, and animation concepts. Use when users request animated GIFs for Slack like \"make me a GIF of X doing Y for Slack.",
       "en": "Knowledge and utilities for creating animated GIFs optimized for Slack. Provides constraints, validation tools, and animation concepts. Use when users request animated GIFs for Slack like \"make me a GIF of X doing Y for Slack."
     },
     "category": "skills-mcp",
@@ -5879,7 +5901,7 @@ dialog.native-modal::backdrop { background: rgba(0,0,0,0.74); backdrop-filter: b
       "en": "theme-factory"
     },
     "summary": {
-      "zh-CN": "Toolkit for styling artifacts with a theme. These artifacts can be slides, docs, reportings, HTML landing pages, etc. There are 10 pre-set themes with colors/fonts that you can apply to any artifact that has been creating, or can generate a new theme on-the-fly.",
+      "zh-CN": "【Agent 技能 · 文档与知识库/前端与界面设计】Toolkit for styling artifacts with a theme. These artifacts can be slides, docs, reportings, HTML landing pages, etc. There are 10 pre-set themes with colors/fonts that you can apply to any artifact that has been creating, or can generate a new theme on-the-fly.",
       "en": "Toolkit for styling artifacts with a theme. These artifacts can be slides, docs, reportings, HTML landing pages, etc. There are 10 pre-set themes with colors/fonts that you can apply to any artifact that has been creating, or can generate a new theme on-the-fly."
     },
     "category": "skills-mcp",
@@ -5929,7 +5951,7 @@ dialog.native-modal::backdrop { background: rgba(0,0,0,0.74); backdrop-filter: b
       "en": "web-artifacts-builder"
     },
     "summary": {
-      "zh-CN": "Suite of tools for creating elaborate, multi-component claude.ai HTML artifacts using modern frontend web technologies (React, Tailwind CSS, shadcn/ui). Use for complex artifacts requiring state management, routing, or shadcn/ui components - not for simple single-file HTML/JSX artifacts.",
+      "zh-CN": "【Agent 技能 · 前端与界面设计】Suite of tools for creating elaborate, multi-component claude.ai HTML artifacts using modern frontend web technologies (React, Tailwind CSS, shadcn/ui). Use for complex artifacts requiring state management, routing, or shadcn/ui components - not for simple single-file HTML/JSX artifacts.",
       "en": "Suite of tools for creating elaborate, multi-component claude.ai HTML artifacts using modern frontend web technologies (React, Tailwind CSS, shadcn/ui). Use for complex artifacts requiring state management, routing, or shadcn/ui components - not for simple single-file HTML/JSX artifacts."
     },
     "category": "skills-mcp",
@@ -5979,7 +6001,7 @@ dialog.native-modal::backdrop { background: rgba(0,0,0,0.74); backdrop-filter: b
       "en": "webapp-testing"
     },
     "summary": {
-      "zh-CN": "Toolkit for interacting with and testing local web applications using Playwright. Supports verifying frontend functionality, debugging UI behavior, capturing browser screenshots, and viewing browser logs.",
+      "zh-CN": "【Agent 技能 · 浏览器与网页抓取/前端与界面设计】Toolkit for interacting with and testing local web applications using Playwright. Supports verifying frontend functionality, debugging UI behavior, capturing browser screenshots, and viewing browser logs.",
       "en": "Toolkit for interacting with and testing local web applications using Playwright. Supports verifying frontend functionality, debugging UI behavior, capturing browser screenshots, and viewing browser logs."
     },
     "category": "skills-mcp",
@@ -6231,6 +6253,28 @@ dialog.native-modal::backdrop { background: rgba(0,0,0,0.74); backdrop-filter: b
             return { activationGuide: { message: '预览模式已模拟完成安装。' } };
           }
           if (name === 'updates_check') return { checkedCount: installedState.length, updates: [] };
+          if (name === 'diagnostics_info') {
+            return {
+              network: { cooldowns: [], memoryIconCount: 12 },
+              cache: { assetFiles: 12, assetBytes: 184320, maxAssetBytes: 50 * 1024 * 1024, hasCatalogCache: false, catalogCacheBytes: 0 },
+              host: { platform: 'windows', nodeVersion: 'v24.15.0', agyCli: { available: false } }
+            };
+          }
+          if (name === 'cache_clear') return { resetCircuit: true, clearedAssets: Boolean(args.assets), clearedCatalog: Boolean(args.catalog) };
+          if (name === 'backup_export') {
+            return {
+              schemaVersion: '1.0.0',
+              exportedAt: new Date().toISOString(),
+              itemCount: installedState.length,
+              items: installedState.map((i) => ({ id: i.id, installDirName: i.installDirName, type: i.type, repoUrl: i.matchedRepoUrl || '', branch: 'main', subdir: '', commitSha: '', version: i.version || '' })),
+              preferences: { savedIds: settingsState.savedIds || [], activeThemeId: '', proxyPrefix: '', mirrors: [], routeOrder: ['proxy', 'direct', 'mirror'] }
+            };
+          }
+          if (name === 'backup_import_dry_run') {
+            const itemsList = Array.isArray(args.manifest?.items) ? args.manifest.items : [];
+            return { toInstall: itemsList, toUpdate: [], skipped: [], hasPreferences: Boolean(args.manifest?.preferences) };
+          }
+          if (name === 'backup_apply_preferences') return { applied: true, settings: settingsState };
           if (name === 'item_icon_proxy') {
             const label = String(args.repoName || args.id || 'AGY').replace(/[^a-zA-Z0-9]/g, '').slice(0, 2).toUpperCase() || 'AG';
             const hue = [...String(args.id || label)].reduce((a, ch) => a + ch.charCodeAt(0), 0) % 360;
@@ -6438,6 +6482,8 @@ dialog.native-modal::backdrop { background: rgba(0,0,0,0.74); backdrop-filter: b
           btnResetSettings: '恢复默认源',
           backupTitle: '备份导出与 Dry-Run 恢复',
           btnExportBackup: '导出 JSON 清单',
+          btnDownloadBackup: '下载 .json 文件',
+          btnUploadBackup: '从文件导入',
           btnImportDryRun: '执行导入差异预览',
           backupPlaceholder: '导出结果将显示在此处；也可粘贴备份 JSON 执行 Dry-Run 差异预览...',
           cloudSyncTitle: '云同步（GitHub Private Gist / WebDAV）',
@@ -6451,7 +6497,22 @@ dialog.native-modal::backdrop { background: rgba(0,0,0,0.74); backdrop-filter: b
           btnDavPull: '拉取 WebDAV 预览',
           snapshotsTitle: '高危补丁安装前快照（无损回滚）',
           btnReloadSnaps: '刷新快照',
+          snapIdPlaceholder: '补丁标识',
+          snapPathsPlaceholder: '保护文件路径（逗号分隔）',
+          btnCreateSnap: '新建快照',
           snapshotsEmpty: '暂无补丁快照记录。',
+          diagTitle: '本机服务、网络熔断与缓存诊断',
+          btnRefreshDiag: '刷新状态',
+          btnClearAssets: '重置网络 & 清图标缓存',
+          btnClearAllCache: '清全量缓存并重建',
+          diagBackendLabel: '扩展市场后台服务',
+          diagCatalogLabel: '目录来源与更新时间',
+          diagCliLabel: '本机 agy CLI 探测',
+          diagCooldownLabel: '镜像熔断冷却状态',
+          diagCacheLabel: '本地图标 / 目录缓存占用',
+          diagConfigProtectLabel: '系统核心配置保护',
+          settingBlockScriptsLabel: '默认禁用高危安装脚本（安全模式，绝不自动运行）',
+          settingAutoUpdatesLabel: '启用后台更新静默提醒（打开面板时对比目录）',
           conflictTitle: '检测到同名手动安装目录冲突',
           conflictAbort: '取消安装（保留原有手动目录）',
           conflictOverwrite: '先备份原目录再覆盖安装',
@@ -6525,6 +6586,8 @@ dialog.native-modal::backdrop { background: rgba(0,0,0,0.74); backdrop-filter: b
           btnResetSettings: 'Reset Defaults',
           backupTitle: 'Backup Export & Dry-Run Restore',
           btnExportBackup: 'Export JSON Manifest',
+          btnDownloadBackup: 'Download .json',
+          btnUploadBackup: 'Import File',
           btnImportDryRun: 'Dry-Run Import Preview',
           backupPlaceholder: 'Exported JSON appears here; paste backup JSON for Dry-Run preview...',
           cloudSyncTitle: 'Cloud Sync (GitHub Private Gist / WebDAV)',
@@ -6538,7 +6601,22 @@ dialog.native-modal::backdrop { background: rgba(0,0,0,0.74); backdrop-filter: b
           btnDavPull: 'Pull WebDAV',
           snapshotsTitle: 'Pre-Patch Snapshots (Lossless Rollback)',
           btnReloadSnaps: 'Refresh',
+          snapIdPlaceholder: 'Patch ID',
+          snapPathsPlaceholder: 'Target file paths (comma-separated)',
+          btnCreateSnap: 'Create Snapshot',
           snapshotsEmpty: 'No patch snapshots recorded yet.',
+          diagTitle: 'Host Service, Network Circuit & Cache Diagnostics',
+          btnRefreshDiag: 'Refresh',
+          btnClearAssets: 'Reset Network & Clear Icons',
+          btnClearAllCache: 'Clear All & Rebuild',
+          diagBackendLabel: 'Market MCP Server',
+          diagCatalogLabel: 'Catalog Source & Sync Time',
+          diagCliLabel: 'Host agy CLI Probe',
+          diagCooldownLabel: 'Mirror Circuit Cooldowns',
+          diagCacheLabel: 'Asset / Catalog Disk Cache',
+          diagConfigProtectLabel: 'Core Host Config Guard',
+          settingBlockScriptsLabel: 'Quarantine high-risk install scripts automatically (never auto-run)',
+          settingAutoUpdatesLabel: 'Check for extension updates silently on startup',
           conflictTitle: 'Existing Unmanaged Directory Conflict',
           conflictAbort: 'Abort (Keep Existing Directory)',
           conflictOverwrite: 'Backup Existing Directory & Overwrite',
@@ -6568,6 +6646,18 @@ dialog.native-modal::backdrop { background: rgba(0,0,0,0.74); backdrop-filter: b
         document.getElementById('btn-lang').textContent = lang === 'zh-CN' ? 'EN' : '中文';
         const auxBtn = document.getElementById('btn-aux-sim');
         if (auxBtn) auxBtn.textContent = lang === 'en' ? 'Aux Pane' : '辅助栏';
+        const cfgGuard = document.getElementById('diag-config-protect');
+        if (cfgGuard) {
+          cfgGuard.textContent = lang === 'en'
+            ? '● Strict read-only: host config.json is never modified'
+            : '● 严格只读，绝不擅自修改客户端核心配置';
+        }
+        const mcpStat = document.getElementById('diag-mcp-status');
+        if (mcpStat) {
+          mcpStat.textContent = lang === 'en'
+            ? '● Connected · Local Zero-Token Execution'
+            : '● 已连接 · 本地极速运行（0 Token）';
+        }
         syncRecCollapseUi();
         renderCatPills();
         renderCurrentView();
@@ -7926,6 +8016,7 @@ dialog.native-modal::backdrop { background: rgba(0,0,0,0.74); backdrop-filter: b
           const preferredFirst = catalogItems.find((x) => x.id === 'ink-q__agy-fast') || catalogItems[0];
           if (preferredFirst) selectItem(preferredFirst, false);
         }
+        return res;
       }
 
       async function loadInstalled() {
@@ -7997,6 +8088,8 @@ dialog.native-modal::backdrop { background: rgba(0,0,0,0.74); backdrop-filter: b
         if (page === 'installed') {
           await loadInstalled();
           renderInstalledGrid();
+        } else if (page === 'updates') {
+          await loadDiagnostics();
         } else if (page === 'settings') {
           await Promise.all([loadSettingsUI(), loadSnapshots()]);
         } else if (['plugins', 'themes', 'skills-mcp', 'saved'].includes(page)) {
@@ -8014,8 +8107,10 @@ dialog.native-modal::backdrop { background: rgba(0,0,0,0.74); backdrop-filter: b
 
         catalogItems = matches.slice(0, 6);
         const grid = document.getElementById('inline-grid');
-        grid.innerHTML = catalogItems.slice(0, 3).map(cardHtml).join('');
+        const visibleSlice = catalogItems.slice(0, 3);
+        grid.innerHTML = visibleSlice.map(cardHtml).join('');
         bindCardActions(grid);
+        hydrateVisibleIcons(visibleSlice).catch(() => {});
       }
 
       function handleInitialToolPayload(payload) {
@@ -8776,6 +8871,41 @@ dialog.native-modal::backdrop { background: rgba(0,0,0,0.74); backdrop-filter: b
         });
       }
 
+      async function loadDiagnostics() {
+        const enMode = lang === 'en';
+        try {
+          const d = await callAppTool('diagnostics_info', {});
+          const cliEl = document.getElementById('diag-cli-status');
+          if (cliEl) {
+            cliEl.textContent = d.host?.agyCli?.available
+              ? (enMode ? `Available (${d.host.agyCli.version || 'OK'})` : `已就绪 (${d.host.agyCli.version || '可用'})`)
+              : (enMode ? 'Not in PATH (using MCP + Disk Bridge)' : '未检测到 CLI（已自动降级为 MCP + 目录盘点）');
+          }
+          const cdEl = document.getElementById('diag-net-cooldowns');
+          if (cdEl) {
+            const cds = d.network?.cooldowns || [];
+            if (cds.length === 0) {
+              cdEl.style.color = 'var(--emerald-bright)';
+              cdEl.textContent = enMode ? '● All mirrors & direct routes healthy' : '● 所有直连与镜像通道健康可用';
+            } else {
+              cdEl.style.color = 'var(--med)';
+              cdEl.textContent = cds.map((c) => `${c.source} (${c.remainingSec}s)`).join(', ');
+            }
+          }
+          const cacheEl = document.getElementById('diag-cache-usage');
+          if (cacheEl && d.cache) {
+            const assetMb = (d.cache.assetBytes / (1024 * 1024)).toFixed(2);
+            const maxMb = (d.cache.maxAssetBytes / (1024 * 1024)).toFixed(0);
+            const catMb = d.cache.hasCatalogCache ? (d.cache.catalogCacheBytes / (1024 * 1024)).toFixed(1) : '0';
+            cacheEl.textContent = enMode
+              ? `Icons: ${d.cache.assetFiles} files (${assetMb} / ${maxMb} MiB) · Catalog cache: ${catMb} MiB`
+              : `图标代理：${d.cache.assetFiles} 项（${assetMb} / ${maxMb} MiB）· 本地目录缓存：${catMb} MiB`;
+          }
+        } catch {
+          // ignore non-fatal diagnostics read failure
+        }
+      }
+
       async function loadSettingsUI() {
         const s = await callAppTool('settings_get', {});
         document.getElementById('setting-proxy').value = s.proxyPrefix || '';
@@ -8787,6 +8917,9 @@ dialog.native-modal::backdrop { background: rgba(0,0,0,0.74); backdrop-filter: b
         document.getElementById('setting-mirrors').value = Array.isArray(s.mirrors) ? s.mirrors.join('\n') : '';
         document.getElementById('setting-catalog-url').value = s.catalogUrl || '';
         document.getElementById('setting-token').value = s.githubToken || '';
+        document.getElementById('gist-id').value = s.gistId || '';
+        document.getElementById('webdav-url').value = s.webdavUrl || '';
+        document.getElementById('webdav-user').value = s.webdavUser || '';
         document.getElementById('setting-block-scripts').classList.toggle('on', s.blockInstallScripts !== false);
         document.getElementById('setting-auto-updates').classList.toggle('on', Boolean(s.autoCheckUpdates));
         if (s.activeThemeId !== undefined) activeThemeId = s.activeThemeId || '';
@@ -8801,14 +8934,20 @@ dialog.native-modal::backdrop { background: rgba(0,0,0,0.74); backdrop-filter: b
         }
       }
 
+      let lastDryRunManifest = null;
+      let didBgCatalogRefresh = false;
+
       async function runUpdatesCheck({ silent = false } = {}) {
         const box = document.getElementById('updates-list');
-        if (!silent) box.textContent = '正在比对本地记录与社区目录...';
+        const enMode = lang === 'en';
+        if (!silent) box.textContent = enMode ? 'Comparing local records against community catalog...' : '正在比对本地记录与社区目录...';
         const res = await callAppTool('updates_check', { includeChangelog: !silent });
         const bellDot = document.getElementById('updates-bell-dot');
         if (!res.updates || res.updates.length === 0) {
           updatableIds = new Set();
-          box.textContent = `已检查 ${res.checkedCount || 0} 项纳管扩展，当前均为最新版本。`;
+          box.textContent = enMode
+            ? `Checked ${res.checkedCount || 0} managed extension(s); all up to date.`
+            : `已检查 ${res.checkedCount || 0} 项纳管扩展，当前均为最新版本。`;
           document.getElementById('cnt-updates').textContent = '0';
           bellDot.classList.add('hidden');
           return;
@@ -8817,13 +8956,17 @@ dialog.native-modal::backdrop { background: rgba(0,0,0,0.74); backdrop-filter: b
         document.getElementById('cnt-updates').textContent = String(res.updates.length);
         bellDot.classList.remove('hidden');
         if (silent) {
-          showToast(`后台检查发现 ${res.updates.length} 项扩展更新，点击「更新与诊断」查看`);
+          showToast(
+            enMode
+              ? `Found ${res.updates.length} update(s). Open Updates tab to inspect.`
+              : `后台检查发现 ${res.updates.length} 项扩展更新，点击「更新与诊断」查看`
+          );
         }
         const plan = await callAppTool('updates_batch_plan', { updates: res.updates });
         box.innerHTML = `
           <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;padding-bottom:10px;border-bottom:1px solid var(--border);flex-wrap:wrap;">
-            <strong>发现 ${res.updates.length} 项更新（安全队列 ${plan.safeQueue.length} 项，风险上升/高风险需确认 ${plan.pausedForReview.length} 项）</strong>
-            ${plan.safeQueue.length > 0 ? `<button id="btn-run-safe-updates" class="btn btn-emerald">一键更新安全队列 (${plan.safeQueue.length})</button>` : ''}
+            <strong>${enMode ? `Found ${res.updates.length} update(s) (Safe queue: ${plan.safeQueue.length}, Manual review: ${plan.pausedForReview.length})` : `发现 ${res.updates.length} 项更新（安全队列 ${plan.safeQueue.length} 项，风险上升/高风险需确认 ${plan.pausedForReview.length} 项）`}</strong>
+            ${plan.safeQueue.length > 0 ? `<button id="btn-run-safe-updates" class="btn btn-emerald">${enMode ? `Update Safe Queue (${plan.safeQueue.length})` : `一键更新安全队列 (${plan.safeQueue.length})`}</button>` : ''}
           </div>
           <div style="display:flex;flex-direction:column;gap:8px;padding-top:10px;">
             ${res.updates.map((u) => `
@@ -8832,13 +8975,13 @@ dialog.native-modal::backdrop { background: rgba(0,0,0,0.74); backdrop-filter: b
                   <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
                     <strong>${escapeHtml(u.name)}</strong>
                     <span style="font-size:11px;color:var(--text-3);">${escapeHtml(u.currentVersion)} → ${escapeHtml(u.latestVersion)}</span>
-                    ${u.previousRisk && u.latestRiskHint && u.previousRisk !== u.latestRiskHint ? `<span class="pill-tag">风险变动：${escapeHtml(friendlyRiskWord(u.previousRisk))} → ${escapeHtml(friendlyRiskWord(u.latestRiskHint))}</span>` : ''}
-                    ${Array.isArray(u.addedCapabilities) && u.addedCapabilities.length > 0 ? `<span class="pill-tag"><span class="dot-ind dot-high"></span>新增能力：${escapeHtml(u.addedCapabilities.map(friendlyCapLabel).join('、'))}</span>` : ''}
+                    ${u.previousRisk && u.latestRiskHint && u.previousRisk !== u.latestRiskHint ? `<span class="pill-tag">${enMode ? 'Risk changed' : '风险变动'}：${escapeHtml(friendlyRiskWord(u.previousRisk))} → ${escapeHtml(friendlyRiskWord(u.latestRiskHint))}</span>` : ''}
+                    ${Array.isArray(u.addedCapabilities) && u.addedCapabilities.length > 0 ? `<span class="pill-tag"><span class="dot-ind dot-high"></span>${enMode ? 'New permissions' : '新增能力'}：${escapeHtml(u.addedCapabilities.map(friendlyCapLabel).join('、'))}</span>` : ''}
                     ${Array.isArray(u.latestCapabilities) && u.latestCapabilities.length > 0 ? `<span class="pill-tag">${escapeHtml(u.latestCapabilities.slice(0, 3).map(friendlyCapLabel).join(' · '))}</span>` : ''}
-                    ${u.riskEscalated ? '<span class="pill-tag"><span class="dot-ind dot-high"></span>风险上升 · 已暂停自动更新</span>' : ''}
-                    ${!u.riskEscalated && u.latestRiskHint === 'high' ? '<span class="pill-tag"><span class="dot-ind dot-high"></span>高风险 · 需手动确认</span>' : ''}
+                    ${u.riskEscalated ? `<span class="pill-tag"><span class="dot-ind dot-high"></span>${enMode ? 'Risk Escalated · Paused' : '风险上升 · 已暂停自动更新'}</span>` : ''}
+                    ${!u.riskEscalated && u.latestRiskHint === 'high' ? `<span class="pill-tag"><span class="dot-ind dot-high"></span>${enMode ? 'High Risk · Manual Review' : '高风险 · 需手动确认'}</span>` : ''}
                   </div>
-                  <button class="btn" data-update-id="${escapeHtml(u.id)}">扫描并更新</button>
+                  <button class="btn" data-update-id="${escapeHtml(u.id)}">${enMode ? 'Scan & Update' : '扫描并更新'}</button>
                 </div>
                 ${u.whatChanged?.summary ? `<div style="font-size:11px;font-family:var(--font-mono);color:var(--text-3);">${escapeHtml(u.whatChanged.summary.slice(0, 240))}</div>` : ''}
               </div>
@@ -8853,50 +8996,75 @@ dialog.native-modal::backdrop { background: rgba(0,0,0,0.74); backdrop-filter: b
           batchBtn.addEventListener('click', async () => {
             batchBtn.disabled = true;
             let doneCount = 0;
-            for (const item of plan.safeQueue) {
-              try {
-                batchBtn.textContent = `正在更新 (${doneCount + 1}/${plan.safeQueue.length})...`;
-                const prep = await callAppTool('install_prepare', { source: item.id });
-                if (prep.scanReport?.requiresExplicitRiskAck || prep.scanReport?.riskLevel === 'high') {
-                  await callAppTool('install_cancel', { jobId: prep.jobId }).catch(() => {});
-                  showToast(`${item.name} 扫描出高风险特征，已转交人工确认`, 'error');
-                  await startInstallPrepare(item.id);
-                  break;
+            let cursor = 0;
+            let pausedForManual = false;
+            const concurrency = Math.max(1, Math.min(plan.concurrencyLimit || 2, plan.safeQueue.length));
+            const worker = async () => {
+              while (cursor < plan.safeQueue.length && !pausedForManual) {
+                const item = plan.safeQueue[cursor++];
+                try {
+                  batchBtn.textContent = enMode
+                    ? `Updating (${doneCount}/${plan.safeQueue.length})...`
+                    : `正在更新 (${doneCount}/${plan.safeQueue.length})...`;
+                  const prep = await callAppTool('install_prepare', { source: item.id });
+                  if (prep.scanReport?.requiresExplicitRiskAck || prep.scanReport?.riskLevel === 'high') {
+                    await callAppTool('install_cancel', { jobId: prep.jobId }).catch(() => {});
+                    pausedForManual = true;
+                    showToast(
+                      enMode ? `${item.name} requires manual high-risk review.` : `${item.name} 扫描出高风险特征，已转交人工确认`,
+                      'error'
+                    );
+                    await startInstallPrepare(item.id);
+                    break;
+                  }
+                  await callAppTool('install_commit', { jobId: prep.jobId, acceptRisk: false, conflictPolicy: 'abort' });
+                  doneCount += 1;
+                } catch (err) {
+                  showToast(`${item.name} ${enMode ? 'update failed' : '更新失败'}：${humanizeError(err)}`, 'error');
                 }
-                await callAppTool('install_commit', { jobId: prep.jobId, acceptRisk: false, conflictPolicy: 'abort' });
-                doneCount += 1;
-              } catch (err) {
-                showToast(`${item.name} 更新失败：${err.message}`, 'error');
               }
-            }
-            showToast(`批量安全更新完成：成功 ${doneCount} 项`);
+            };
+            await Promise.all(Array.from({ length: concurrency }, () => worker()));
+            showToast(enMode ? `Batch safe update finished: ${doneCount} updated.` : `批量安全更新完成：成功 ${doneCount} 项`);
             await loadInstalled();
             await runUpdatesCheck();
           });
         }
       }
 
-      function renderDryRunResult(plan, label = 'Dry-Run 预览') {
+      function renderDryRunResult(plan, label = 'Dry-Run 预览', manifest = null) {
+        if (manifest) lastDryRunManifest = manifest;
         const box = document.getElementById('dryrun-result');
+        const enMode = lang === 'en';
         const pendingItems = [...(plan.toInstall || []), ...(plan.toUpdate || [])];
+        const prefBadge = plan.hasPreferences ? (enMode ? ' · +Preferences' : ' · 含收藏/加速配置') : '';
         box.innerHTML =
-          `<span>${escapeHtml(label)}：待安装 ${plan.toInstall.length} 项 ｜ 待更新 ${plan.toUpdate.length} 项 ｜ 已一致跳过 ${plan.skipped.length} 项</span>` +
-          (pendingItems.length > 0 ? `<button id="btn-run-restore" class="btn btn-emerald">一键执行恢复队列 (${pendingItems.length})</button>` : '');
+          `<span>${escapeHtml(label)}：${enMode ? `Install ${plan.toInstall.length} | Update ${plan.toUpdate.length} | Unchanged ${plan.skipped.length}` : `待安装 ${plan.toInstall.length} 项 ｜ 待更新 ${plan.toUpdate.length} 项 ｜ 已一致跳过 ${plan.skipped.length} 项`}${escapeHtml(prefBadge)}</span>` +
+          (pendingItems.length > 0 || plan.hasPreferences
+            ? `<button id="btn-run-restore" class="btn btn-emerald">${enMode ? `Run Restore (${pendingItems.length})` : `一键执行恢复队列 (${pendingItems.length})`}</button>`
+            : '');
         const runBtn = document.getElementById('btn-run-restore');
         if (runBtn) {
           runBtn.addEventListener('click', async () => {
             runBtn.disabled = true;
             let ok = 0;
             let skipped = 0;
+            if (plan.hasPreferences && lastDryRunManifest) {
+              const prefRes = await callAppTool('backup_apply_preferences', { manifest: lastDryRunManifest }).catch(() => null);
+              if (prefRes?.applied) await loadSettingsUI().catch(() => {});
+            }
             for (let i = 0; i < pendingItems.length; i += 1) {
               const item = pendingItems[i];
               const source = item.repoUrl || item.id;
-              runBtn.textContent = `恢复中 (${i + 1}/${pendingItems.length})...`;
+              runBtn.textContent = enMode ? `Restoring (${i + 1}/${pendingItems.length})...` : `恢复中 (${i + 1}/${pendingItems.length})...`;
               try {
                 const prep = await callAppTool('install_prepare', { source });
                 if (prep.scanReport?.requiresExplicitRiskAck || prep.scanReport?.riskLevel === 'high' || prep.hasUnmanagedConflict) {
                   await callAppTool('install_cancel', { jobId: prep.jobId }).catch(() => {});
-                  const go = await showConfirm(`恢复项 ${item.id} 检测到风险或目录冲突，是否打开体检弹窗处理？`, '备份恢复安全拦截');
+                  const go = await showConfirm(
+                    enMode ? `${item.id} flagged risk or conflict. Open scan modal to review?` : `恢复项 ${item.id} 检测到风险或目录冲突，是否打开体检弹窗处理？`,
+                    enMode ? 'Backup Restore Security Check' : '备份恢复安全拦截'
+                  );
                   if (go) {
                     await startInstallPrepare(source);
                     break;
@@ -8907,10 +9075,10 @@ dialog.native-modal::backdrop { background: rgba(0,0,0,0.74); backdrop-filter: b
                 await callAppTool('install_commit', { jobId: prep.jobId, acceptRisk: false, conflictPolicy: 'abort' });
                 ok += 1;
               } catch (err) {
-                showToast(`恢复 ${item.id} 失败：${err.message}`, 'error');
+                showToast(`${enMode ? 'Restore failed' : '恢复失败'} ${item.id}：${humanizeError(err)}`, 'error');
               }
             }
-            showToast(`恢复队列完成：自动安装 ${ok} 项，跳过 ${skipped} 项`);
+            showToast(enMode ? `Restore done: ${ok} installed, ${skipped} skipped.` : `恢复队列完成：自动安装 ${ok} 项，跳过 ${skipped} 项`);
             await loadInstalled();
             renderCurrentView();
           });
@@ -9029,14 +9197,15 @@ dialog.native-modal::backdrop { background: rgba(0,0,0,0.74); backdrop-filter: b
         try {
           const res = await Bridge.sendChatMessage(cmd);
           if (res.sent) {
-            showToast(`已发送至对话：${cmd}`);
+            showToast(lang === 'en' ? `Sent to chat: ${cmd}` : `已发送至对话：${cmd}`);
             return;
           }
         } catch {
           // fallback
         }
+        await loadCatalog(false, 1, false);
         navigator.clipboard?.writeText(cmd).catch(() => {});
-        showToast(`当前视图无关联对话，已复制指令：${cmd}`);
+        showToast(lang === 'en' ? `Filtered in-store & copied ${cmd} for chat` : `已在商店内精准匹配并复制对话指令：${cmd}`);
       });
 
       document.getElementById('btn-quick-sideload').addEventListener('click', () => {
@@ -9045,7 +9214,17 @@ dialog.native-modal::backdrop { background: rgba(0,0,0,0.74); backdrop-filter: b
       });
 
       ['status-filter', 'risk-filter', 'platform-filter', 'sort-select'].forEach((id) =>
-        document.getElementById(id).addEventListener('change', () => loadCatalog(false, 1, false))
+        document.getElementById(id).addEventListener('change', async () => {
+          if (id === 'status-filter' && document.getElementById('status-filter').value === 'updatable' && installedIds.size > 0) {
+            const chk = await callAppTool('updates_check', { includeChangelog: false }).catch(() => null);
+            if (chk && Array.isArray(chk.updates)) {
+              updatableIds = new Set(chk.updates.map((u) => u.id));
+              document.getElementById('cnt-updates').textContent = String(chk.updates.length);
+              document.getElementById('updates-bell-dot').classList.toggle('hidden', chk.updates.length === 0);
+            }
+          }
+          loadCatalog(false, 1, false);
+        })
       );
 
       document.getElementById('btn-refresh').addEventListener('click', () => loadCatalog(true, 1, false));
@@ -9189,6 +9368,22 @@ dialog.native-modal::backdrop { background: rgba(0,0,0,0.74); backdrop-filter: b
       });
       document.getElementById('btn-activation-ok').addEventListener('click', () => closeModal('activation-modal'));
 
+      document.getElementById('btn-refresh-diag').addEventListener('click', () => loadDiagnostics());
+      document.getElementById('btn-clear-asset-cache').addEventListener('click', async () => {
+        await callAppTool('cache_clear', { assets: true, catalog: false });
+        proxiedIconCache.clear();
+        showToast(lang === 'en' ? 'Network circuit breakers reset & icon cache cleared.' : '已重置网络熔断状态并清空本机图标缓存');
+        await loadDiagnostics();
+      });
+      document.getElementById('btn-clear-all-cache').addEventListener('click', async () => {
+        await callAppTool('cache_clear', { assets: true, catalog: true });
+        proxiedIconCache.clear();
+        recommendPoolCache = [];
+        showToast(lang === 'en' ? 'All caches cleared, syncing fresh catalog...' : '已清空全量缓存，正在重新拉取云端最新目录...');
+        await loadCatalog(true, 1, false);
+        await loadDiagnostics();
+      });
+
       document.getElementById('btn-check-updates').addEventListener('click', () => {
         runUpdatesCheck().catch((err) => showToast(`检查更新遇到问题：${humanizeError(err)}`, 'error'));
       });
@@ -9208,6 +9403,9 @@ dialog.native-modal::backdrop { background: rgba(0,0,0,0.74); backdrop-filter: b
           mirrors,
           catalogUrl: document.getElementById('setting-catalog-url').value.trim(),
           githubToken: document.getElementById('setting-token').value.trim(),
+          gistId: document.getElementById('gist-id').value.trim(),
+          webdavUrl: document.getElementById('webdav-url').value.trim(),
+          webdavUser: document.getElementById('webdav-user').value.trim(),
           blockInstallScripts: document.getElementById('setting-block-scripts').classList.contains('on'),
           autoCheckUpdates: document.getElementById('setting-auto-updates').classList.contains('on')
         });
@@ -9216,7 +9414,7 @@ dialog.native-modal::backdrop { background: rgba(0,0,0,0.74); backdrop-filter: b
       document.getElementById('btn-reset-settings').addEventListener('click', async () => {
         await callAppTool('settings_set', { resetDefaults: true });
         await loadSettingsUI();
-        showToast('已恢复默认镜像列表与目录源');
+        showToast(lang === 'en' ? 'Reset to default mirrors and catalog source.' : '已恢复默认镜像列表与目录源');
       });
       document.getElementById('btn-create-snap').addEventListener('click', async () => {
         const pluginId = document.getElementById('snapshot-plugin-id').value.trim() || 'manual-patch';
@@ -9238,11 +9436,44 @@ dialog.native-modal::backdrop { background: rgba(0,0,0,0.74); backdrop-filter: b
         const manifest = await callAppTool('backup_export', {});
         document.getElementById('backup-json').value = JSON.stringify(manifest, null, 2);
       });
+      document.getElementById('btn-download-backup').addEventListener('click', async () => {
+        const manifest = await callAppTool('backup_export', {});
+        const jsonText = JSON.stringify(manifest, null, 2);
+        document.getElementById('backup-json').value = jsonText;
+        const blob = new Blob([jsonText], { type: 'application/json' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `agy-market-backup-${new Date().toISOString().slice(0, 10)}.json`;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+        showToast(lang === 'en' ? 'Downloaded backup JSON file.' : '已导出下载 agy-market 备份文件');
+      });
+      document.getElementById('btn-upload-backup').addEventListener('click', () => {
+        document.getElementById('backup-file-input').click();
+      });
+      document.getElementById('backup-file-input').addEventListener('change', async (e) => {
+        const file = e.target.files?.[0];
+        if (!file) return;
+        try {
+          const txt = await file.text();
+          const manifest = JSON.parse(txt);
+          document.getElementById('backup-json').value = JSON.stringify(manifest, null, 2);
+          const plan = await callAppTool('backup_import_dry_run', { manifest });
+          renderDryRunResult(plan, lang === 'en' ? 'File Import Dry-Run' : '文件导入预检', manifest);
+        } catch (err) {
+          showToast(`${lang === 'en' ? 'Invalid JSON file' : '文件格式解析失败'}：${humanizeError(err)}`, 'error');
+        } finally {
+          e.target.value = '';
+        }
+      });
       document.getElementById('btn-import-dryrun').addEventListener('click', async () => {
         try {
           const manifest = JSON.parse(document.getElementById('backup-json').value);
           const plan = await callAppTool('backup_import_dry_run', { manifest });
-          renderDryRunResult(plan, '导入预检');
+          renderDryRunResult(plan, lang === 'en' ? 'Import Dry-Run' : '导入预检', manifest);
         } catch (err) {
           showToast(`内容识别失败：${humanizeError(err)}`, 'error');
         }
@@ -9258,18 +9489,23 @@ dialog.native-modal::backdrop { background: rgba(0,0,0,0.74); backdrop-filter: b
       });
       document.getElementById('btn-gist-pull').addEventListener('click', async () => {
         try {
-          const r = await callAppTool('backup_gist_pull', { gistId: document.getElementById('gist-id').value.trim() });
+          const gid = document.getElementById('gist-id').value.trim();
+          await callAppTool('settings_set', { gistId: gid }).catch(() => {});
+          const r = await callAppTool('backup_gist_pull', { gistId: gid });
           document.getElementById('backup-json').value = JSON.stringify(r.manifest, null, 2);
-          renderDryRunResult(r.dryRun, '云端拉取预览');
+          renderDryRunResult(r.dryRun, lang === 'en' ? 'Gist Pull Preview' : '云端拉取预览', r.manifest);
         } catch (err) {
           showToast(`云端拉取失败：${humanizeError(err)}`, 'error');
         }
       });
       document.getElementById('btn-dav-push').addEventListener('click', async () => {
         try {
+          const url = document.getElementById('webdav-url').value.trim();
+          const username = document.getElementById('webdav-user').value.trim();
+          await callAppTool('settings_set', { webdavUrl: url, webdavUser: username }).catch(() => {});
           const r = await callAppTool('backup_webdav_push', {
-            url: document.getElementById('webdav-url').value.trim(),
-            username: document.getElementById('webdav-user').value.trim(),
+            url,
+            username,
             password: document.getElementById('webdav-pass').value
           });
           showToast(`已将 ${r.itemCount} 项配置上传至网盘`);
@@ -9279,13 +9515,16 @@ dialog.native-modal::backdrop { background: rgba(0,0,0,0.74); backdrop-filter: b
       });
       document.getElementById('btn-dav-pull').addEventListener('click', async () => {
         try {
+          const url = document.getElementById('webdav-url').value.trim();
+          const username = document.getElementById('webdav-user').value.trim();
+          await callAppTool('settings_set', { webdavUrl: url, webdavUser: username }).catch(() => {});
           const r = await callAppTool('backup_webdav_pull', {
-            url: document.getElementById('webdav-url').value.trim(),
-            username: document.getElementById('webdav-user').value.trim(),
+            url,
+            username,
             password: document.getElementById('webdav-pass').value
           });
           document.getElementById('backup-json').value = JSON.stringify(r.manifest, null, 2);
-          renderDryRunResult(r.dryRun, '网盘拉取预览');
+          renderDryRunResult(r.dryRun, lang === 'en' ? 'WebDAV Pull Preview' : '网盘拉取预览', r.manifest);
         } catch (err) {
           showToast(`网盘拉取失败：${humanizeError(err)}`, 'error');
         }
@@ -9299,7 +9538,7 @@ dialog.native-modal::backdrop { background: rgba(0,0,0,0.74); backdrop-filter: b
         onToolResult: handleInitialToolPayload
       })
         .then(async () => {
-          const [env] = await Promise.all([
+          const [env, _s, _i, initialCatalog] = await Promise.all([
             callAppTool('host_env_info', {}).catch(() => null),
             loadSettingsUI().catch(() => null),
             loadInstalled().catch(() => null),
@@ -9315,6 +9554,17 @@ dialog.native-modal::backdrop { background: rgba(0,0,0,0.74); backdrop-filter: b
           // Re-render installed badges now that installedIds has settled
           renderCurrentView();
           if (selectedItem) selectItem(selectedItem, false);
+          loadDiagnostics().catch(() => {});
+          if (!didBgCatalogRefresh && initialCatalog?.isStale && initialCatalog.source !== 'preview-seed') {
+            didBgCatalogRefresh = true;
+            callAppTool('catalog_list', { forceRefresh: true, page: 1, pageSize: 1 })
+              .then((bg) => {
+                if (bg?.source === 'remote' && !document.getElementById('search-input').value.trim() && ['plugins', 'themes', 'skills-mcp'].includes(currentPage)) {
+                  loadCatalog(false, currentCatalogPage, false).catch(() => {});
+                }
+              })
+              .catch(() => {});
+          }
           if (document.getElementById('setting-auto-updates').classList.contains('on') && installedIds.size > 0) {
             runUpdatesCheck({ silent: true }).catch(() => {});
           } else {

@@ -1,14 +1,14 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { ensureMarketDirs, loadInstalledState, loadSettings } from './state.mjs';
+import { ensureMarketDirs, loadInstalledState, loadSettings, saveSettings } from './state.mjs';
 
 function sha256Buffer(buf) {
   return crypto.createHash('sha256').update(buf).digest('hex');
 }
 
 export async function exportBackupManifest() {
-  const state = await loadInstalledState();
+  const [state, settings] = await Promise.all([loadInstalledState(), loadSettings()]);
   const items = Object.values(state.records || {}).map((r) => ({
     id: r.id,
     installDirName: r.installDirName,
@@ -19,12 +19,19 @@ export async function exportBackupManifest() {
     commitSha: r.source?.installedCommitSha || '',
     version: r.source?.installedVersion || ''
   }));
-  // Never include tokens or credentials in exported manifest
+  // Never include tokens or passwords in exported manifest
   return {
     schemaVersion: '1.0.0',
     exportedAt: new Date().toISOString(),
     itemCount: items.length,
-    items
+    items,
+    preferences: {
+      savedIds: Array.isArray(settings.savedIds) ? settings.savedIds : [],
+      activeThemeId: settings.activeThemeId || '',
+      proxyPrefix: settings.proxyPrefix || '',
+      mirrors: Array.isArray(settings.mirrors) ? settings.mirrors : [],
+      routeOrder: Array.isArray(settings.routeOrder) ? settings.routeOrder : ['proxy', 'direct', 'mirror']
+    }
   };
 }
 
@@ -37,7 +44,8 @@ export async function dryRunImportManifest(manifest) {
   const plan = {
     toInstall: [],
     toUpdate: [],
-    skipped: []
+    skipped: [],
+    hasPreferences: Boolean(manifest.preferences && typeof manifest.preferences === 'object')
   };
 
   for (const item of manifest.items) {
@@ -59,6 +67,29 @@ export async function dryRunImportManifest(manifest) {
   }
 
   return plan;
+}
+
+export async function applyBackupPreferences(manifest) {
+  const prefs = manifest?.preferences;
+  if (!prefs || typeof prefs !== 'object') {
+    return { applied: false };
+  }
+  const patch = {};
+  if (Array.isArray(prefs.savedIds)) {
+    patch.savedIds = [...new Set(prefs.savedIds.map((x) => String(x || '').trim()).filter(Boolean))];
+  }
+  if (typeof prefs.activeThemeId === 'string') patch.activeThemeId = prefs.activeThemeId;
+  if (typeof prefs.proxyPrefix === 'string') patch.proxyPrefix = prefs.proxyPrefix.trim();
+  if (Array.isArray(prefs.mirrors)) {
+    patch.mirrors = prefs.mirrors.map((m) => String(m || '').trim()).filter((m) => /^https?:\/\//i.test(m));
+  }
+  if (Array.isArray(prefs.routeOrder)) {
+    const allowed = new Set(['proxy', 'direct', 'mirror']);
+    const clean = prefs.routeOrder.map((x) => String(x || '').trim()).filter((x) => allowed.has(x));
+    if (clean.length > 0) patch.routeOrder = [...new Set(clean)];
+  }
+  const next = await saveSettings(patch);
+  return { applied: true, settings: next };
 }
 
 /**
@@ -104,6 +135,9 @@ export async function syncBackupToGist({
     throw new Error(`GitHub Gist 同步失败（HTTP ${res.status}）`);
   }
   const data = await res.json();
+  if (data.id && !gistId) {
+    await saveSettings({ gistId: data.id }).catch(() => {});
+  }
   return {
     gistId: data.id,
     htmlUrl: data.html_url || '',

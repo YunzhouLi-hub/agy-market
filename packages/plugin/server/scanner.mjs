@@ -112,6 +112,24 @@ export async function detectExtensionStructure(dirPath) {
   if (pkg && (pkg.contributes?.themes || pkg.contributes?.iconThemes || pkg.contributes?.productIconThemes)) {
     return { detectedType: 'plugin', sourceFormat: 'antigravity' };
   }
+  if (pkg) {
+    const deps = { ...(pkg.dependencies || {}), ...(pkg.devDependencies || {}), ...(pkg.peerDependencies || {}) };
+    const hasMcpSdk = Boolean(deps['@modelcontextprotocol/sdk'] || deps.fastmcp || deps.mcp);
+    const metaHint = `${pkg.name || ''} ${pkg.description || ''} ${Array.isArray(pkg.keywords) ? pkg.keywords.join(' ') : ''}`;
+    if (hasMcpSdk || /\bmcp\b|modelcontextprotocol/i.test(metaHint)) {
+      return { detectedType: 'mcp', sourceFormat: 'mcp-repo' };
+    }
+  }
+  if (await exists('pyproject.toml')) {
+    try {
+      const pyText = await fs.readFile(path.join(dirPath, 'pyproject.toml'), 'utf8');
+      if (/\bmcp\b|fastmcp|modelcontextprotocol/i.test(pyText)) {
+        return { detectedType: 'mcp', sourceFormat: 'mcp-repo' };
+      }
+    } catch {
+      // ignore read failure
+    }
+  }
   return { detectedType: 'patch', sourceFormat: 'patch-script' };
 }
 

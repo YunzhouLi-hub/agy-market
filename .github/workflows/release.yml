@@ -1,0 +1,46 @@
+name: Release Plugin Bundle
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  package-and-release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'npm'
+      - name: Install build dependencies
+        run: npm ci
+      - name: Build single-file UI and validate plugin
+        run: |
+          npm run build
+          npm run validate
+          npm test
+      - name: Assemble standalone agy-market zip bundle
+        run: |
+          VERSION="${GITHUB_REF_NAME:-v0.1.0}"
+          STAGE_DIR="dist/agy-market"
+          mkdir -p "$STAGE_DIR/vendor/shared" "$STAGE_DIR/vendor/registry-data"
+          cp -r packages/plugin/server packages/plugin/skills packages/plugin/assets "$STAGE_DIR/"
+          mkdir -p "$STAGE_DIR/web/dist"
+          cp packages/plugin/web/dist/app.html "$STAGE_DIR/web/dist/app.html"
+          cp packages/plugin/plugin.json packages/plugin/mcp_config.json packages/plugin/package.json "$STAGE_DIR/"
+          cp -r packages/shared/* "$STAGE_DIR/vendor/shared/"
+          cp packages/registry/data/catalog.json "$STAGE_DIR/vendor/registry-data/catalog.json"
+          node -e "const fs=require('fs'),p=require('path');const dir='$STAGE_DIR/server';for(const f of fs.readdirSync(dir)){if(f.endsWith('.mjs')){const fp=p.join(dir,f);fs.writeFileSync(fp,fs.readFileSync(fp,'utf8').replaceAll('../../shared/src/index.mjs','../vendor/shared/src/index.mjs'));}}"
+          (cd dist && zip -rq "agy-market-${VERSION}.zip" agy-market && sha256sum "agy-market-${VERSION}.zip" > sha256sums.txt)
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            dist/agy-market-*.zip
+            dist/sha256sums.txt

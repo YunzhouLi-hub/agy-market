@@ -4,7 +4,9 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { convertIfNeeded } from '../server/converter.mjs';
+import { filterCatalogItems, getCatalog, invalidateCatalogMemoryCache } from '../server/catalog.mjs';
 import { handleRpcMessage, TOOL_DEFINITIONS } from '../server/index.mjs';
+import { detectExtensionStructure } from '../server/scanner.mjs';
 import {
   extractIconUrlFromReadme,
   fetchWithFallback,
@@ -236,4 +238,79 @@ test('extractIconUrlFromReadme skips badges/sponsor QR and resolves real repo lo
     else process.env.AGY_MARKET_HOME_OVERRIDE = prevHome;
     await fs.rm(fakeHome, { recursive: true, force: true });
   }
+});
+
+test('getCatalog prefers bundled seed over older disk cache', async () => {
+  invalidateCatalogMemoryCache();
+  const fakeHome = await fs.mkdtemp(path.join(os.tmpdir(), 'agy-cat-ver-'));
+  const prevHome = process.env.AGY_MARKET_HOME_OVERRIDE;
+  process.env.AGY_MARKET_HOME_OVERRIDE = fakeHome;
+
+  try {
+    const cacheDir = path.join(fakeHome, '.agy-market', 'cache');
+    await fs.mkdir(cacheDir, { recursive: true });
+    await fs.writeFile(
+      path.join(cacheDir, 'catalog.json'),
+      JSON.stringify({
+        schemaVersion: '1.0.0',
+        generatedAt: '2020-01-01T00:00:00Z',
+        itemCount: 1,
+        items: [{ id: 'stale__one', name: 'stale', displayName: { 'zh-CN': 'stale', en: 'stale' }, summary: { 'zh-CN': 'stale', en: 'stale' }, category: 'workflow', type: 'plugin', repo: { owner: 'a', name: 'b', url: 'https://github.com/a/b' }, stats: { stars: 1 } }]
+      }),
+      'utf8'
+    );
+    await fs.writeFile(
+      path.join(cacheDir, 'catalog.meta.json'),
+      JSON.stringify({ syncedAt: '2020-01-01T00:00:00Z', sourceKey: 'test' }),
+      'utf8'
+    );
+
+    const res = await getCatalog({ preferLocal: true });
+    assert.equal(res.source, 'bundled-seed');
+    assert.ok(res.catalog.itemCount > 1);
+  } finally {
+    invalidateCatalogMemoryCache();
+    if (prevHome === undefined) delete process.env.AGY_MARKET_HOME_OVERRIDE;
+    else process.env.AGY_MARKET_HOME_OVERRIDE = prevHome;
+    await fs.rm(fakeHome, { recursive: true, force: true });
+  }
+});
+
+test('standalone Node/Python MCP repo is detected and adapted to plugin.json + mcp_config.json', async () => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'agy-mcp-repo-'));
+  try {
+    await fs.writeFile(
+      path.join(dir, 'package.json'),
+      JSON.stringify({
+        name: 'demo-sql-mcp',
+        version: '0.2.0',
+        description: 'SQL MCP server',
+        main: 'dist/index.js',
+        dependencies: { '@modelcontextprotocol/sdk': '^1.0.0' }
+      }),
+      'utf8'
+    );
+    const det = await detectExtensionStructure(dir);
+    assert.equal(det.detectedType, 'mcp');
+    assert.equal(det.sourceFormat, 'mcp-repo');
+
+    const rep = await convertIfNeeded(dir, det.sourceFormat);
+    assert.ok(rep);
+    assert.ok(rep.converted.some((c) => c.includes('mcp_config.json')));
+    const mcpCfg = JSON.parse(await fs.readFile(path.join(dir, 'mcp_config.json'), 'utf8'));
+    const srv = Object.values(mcpCfg.mcpServers || {})[0];
+    assert.equal(srv.command, 'node');
+    assert.deepEqual(srv.args, ['${PLUGIN_ROOT}/dist/index.js']);
+  } finally {
+    await fs.rm(dir, { recursive: true, force: true });
+  }
+});
+
+test('filterCatalogItems supports multi-word space-separated queries', () => {
+  const items = [
+    { id: 'a__pdf-mcp', name: 'pdf-reader', displayName: { en: 'PDF Reader' }, summary: { en: 'Fast document viewer' }, type: 'mcp', tags: ['mcp', 'document'], category: 'skills-mcp', riskHint: 'medium', stats: { stars: 10 } },
+    { id: 'b__git', name: 'git-helper', displayName: { en: 'Git Helper' }, summary: { en: 'Commit helper' }, type: 'skill', tags: ['git'], category: 'workflow', riskHint: 'low', stats: { stars: 5 } }
+  ];
+  const matched = filterCatalogItems(items, { query: 'pdf mcp' });
+  assert.deepEqual(matched.map((i) => i.id), ['a__pdf-mcp']);
 });

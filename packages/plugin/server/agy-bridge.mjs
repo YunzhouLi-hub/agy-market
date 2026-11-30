@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import { execFile } from 'node:child_process';
 import fs from 'node:fs/promises';
 import path from 'node:path';
@@ -184,12 +185,22 @@ async function fetchHostPluginsReadOnly() {
   }
 }
 
+function normalizePathKey(p) {
+  const resolved = path.resolve(p);
+  return process.platform === 'win32' ? resolved.toLowerCase() : resolved;
+}
+
+function buildExternalExtensionId(type, installDirName, targetPath) {
+  const hash = crypto.createHash('sha1').update(normalizePathKey(targetPath)).digest('hex').slice(0, 8);
+  return `external__${type}__${installDirName}__${hash}`;
+}
+
 export async function listInstalledExtensions() {
   const p = getMarketPaths();
   const state = await loadInstalledState();
   const managedByPath = new Map();
   for (const record of Object.values(state.records || {})) {
-    managedByPath.set(path.resolve(record.targetPath), record);
+    managedByPath.set(normalizePathKey(record.targetPath), record);
   }
 
   const [plugins, skills, agentsSkills, sidecars, patches, hostPlugins, catalogRes] = await Promise.all([
@@ -245,7 +256,7 @@ export async function listInstalledExtensions() {
   const seenPaths = new Set();
 
   for (const diskItem of diskItems) {
-    const resolved = path.resolve(diskItem.targetPath);
+    const resolved = normalizePathKey(diskItem.targetPath);
     seenPaths.add(resolved);
     const managed = managedByPath.get(resolved);
     const hostInfo = diskItem.type === 'plugin' ? hostPlugins.get(diskItem.installDirName) : null;
@@ -271,7 +282,7 @@ export async function listInstalledExtensions() {
       });
     } else {
       merged.push({
-        id: `external__${diskItem.type}__${diskItem.installDirName}`,
+        id: buildExternalExtensionId(diskItem.type, diskItem.installDirName, diskItem.targetPath),
         installDirName: diskItem.installDirName,
         targetPath: diskItem.targetPath,
         sourceLocation: diskItem.sourceLocation,

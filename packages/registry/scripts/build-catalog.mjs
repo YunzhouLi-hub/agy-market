@@ -1330,11 +1330,126 @@ async function fetchRepoMetadataOnce(owner, name, token) {
   return res.json();
 }
 
+const ZH_TOPIC_RULES = [
+  [/postgres|mysql|sqlite|mongo|redis|sql\b|database|prisma|supabase|clickhouse/i, '数据库与存储'],
+  [/playwright|puppeteer|browser|selenium|crawl|scrape|fetch|firecrawl|exa/i, '浏览器与网页抓取'],
+  [/github|gitlab|bitbucket|jira|linear|git\b|commit|pr\b|pull request/i, '代码托管与协作'],
+  [/docker|kubernetes|k8s|terraform|aws|cloudflare|vercel|netlify|deploy|cloud/i, '云平台与容器运维'],
+  [/pdf|docx|xlsx|pptx|excel|word|markdown|notion|obsidian|doc/i, '文档与知识库'],
+  [/react|next\.?js|vue|nuxt|tailwind|css|html|ui\b|ux\b|figma|frontend|canvas/i, '前端与界面设计'],
+  [/theme|color|pastel|dark|light|icon|font|statusline|powerline|wallpaper/i, '主题与视觉外观'],
+  [/security|audit|auth|oauth|hipaa|secret|scan|vuln|guard/i, '安全审计与鉴权'],
+  [/monitor|quota|usage|token|telemetry|metric|grafana|observability|cost/i, '用量监控与可观测'],
+  [/test|jest|vitest|pytest|xunit|e2e|lint|format|review|debug/i, '测试调试与代码质量'],
+  [/slack|discord|email|gmail|calendar|telegram|dingtalk|feishu|message/i, '消息通知与办公协作'],
+  [/api|rest|graphql|webhook|grpc|openapi|swagger/i, 'API 集成与接口'],
+  [/memory|rag|vector|context|prompt|agent|subagent|workflow|orchestrat/i, 'Agent 编排与工作流']
+];
+
+const ZH_TYPE_LABELS = {
+  mcp: 'MCP 工具',
+  skill: 'Agent 技能',
+  sidecar: '侧边栏扩展',
+  patch: '主题/定制补丁',
+  plugin: '社区插件'
+};
+
+export function synthesizeZhSummary(item) {
+  const summary = item?.summary || {};
+  const curZh = String(summary['zh-CN'] || '').trim();
+  const enText = String(summary.en || '').trim();
+  if (curZh && /[\u4e00-\u9fa5]/.test(curZh)) {
+    return { ...summary, 'zh-CN': curZh };
+  }
+  const sourceText = `${enText} ${(item?.tags || []).join(' ')} ${item?.name || ''}`;
+  const matchedTopics = [];
+  for (const [re, label] of ZH_TOPIC_RULES) {
+    if (re.test(sourceText)) {
+      matchedTopics.push(label);
+      if (matchedTopics.length >= 2) break;
+    }
+  }
+  const prefix = ZH_TYPE_LABELS[item?.type] || '社区扩展';
+  const topicSuffix = matchedTopics.length > 0 ? ` · ${matchedTopics.join('/')}` : '';
+  const body = enText || String(item?.displayName?.en || item?.name || '');
+  return {
+    ...summary,
+    'zh-CN': body ? `【${prefix}${topicSuffix}】${body}` : `【${prefix}${topicSuffix}】`
+  };
+}
+
+export async function enrichReposViaGraphQL(repoKeys, token, fetchImpl = fetch) {
+  const resultMap = new Map();
+  if (!token || !Array.isArray(repoKeys) || repoKeys.length === 0) return resultMap;
+
+  const safeKeys = repoKeys.filter((k) => /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(k));
+  const batchSize = 40;
+
+  for (let i = 0; i < safeKeys.length; i += batchSize) {
+    const batch = safeKeys.slice(i, i + batchSize);
+    const fields = batch
+      .map((key, idx) => {
+        const [owner, name] = key.split('/');
+        return `r${idx}: repository(owner: ${JSON.stringify(owner)}, name: ${JSON.stringify(name)}) {
+          defaultBranchRef { name target { oid } }
+          latestRelease { tagName publishedAt }
+          stargazerCount
+          forkCount
+          isArchived
+          pushedAt
+          usesCustomOpenGraphImage
+          openGraphImageUrl
+        }`;
+      })
+      .join('\n');
+
+    const query = `query { rateLimit { remaining } ${fields} }`;
+    try {
+      const res = await fetchImpl('https://api.github.com/graphql', {
+        method: 'POST',
+        headers: {
+          'User-Agent': 'agy-market-registry-builder/0.1',
+          Accept: 'application/vnd.github+json',
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`
+        },
+        body: JSON.stringify({ query }),
+        signal: AbortSignal.timeout(15000)
+      });
+      if (res.status === 403 || res.status === 429) break;
+      if (!res.ok) continue;
+      const json = await res.json();
+      const data = json?.data || {};
+      batch.forEach((key, idx) => {
+        const repoNode = data[`r${idx}`];
+        if (!repoNode) return;
+        resultMap.set(key, {
+          defaultBranch: repoNode.defaultBranchRef?.name || '',
+          commitSha: repoNode.defaultBranchRef?.target?.oid || '',
+          tag: repoNode.latestRelease?.tagName || '',
+          publishedAt: repoNode.latestRelease?.publishedAt || repoNode.pushedAt || '',
+          stars: typeof repoNode.stargazerCount === 'number' ? repoNode.stargazerCount : undefined,
+          forks: typeof repoNode.forkCount === 'number' ? repoNode.forkCount : undefined,
+          archived: Boolean(repoNode.isArchived),
+          customOgImage: repoNode.usesCustomOpenGraphImage ? (repoNode.openGraphImageUrl || '') : ''
+        });
+      });
+      const remaining = data.rateLimit?.remaining;
+      if (typeof remaining === 'number' && remaining < 200) break;
+    } catch {
+      // Stop GraphQL pass gracefully on transient network failure and rely on partial/REST data
+      break;
+    }
+  }
+
+  return resultMap;
+}
+
 /**
  * Deduplicates repo API lookups so a 3,151-skill monorepo only consumes 1 GitHub API call.
- * Skips repos that already carry GitHub star metrics from Topics Discovery and caps lookup volume for CI speed.
+ * Uses batched GitHub GraphQL (40 repos/call) when GITHUB_TOKEN is available so thousands of items get commitSha.
  */
-async function enrichUniqueRepos(items, token, concurrency = 10) {
+async function enrichUniqueRepos(items, token, concurrency = 10, fetchImpl = fetch) {
   const weightByKey = new Map();
   const hasStarsByKey = new Set();
   for (const item of items) {
@@ -1345,21 +1460,44 @@ async function enrichUniqueRepos(items, token, concurrency = 10) {
     const cur = weightByKey.get(key) ?? -1;
     if ((item.featuredWeight || 0) > cur) weightByKey.set(key, item.featuredWeight || 0);
   }
-  let repoKeys = Array.from(weightByKey.keys())
-    .filter((k) => !hasStarsByKey.has(k) || (weightByKey.get(k) || 0) >= 80)
+
+  const allSortedKeys = Array.from(weightByKey.keys())
     .sort((a, b) => (weightByKey.get(b) || 0) - (weightByKey.get(a) || 0));
-  repoKeys = repoKeys.slice(0, token ? 150 : 40);
+
   const repoMetaCache = new Map();
+  if (token) {
+    const graphqlKeys = allSortedKeys.slice(0, 1600);
+    const gqlMap = await enrichReposViaGraphQL(graphqlKeys, token, fetchImpl);
+    for (const [k, v] of gqlMap.entries()) {
+      repoMetaCache.set(k, v);
+    }
+  }
+
+  const restCandidates = allSortedKeys
+    .filter((k) => !repoMetaCache.has(k) && (!hasStarsByKey.has(k) || (weightByKey.get(k) || 0) >= 80))
+    .slice(0, token ? 80 : 40);
+
   let idx = 0;
   let rateLimited = false;
 
   async function worker() {
-    while (idx < repoKeys.length && !rateLimited) {
-      const key = repoKeys[idx++];
+    while (idx < restCandidates.length && !rateLimited) {
+      const key = restCandidates[idx++];
       const [owner, name] = key.split('/');
       try {
         const meta = await fetchRepoMetadataOnce(owner, name, token);
-        if (meta) repoMetaCache.set(key, meta);
+        if (meta) {
+          repoMetaCache.set(key, {
+            defaultBranch: meta.default_branch || '',
+            commitSha: '',
+            tag: '',
+            publishedAt: meta.pushed_at || '',
+            stars: typeof meta.stargazers_count === 'number' ? meta.stargazers_count : undefined,
+            forks: typeof meta.forks_count === 'number' ? meta.forks_count : undefined,
+            archived: Boolean(meta.archived),
+            customOgImage: ''
+          });
+        }
       } catch (err) {
         if (err.rateLimited) {
           rateLimited = true;
@@ -1369,26 +1507,36 @@ async function enrichUniqueRepos(items, token, concurrency = 10) {
     }
   }
 
-  await Promise.all(Array.from({ length: Math.min(concurrency, repoKeys.length || 1) }, () => worker()));
+  if (restCandidates.length > 0) {
+    await Promise.all(Array.from({ length: Math.min(concurrency, restCandidates.length) }, () => worker()));
+  }
 
   return items.map((item) => {
     const key = `${item.repo.owner}/${item.repo.name}`;
     const meta = repoMetaCache.get(key);
     if (!meta) return item;
-    const branch = meta.default_branch || item.repo.defaultBranch || 'main';
+    const branch = meta.defaultBranch || item.repo.defaultBranch || 'main';
     const nextReadme = item.repo.subdir
       ? item.readmeUrl
       : `https://raw.githubusercontent.com/${item.repo.owner}/${item.repo.name}/${branch}/README.md`;
+    const nextTag = meta.tag || item.latest.tag || '';
+    const nextVersion = (!item.latest.version || ['main', 'master', 'local'].includes(item.latest.version)) && nextTag
+      ? nextTag.replace(/^v/i, '')
+      : item.latest.version;
     return {
       ...item,
       status: meta.archived ? 'archived' : item.status,
+      iconUrl: item.iconUrl || meta.customOgImage || '',
       stats: {
-        stars: typeof meta.stargazers_count === 'number' ? meta.stargazers_count : item.stats.stars,
-        forks: typeof meta.forks_count === 'number' ? meta.forks_count : item.stats.forks
+        stars: typeof meta.stars === 'number' ? meta.stars : item.stats.stars,
+        forks: typeof meta.forks === 'number' ? meta.forks : item.stats.forks
       },
       latest: {
         ...item.latest,
-        publishedAt: meta.pushed_at || item.latest.publishedAt
+        version: nextVersion,
+        tag: nextTag,
+        commitSha: meta.commitSha || item.latest.commitSha || '',
+        publishedAt: meta.publishedAt || item.latest.publishedAt
       },
       repo: { ...item.repo, defaultBranch: branch },
       readmeUrl: nextReadme
@@ -1594,11 +1742,14 @@ export async function buildCatalog({
 
   let items = Array.from(deduped.values());
   if (!offline) {
-    items = await enrichUniqueRepos(items, githubToken, 10);
+    items = await enrichUniqueRepos(items, githubToken, 10, fetchImpl);
     items = await enrichRepoIconsFromRaw(items, 120, fetchImpl);
   }
 
-  items = items.map((item) => (overrides.has(item.id) ? deepMergeOverride(item, overrides.get(item.id)) : item));
+  items = items.map((item) => {
+    const merged = overrides.has(item.id) ? deepMergeOverride(item, overrides.get(item.id)) : item;
+    return { ...merged, summary: synthesizeZhSummary(merged) };
+  });
 
   items.sort((a, b) => {
     const weightDiff = (b.featuredWeight || 0) - (a.featuredWeight || 0);
@@ -1671,9 +1822,10 @@ export async function applyOverridesToExistingCatalog({
     byId.set(rawItem.id, cur ? deepMergeOverride(cur, rawItem) : { ...rawItem });
   }
 
-  let items = Array.from(byId.values()).map((item) =>
-    overrides.has(item.id) ? deepMergeOverride(item, overrides.get(item.id)) : item
-  );
+  let items = Array.from(byId.values()).map((item) => {
+    const merged = overrides.has(item.id) ? deepMergeOverride(item, overrides.get(item.id)) : item;
+    return { ...merged, summary: synthesizeZhSummary(merged) };
+  });
   items.sort((a, b) => {
     const weightDiff = (b.featuredWeight || 0) - (a.featuredWeight || 0);
     if (weightDiff !== 0) return weightDiff;

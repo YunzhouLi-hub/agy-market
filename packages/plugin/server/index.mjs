@@ -6,6 +6,7 @@ import readline from 'node:readline';
 import { fileURLToPath } from 'node:url';
 import { listInstalledExtensions, probeAgyCli } from './agy-bridge.mjs';
 import {
+  applyBackupPreferences,
   createPatchSnapshot,
   dryRunImportManifest,
   exportBackupManifest,
@@ -31,7 +32,12 @@ import {
   installPrepare,
   uninstallItem
 } from './installer.mjs';
-import { proxyAssetAsDataUri, resolveItemIconDataUri } from './network.mjs';
+import {
+  clearMarketCaches,
+  getNetworkDiagnostics,
+  proxyAssetAsDataUri,
+  resolveItemIconDataUri
+} from './network.mjs';
 import { cleanupStaleTmpDirs, DEFAULT_SETTINGS, loadSettings, saveSettings } from './state.mjs';
 import { checkUpdates, planBatchUpdates } from './updater.mjs';
 
@@ -365,7 +371,38 @@ export const TOOL_DEFINITIONS = [
         autoCheckUpdates: { type: 'boolean' },
         routeOrder: { type: 'array', items: { type: 'string' } },
         githubToken: { type: 'string' },
+        gistId: { type: 'string' },
+        webdavUrl: { type: 'string' },
+        webdavUser: { type: 'string' },
         resetDefaults: { type: 'boolean' }
+      }
+    },
+    _meta: { ui: { visibility: ['app'] } }
+  },
+  {
+    name: 'backup_apply_preferences',
+    description: '将备份清单中的收藏列表与加速配置应用到本机设置（App-only）',
+    inputSchema: {
+      type: 'object',
+      required: ['manifest'],
+      properties: { manifest: { type: 'object' } }
+    },
+    _meta: { ui: { visibility: ['app'] } }
+  },
+  {
+    name: 'diagnostics_info',
+    description: '获取镜像熔断冷却状态与本地缓存占用统计（App-only）',
+    inputSchema: { type: 'object', properties: {} },
+    _meta: { ui: { visibility: ['app'] } }
+  },
+  {
+    name: 'cache_clear',
+    description: '清理本机图标/目录缓存并重置网络源熔断状态（App-only）',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        assets: { type: 'boolean' },
+        catalog: { type: 'boolean' }
       }
     },
     _meta: { ui: { visibility: ['app'] } }
@@ -404,11 +441,19 @@ export async function handleToolCall(name, args = {}) {
         .slice(0, limit)
         .map((item) => ({
           id: item.id,
+          name: item.name,
           displayName: item.displayName,
           summary: item.summary,
           category: item.category,
           type: item.type,
+          sourceFormat: item.sourceFormat,
           riskHint: item.riskHint,
+          platforms: item.platforms || ['windows', 'macos', 'linux'],
+          iconUrl: item.iconUrl || '',
+          readmeUrl: item.readmeUrl || '',
+          repo: item.repo,
+          latest: { version: item.latest?.version || 'main' },
+          stats: { stars: item.stats?.stars || 0 },
           stars: item.stats?.stars || 0,
           repoUrl: item.repo.url
         }));
@@ -440,6 +485,7 @@ export async function handleToolCall(name, args = {}) {
       return {
         source: res.source,
         syncedAt: res.syncedAt,
+        isStale: Boolean(res.isStale),
         staleWarning: res.staleWarning,
         items,
         totalCount: res.catalog.itemCount,
@@ -538,7 +584,38 @@ export async function handleToolCall(name, args = {}) {
       if (Array.isArray(patch.savedIds)) {
         patch.savedIds = [...new Set(patch.savedIds.map((x) => String(x || '').trim()).filter(Boolean))];
       }
+      if (patch.webdavUrl !== undefined) {
+        const cleanDav = String(patch.webdavUrl).trim();
+        if (cleanDav && !/^https?:\/\//i.test(cleanDav)) {
+          throw new Error('webdavUrl 必须以 http:// 或 https:// 开头');
+        }
+        patch.webdavUrl = cleanDav;
+      }
+      if (patch.gistId !== undefined) patch.gistId = String(patch.gistId).trim();
+      if (patch.webdavUser !== undefined) patch.webdavUser = String(patch.webdavUser).trim();
       return saveSettings(patch);
+    }
+    case 'backup_apply_preferences':
+      return applyBackupPreferences(args.manifest);
+    case 'diagnostics_info': {
+      const [diag, cli] = await Promise.all([getNetworkDiagnostics(), probeAgyCli()]);
+      return {
+        ...diag,
+        host: {
+          platform: detectNormalizedPlatform(),
+          arch: os.arch(),
+          nodeVersion: process.version,
+          agyCli: cli
+        }
+      };
+    }
+    case 'cache_clear': {
+      const res = await clearMarketCaches({
+        assets: args.assets !== false,
+        catalog: Boolean(args.catalog)
+      });
+      if (args.catalog) invalidateCatalogMemoryCache();
+      return res;
     }
     default:
       throw new Error(`Unknown tool: ${name}`);

@@ -111,7 +111,15 @@ function mockFallback(name) {
   if (name === 'host_env_info') {
     return { platform: 'browser', nodeVersion: 'preview', agyCli: { available: false } };
   }
-  if (name === 'settings_get') return { proxyPrefix: '', githubToken: '', language: 'zh-CN' };
+  if (name === 'diagnostics_info') {
+    return {
+      network: { cooldowns: [], memoryIconCount: 0 },
+      cache: { assetFiles: 0, assetBytes: 0, maxAssetBytes: 50 * 1024 * 1024, hasCatalogCache: false, catalogCacheBytes: 0 },
+      host: { platform: 'browser', nodeVersion: 'preview', agyCli: { available: false } }
+    };
+  }
+  if (name === 'cache_clear') return { resetCircuit: true, clearedAssets: true, clearedCatalog: false };
+  if (name === 'settings_get') return { proxyPrefix: '', githubToken: '', gistId: '', webdavUrl: '', webdavUser: '', language: 'zh-CN' };
   return {};
 }
 

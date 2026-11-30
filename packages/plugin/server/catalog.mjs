@@ -13,17 +13,30 @@ const BUNDLED_CANDIDATES = [
 
 let memoryCatalog = null;
 let memoryCatalogHome = '';
+let bundledSeedCache = null;
+const haystackCache = new WeakMap();
+
+export const CATALOG_STALE_MS = 6 * 60 * 60 * 1000;
 
 export function invalidateCatalogMemoryCache() {
   memoryCatalog = null;
   memoryCatalogHome = '';
 }
 
+export function isCatalogStale(syncedAt, maxAgeMs = CATALOG_STALE_MS) {
+  if (!syncedAt) return true;
+  const ts = Date.parse(syncedAt);
+  if (!Number.isFinite(ts)) return true;
+  return Date.now() - ts > maxAgeMs;
+}
+
 export async function loadBundledSeedCatalog() {
+  if (bundledSeedCache) return bundledSeedCache;
   for (const candidate of BUNDLED_CANDIDATES) {
     try {
       const raw = await fs.readFile(candidate, 'utf8');
-      return JSON.parse(raw);
+      bundledSeedCache = JSON.parse(raw);
+      return bundledSeedCache;
     } catch {
       // try next path
     }
@@ -46,25 +59,36 @@ export async function getCatalog({ forceRefresh = false, preferLocal = false, fe
 
   const cached = await readJsonSafe(p.catalogCacheFile, null);
   const meta = await readJsonSafe(p.catalogMetaFile, {});
+  const bundled = !forceRefresh ? await loadBundledSeedCatalog() : null;
 
-  if (!forceRefresh && cached) {
+  const cachedTimestamp = meta.syncedAt || cached?.generatedAt || '';
+  const cacheIsOlderThanBundled = Boolean(
+    cached &&
+    bundled?.items?.length > 0 &&
+    String(bundled.generatedAt || '') > String(cachedTimestamp)
+  );
+
+  if (!forceRefresh && cached && !cacheIsOlderThanBundled) {
+    const syncedAt = meta.syncedAt || cached.generatedAt;
     memoryCatalog = {
       catalog: cached,
       source: 'cache',
-      syncedAt: meta.syncedAt || cached.generatedAt,
+      syncedAt,
+      isStale: isCatalogStale(syncedAt),
       staleWarning: ''
     };
     memoryCatalogHome = p.root;
     return memoryCatalog;
   }
 
-  // Fast instant path: return bundled seed catalog immediately when local/startup prefers speed
-  if (!forceRefresh && preferLocal) {
-    const bundled = await loadBundledSeedCatalog();
+  // Fast instant path: return newer or initial bundled seed catalog immediately when local/startup prefers speed
+  if (!forceRefresh && (preferLocal || cacheIsOlderThanBundled)) {
+    const chosen = bundled || (await loadBundledSeedCatalog());
     memoryCatalog = {
-      catalog: bundled,
+      catalog: chosen,
       source: 'bundled-seed',
-      syncedAt: bundled.generatedAt,
+      syncedAt: chosen.generatedAt,
+      isStale: isCatalogStale(chosen.generatedAt),
       staleWarning: ''
     };
     memoryCatalogHome = p.root;
@@ -226,20 +250,25 @@ export function filterCatalogItems(
     if (platform && platform !== 'all' && !(item.platforms || []).includes(platform)) return false;
     if (riskHint && riskHint !== 'all' && item.riskHint !== riskHint) return false;
     if (!q) return true;
-    const haystack = [
-      item.id,
-      item.name,
-      item.displayName?.['zh-CN'],
-      item.displayName?.en,
-      item.summary?.['zh-CN'],
-      item.summary?.en,
-      item.repo?.owner,
-      ...(item.tags || [])
-    ]
-      .filter(Boolean)
-      .join(' ')
-      .toLowerCase();
-    return haystack.includes(q);
+    let haystack = haystackCache.get(item);
+    if (haystack === undefined) {
+      haystack = [
+        item.id,
+        item.name,
+        item.displayName?.['zh-CN'],
+        item.displayName?.en,
+        item.summary?.['zh-CN'],
+        item.summary?.en,
+        item.repo?.owner,
+        ...(item.tags || [])
+      ]
+        .filter(Boolean)
+        .join(' ')
+        .toLowerCase();
+      haystackCache.set(item, haystack);
+    }
+    const tokens = q.split(/\s+/).filter(Boolean);
+    return tokens.every((tok) => haystack.includes(tok));
   });
 
   if (sort === 'stars') {
