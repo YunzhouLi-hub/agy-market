@@ -682,6 +682,11 @@ body.aux-sim .aux-nav-bar { display: flex; }
   box-shadow: 0 2px 6px -2px rgba(15,23,42,0.10);
 }
 .cat-pill-cnt { font-size: 10.5px; color: var(--text-3); font-variant-numeric: tabular-nums; }
+.installed-group-count { opacity: 0.8; font-variant-numeric: tabular-nums; }
+.installed-manage-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+#installed-warnings summary { cursor: pointer; }
+#installed-warning-list { margin: 6px 0 0; padding-inline-start: 18px; overflow-wrap: anywhere; }
+.right-inspector.installed-inspector-hidden { visibility: hidden; }
 .mini-select {
   appearance: none;
   background: var(--surface-2);
@@ -1237,6 +1242,29 @@ dialog.native-modal::backdrop { background: rgba(0,0,0,0.74); backdrop-filter: b
 .scan-box.danger { border-color: rgba(232, 121, 137, 0.45); background: rgba(232, 121, 137, 0.12); color: #fda4af; }
 [data-theme="light"] .scan-box.danger { color: #be123c; background: rgba(225, 29, 72, 0.08); }
 
+.local-import-sheet h2 { margin: 0; font-size: 16px; }
+.local-import-sheet p { margin: 0; font-size: 12px; line-height: 1.55; color: var(--text-2); }
+#local-import-error { white-space: pre-wrap; overflow-wrap: anywhere; }
+#local-import-warnings { margin: 0; padding-inline-start: 26px; max-height: 16vh; overflow: auto; }
+#local-import-warnings li { overflow-wrap: anywhere; }
+.local-import-select-all { display: flex; align-items: center; gap: 8px; font-size: 12px; }
+.local-import-sheet input[type="checkbox"] { margin: 2px 0 0; accent-color: var(--emerald); }
+.local-import-list { display: grid; gap: 7px; max-height: min(42vh, 25rem); overflow: auto; margin: 0; padding: 0 3px; list-style: none; }
+.local-import-item { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: start; gap: 8px; }
+.local-import-item:has(input:enabled) { cursor: pointer; }
+.local-import-item-info { display: grid; gap: 3px; overflow-wrap: anywhere; }
+.local-import-item-info strong { color: var(--text); }
+.local-import-item-meta, .local-import-item-info code { color: var(--text-2); }
+.local-import-item-info code { font: 11px/1.45 var(--font-mono); }
+.local-import-note { color: var(--med); }
+.local-import-item-status[data-status="available"], .local-import-item-status[data-status="connected"] { color: var(--emerald-bright); }
+.local-import-item-status[data-status="conflict"], .local-import-item-status[data-status="error"] { color: var(--high); }
+.local-import-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
+@media (max-width: 420px) {
+  .local-import-item { grid-template-columns: auto minmax(0, 1fr); }
+  .local-import-item-status { grid-column: 2; justify-self: start; }
+}
+
 .scan-loading {
   display: flex;
   flex-direction: column;
@@ -1747,10 +1775,20 @@ dialog.native-modal::backdrop { background: rgba(0,0,0,0.74); backdrop-filter: b
         <!-- Installed Adoption & Management Strip (Shown on Installed tab) -->
         <section id="installed-manage-bar" class="glass-slab panel-card hidden" style="padding:12px 14px;gap:10px;">
           <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;">
-            <span id="installed-manage-summary" style="font-size:12px;color:var(--text-2);"></span>
-            <button type="button" id="btn-adopt-all" class="btn btn-emerald hidden">一键全部接入市场管理</button>
+            <div class="cat-pills" id="installed-groups" role="group" aria-label="已安装类型">
+              <button type="button" class="btn btn-emerald" data-inst-group="plugins" aria-pressed="true"><span data-i18n="installedPlugins">插件</span><span class="installed-group-count">0</span></button>
+              <button type="button" class="btn" data-inst-group="skills-mcp" aria-pressed="false"><span>Skills &amp; MCP</span><span class="installed-group-count">0</span></button>
+            </div>
+            <div class="installed-manage-actions">
+              <button type="button" id="btn-scan-local-extensions" class="btn" aria-haspopup="dialog" data-i18n="localImportTitle">扫描本机扩展</button>
+              <button type="button" id="btn-adopt-all" class="btn btn-emerald hidden">接入本组全部</button>
+            </div>
           </div>
           <div class="cat-pills" id="installed-subfilters"></div>
+          <details id="installed-warnings" class="scan-box warn hidden">
+            <summary data-i18n="installedWarnings">已安装列表可能不完整</summary>
+            <ul id="installed-warning-list"></ul>
+          </details>
         </section>
 
         <!-- Main Dynamic Grid -->
@@ -2034,6 +2072,26 @@ dialog.native-modal::backdrop { background: rgba(0,0,0,0.74); backdrop-filter: b
         <button id="btn-scan-confirm" class="btn btn-emerald" data-i18n="btnConfirmInstall">确认落盘安装</button>
       </div>
     </div>
+  </dialog>
+
+  <dialog id="local-import-modal" class="native-modal" aria-labelledby="local-import-title" aria-describedby="local-import-scope">
+    <section class="glass-slab modal-sheet local-import-sheet">
+      <h2 id="local-import-title" data-i18n="localImportTitle">扫描本机扩展</h2>
+      <p id="local-import-scope" data-i18n="localImportScope">接入所选会将扩展添加到 Antigravity 全局配置。插件和技能复用原路径，MCP 凭据需要手动填写。</p>
+      <p id="local-import-status" role="status" class="hidden"></p>
+      <div id="local-import-error" role="alert" class="scan-box danger hidden"></div>
+      <ul id="local-import-warnings" class="scan-box warn hidden" aria-label="扫描提示"></ul>
+      <label id="local-import-select-all-row" class="local-import-select-all hidden">
+        <input type="checkbox" id="local-import-select-all" />
+        <span data-i18n="localImportSelectAll">全选无警告项</span>
+      </label>
+      <ul id="local-import-list" class="local-import-list hidden"></ul>
+      <div class="local-import-actions">
+        <button type="button" id="btn-local-import-rescan" class="btn hidden" data-i18n="localImportRescan">重新扫描</button>
+        <button type="button" id="btn-local-import-close" class="btn" data-i18n="btnClose" autofocus>关闭</button>
+        <button type="button" id="btn-local-import-connect" class="btn btn-emerald" data-i18n="localImportConnect" disabled>接入所选</button>
+      </div>
+    </section>
   </dialog>
 
   <!-- Sideload Modal -->
@@ -6105,6 +6163,32 @@ dialog.native-modal::backdrop { background: rgba(0,0,0,0.74); backdrop-filter: b
         return 'workflow';
       }
 
+      const localScanItems = [
+        { id: 'preview-local-skill', name: 'Release Notes', type: 'skill', provider: 'Codex', sourcePath: 'C:\\Users\\Demo\\.codex\\skills\\release-notes', mode: 'reference', status: 'available' },
+        { id: 'preview-local-plugin', name: 'Workspace Toolkit', type: 'plugin', provider: 'Claude Code', sourcePath: 'C:\\Users\\Demo\\.claude\\plugins\\workspace-toolkit', mode: 'reference', status: 'available' },
+        { id: 'preview-local-search', name: 'Docs Search', type: 'mcp', provider: 'Gemini CLI', sourcePath: 'C:\\Users\\Demo\\.gemini\\settings.json', mode: 'configuration', status: 'available', warning: '请核对 MCP 服务来源后再勾选。' },
+        { id: 'preview-local-tasks', name: 'Task Tracker', type: 'mcp', provider: 'Claude Code', sourcePath: 'C:\\Users\\Demo\\.claude.json', mode: 'manual', status: 'manual', reason: '此服务需要手动设置凭据。' },
+        { id: 'preview-local-browser', name: 'Browser Guides', type: 'mcp', provider: 'Gemini CLI', sourcePath: 'C:\\Users\\Demo\\.gemini\\settings.json', mode: 'configuration', status: 'connected' },
+        { id: 'preview-local-notes', name: 'Notes', type: 'skill', provider: 'Codex', sourcePath: 'C:\\Users\\Demo\\.codex\\skills\\notes', mode: 'reference', status: 'conflict', reason: 'Antigravity 已存在同名扩展。' }
+      ];
+
+      function linkedPreviewEntry(item) {
+        const configFile = item.type === 'mcp' ? 'mcp_config.json' : item.type === 'skill' ? 'skills.json' : 'plugins.json';
+        const sourceLocation = '.gemini/config/' + configFile;
+        return {
+          id: item.id,
+          installDirName: item.name,
+          displayName: item.name,
+          type: item.type,
+          sourceLocation,
+          linked: true,
+          managed: false,
+          hostEnabled: true,
+          existsOnDisk: true,
+          targetPath: item.type === 'mcp' ? 'C:\\Users\\Demo\\.gemini\\config\\mcp_config.json' : item.sourcePath
+        };
+      }
+
       const installedState = [
         {
           id: items[0]?.id || 'ink-q__agy-fast',
@@ -6135,7 +6219,8 @@ dialog.native-modal::backdrop { background: rgba(0,0,0,0.74); backdrop-filter: b
           summary: '在安装 AGY Market 前已存在于本机目录的扩展，支持一键接入市场统一管理。',
           version: 'local',
           targetPath: 'C:\\Users\\Demo\\.agents\\skills\\demo-local-skill'
-        }
+        },
+        ...localScanItems.filter((item) => item.status === 'connected').map(linkedPreviewEntry)
       ];
       let settingsState = {
         proxyPrefix: '',
@@ -6241,7 +6326,25 @@ dialog.native-modal::backdrop { background: rgba(0,0,0,0.74); backdrop-filter: b
               ].join('\n')
             };
           }
-          if (name === 'installed_list') return { items: installedState.slice() };
+          if (name === 'installed_list') return { items: installedState.slice(), warnings: [] };
+          if (name === 'scan_local_extensions') {
+            return { items: localScanItems.map((item) => ({ ...item })), warnings: [] };
+          }
+          if (name === 'connect_local_extensions') {
+            if (args.confirmed !== true || !Array.isArray(args.ids) || !args.ids.length) {
+              throw new Error('请选择扩展并确认接入 Antigravity 全局。');
+            }
+            const outcomes = [...new Set(args.ids)].map((id) => {
+              const item = localScanItems.find((candidate) => candidate.id === id);
+              if (item?.status !== 'available') {
+                return { id, name: item?.name || id, status: 'skipped', reason: item?.reason || '此项目当前不可接入。' };
+              }
+              installedState.push(linkedPreviewEntry(item));
+              item.status = 'connected';
+              return { id, name: item.name, status: 'connected' };
+            });
+            return { items: outcomes, connectedCount: outcomes.filter((item) => item.status === 'connected').length };
+          }
           if (name === 'adopt_installed') {
             const idSet = Array.isArray(args.ids) && args.ids.length > 0 ? new Set(args.ids) : null;
             if (args.confirmedSource) {
@@ -6258,7 +6361,7 @@ dialog.native-modal::backdrop { background: rgba(0,0,0,0.74); backdrop-filter: b
             }
             let count = 0;
             for (const entry of installedState) {
-              if (!entry.managed && (args.adoptAll || (idSet && idSet.has(entry.id)))) {
+              if (!entry.managed && !entry.linked && (args.adoptAll || (idSet && idSet.has(entry.id)))) {
                 entry.managed = true;
                 entry.needsSourceConfirmation = true;
                 count += 1;
@@ -6316,7 +6419,7 @@ dialog.native-modal::backdrop { background: rgba(0,0,0,0.74); backdrop-filter: b
             pendingJobs.delete(args.jobId);
             return { activationGuide: { message: '预览模式已模拟完成安装。' } };
           }
-          if (name === 'updates_check') return { checkedCount: installedState.length, updates: [] };
+          if (name === 'updates_check') return { checkedCount: installedState.filter((item) => !item.linked).length, updates: [] };
           if (name === 'diagnostics_info') {
             return {
               network: { cooldowns: [], memoryIconCount: 12 },
@@ -6326,11 +6429,12 @@ dialog.native-modal::backdrop { background: rgba(0,0,0,0.74); backdrop-filter: b
           }
           if (name === 'cache_clear') return { resetCircuit: true, clearedAssets: Boolean(args.assets), clearedCatalog: Boolean(args.catalog) };
           if (name === 'backup_export') {
+            const backupItems = installedState.filter((item) => !item.linked);
             return {
               schemaVersion: '1.0.0',
               exportedAt: new Date().toISOString(),
-              itemCount: installedState.length,
-              items: installedState.map((i) => ({ id: i.id, installDirName: i.installDirName, type: i.type, repoUrl: i.matchedRepoUrl || '', branch: 'main', subdir: '', commitSha: '', version: i.version || '' })),
+              itemCount: backupItems.length,
+              items: backupItems.map((i) => ({ id: i.id, installDirName: i.installDirName, type: i.type, repoUrl: i.matchedRepoUrl || '', branch: 'main', subdir: '', commitSha: '', version: i.version || '' })),
               preferences: { savedIds: settingsState.savedIds || [], activeThemeId: '', proxyPrefix: '', mirrors: [], routeOrder: ['proxy', 'direct', 'mirror'] }
             };
           }
@@ -6381,7 +6485,12 @@ dialog.native-modal::backdrop { background: rgba(0,0,0,0.74); backdrop-filter: b
       let currentPage = 'plugins'; // plugins | themes | skills-mcp | installed | saved | updates | settings
       let currentSubCat = 'all';
       let currentCatalogPage = 1;
-      let installedCatalogPage = 1;
+      let currentInstalledGroup = 'plugins';
+      let inspectedInstalledId = null;
+      const installedViews = {
+        plugins: { filter: 'all', page: 1 },
+        'skills-mcp': { filter: 'all', page: 1 }
+      };
       const ALLOWED_PAGE_SIZES = [20, 50, 100];
       let currentPageSize = (() => {
         try {
@@ -6466,13 +6575,16 @@ dialog.native-modal::backdrop { background: rgba(0,0,0,0.74); backdrop-filter: b
       let installedItems = [];
       let managedIds = new Set();
       let installedIds = new Set();
-      let currentInstalledFilter = 'all'; // all | managed | unmanaged | matched
+      let linkedIds = new Set();
+      let installedLoadSeq = 0;
+      let localImportState = null;
       let updatableIds = new Set();
       let savedIds = new Set();
       let activeThemeId = '';
       let selectedItem = null;
       let activePrismId = null;
       let activeDetailItem = null;
+      let activeDetailInstallSource = '';
       let activeJob = null;
       let searchDebounce = null;
       let dismissedStale = false;
@@ -6502,6 +6614,30 @@ dialog.native-modal::backdrop { background: rgba(0,0,0,0.74); backdrop-filter: b
           inlineTitle: '/find-plugin 推荐结果',
           btnOpenFullStore: '打开完整商店',
           searchPlaceholder: '搜索 21,000+ 插件、作者或粘贴 GitHub 链接...',
+          installedSearchPlaceholder: '搜索当前分组...',
+          installedPlugins: '插件',
+          installedWarnings: '已安装列表可能不完整',
+          localImportTitle: '扫描本机扩展',
+          localImportScope: '接入所选会将扩展添加到 Antigravity 全局配置。插件和技能复用原路径，MCP 凭据需要手动填写。',
+          localImportConnect: '接入所选',
+          localImportRescan: '重新扫描',
+          localImportSelectAll: '全选无警告项',
+          localImportWarnings: '扫描提示',
+          localImportScanning: '正在扫描本机扩展…',
+          localImportConnecting: '正在接入 Antigravity 全局…',
+          localImportEmpty: '未发现可供检查的本机扩展。',
+          localImportInvalidResponse: '工具返回的扩展数据无效。',
+          localImportScanError: '扫描失败',
+          localImportConnectError: '接入失败',
+          localImportReloadError: '刷新已安装列表失败',
+          localImportAvailable: '可接入',
+          localImportConnected: '已接入',
+          localImportManual: '需要手动处理',
+          localImportConflict: '存在冲突',
+          localImportSkipped: '已跳过',
+          localImportFailed: '接入失败',
+          localImportReference: '引用本机路径',
+          localImportConfiguration: '写入 MCP 配置',
           aiSearchLabel: 'AI 搜索',
           filterAllStatus: '全部状态',
           filterNotInstalled: '未安装',
@@ -6607,6 +6743,30 @@ dialog.native-modal::backdrop { background: rgba(0,0,0,0.74); backdrop-filter: b
           inlineTitle: '/find-plugin Suggestions',
           btnOpenFullStore: 'Open Full Market',
           searchPlaceholder: 'Search 21,000+ items or paste GitHub URL...',
+          installedSearchPlaceholder: 'Search this group...',
+          installedPlugins: 'Plugins',
+          installedWarnings: 'The installed list may be incomplete',
+          localImportTitle: 'Scan Local Extensions',
+          localImportScope: 'Connect Selected adds extensions to the Antigravity global configuration. Plugins and skills keep their existing paths. Enter MCP credentials manually.',
+          localImportConnect: 'Connect Selected',
+          localImportRescan: 'Scan Again',
+          localImportSelectAll: 'Select all without warnings',
+          localImportWarnings: 'Scan notices',
+          localImportScanning: 'Scanning local extensions…',
+          localImportConnecting: 'Connecting to Antigravity globally…',
+          localImportEmpty: 'No local extensions found to review.',
+          localImportInvalidResponse: 'The tool returned invalid extension data.',
+          localImportScanError: 'Scan failed',
+          localImportConnectError: 'Connection failed',
+          localImportReloadError: 'Could not refresh installed extensions',
+          localImportAvailable: 'Available',
+          localImportConnected: 'Connected',
+          localImportManual: 'Manual setup required',
+          localImportConflict: 'Conflict',
+          localImportSkipped: 'Skipped',
+          localImportFailed: 'Failed',
+          localImportReference: 'Reuse local path',
+          localImportConfiguration: 'Write MCP configuration',
           aiSearchLabel: 'AI Search',
           filterAllStatus: 'All Status',
           filterNotInstalled: 'Not Installed',
@@ -6729,6 +6889,7 @@ dialog.native-modal::backdrop { background: rgba(0,0,0,0.74); backdrop-filter: b
         renderCurrentView();
         renderRuntimeStrip();
         if (selectedItem) selectItem(selectedItem, false);
+        if (localImportState) renderLocalImport(localImportState);
       }
 
       function applyThemeUi(themeName) {
@@ -6906,6 +7067,7 @@ dialog.native-modal::backdrop { background: rgba(0,0,0,0.74); backdrop-filter: b
       document.querySelectorAll('dialog.native-modal').forEach((dlg) => {
         dlg.addEventListener('close', syncBodyModalState);
         dlg.addEventListener('click', (e) => {
+          if (dlg.id === 'local-import-modal' && localImportState?.busy === 'connect') return;
           if (e.target === dlg) closeModal(dlg.id);
         });
       });
@@ -7435,6 +7597,8 @@ dialog.native-modal::backdrop { background: rgba(0,0,0,0.74); backdrop-filter: b
         const risk = item.riskHint || 'medium';
         const riskLabel = risk === 'low' ? t('riskLow') : risk === 'high' ? t('riskHigh') : t('riskMed');
         const isInst = installedIds.has(item.id);
+        const installedItem = currentPage === 'installed' && installedItems.find((entry) => entry.id === inspectedInstalledId);
+        const isLinked = installedItem ? installedItem.linked : linkedIds.has(item.id);
         const isSaved = savedIds.has(item.id);
         const owner = item.repo?.owner || 'community';
         const ownerInit = owner.replace(/[^a-zA-Z0-9\u4e00-\u9fa5]/g, '').slice(0, 1).toUpperCase() || 'A';
@@ -7461,7 +7625,7 @@ dialog.native-modal::backdrop { background: rgba(0,0,0,0.74); backdrop-filter: b
           <div class="insp-kv-row"><span class="insp-k">${enMode ? 'Section' : '所属分区'}</span><span class="insp-v">${escapeHtml(secLabel)}</span></div>
           <div class="insp-kv-row"><span class="insp-k">${enMode ? 'Category' : '功能分类'}</span><span class="insp-v"><span class="pill-tag">${escapeHtml(domainLabel(item))}</span></span></div>
           <div class="insp-kv-row"><span class="insp-k">${enMode ? 'Version / Stars' : '版本 / Star'}</span><span class="insp-v" style="font-family:var(--font-mono);">v${escapeHtml(item.latest?.version || 'main')} · ★ ${formatStars(item.stats?.stars || 0)}</span></div>
-          <div class="insp-kv-row"><span class="insp-k">${enMode ? 'Status' : '当前状态'}</span><span class="insp-v"><span class="dot-ind ${isInst ? 'dot-low' : 'dot-medium'}"></span>${isInst ? (enMode ? 'Installed' : '已落盘安装') : (enMode ? 'Not Installed' : '未安装')}</span></div>
+          <div class="insp-kv-row"><span class="insp-k">${enMode ? 'Status' : '当前状态'}</span><span class="insp-v"><span class="dot-ind ${isInst ? 'dot-low' : 'dot-medium'}"></span>${isLinked ? t('localImportConnected') : isInst ? (enMode ? 'Installed' : '已落盘安装') : (enMode ? 'Not Installed' : '未安装')}</span></div>
         `;
 
         const adv = document.getElementById('insp-advice');
@@ -7492,14 +7656,32 @@ dialog.native-modal::backdrop { background: rgba(0,0,0,0.74); backdrop-filter: b
         };
 
         const instBtn = document.getElementById('btn-insp-install');
-        if (isInst) {
-          instBtn.textContent = enMode ? '✓ Update / Reinstall' : '✓ 更新 / 重装';
-          instBtn.className = 'btn';
-        } else {
-          instBtn.textContent = enMode ? '✓ Scan & Install' : '✓ 扫描安装';
+        instBtn.disabled = Boolean(isLinked);
+        if (isLinked) {
+          instBtn.textContent = `✓ ${t('localImportConnected')}`;
+          instBtn.className = 'btn btn-installed';
+          instBtn.onclick = null;
+        } else if (installedItem && !installedItem.managed) {
+          instBtn.textContent = enMode ? 'Adopt Into Market' : '接入市场管理';
           instBtn.className = 'btn btn-emerald';
+          instBtn.onclick = () => adoptInstalled([installedItem.id]);
+        } else if (installedItem && !installedItem.isSelfHost) {
+          instBtn.textContent = enMode ? 'Uninstall Extension' : '卸载扩展';
+          instBtn.className = 'btn btn-danger';
+          instBtn.onclick = () => performUninstall(installedItem);
+        } else if (installedItem) {
+          instBtn.textContent = enMode ? 'Copy Host URI' : '复制宿主链接';
+          instBtn.className = 'btn';
+          instBtn.onclick = () => {
+            const uri = `customization://${installedItem.installDirName}`;
+            navigator.clipboard?.writeText(uri).catch(() => {});
+            showToast(enMode ? `Copied ${uri}` : `已复制 ${uri}`);
+          };
+        } else {
+          instBtn.textContent = isInst ? (enMode ? '✓ Update / Reinstall' : '✓ 更新 / 重装') : (enMode ? '✓ Scan & Install' : '✓ 扫描安装');
+          instBtn.className = isInst ? 'btn' : 'btn btn-emerald';
+          instBtn.onclick = () => startInstallPrepare(item.id);
         }
-        instBtn.onclick = () => startInstallPrepare(item.id);
 
         document.getElementById('btn-insp-more').onclick = () => {
           if (item.repo?.url) {
@@ -7510,7 +7692,7 @@ dialog.native-modal::backdrop { background: rgba(0,0,0,0.74); backdrop-filter: b
         document.getElementById('insp-gh-btn').onclick = () => {
           if (item.repo?.url) Bridge.openExternalLink(item.repo.url);
         };
-        document.getElementById('btn-open-readme').onclick = () => openDetailModal(item);
+        document.getElementById('btn-open-readme').onclick = () => openDetailModal(item, installedItem ? installedUpdateAction(installedItem) : null);
 
         renderPrismDeck();
       }
@@ -7530,7 +7712,9 @@ dialog.native-modal::backdrop { background: rgba(0,0,0,0.74); backdrop-filter: b
         const enMode = lang === 'en';
         const isActiveTheme = currentPage === 'themes' && isInstalled && activeThemeId === item.id;
         const isUpdatable = isInstalled && updatableIds.has(item.id);
-        const actionBtn = currentPage === 'themes' && isInstalled
+        const actionBtn = linkedIds.has(item.id)
+          ? `<span class="pill-tag">✓ ${t('localImportConnected')}</span>`
+          : currentPage === 'themes' && isInstalled
           ? `<button class="btn ${isActiveTheme ? 'btn-installed' : ''}" data-apply-theme="${escapeHtml(item.id)}">${isActiveTheme ? (enMode ? '✓ Active' : '✓ 使用中') : (enMode ? 'Apply' : '一键应用')}</button>`
           : `<button class="btn ${isUpdatable ? 'btn-emerald' : isInstalled ? 'btn-installed' : ''}" data-install="${escapeHtml(item.id)}">${isUpdatable ? (enMode ? '↑ Update' : '↑ 更新') : isInstalled ? (enMode ? '✓ Installed' : '✓ 已安装') : (enMode ? 'Install' : '扫描安装')}</button>`;
 
@@ -7678,10 +7862,141 @@ dialog.native-modal::backdrop { background: rgba(0,0,0,0.74); backdrop-filter: b
         });
       }
 
-      async function adoptInstalled(targetIds = null, adoptAll = false) {
+      function canConnectLocalItem(state, item) {
+        return !state.error && !state.outcomes.has(item.id) && item.status === 'available'
+          && (item.mode === 'reference' || item.mode === 'configuration');
+      }
+
+      function updateLocalImportControls(state) {
+        const cleanItems = state.items.filter((item) => canConnectLocalItem(state, item) && !item.warning);
+        const selectedCount = state.selected.size;
+        const allCheckbox = document.getElementById('local-import-select-all');
+        const selectedCleanCount = cleanItems.filter((item) => state.selected.has(item.id)).length;
+        allCheckbox.disabled = Boolean(state.busy);
+        allCheckbox.checked = cleanItems.length > 0 && selectedCleanCount === cleanItems.length;
+        allCheckbox.indeterminate = selectedCleanCount > 0 && !allCheckbox.checked;
+        document.getElementById('local-import-select-all-row').classList.toggle('hidden', cleanItems.length === 0);
+        const connect = document.getElementById('btn-local-import-connect');
+        connect.disabled = Boolean(state.busy || state.error || !selectedCount);
+        connect.textContent = t('localImportConnect') + (selectedCount ? ` (${selectedCount})` : '');
+      }
+
+      function renderLocalImport(state) {
+        const dialog = document.getElementById('local-import-modal');
+        if (state !== localImportState || !dialog.open) return;
+        const en = lang === 'en';
+        const statuses = {
+          available: t('localImportAvailable'), connected: t('localImportConnected'),
+          manual: t('localImportManual'), conflict: t('localImportConflict'),
+          skipped: t('localImportSkipped'), error: t('localImportFailed')
+        };
+        const modes = { reference: t('localImportReference'), configuration: t('localImportConfiguration') };
+        const status = document.getElementById('local-import-status');
+        let statusText = '';
+        if (state.busy === 'scan') statusText = t('localImportScanning');
+        else if (state.busy === 'connect') statusText = t('localImportConnecting');
+        else if (state.connectedCount !== null) {
+          statusText = en ? `Connected this time: ${state.connectedCount}` : `本次接入 ${state.connectedCount} 项`;
+        } else if (!state.error && !state.items.length) statusText = t('localImportEmpty');
+        status.textContent = statusText;
+        status.classList.toggle('hidden', !statusText);
+
+        const error = document.getElementById('local-import-error');
+        error.textContent = state.error;
+        error.classList.toggle('hidden', !state.error);
+        const warnings = document.getElementById('local-import-warnings');
+        warnings.setAttribute('aria-label', t('localImportWarnings'));
+        warnings.innerHTML = state.warnings.map((warning) => `<li>${escapeHtml(warning)}</li>`).join('');
+        warnings.classList.toggle('hidden', state.warnings.length === 0);
+
+        const list = document.getElementById('local-import-list');
+        list.innerHTML = state.items.map((item) => {
+          const outcome = state.outcomes.get(item.id);
+          const statusKey = outcome?.status || item.status;
+          const mode = modes[item.mode];
+          const details = [item.warning, outcome?.reason || item.reason].filter(Boolean);
+          const detailLines = [...new Set(details)].map((detail) => `<span class="local-import-note">${escapeHtml(detail)}</span>`).join('');
+          return `<li><label class="scan-box local-import-item">
+            <input type="checkbox" data-local-import-id="${escapeHtml(item.id)}" ${state.selected.has(item.id) ? 'checked' : ''} ${state.busy || !canConnectLocalItem(state, item) ? 'disabled' : ''} />
+            <span class="local-import-item-info">
+              <strong>${escapeHtml(item.name)}</strong>
+              <span class="local-import-item-meta">${escapeHtml([item.provider, item.type === 'mcp' ? 'MCP' : friendlyTypeLabel(item.type), mode].filter(Boolean).join(' · '))}</span>
+              <code>${escapeHtml(item.sourcePath)}</code>
+              ${detailLines}
+            </span>
+            <span class="pill-tag local-import-item-status" data-status="${escapeHtml(statusKey)}">${escapeHtml(statuses[statusKey] || statusKey)}</span>
+          </label></li>`;
+        }).join('');
+        list.classList.toggle('hidden', state.items.length === 0);
+        document.getElementById('btn-local-import-close').disabled = state.busy === 'connect';
+        document.getElementById('btn-local-import-rescan').classList.toggle('hidden', Boolean(state.busy || (!state.error && state.connectedCount === null)));
+        updateLocalImportControls(state);
+      }
+
+      async function scanLocalExtensions() {
+        const state = {
+          items: [], warnings: [], selected: new Set(), outcomes: new Map(),
+          connectedCount: null, busy: 'scan', error: ''
+        };
+        localImportState = state;
+        openModal('local-import-modal');
+        renderLocalImport(state);
+        try {
+          const result = await callAppTool('scan_local_extensions', {});
+          if (!Array.isArray(result?.items) || !Array.isArray(result.warnings)) throw new Error(t('localImportInvalidResponse'));
+          state.items = result.items;
+          state.warnings = result.warnings;
+          for (const item of state.items) {
+            if (canConnectLocalItem(state, item) && !item.warning) state.selected.add(item.id);
+          }
+        } catch (err) {
+          console.error('scan_local_extensions failed', err);
+          state.error = `${t('localImportScanError')} — ${err.message}`;
+        } finally {
+          state.busy = null;
+          renderLocalImport(state);
+        }
+      }
+
+      async function connectLocalExtensions() {
+        const state = localImportState;
+        if (!state || state.busy) return;
+        const ids = state.items.filter((item) => state.selected.has(item.id) && canConnectLocalItem(state, item)).map((item) => item.id);
+        if (!ids.length) return;
+        state.busy = 'connect';
+        renderLocalImport(state);
+        try {
+          const result = await callAppTool('connect_local_extensions', { ids, confirmed: true });
+          if (!Array.isArray(result?.items) || !Number.isInteger(result.connectedCount)) throw new Error(t('localImportInvalidResponse'));
+          const resultIds = new Set(result.items.map((item) => item.id));
+          if (result.items.length !== ids.length || resultIds.size !== ids.length || ids.some((id) => !resultIds.has(id))) {
+            throw new Error(t('localImportInvalidResponse'));
+          }
+          state.connectedCount = result.connectedCount;
+          for (const item of result.items) state.outcomes.set(item.id, item);
+        } catch (err) {
+          console.error('connect_local_extensions failed', err);
+          state.error = `${t('localImportConnectError')} — ${err.message}`;
+        }
+        state.selected.clear();
+        try {
+          await loadInstalled();
+          renderCurrentView();
+          if (selectedItem) selectItem(selectedItem, false);
+        } catch (err) {
+          console.error('installed_list failed after connecting local extensions', err);
+          const refreshError = `${t('localImportReloadError')} — ${err.message}`;
+          state.error = [state.error, refreshError].filter(Boolean).join('\n');
+        } finally {
+          state.busy = null;
+          renderLocalImport(state);
+        }
+      }
+
+      async function adoptInstalled(targetIds) {
         const enMode = lang === 'en';
         try {
-          const res = await callAppTool('adopt_installed', adoptAll ? { adoptAll: true } : { ids: targetIds || [] });
+          const res = await callAppTool('adopt_installed', { ids: targetIds });
           await loadInstalled();
           renderCurrentView();
           if (selectedItem) selectItem(selectedItem, false);
@@ -7727,83 +8042,101 @@ dialog.native-modal::backdrop { background: rgba(0,0,0,0.74); backdrop-filter: b
         }
       }
 
+      function installedDisplayType(item) {
+        return item.installedType || (item.convertedFrom === 'mcp-repo' ? 'mcp' : item.type) || 'plugin';
+      }
+
+      function installedUpdateAction(item) {
+        if (item.linked) return { source: '', label: t('localImportConnected') };
+        if (item.isSelfHost) {
+          return { source: 'https://github.com/YunzhouLi-hub/agy-market', label: lang === 'en' ? 'Check version' : '检查版本' };
+        }
+        const label = lang === 'en' ? 'Scan for update' : '扫描更新';
+        if (!item.managed || !item.existsOnDisk || item.needsSourceConfirmation) return { source: '', label };
+        const source = item.source?.binding === 'confirmed' ? item.id
+          : item.matchedCatalogId || item.matchedRepoUrl || item.source?.repoUrl || '';
+        return { source, label };
+      }
+
+      function resetInstalledPages() {
+        for (const view of Object.values(installedViews)) view.page = 1;
+      }
+
       function renderInstalledGrid() {
         const grid = document.getElementById('catalog-grid');
-        const manageBar = document.getElementById('installed-manage-bar');
+        const groupTabs = document.getElementById('installed-groups');
         const subFiltersWrap = document.getElementById('installed-subfilters');
         const adoptAllBtn = document.getElementById('btn-adopt-all');
-        const summaryEl = document.getElementById('installed-manage-summary');
         const enMode = lang === 'en';
-
         const q = document.getElementById('search-input').value.trim().toLowerCase();
-        const managedCount = installedItems.filter((i) => i.managed).length;
-        const unmanagedCount = installedItems.filter((i) => !i.managed && i.existsOnDisk !== false).length;
-        const matchedCount = installedItems.filter((i) => Boolean(i.matchedCatalogId || i.matchedRepoUrl || i.source?.repoUrl)).length;
-
-        if (manageBar) {
-          manageBar.classList.toggle('hidden', installedItems.length === 0);
-          if (summaryEl) {
-            summaryEl.textContent = enMode
-              ? `${installedItems.length} detected · ${managedCount} managed · ${unmanagedCount} pending adoption (${matchedCount} matched to catalog)`
-              : `本机共发现 ${installedItems.length} 项扩展：已纳管 ${managedCount} 项，待接入 ${unmanagedCount} 项（${matchedCount} 项已自动匹配社区源）`;
-          }
-          if (adoptAllBtn) {
-            adoptAllBtn.classList.toggle('hidden', unmanagedCount === 0);
-            adoptAllBtn.textContent = enMode
-              ? `Adopt All Into Market (${unmanagedCount})`
-              : `一键全部接入市场管理 (${unmanagedCount})`;
-            adoptAllBtn.onclick = async () => {
-              adoptAllBtn.disabled = true;
-              adoptAllBtn.textContent = enMode ? 'Scanning & adopting...' : '正在体检并接入...';
-              try {
-                await adoptInstalled(null, true);
-              } finally {
-                adoptAllBtn.disabled = false;
-              }
-            };
-          }
-          if (subFiltersWrap) {
-            const tabs = [
-              { id: 'all', zh: '全部已装', en: 'All', cnt: installedItems.length },
-              { id: 'managed', zh: '已接入纳管', en: 'Managed', cnt: managedCount },
-              { id: 'unmanaged', zh: '待接入市场', en: 'Pending Adopt', cnt: unmanagedCount },
-              { id: 'matched', zh: '已匹配社区目录', en: 'Catalog Matched', cnt: matchedCount }
-            ];
-            subFiltersWrap.innerHTML = tabs
-              .map(
-                (tItem) =>
-                  `<button type="button" class="cat-pill ${currentInstalledFilter === tItem.id ? 'active' : ''}" data-inst-filter="${tItem.id}"><span>${escapeHtml(enMode ? tItem.en : tItem.zh)}</span><span class="cat-pill-cnt">${tItem.cnt}</span></button>`
-              )
-              .join('');
-            subFiltersWrap.querySelectorAll('[data-inst-filter]').forEach((b) => {
-              b.addEventListener('click', () => {
-                currentInstalledFilter = b.getAttribute('data-inst-filter');
-                installedCatalogPage = 1;
-                renderInstalledGrid();
-              });
-            });
-          }
+        const groups = { plugins: [], 'skills-mcp': [] };
+        for (const item of installedItems) {
+          const type = installedDisplayType(item);
+          const group = !item.isSelfHost && (type === 'skill' || type === 'mcp') ? 'skills-mcp' : 'plugins';
+          groups[group].push(item);
         }
+        groupTabs.setAttribute('aria-label', enMode ? 'Installed categories' : '已安装类型');
+        for (const button of groupTabs.querySelectorAll('[data-inst-group]')) {
+          const group = button.dataset.instGroup;
+          const active = group === currentInstalledGroup;
+          button.setAttribute('aria-pressed', String(active));
+          button.classList.toggle('btn-emerald', active);
+          button.querySelector('.installed-group-count').textContent = groups[group].length.toLocaleString();
+        }
+        const groupItems = groups[currentInstalledGroup];
+        const view = installedViews[currentInstalledGroup];
+        const pending = groupItems.filter((item) => !item.managed && !item.linked && item.existsOnDisk !== false);
+        const adoptLabel = enMode ? `Adopt This Group (${pending.length})` : `接入本组全部 (${pending.length})`;
+        const adoptingLabel = enMode ? 'Scanning & adopting...' : '正在体检并接入...';
+        adoptAllBtn.classList.toggle('hidden', pending.length === 0);
+        adoptAllBtn.textContent = adoptLabel;
+        adoptAllBtn.onclick = async () => {
+          adoptAllBtn.disabled = true;
+          adoptAllBtn.textContent = adoptingLabel;
+          try {
+            await adoptInstalled(pending.map((item) => item.id));
+          } finally {
+            adoptAllBtn.disabled = false;
+            if (adoptAllBtn.textContent === adoptingLabel) adoptAllBtn.textContent = adoptLabel;
+          }
+        };
 
-        let filtered = installedItems;
-        if (currentInstalledFilter === 'managed') filtered = filtered.filter((i) => i.managed);
-        else if (currentInstalledFilter === 'unmanaged') filtered = filtered.filter((i) => !i.managed && i.existsOnDisk !== false);
-        else if (currentInstalledFilter === 'matched') filtered = filtered.filter((i) => Boolean(i.matchedCatalogId || i.matchedRepoUrl || i.source?.repoUrl));
+        const filters = [
+          { id: 'all', label: enMode ? 'All' : '全部已装', items: groupItems },
+          { id: 'managed', label: enMode ? 'Managed' : '已接入纳管', items: groupItems.filter((item) => item.managed && !item.linked) },
+          { id: 'unmanaged', label: enMode ? 'Pending Adopt' : '待接入市场', items: pending },
+          { id: 'matched', label: enMode ? 'Catalog Matched' : '已匹配社区目录', items: groupItems.filter((item) => item.matchedCatalogId) }
+        ];
+        subFiltersWrap.innerHTML = filters.map(({ id, label, items }) => {
+          const active = view.filter === id;
+          return `<button type="button" class="cat-pill ${active ? 'active' : ''}" data-inst-filter="${id}" aria-pressed="${active}"><span>${escapeHtml(label)}</span><span class="cat-pill-cnt">${items.length}</span></button>`;
+        }).join('');
+        subFiltersWrap.querySelectorAll('[data-inst-filter]').forEach((button) => {
+          button.addEventListener('click', () => {
+            view.filter = button.dataset.instFilter;
+            view.page = 1;
+            renderInstalledGrid();
+            subFiltersWrap.querySelector('.active')?.focus();
+          });
+        });
 
+        let filtered = filters.find((filter) => filter.id === view.filter).items;
         if (q) {
           filtered = filtered.filter((i) =>
             `${i.displayName || ''} ${i.installDirName || ''} ${i.targetPath || ''} ${i.summary || ''}`.toLowerCase().includes(q)
           );
         }
 
+        const inspector = document.getElementById('right-inspector');
+        inspector.classList.toggle('installed-inspector-hidden', !filtered.some((item) => item.id === inspectedInstalledId));
         if (filtered.length === 0) {
           document.getElementById('pagination-bar').classList.add('hidden');
-          grid.innerHTML = `<div class="glass-slab" style="grid-column:1/-1;padding:28px;text-align:center;color:var(--text-3);">${enMode ? 'No matching installed extensions found (strictly read-only, client settings untouched).' : '当前筛选下暂无匹配的已安装扩展（严格只读盘点，绝不改动客户端核心配置）。'}</div>`;
+          grid.innerHTML = `<div class="glass-slab" style="grid-column:1/-1;padding:28px;text-align:center;color:var(--text-3);">${enMode ? 'No matching extensions in this group.' : '当前分组下暂无匹配的扩展。'}</div>`;
           return;
         }
         const totalPages = Math.max(1, Math.ceil(filtered.length / currentPageSize));
-        installedCatalogPage = Math.min(Math.max(1, installedCatalogPage), totalPages);
-        const start = (installedCatalogPage - 1) * currentPageSize;
+        view.page = Math.min(Math.max(1, view.page), totalPages);
+        const start = (view.page - 1) * currentPageSize;
         const pageSlice = filtered.slice(start, start + currentPageSize);
 
         const toPseudoCatalogItem = (inst) => {
@@ -7820,7 +8153,7 @@ dialog.native-modal::backdrop { background: rgba(0,0,0,0.74); backdrop-filter: b
             localIconPath: inst.localIconPath || '',
             displayName: { 'zh-CN': inst.displayName || inst.installDirName, en: inst.displayName || inst.installDirName },
             summary: { 'zh-CN': inst.summary || `本地目录：${inst.targetPath}`, en: inst.summary || `Local path: ${inst.targetPath}` },
-            type: inst.type || 'plugin',
+            type: installedDisplayType(inst),
             category: inst.type === 'patch' ? 'theme-patch' : 'workflow',
             riskHint: inst.lastScanRisk || 'low',
             repo: { owner: m ? m[1] : (inst.managed ? 'AGY Market' : 'Local'), name: m ? m[2] : inst.installDirName, defaultBranch: inst.matchedBranch || 'main', subdir: inst.matchedSubdir || '', url: repoUrl },
@@ -7836,19 +8169,17 @@ dialog.native-modal::backdrop { background: rgba(0,0,0,0.74); backdrop-filter: b
             const pseudo = toPseudoCatalogItem(item);
             const iconKey = pseudo.id || item.id;
             const actionButtons = [];
-            if (!item.managed) {
+            if (!item.managed && !item.linked) {
               actionButtons.push(`<button class="btn btn-emerald" style="padding:3px 9px;font-size:11px;" data-adopt-id="${escapeHtml(item.id)}">${enMode ? 'Adopt' : '接入管理'}</button>`);
             }
-            if (item.isSelfHost || (item.managed && item.existsOnDisk && hasSource && !item.needsSourceConfirmation)) {
-              const label = item.isSelfHost ? (enMode ? 'Check version' : '检查版本') : (enMode ? 'Update' : '扫描更新');
-              const source = item.isSelfHost ? 'https://github.com/YunzhouLi-hub/agy-market'
-                : item.source?.binding === 'confirmed' ? item.id : item.matchedCatalogId || item.matchedRepoUrl || item.source?.repoUrl;
-              actionButtons.push(`<button class="btn" style="padding:3px 9px;font-size:11px;" data-reinstall-id="${escapeHtml(source)}">${label}</button>`);
+            const update = installedUpdateAction(item);
+            if (update.source) {
+              actionButtons.push(`<button class="btn" style="padding:3px 9px;font-size:11px;" data-reinstall-id="${escapeHtml(update.source)}">${update.label}</button>`);
             }
-            if (item.managed && item.suggestedSource && !item.isSelfHost) {
+            if (item.managed && !item.linked && item.suggestedSource && !item.isSelfHost) {
               actionButtons.push(`<button class="btn" style="padding:3px 9px;font-size:11px;" data-confirm-source="${escapeHtml(item.id)}">${enMode ? 'Confirm source' : '确认来源'}</button>`);
             }
-            if (item.managed && !item.isSelfHost) {
+            if (item.managed && !item.linked && !item.isSelfHost) {
               actionButtons.push(`<button class="btn btn-danger" style="padding:3px 9px;font-size:11px;" data-uninstall="${escapeHtml(item.id)}">${enMode ? 'Uninstall' : '卸载'}</button>`);
             }
             if (item.isSelfHost) {
@@ -7856,7 +8187,7 @@ dialog.native-modal::backdrop { background: rgba(0,0,0,0.74); backdrop-filter: b
             }
 
             return `
-            <article class="glass-slab ext-card ${selectedItem?.id === item.id ? 'selected' : ''}" data-inst-card="${escapeHtml(item.id)}">
+            <article class="glass-slab ext-card ${inspectedInstalledId === item.id ? 'selected' : ''}" data-inst-card="${escapeHtml(item.id)}">
               <div class="card-row-1">
                 <div class="card-title-grp">
                   <span class="orig-icon" data-icon-id="${escapeHtml(iconKey)}">${fallbackIconSvg(pseudo, 'PackageCheck')}</span>
@@ -7867,12 +8198,12 @@ dialog.native-modal::backdrop { background: rgba(0,0,0,0.74); backdrop-filter: b
                 </div>
               </div>
               <div class="card-meta">
-                <span>${escapeHtml(friendlyTypeLabel(item.type || 'plugin'))}</span>
+                <span>${escapeHtml(friendlyTypeLabel(installedDisplayType(item)))}</span>
                 ${item.version ? `<span>·</span><span style="font-family:var(--font-mono);">v${escapeHtml(item.version)}</span>` : ''}
                 ${item.matchedVersion && item.version && item.matchedVersion !== item.version && !['main', 'master', 'local'].includes(item.matchedVersion) ? `<span style="color:var(--emerald-bright);font-family:var(--font-mono);">→ v${escapeHtml(item.matchedVersion)}</span>` : ''}
                 <span>·</span>
-                <span style="color:${item.managed ? 'var(--emerald-bright)' : 'var(--med)'};">${item.managed ? (enMode ? '● Managed' : '● 已接入纳管') : (enMode ? '○ Pending Adopt' : '○ 待接入市场')}</span>
-                ${item.suggestedSource || item.needsSourceConfirmation
+                <span style="color:${item.managed || item.linked ? 'var(--emerald-bright)' : 'var(--med)'};">${item.linked ? `● ${t('localImportConnected')}` : item.managed ? (enMode ? '● Managed' : '● 已接入纳管') : (enMode ? '○ Pending Adopt' : '○ 待接入市场')}</span>
+                ${item.linked ? '' : item.suggestedSource || item.needsSourceConfirmation
                   ? `<span>·</span><span style="color:var(--med);">${enMode ? 'Source unconfirmed' : '来源待确认'}</span>`
                   : hasSource ? `<span>·</span><span style="color:#38bdf8;">${enMode ? 'Update source' : '已有更新来源'}</span>` : ''}
                 ${item.hostEnabled === true ? `<span>·</span><span style="color:var(--emerald-bright);">${enMode ? 'Enabled' : '宿主已启用'}</span>` : ''}
@@ -7883,7 +8214,7 @@ dialog.native-modal::backdrop { background: rgba(0,0,0,0.74); backdrop-filter: b
                 <span style="font-size:10.5px;color:var(--text-3);font-family:var(--font-mono);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:180px;" title="${escapeHtml(item.targetPath)}">${escapeHtml(item.sourceLocation || item.targetPath)}</span>
                 <div style="display:flex;align-items:center;gap:5px;">
                   ${hasSource ? `<button class="btn" style="padding:2px 8px;font-size:10.5px;" data-inst-detail="${escapeHtml(item.id)}">${enMode ? 'Details' : '详情'}</button>` : ''}
-                  <button class="btn" style="padding:2px 8px;font-size:10.5px;" data-copy-uri="customization://${escapeHtml(item.installDirName)}">${enMode ? 'Host URI' : '宿主链接'}</button>
+                  ${item.linked ? '' : `<button class="btn" style="padding:2px 8px;font-size:10.5px;" data-copy-uri="customization://${escapeHtml(item.installDirName)}">${enMode ? 'Host URI' : '宿主链接'}</button>`}
                 </div>
               </div>
             </article>
@@ -7898,35 +8229,20 @@ dialog.native-modal::backdrop { background: rgba(0,0,0,0.74); backdrop-filter: b
             if (e.target.closest('button')) return;
             const inst = installedItems.find((x) => x.id === card.getAttribute('data-inst-card'));
             if (!inst) return;
+            inspectedInstalledId = inst.id;
+            inspector.classList.remove('installed-inspector-hidden');
             selectedItem = toPseudoCatalogItem(inst);
             grid.querySelectorAll('[data-inst-card]').forEach((el) => {
               el.classList.toggle('selected', el.getAttribute('data-inst-card') === inst.id);
             });
             selectItem(selectedItem, false);
-            const instBtn = document.getElementById('btn-insp-install');
-            if (!inst.managed) {
-              instBtn.textContent = enMode ? 'Adopt Into Market' : '接入市场管理';
-              instBtn.className = 'btn btn-emerald';
-              instBtn.onclick = () => adoptInstalled([inst.id], false);
-            } else if (!inst.isSelfHost) {
-              instBtn.textContent = enMode ? 'Uninstall Extension' : '卸载扩展';
-              instBtn.className = 'btn btn-danger';
-              instBtn.onclick = () => performUninstall(inst);
-            } else {
-              instBtn.textContent = enMode ? 'Copy Host URI' : '复制宿主链接';
-              instBtn.className = 'btn';
-              instBtn.onclick = () => {
-                navigator.clipboard?.writeText(`customization://${inst.installDirName}`).catch(() => {});
-                showToast(`已复制 customization://${inst.installDirName}`);
-              };
-            }
           });
         });
         grid.querySelectorAll('[data-adopt-id]').forEach((btn) => {
           btn.addEventListener('click', async (e) => {
             e.stopPropagation();
             btn.disabled = true;
-            await adoptInstalled([btn.getAttribute('data-adopt-id')], false);
+            await adoptInstalled([btn.getAttribute('data-adopt-id')]);
           });
         });
         grid.querySelectorAll('[data-reinstall-id]').forEach((btn) => {
@@ -7951,7 +8267,7 @@ dialog.native-modal::backdrop { background: rgba(0,0,0,0.74); backdrop-filter: b
           btn.addEventListener('click', (e) => {
             e.stopPropagation();
             const inst = installedItems.find((x) => x.id === btn.getAttribute('data-inst-detail'));
-            if (inst) openDetailModal(toPseudoCatalogItem(inst));
+            if (inst) openDetailModal(toPseudoCatalogItem(inst), installedUpdateAction(inst));
           });
         });
         grid.querySelectorAll('[data-copy-uri]').forEach((btn) => {
@@ -7971,11 +8287,11 @@ dialog.native-modal::backdrop { background: rgba(0,0,0,0.74); backdrop-filter: b
 
         renderPaginationBar({
           totalCount: filtered.length,
-          page: installedCatalogPage,
+          page: view.page,
           pageSize: currentPageSize,
           totalPages,
           onPageChange: (next) => {
-            installedCatalogPage = next;
+            view.page = next;
             renderInstalledGrid();
           }
         });
@@ -7985,6 +8301,10 @@ dialog.native-modal::backdrop { background: rgba(0,0,0,0.74); backdrop-filter: b
         const inst = typeof instOrId === 'string'
           ? installedItems.find((x) => x.id === instOrId)
           : instOrId;
+        if (inst?.linked) {
+          showToast(t('localImportConnected'));
+          return;
+        }
         const targetId = inst?.id || instOrId;
         let restoreSnapshot = false;
         if (inst?.snapshotId) {
@@ -8157,15 +8477,31 @@ dialog.native-modal::backdrop { background: rgba(0,0,0,0.74); backdrop-filter: b
       }
 
       async function loadInstalled() {
+        const seq = ++installedLoadSeq;
         const res = await callAppTool('installed_list', {});
+        if (seq !== installedLoadSeq) return;
+        const warnings = res.warnings ?? [];
+        const warningList = document.getElementById('installed-warning-list');
+        warningList.replaceChildren(...warnings.map((warning) => {
+          const item = document.createElement('li');
+          item.textContent = warning;
+          return item;
+        }));
+        document.getElementById('installed-warnings').classList.toggle('hidden', warnings.length === 0);
         installedItems = res.items || [];
         managedIds = new Set(installedItems.filter((i) => i.managed).map((i) => i.id));
         const ids = new Set();
+        const nativeIds = new Set();
+        const connectedIds = new Set();
         for (const item of installedItems) {
-          if (item.managed && item.id) ids.add(item.id);
+          if ((item.managed || item.linked) && item.id) ids.add(item.id);
           if (item.matchedCatalogId) ids.add(item.matchedCatalogId);
+          const target = item.linked ? connectedIds : nativeIds;
+          if (item.id) target.add(item.id);
+          if (item.matchedCatalogId) target.add(item.matchedCatalogId);
         }
         installedIds = ids;
+        linkedIds = new Set([...connectedIds].filter((id) => !nativeIds.has(id)));
         updateCounters();
       }
 
@@ -8175,7 +8511,7 @@ dialog.native-modal::backdrop { background: rgba(0,0,0,0.74); backdrop-filter: b
               plugins: ['Discover Plugins', 'Free Offline Browse · Auto Safety Check'],
               themes: ['Themes & Appearance', 'Themes & i18n · Rollback Supported'],
               'skills-mcp': ['Skills & MCP', 'MCP Tools & Skills · Auto-Adapted'],
-              installed: ['Installed Extensions', 'Read-Only View · Settings Untouched'],
+              installed: ['Installed Extensions', 'Antigravity Global'],
               saved: ['Favorites', 'Your Saved Extensions & Tools'],
               updates: ['Updates & Diagnostics', 'Local Check First · Permission Guard'],
               settings: ['Settings & Backup', 'Download Mirrors · Cloud Sync · Snapshots']
@@ -8184,7 +8520,7 @@ dialog.native-modal::backdrop { background: rgba(0,0,0,0.74); backdrop-filter: b
               plugins: ['发现插件', '免费离线浏览 · 安装前自动体检'],
               themes: ['主题与外观', '主题皮肤与汉化 · 支持无损回滚'],
               'skills-mcp': ['Skills & MCP', '工具与对话技能 · 支持跨生态适配'],
-              installed: ['已安装管理', '只读安全盘点 · 不改核心配置'],
+              installed: ['已安装管理', 'Antigravity 全局扩展'],
               saved: ['我的收藏', '你收藏的常用插件与扩展工具'],
               updates: ['更新与诊断', '优先本地比对 · 权限变更提醒'],
               settings: ['设置与备份', '网络下载加速 · 云同步 · 原文件快照']
@@ -8192,6 +8528,7 @@ dialog.native-modal::backdrop { background: rgba(0,0,0,0.74); backdrop-filter: b
         const [h, s] = metaMap[currentPage] || metaMap.plugins;
         document.getElementById('stage-heading').textContent = h;
         document.getElementById('stage-sub').textContent = s;
+        document.getElementById('search-input').placeholder = t(currentPage === 'installed' ? 'installedSearchPlaceholder' : 'searchPlaceholder');
 
         const isCatalogLike = ['plugins', 'themes', 'skills-mcp', 'installed', 'saved'].includes(currentPage);
         document.getElementById('kpi-section').classList.toggle('hidden', currentPage !== 'plugins');
@@ -8201,6 +8538,9 @@ dialog.native-modal::backdrop { background: rgba(0,0,0,0.74); backdrop-filter: b
         if (!isCatalogLike) document.getElementById('pagination-bar').classList.add('hidden');
         document.getElementById('view-updates').classList.toggle('hidden', currentPage !== 'updates');
         document.getElementById('view-settings').classList.toggle('hidden', currentPage !== 'settings');
+        if (currentPage !== 'installed') {
+          document.getElementById('right-inspector').classList.remove('installed-inspector-hidden');
+        }
 
         if (currentPage === 'installed') {
           document.getElementById('rec-zone').classList.add('hidden');
@@ -8216,7 +8556,7 @@ dialog.native-modal::backdrop { background: rgba(0,0,0,0.74); backdrop-filter: b
       async function switchPage(page) {
         currentPage = page;
         currentSubCat = 'all';
-        installedCatalogPage = 1;
+        if (page !== 'installed') inspectedInstalledId = null;
         document.querySelectorAll('[data-page]').forEach((b) => {
           b.classList.toggle('active', b.getAttribute('data-page') === page);
         });
@@ -8224,7 +8564,7 @@ dialog.native-modal::backdrop { background: rgba(0,0,0,0.74); backdrop-filter: b
         renderCurrentView();
         if (page === 'installed') {
           await loadInstalled();
-          renderInstalledGrid();
+          if (currentPage === 'installed') renderInstalledGrid();
         } else if (page === 'updates') {
           await loadDiagnostics();
         } else if (page === 'settings') {
@@ -8753,9 +9093,13 @@ dialog.native-modal::backdrop { background: rgba(0,0,0,0.74); backdrop-filter: b
         }
       }
 
-      async function openDetailModal(item) {
+      async function openDetailModal(item, updateAction = null) {
         if (!item) return;
         activeDetailItem = item;
+        activeDetailInstallSource = updateAction ? updateAction.source : linkedIds.has(item.id) ? '' : item.id;
+        const installButton = document.getElementById('btn-detail-install');
+        installButton.classList.toggle('hidden', !activeDetailInstallSource);
+        installButton.textContent = updateAction?.label || t('btnScanInstall');
         recordBehavior({ item, weight: 3 });
         document.getElementById('detail-title').textContent = cleanText(item.displayName?.[lang] || item.name);
         const detailIconEl = document.getElementById('detail-icon');
@@ -8899,6 +9243,10 @@ dialog.native-modal::backdrop { background: rgba(0,0,0,0.74); backdrop-filter: b
       }
 
       async function startInstallPrepare(source) {
+        if (linkedIds.has(source)) {
+          showToast(t('localImportConnected'));
+          return;
+        }
         const knownItem = catalogItems.find((x) => x.id === source) || recommendPoolCache.find((x) => x.id === source);
         if (knownItem) recordBehavior({ item: knownItem, weight: 4 });
         const seq = ++prepareSeq;
@@ -9449,6 +9797,41 @@ dialog.native-modal::backdrop { background: rgba(0,0,0,0.74); backdrop-filter: b
       }
 
       // Wire events
+      document.getElementById('btn-scan-local-extensions').addEventListener('click', scanLocalExtensions);
+      document.getElementById('btn-local-import-rescan').addEventListener('click', scanLocalExtensions);
+      document.getElementById('btn-local-import-close').addEventListener('click', () => closeModal('local-import-modal'));
+      document.getElementById('btn-local-import-connect').addEventListener('click', connectLocalExtensions);
+      document.getElementById('local-import-modal').addEventListener('cancel', (event) => {
+        if (localImportState?.busy === 'connect') event.preventDefault();
+      });
+      document.getElementById('local-import-list').addEventListener('change', (event) => {
+        const input = event.target;
+        if (!input.matches('[data-local-import-id]') || input.disabled || localImportState.busy) return;
+        if (input.checked) localImportState.selected.add(input.dataset.localImportId);
+        else localImportState.selected.delete(input.dataset.localImportId);
+        updateLocalImportControls(localImportState);
+      });
+      document.getElementById('local-import-select-all').addEventListener('change', (event) => {
+        const state = localImportState;
+        if (state.busy) return;
+        const inputs = new Map([...document.querySelectorAll('[data-local-import-id]')].map((input) => [input.dataset.localImportId, input]));
+        for (const item of state.items) {
+          if (!canConnectLocalItem(state, item) || item.warning) continue;
+          if (event.target.checked) state.selected.add(item.id);
+          else state.selected.delete(item.id);
+          inputs.get(item.id).checked = event.target.checked;
+        }
+        updateLocalImportControls(state);
+      });
+      document.querySelectorAll('[data-inst-group]').forEach((button) => {
+        button.addEventListener('click', () => {
+          const group = button.dataset.instGroup;
+          if (currentInstalledGroup === group) return;
+          currentInstalledGroup = group;
+          scrollCatalogTop();
+          renderInstalledGrid();
+        });
+      });
       document.querySelectorAll('[data-page]').forEach((b) => {
         b.addEventListener('click', () => switchPage(b.getAttribute('data-page')));
       });
@@ -9491,7 +9874,7 @@ dialog.native-modal::backdrop { background: rgba(0,0,0,0.74); backdrop-filter: b
           return;
         }
         if (currentPage === 'installed') {
-          installedCatalogPage = 1;
+          resetInstalledPages();
           renderInstalledGrid();
         } else if (['plugins', 'themes', 'skills-mcp', 'saved'].includes(currentPage)) {
           loadCatalog(false, 1, false);
@@ -9503,8 +9886,8 @@ dialog.native-modal::backdrop { background: rgba(0,0,0,0.74); backdrop-filter: b
         document.getElementById('btn-search-clear').classList.add('hidden');
         document.getElementById('sideload-banner').classList.add('hidden');
         input.focus();
+        resetInstalledPages();
         if (currentPage === 'installed') {
-          installedCatalogPage = 1;
           renderInstalledGrid();
         } else if (['plugins', 'themes', 'skills-mcp', 'saved'].includes(currentPage)) {
           loadCatalog(false, 1, false);
@@ -9538,12 +9921,12 @@ dialog.native-modal::backdrop { background: rgba(0,0,0,0.74); backdrop-filter: b
         const isGh = /^https?:\/\/github\.com\/[^/]+\/[^/]+/i.test(v);
         document.getElementById('sideload-banner').classList.toggle('hidden', !isGh);
         if (isGh) document.getElementById('sideload-url-text').textContent = v;
+        resetInstalledPages();
 
         clearTimeout(searchDebounce);
         searchDebounce = setTimeout(() => {
           if (v.length >= 2 && !isGh) recordBehavior({ query: v, weight: 2 });
           if (currentPage === 'installed') {
-            installedCatalogPage = 1;
             renderInstalledGrid();
           } else if (['plugins', 'themes', 'skills-mcp', 'saved'].includes(currentPage)) {
             loadCatalog(false, 1, false);
@@ -9614,8 +9997,8 @@ dialog.native-modal::backdrop { background: rgba(0,0,0,0.74); backdrop-filter: b
             b.classList.toggle('active', Number(b.getAttribute('data-pagesize')) === nextSize);
           });
           scrollCatalogTop();
+          resetInstalledPages();
           if (currentPage === 'installed') {
-            installedCatalogPage = 1;
             renderInstalledGrid();
           } else if (['plugins', 'themes', 'skills-mcp', 'saved'].includes(currentPage)) {
             loadCatalog(false, 1, false);
@@ -9644,9 +10027,9 @@ dialog.native-modal::backdrop { background: rgba(0,0,0,0.74); backdrop-filter: b
         }
       });
       document.getElementById('btn-detail-install').addEventListener('click', () => {
-        if (!activeDetailItem) return;
+        if (!activeDetailInstallSource) return;
         closeModal('detail-modal');
-        startInstallPrepare(activeDetailItem.id);
+        startInstallPrepare(activeDetailInstallSource);
       });
 
       document.getElementById('btn-sideload').addEventListener('click', () => {

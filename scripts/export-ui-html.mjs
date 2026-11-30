@@ -108,6 +108,32 @@ function buildMockBridgeScript(iconMap, sampleItems, sectionCounts, domainCounts
         return 'workflow';
       }
 
+      const localScanItems = [
+        { id: 'preview-local-skill', name: 'Release Notes', type: 'skill', provider: 'Codex', sourcePath: 'C:\\\\Users\\\\Demo\\\\.codex\\\\skills\\\\release-notes', mode: 'reference', status: 'available' },
+        { id: 'preview-local-plugin', name: 'Workspace Toolkit', type: 'plugin', provider: 'Claude Code', sourcePath: 'C:\\\\Users\\\\Demo\\\\.claude\\\\plugins\\\\workspace-toolkit', mode: 'reference', status: 'available' },
+        { id: 'preview-local-search', name: 'Docs Search', type: 'mcp', provider: 'Gemini CLI', sourcePath: 'C:\\\\Users\\\\Demo\\\\.gemini\\\\settings.json', mode: 'configuration', status: 'available', warning: '请核对 MCP 服务来源后再勾选。' },
+        { id: 'preview-local-tasks', name: 'Task Tracker', type: 'mcp', provider: 'Claude Code', sourcePath: 'C:\\\\Users\\\\Demo\\\\.claude.json', mode: 'manual', status: 'manual', reason: '此服务需要手动设置凭据。' },
+        { id: 'preview-local-browser', name: 'Browser Guides', type: 'mcp', provider: 'Gemini CLI', sourcePath: 'C:\\\\Users\\\\Demo\\\\.gemini\\\\settings.json', mode: 'configuration', status: 'connected' },
+        { id: 'preview-local-notes', name: 'Notes', type: 'skill', provider: 'Codex', sourcePath: 'C:\\\\Users\\\\Demo\\\\.codex\\\\skills\\\\notes', mode: 'reference', status: 'conflict', reason: 'Antigravity 已存在同名扩展。' }
+      ];
+
+      function linkedPreviewEntry(item) {
+        const configFile = item.type === 'mcp' ? 'mcp_config.json' : item.type === 'skill' ? 'skills.json' : 'plugins.json';
+        const sourceLocation = '.gemini/config/' + configFile;
+        return {
+          id: item.id,
+          installDirName: item.name,
+          displayName: item.name,
+          type: item.type,
+          sourceLocation,
+          linked: true,
+          managed: false,
+          hostEnabled: true,
+          existsOnDisk: true,
+          targetPath: item.type === 'mcp' ? 'C:\\\\Users\\\\Demo\\\\.gemini\\\\config\\\\mcp_config.json' : item.sourcePath
+        };
+      }
+
       const installedState = [
         {
           id: items[0]?.id || 'ink-q__agy-fast',
@@ -138,7 +164,8 @@ function buildMockBridgeScript(iconMap, sampleItems, sectionCounts, domainCounts
           summary: '在安装 AGY Market 前已存在于本机目录的扩展，支持一键接入市场统一管理。',
           version: 'local',
           targetPath: 'C:\\\\Users\\\\Demo\\\\.agents\\\\skills\\\\demo-local-skill'
-        }
+        },
+        ...localScanItems.filter((item) => item.status === 'connected').map(linkedPreviewEntry)
       ];
       let settingsState = {
         proxyPrefix: '',
@@ -244,7 +271,25 @@ function buildMockBridgeScript(iconMap, sampleItems, sectionCounts, domainCounts
               ].join('\\n')
             };
           }
-          if (name === 'installed_list') return { items: installedState.slice() };
+          if (name === 'installed_list') return { items: installedState.slice(), warnings: [] };
+          if (name === 'scan_local_extensions') {
+            return { items: localScanItems.map((item) => ({ ...item })), warnings: [] };
+          }
+          if (name === 'connect_local_extensions') {
+            if (args.confirmed !== true || !Array.isArray(args.ids) || !args.ids.length) {
+              throw new Error('请选择扩展并确认接入 Antigravity 全局。');
+            }
+            const outcomes = [...new Set(args.ids)].map((id) => {
+              const item = localScanItems.find((candidate) => candidate.id === id);
+              if (item?.status !== 'available') {
+                return { id, name: item?.name || id, status: 'skipped', reason: item?.reason || '此项目当前不可接入。' };
+              }
+              installedState.push(linkedPreviewEntry(item));
+              item.status = 'connected';
+              return { id, name: item.name, status: 'connected' };
+            });
+            return { items: outcomes, connectedCount: outcomes.filter((item) => item.status === 'connected').length };
+          }
           if (name === 'adopt_installed') {
             const idSet = Array.isArray(args.ids) && args.ids.length > 0 ? new Set(args.ids) : null;
             if (args.confirmedSource) {
@@ -261,7 +306,7 @@ function buildMockBridgeScript(iconMap, sampleItems, sectionCounts, domainCounts
             }
             let count = 0;
             for (const entry of installedState) {
-              if (!entry.managed && (args.adoptAll || (idSet && idSet.has(entry.id)))) {
+              if (!entry.managed && !entry.linked && (args.adoptAll || (idSet && idSet.has(entry.id)))) {
                 entry.managed = true;
                 entry.needsSourceConfirmation = true;
                 count += 1;
@@ -319,7 +364,7 @@ function buildMockBridgeScript(iconMap, sampleItems, sectionCounts, domainCounts
             pendingJobs.delete(args.jobId);
             return { activationGuide: { message: '预览模式已模拟完成安装。' } };
           }
-          if (name === 'updates_check') return { checkedCount: installedState.length, updates: [] };
+          if (name === 'updates_check') return { checkedCount: installedState.filter((item) => !item.linked).length, updates: [] };
           if (name === 'diagnostics_info') {
             return {
               network: { cooldowns: [], memoryIconCount: 12 },
@@ -329,11 +374,12 @@ function buildMockBridgeScript(iconMap, sampleItems, sectionCounts, domainCounts
           }
           if (name === 'cache_clear') return { resetCircuit: true, clearedAssets: Boolean(args.assets), clearedCatalog: Boolean(args.catalog) };
           if (name === 'backup_export') {
+            const backupItems = installedState.filter((item) => !item.linked);
             return {
               schemaVersion: '1.0.0',
               exportedAt: new Date().toISOString(),
-              itemCount: installedState.length,
-              items: installedState.map((i) => ({ id: i.id, installDirName: i.installDirName, type: i.type, repoUrl: i.matchedRepoUrl || '', branch: 'main', subdir: '', commitSha: '', version: i.version || '' })),
+              itemCount: backupItems.length,
+              items: backupItems.map((i) => ({ id: i.id, installDirName: i.installDirName, type: i.type, repoUrl: i.matchedRepoUrl || '', branch: 'main', subdir: '', commitSha: '', version: i.version || '' })),
               preferences: { savedIds: settingsState.savedIds || [], activeThemeId: '', proxyPrefix: '', mirrors: [], routeOrder: ['proxy', 'direct', 'mirror'] }
             };
           }

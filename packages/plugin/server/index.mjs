@@ -4,7 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import readline from 'node:readline';
 import { fileURLToPath } from 'node:url';
-import { listInstalledExtensions, probeAgyCli } from './agy-bridge.mjs';
+import { probeAgyCli } from './agy-bridge.mjs';
 import {
   applyBackupPreferences,
   createPatchSnapshot,
@@ -32,6 +32,7 @@ import {
   installPrepare,
   uninstallItem
 } from './installer.mjs';
+import { connectLocalExtensions, listAntigravityExtensions, scanLocalExtensions } from './local-extensions.mjs';
 import {
   clearMarketCaches,
   getNetworkDiagnostics,
@@ -165,8 +166,27 @@ export const TOOL_DEFINITIONS = [
   },
   {
     name: 'installed_list',
-    description: '只读盘点本机已安装插件与扩展（App-only）',
+    description: '只读盘点已接入 Antigravity 全局的插件、Skills 和 MCP（App-only）',
     inputSchema: { type: 'object', properties: {} },
+    _meta: { ui: { visibility: ['app'] } }
+  },
+  {
+    name: 'scan_local_extensions',
+    description: '只读扫描其他本机 Agent 的插件、Skills 和 MCP，并检查是否能接入 Antigravity 全局（App-only）',
+    inputSchema: { type: 'object', properties: {} },
+    _meta: { ui: { visibility: ['app'] } }
+  },
+  {
+    name: 'connect_local_extensions',
+    description: '确认后接入已扫描的本机扩展，写入 Antigravity 全局引用或 MCP 配置（App-only）',
+    inputSchema: {
+      type: 'object',
+      required: ['ids', 'confirmed'],
+      properties: {
+        ids: { type: 'array', items: { type: 'string' } },
+        confirmed: { type: 'boolean' }
+      }
+    },
     _meta: { ui: { visibility: ['app'] } }
   },
   {
@@ -518,7 +538,11 @@ export async function handleToolCall(name, args = {}) {
     case 'item_icon_proxy':
       return resolveItemIconDataUri(args);
     case 'installed_list':
-      return { items: await listInstalledExtensions() };
+      return listAntigravityExtensions();
+    case 'scan_local_extensions':
+      return scanLocalExtensions();
+    case 'connect_local_extensions':
+      return connectLocalExtensions({ ids: args.ids, confirmed: args.confirmed });
     case 'adopt_installed':
       return adoptInstalledExtensions({
         ids: args.ids || null,

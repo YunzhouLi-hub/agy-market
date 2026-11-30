@@ -70,11 +70,12 @@ export async function ensureMarketDirs() {
   return p;
 }
 
-export async function atomicWriteJson(filePath, data) {
+export async function atomicWriteJson(filePath, data, { beforeReplace } = {}) {
   await fs.mkdir(path.dirname(filePath), { recursive: true });
   const tmpPath = `${filePath}.${crypto.randomUUID()}.tmp`;
   await fs.writeFile(tmpPath, JSON.stringify(data, null, 2) + '\n', { encoding: 'utf8', mode: 0o600, flag: 'wx' });
   try {
+    if (beforeReplace) await beforeReplace();
     await fs.rename(tmpPath, filePath);
   } catch (err) {
     try {

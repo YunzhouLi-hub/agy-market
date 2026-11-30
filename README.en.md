@@ -63,8 +63,9 @@
 Extensions and skills placed on disk manually prior to installing AGY Market can be managed seamlessly:
 
 1. **Read-Only Discovery & Catalog Matching**: Scans `.gemini/config/plugins`, `.gemini/config/skills`, `.agents/skills`, `.gemini/config/sidecars`, and `.agy-market/patches`, reading `plugin.json`, `SKILL.md` frontmatter, and `.git/config` origins to match items against the `13,195+` catalog index automatically.
-2. **One-Click Bulk or Per-Card Adoption**: Open **Installed** and click **Adopt All Into Market** (or **Adopt** on an individual card) to run an instant offline security scan and register management metadata in `~/.agy-market/installed.json` without altering your files or `~/.gemini/config/config.json`.
+2. **Adoption and Updates by Type**: In **Installed**, switch between **Plugins** and **Skills & MCP**. Each group has its own filters and pagination. Click **Adopt This Group** or **Adopt** on a card to run a local static scan and save the management record.
 3. **Unified Management**: Adopted items support details, backup export, and uninstall. Use **Confirm source** to verify the repository, branch, and subdirectory before enabling updates. Records adopted by earlier versions also require confirmation.
+4. **Connect Extensions from Other Local Agents**: The Installed view starts with Antigravity global extensions. Select **Scan Local Extensions**, review the results, and connect compatible selections. Skills and native plugins use Antigravity discovery manifests to reuse their source folders. Standalone MCP servers add only a connection definition. Conflicting, incompatible, and credential-bearing entries show why they need follow-up.
 
 ---
 

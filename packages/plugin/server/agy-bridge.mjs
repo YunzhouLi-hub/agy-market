@@ -5,6 +5,7 @@ import path from 'node:path';
 import { promisify } from 'node:util';
 import { sanitizeDirName } from '../../shared/src/index.mjs';
 import { getCatalog } from './catalog.mjs';
+import { detectExtensionStructure } from './scanner.mjs';
 import { getMarketPaths, hasConfirmedAdoptedSource, isAdoptedRecord, loadInstalledState, UNINSTALL_STAGING_PREFIX } from './state.mjs';
 
 const execFileAsync = promisify(execFile);
@@ -115,6 +116,13 @@ async function scanReadOnlyDir(dirPath, type, sourceLocation) {
         ]);
 
         const meta = manifest || claudeManifest || cursorManifest || geminiManifest || pkgManifest;
+        let installedType = type;
+        if (type === 'plugin' && manifest?.convertedFrom === 'mcp-repo') {
+          installedType = 'mcp';
+        } else if (type === 'plugin' && !manifest && !claudeManifest && !cursorManifest && !geminiManifest) {
+          const { detectedType } = await detectExtensionStructure(fullPath);
+          if (detectedType === 'mcp' || detectedType === 'skill') installedType = detectedType;
+        }
         if (meta) {
           displayName = meta.displayName || meta.name || displayName;
           version = meta.version || '';
@@ -146,6 +154,7 @@ async function scanReadOnlyDir(dirPath, type, sourceLocation) {
           installDirName: entry.name,
           targetPath: fullPath,
           type,
+          installedType,
           sourceLocation,
           displayName,
           version,
@@ -205,7 +214,12 @@ function buildExternalExtensionId(type, installDirName, targetPath) {
   return `external__${type}__${installDirName}__${hash}`;
 }
 
-export async function listInstalledExtensions() {
+function installedRecordType(record, diskType = record.type) {
+  if (record.convertedFrom === 'mcp-repo') return 'mcp';
+  return record.type === 'mcp' || record.type === 'skill' ? record.type : diskType;
+}
+
+export async function listInstalledExtensions({ includeSharedSkills = true } = {}) {
   const p = getMarketPaths();
   const state = await loadInstalledState();
   const managedByPath = new Map();
@@ -216,7 +230,7 @@ export async function listInstalledExtensions() {
   const [plugins, skills, agentsSkills, sidecars, patches, hostPlugins, catalogRes] = await Promise.all([
     scanReadOnlyDir(p.geminiPluginsDir, 'plugin', '.gemini/config/plugins'),
     scanReadOnlyDir(p.geminiSkillsDir, 'skill', '.gemini/config/skills'),
-    scanReadOnlyDir(p.agentsSkillsDir, 'skill', '.agents/skills'),
+    includeSharedSkills ? scanReadOnlyDir(p.agentsSkillsDir, 'skill', '.agents/skills') : [],
     scanReadOnlyDir(p.geminiSidecarsDir, 'sidecar', '.gemini/config/sidecars'),
     scanReadOnlyDir(p.patchesDir, 'patch', '.agy-market/patches'),
     fetchHostPluginsReadOnly(),
@@ -289,6 +303,7 @@ export async function listInstalledExtensions() {
     if (managed) {
       merged.push({
         ...managed,
+        installedType: installedRecordType(managed, diskItem.installedType),
         sourceLocation: diskItem.sourceLocation,
         managed: true,
         existsOnDisk: true,
@@ -312,6 +327,7 @@ export async function listInstalledExtensions() {
         targetPath: diskItem.targetPath,
         sourceLocation: diskItem.sourceLocation,
         type: diskItem.type,
+        installedType: diskItem.installedType,
         displayName: diskItem.displayName,
         version: diskItem.version,
         summary: diskItem.summary || matchedCatalog?.summary?.['zh-CN'] || '',
@@ -336,6 +352,7 @@ export async function listInstalledExtensions() {
     if (!seenPaths.has(resolved)) {
       merged.push({
         ...record,
+        installedType: installedRecordType(record),
         isSelfHost: record.installDirName === 'agy-market',
         managed: true,
         existsOnDisk: false

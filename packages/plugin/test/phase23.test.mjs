@@ -19,9 +19,9 @@ import { listInstalledExtensions } from '../server/agy-bridge.mjs';
 import { convertIfNeeded } from '../server/converter.mjs';
 import { filterCatalogItems, getCatalog } from '../server/catalog.mjs';
 import { handleRpcMessage, handleToolCall } from '../server/index.mjs';
-import { adoptInstalledExtensions, installCancel, installPrepare, uninstallItem } from '../server/installer.mjs';
+import { adoptInstalledExtensions, installCancel, installCommit, installPrepare, uninstallItem } from '../server/installer.mjs';
 import { buildCandidateUrls } from '../server/network.mjs';
-import { saveInstalledState, saveSettings } from '../server/state.mjs';
+import { loadInstalledState, saveInstalledState, saveSettings } from '../server/state.mjs';
 import { checkUpdates, planBatchUpdates } from '../server/updater.mjs';
 import { createTarGzBuffer } from '../server/tar.mjs';
 
@@ -504,6 +504,82 @@ test('listInstalledExtensions auto-matches pre-existing extensions and adoptInst
     else process.env.AGY_MARKET_HOME_OVERRIDE = prevHome;
     await fs.rm(fakeHome, { recursive: true, force: true });
   }
+});
+
+test('installed inventory separates standalone MCP tools and retains their update identity', async (t) => {
+  const home = await fs.mkdtemp(path.join(os.tmpdir(), 'agy-installed-types-'));
+  const previous = process.env.AGY_MARKET_HOME_OVERRIDE;
+  process.env.AGY_MARKET_HOME_OVERRIDE = home;
+  t.after(async () => {
+    if (previous === undefined) delete process.env.AGY_MARKET_HOME_OVERRIDE;
+    else process.env.AGY_MARKET_HOME_OVERRIDE = previous;
+    await fs.rm(home, { recursive: true, force: true });
+  });
+  const plugins = path.join(home, '.gemini', 'config', 'plugins');
+  const plugin = path.join(plugins, 'fixture-plugin');
+  const adapted = path.join(plugins, 'fixture-adapted');
+  const standalone = path.join(plugins, 'fixture-standalone');
+  const skill = path.join(home, '.agents', 'skills', 'fixture-skill');
+  await Promise.all([plugin, adapted, standalone, skill].map((dir) => fs.mkdir(dir, { recursive: true })));
+  const mcpConfig = JSON.stringify({ mcpServers: { fixture: { command: 'node', args: ['fixture.mjs'] } } });
+  const repoUrl = 'https://github.com/example/fixture-standalone';
+  const packageJson = (version) => JSON.stringify({ name: 'fixture-standalone', repository: repoUrl, version });
+  await Promise.all([
+    fs.writeFile(path.join(plugin, 'plugin.json'), '{"name":"fixture-plugin"}'),
+    fs.writeFile(path.join(plugin, 'mcp_config.json'), mcpConfig),
+    fs.writeFile(path.join(adapted, 'plugin.json'), '{"name":"fixture-adapted","convertedFrom":"mcp-repo"}'),
+    fs.writeFile(path.join(adapted, 'mcp_config.json'), mcpConfig),
+    fs.writeFile(path.join(standalone, 'mcp_config.json'), mcpConfig),
+    fs.writeFile(path.join(standalone, 'package.json'), packageJson('1.0.0')),
+    fs.writeFile(path.join(skill, 'SKILL.md'), '# Fixture skill')
+  ]);
+  const managedId = 'demo__fixture-adapted';
+  await saveInstalledState({ records: { [managedId]: {
+    id: managedId, installDirName: 'fixture-adapted', targetPath: adapted, type: 'plugin', convertedFrom: 'mcp-repo'
+  } } });
+  const items = await listInstalledExtensions();
+  const byName = new Map(items.map((item) => [item.installDirName, item]));
+  assert.equal(byName.get('fixture-plugin').installedType, 'plugin');
+  assert.equal(byName.get('fixture-adapted').installedType, 'mcp');
+  assert.equal(byName.get('fixture-adapted').type, 'plugin');
+  assert.equal(byName.get('fixture-adapted').id, managedId);
+  assert.equal(byName.get('fixture-standalone').installedType, 'mcp');
+  assert.equal(byName.get('fixture-skill').installedType, 'skill');
+
+  const local = byName.get('fixture-standalone');
+  await adoptInstalledExtensions({ ids: [local.id] });
+  const state = await loadInstalledState();
+  assert.equal(state.records[local.id].type, 'mcp');
+
+  // Simulate a record created by an earlier version, before native tools were identified.
+  state.records[local.id].type = 'plugin';
+  await saveInstalledState(state);
+  const fetchImpl = async (url) => {
+    const pathname = new URL(url).pathname;
+    if (pathname === '/repos/example/fixture-standalone') return Response.json({ default_branch: 'main' });
+    assert.equal(pathname, '/repos/example/fixture-standalone/commits/main');
+    return Response.json({ sha: 'a'.repeat(40), commit: { tree: { sha: 'b'.repeat(40) } } });
+  };
+  const preview = await adoptInstalledExtensions({ ids: [local.id], confirmedSource: local.suggestedSource, fetchImpl });
+  await adoptInstalledExtensions({ ids: [local.id], confirmedSource: preview.source, fetchImpl });
+  const options = {
+    source: local.id,
+    archiveBuffer: createTarGzBuffer([
+      { path: 'repo/package.json', content: packageJson('1.1.0') },
+      { path: 'repo/mcp_config.json', content: mcpConfig }
+    ])
+  };
+  const update = await installPrepare(options);
+  assert.equal(update.targetPath, standalone);
+  assert.equal(update.id, local.id);
+  const replacement = path.join(standalone, 'plugin.json');
+  await fs.writeFile(replacement, '{"name":"replacement-fixture"}');
+  await assert.rejects(installCommit({ jobId: update.jobId }), /结构已变更/);
+  assert.equal(await fs.readFile(replacement, 'utf8'), '{"name":"replacement-fixture"}');
+  await fs.unlink(replacement);
+  const rescanned = await installPrepare(options);
+  assert.equal((await installCommit({ jobId: rescanned.jobId })).success, true);
+  assert.equal((await loadInstalledState()).records[local.id].type, 'mcp');
 });
 
 test('directory-name suggestions stay unbound until individually confirmed', async (t) => {

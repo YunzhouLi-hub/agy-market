@@ -15,7 +15,7 @@
     "packages/*"
   ],
   "scripts": {
-    "build": "npm run build:ui",
+    "build": "node packages/plugin/scripts/build-local-config-parser.mjs && npm run build:ui",
     "build:ui": "node packages/plugin/web/build-singlefile.mjs",
     "build:catalog": "node packages/registry/scripts/build-catalog.mjs",
     "build:catalog:offline": "node packages/registry/scripts/build-catalog.mjs --offline",
@@ -30,6 +30,7 @@
     "daisyui": "^5.8.3",
     "esbuild": "^0.28.2",
     "lucide": "^1.82.0",
+    "smol-toml": "1.9.1",
     "tailwindcss": "^4.3.5"
   }
 }

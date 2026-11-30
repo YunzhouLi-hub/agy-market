@@ -9,7 +9,7 @@ import { getCatalog } from './catalog.mjs';
 import { convertIfNeeded } from './converter.mjs';
 import { readPackageTree, resolvePackageCommit, tryDownloadPackageFiles, verifyPackageFiles } from './github-package.mjs';
 import { fetchWithFallback } from './network.mjs';
-import { scanDirectory } from './scanner.mjs';
+import { detectExtensionStructure, scanDirectory } from './scanner.mjs';
 import {
   ensureMarketDirs,
   getMarketPaths,
@@ -471,7 +471,7 @@ export async function installPrepare({
       sourceMeta.name
     );
     if (existing) {
-      if (existing.type !== scanReport.detectedType || !isInsideAllowedExtensionRoot(existing.targetPath)) {
+      if (!isInsideAllowedExtensionRoot(existing.targetPath)) {
         throw new Error('升级后的扩展类型或安装目录与原记录不一致');
       }
       targetPath = existing.targetPath;
@@ -480,6 +480,13 @@ export async function installPrepare({
     const existingRecord = installedOwner(state, sourceMeta, targetPath);
     const targetExistsOnDisk = await targetDirectoryExists(targetPath);
     const hasUnmanagedConflict = !existingRecord && targetExistsOnDisk;
+    const baselineReport = targetExistsOnDisk ? await scanDirectory(targetPath, { forcePatchHighRisk }) : null;
+    // Older adoption records used the plugins directory type even for native MCP or Skill layouts.
+    const matchesLegacyAdoption = isAdoptedRecord(existingRecord) && existingRecord.type === 'plugin' &&
+      ['mcp', 'skill'].includes(scanReport.detectedType) && baselineReport?.detectedType === scanReport.detectedType;
+    if (existingRecord && existingRecord.type !== scanReport.detectedType && !matchesLegacyAdoption) {
+      throw new Error('升级后的扩展类型或安装目录与原记录不一致');
+    }
 
     const incomingManifestVersion = await readExtensionVersionFromDir(stagingDir);
     const genericBranchSet = new Set(['main', 'master', 'local', '']);
@@ -519,7 +526,6 @@ export async function installPrepare({
       }
     }
 
-    const baselineReport = targetExistsOnDisk ? await scanDirectory(targetPath, { forcePatchHighRisk }) : null;
     const riskDiff = computeRiskDiff(scanReport, baselineReport);
     const requiresManualReview = isAlreadyInstalled &&
       (!baselineReport || compareRiskLevel(scanReport.riskLevel, baselineReport.riskLevel) > 0 ||
@@ -555,6 +561,7 @@ export async function installPrepare({
       targetPath,
       hasUnmanagedConflict,
       updateComparison,
+      matchesLegacyAdoption,
       createdAt: Date.now()
     };
     await fs.writeFile(path.join(jobRoot, '.job.json'), JSON.stringify(job), { encoding: 'utf8', mode: 0o600, flag: 'wx' });
@@ -684,6 +691,14 @@ async function commitPreparedInstall({
     const targetExists = await targetDirectoryExists(job.targetPath);
     const hasUnmanagedConflict = targetExists && !owner;
     requireConflictApproval(hasUnmanagedConflict);
+    const incomingType = job.scanReport.detectedType;
+    if (owner && owner.type !== incomingType && !(job.matchesLegacyAdoption && isAdoptedRecord(owner) && owner.type === 'plugin')) {
+      throw new Error('纳管记录的扩展类型已变更，请重新扫描');
+    }
+    if (job.matchesLegacyAdoption &&
+        (!owner || !targetExists || (await detectExtensionStructure(job.targetPath)).detectedType !== incomingType)) {
+      throw new Error('本地扩展的结构已变更，请重新扫描');
+    }
     await fs.mkdir(path.dirname(job.targetPath), { recursive: true });
     if (targetExists) {
       const backupPath = `${job.targetPath}.bak-${Date.now()}`;
@@ -874,6 +889,8 @@ async function adoptExtensions({ ids = null, adoptAll = false, confirmedSource, 
     const recordId = item.id;
 
     const scanReport = await scanDirectory(item.targetPath);
+    const type = item.type === 'plugin' && ['mcp', 'skill'].includes(scanReport.detectedType) && scanReport.sourceFormat !== 'mcp-repo'
+      ? scanReport.detectedType : item.type;
 
     const scanCaps = scanReport.capabilities || {};
     const installedCapabilities = [
@@ -887,7 +904,7 @@ async function adoptExtensions({ ids = null, adoptAll = false, confirmedSource, 
       id: recordId,
       installDirName: item.installDirName,
       targetPath: item.targetPath,
-      type: item.type,
+      type,
       source: {
         type: 'local-adopted',
         repoUrl: '',
