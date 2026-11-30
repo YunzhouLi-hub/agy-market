@@ -392,8 +392,10 @@ export async function installPrepare({
       }
     }
     if (files) {
-      await verifyPackageFiles(stagingDir, files);
-      console.error(`[agy-market] verified package job=${jobId} commit=${commit.sha} files=${files.size}`);
+      const { restoredLineEndings } = await verifyPackageFiles(stagingDir, files, {
+        allowArchiveCrlf: !downloadedViaFastSubdir
+      });
+      console.error(`[agy-market] verified package job=${jobId} commit=${commit.sha} files=${files.size} restoredLineEndings=${restoredLineEndings}`);
     }
 
     const preScan = await scanDirectory(stagingDir, { forcePatchHighRisk, forInstall: true });

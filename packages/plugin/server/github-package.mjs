@@ -121,7 +121,42 @@ export async function tryDownloadPackageFiles(source, commit, files, stagingDir,
   return true;
 }
 
-export async function verifyPackageFiles(stagingDir, files) {
+function removeCrBeforeLf(bytes) {
+  let written = 0;
+  for (let offset = 0; offset < bytes.length; offset += 1) {
+    if (bytes[offset] === 0x0d && bytes[offset + 1] === 0x0a) continue;
+    bytes[written] = bytes[offset];
+    written += 1;
+  }
+  return bytes.subarray(0, written);
+}
+
+async function verifyStagedBlob(file, relative, actualSize, expected, allowArchiveCrlf) {
+  const hash = crypto.createHash('sha1').update(`blob ${expected.size}\0`);
+  let restored = null;
+  if (actualSize === expected.size) {
+    for await (const chunk of createReadStream(file)) hash.update(chunk);
+  } else {
+    const extraBytes = actualSize - expected.size;
+    if (!allowArchiveCrlf || extraBytes <= 0 || extraBytes > expected.size) {
+      throw new Error(`GitHub package integrity: file size mismatch for ${relative}`);
+    }
+    // Codeload can apply checkout line endings. Stage the exact Git blob bytes before scanning.
+    restored = removeCrBeforeLf(await fs.readFile(file));
+    if (restored.length !== expected.size) {
+      throw new Error(`GitHub package integrity: file size mismatch for ${relative}`);
+    }
+    hash.update(restored);
+  }
+
+  if (hash.digest('hex') !== expected.sha) {
+    throw new Error(`GitHub package integrity: file hash mismatch for ${relative}`);
+  }
+  if (restored) await fs.writeFile(file, restored);
+  return restored !== null;
+}
+
+export async function verifyPackageFiles(stagingDir, files, { allowArchiveCrlf = false } = {}) {
   const directories = new Set();
   for (const relative of files.keys()) {
     for (let index = relative.lastIndexOf('/'); index !== -1; index = relative.lastIndexOf('/', index - 1)) {
@@ -129,6 +164,7 @@ export async function verifyPackageFiles(stagingDir, files) {
     }
   }
   let verified = 0;
+  let restoredLineEndings = 0;
   async function walk(dir, prefix) {
     for (const entry of await fs.readdir(dir, { withFileTypes: true })) {
       const relative = `${prefix}${entry.name}`;
@@ -141,15 +177,15 @@ export async function verifyPackageFiles(stagingDir, files) {
         continue;
       }
       const expected = files.get(relative);
-      if (!entry.isFile() || !expected || (await fs.stat(file)).size !== expected.size) {
+      if (!entry.isFile() || !expected) {
         throw new Error(`GitHub package integrity: unexpected package entry ${relative}`);
       }
-      const hash = crypto.createHash('sha1').update(`blob ${expected.size}\0`);
-      for await (const chunk of createReadStream(file)) hash.update(chunk);
-      if (hash.digest('hex') !== expected.sha) throw new Error(`GitHub package integrity: file hash mismatch for ${relative}`);
+      const { size } = await fs.stat(file);
+      if (await verifyStagedBlob(file, relative, size, expected, allowArchiveCrlf)) restoredLineEndings += 1;
       verified += 1;
     }
   }
   await walk(stagingDir, '');
   if (verified !== files.size) throw new Error('GitHub package integrity: downloaded package is missing files');
+  return { restoredLineEndings };
 }
