@@ -3,15 +3,20 @@ import { getCatalog } from './catalog.mjs';
 import { fetchWithFallback } from './network.mjs';
 import { loadInstalledState, loadSettings } from './state.mjs';
 
+function githubRepoApi(owner, repo) {
+  const validSegment = (value) => /^[a-z\d_.-]+$/i.test(value) && value !== '.' && value !== '..';
+  if (!validSegment(owner) || !validSegment(repo)) throw new Error('Invalid GitHub repository identifier');
+  return `https://api.github.com/repos/${owner}/${repo}`;
+}
+
 export async function fetchWhatChanged(owner, repo, { branch = 'main', token = '', fetchImpl } = {}) {
   const headers = { Accept: 'application/vnd.github+json' };
   if (token) headers.Authorization = `Bearer ${token}`;
+  const api = githubRepoApi(owner, repo);
+  const request = { expect: 'json', timeoutMs: 8000, directOnly: true, maxBytes: 4 * 1024 * 1024, headers, fetchImpl };
 
   try {
-    const { data } = await fetchWithFallback(
-      `https://api.github.com/repos/${owner}/${repo}/releases/latest`,
-      { expect: 'json', timeoutMs: 8000, headers, fetchImpl }
-    );
+    const { data } = await fetchWithFallback(`${api}/releases/latest`, request);
     if (data?.body || data?.name) {
       return {
         source: 'release',
@@ -19,14 +24,14 @@ export async function fetchWhatChanged(owner, repo, { branch = 'main', token = '
         summary: String(data.body || '').slice(0, 1200)
       };
     }
-  } catch {
-    // fallback to recent commits
+  } catch (error) {
+    if (error.httpStatus !== 404) console.warn(`[agy-market:updates] Latest release lookup failed: ${error.message}`);
   }
 
   try {
     const { data } = await fetchWithFallback(
-      `https://api.github.com/repos/${owner}/${repo}/commits?sha=${encodeURIComponent(branch)}&per_page=10`,
-      { expect: 'json', timeoutMs: 8000, headers, fetchImpl }
+      `${api}/commits?sha=${encodeURIComponent(branch)}&per_page=10`,
+      request
     );
     if (Array.isArray(data)) {
       return {
@@ -37,8 +42,8 @@ export async function fetchWhatChanged(owner, repo, { branch = 'main', token = '
           .join('\n')
       };
     }
-  } catch {
-    // offline fallback
+  } catch (error) {
+    console.warn(`[agy-market:updates] Recent commits lookup failed: ${error.message}`);
   }
 
   return { source: 'none', title: '', summary: '' };
@@ -112,8 +117,8 @@ export async function checkUpdates({ ids = null, includeChangelog = false, fetch
       if (settings.githubToken) headers.Authorization = `Bearer ${settings.githubToken}`;
       try {
         const { data } = await fetchWithFallback(
-          `https://api.github.com/repos/${owner}/${repo}/commits/${rec.source.branch || 'main'}`,
-          { expect: 'json', timeoutMs: 8000, headers, settings, fetchImpl }
+          `${githubRepoApi(owner, repo)}/commits/${encodeURIComponent(rec.source.branch || 'main')}`,
+          { expect: 'json', timeoutMs: 8000, directOnly: true, maxBytes: 4 * 1024 * 1024, headers, fetchImpl }
         );
         if (data?.sha && rec.source?.installedCommitSha && data.sha !== rec.source.installedCommitSha) {
           updates.push({
@@ -133,17 +138,23 @@ export async function checkUpdates({ ids = null, includeChangelog = false, fetch
             source: 'github-api'
           });
         }
-      } catch {
-        // Ignore offline/rate-limit failure per item
+      } catch (error) {
+        console.warn(`[agy-market:updates] Sideload version lookup failed: ${error.message}`);
       }
     }
   }
 
+  const { concurrencyLimit, safeQueue, pausedForReview } = planBatchUpdates(updates);
   return {
     checkedAt: new Date().toISOString(),
     checkedCount: records.length,
     updateCount: updates.length,
-    updates
+    updates,
+    batchPlan: {
+      concurrencyLimit,
+      safeIds: safeQueue.map((item) => item.id),
+      pausedCount: pausedForReview.length
+    }
   };
 }
 

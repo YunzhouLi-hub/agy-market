@@ -17,7 +17,7 @@ import {
 } from '../server/backup.mjs';
 import { listInstalledExtensions } from '../server/agy-bridge.mjs';
 import { convertIfNeeded } from '../server/converter.mjs';
-import { filterCatalogItems } from '../server/catalog.mjs';
+import { filterCatalogItems, getCatalog } from '../server/catalog.mjs';
 import { handleRpcMessage } from '../server/index.mjs';
 import { adoptInstalledExtensions, uninstallItem } from '../server/installer.mjs';
 import { buildCandidateUrls } from '../server/network.mjs';
@@ -148,9 +148,13 @@ test('MCP Server handles search_catalog_for_agent inline mode and host_env_info'
 test('listPatchSnapshots lists created snapshots and dryRunImportManifest classifies items', async () => {
   const fakeHome = await fs.mkdtemp(path.join(os.tmpdir(), 'agy-snap-list-'));
   const prevHome = process.env.AGY_MARKET_HOME_OVERRIDE;
+  const previousPatchRoots = process.env.AGY_MARKET_PATCH_ROOTS;
+  const appRoot = path.join(fakeHome, 'Antigravity');
   process.env.AGY_MARKET_HOME_OVERRIDE = fakeHome;
+  process.env.AGY_MARKET_PATCH_ROOTS = appRoot;
   try {
-    const f = path.join(fakeHome, 'demo.txt');
+    const f = path.join(appRoot, 'demo.txt');
+    await fs.mkdir(appRoot);
     await fs.writeFile(f, 'hello', 'utf8');
     await createPatchSnapshot('demo-patch', [f]);
     const list = await listPatchSnapshots();
@@ -170,7 +174,8 @@ test('listPatchSnapshots lists created snapshots and dryRunImportManifest classi
       method: 'tools/call',
       params: { name: 'snapshot_create', arguments: { pluginId: 'rpc-patch', paths: [f] } }
     });
-    assert.ok(snapRpc.result.structuredContent.snapshotId.startsWith('rpc-patch_'));
+    assert.match(snapRpc.result.structuredContent.snapshotId, /^[a-f0-9-]{36}$/);
+    assert.equal(snapRpc.result.structuredContent.pluginId, 'rpc-patch');
 
     const setRes = await handleRpcMessage({
       jsonrpc: '2.0',
@@ -222,6 +227,8 @@ test('listPatchSnapshots lists created snapshots and dryRunImportManifest classi
   } finally {
     if (prevHome === undefined) delete process.env.AGY_MARKET_HOME_OVERRIDE;
     else process.env.AGY_MARKET_HOME_OVERRIDE = prevHome;
+    if (previousPatchRoots === undefined) delete process.env.AGY_MARKET_PATCH_ROOTS;
+    else process.env.AGY_MARKET_PATCH_ROOTS = previousPatchRoots;
     await fs.rm(fakeHome, { recursive: true, force: true });
   }
 });
@@ -248,17 +255,13 @@ test('buildCandidateUrls respects routeOrder and filterCatalogItems supports sta
   assert.deepEqual(onlyUpdatable.map((x) => x.id), ['b__two']);
 });
 
-test('checkUpdates highlights addedCapabilities and escalates risk when new permissions appear', async () => {
+test('checkUpdates returns the update summary and safe batch plan together', async () => {
   const fakeHome = await fs.mkdtemp(path.join(os.tmpdir(), 'agy-cap-diff-'));
   const prevHome = process.env.AGY_MARKET_HOME_OVERRIDE;
   process.env.AGY_MARKET_HOME_OVERRIDE = fakeHome;
 
   try {
-    const cacheDir = path.join(fakeHome, '.agy-market', 'cache');
-    await fs.mkdir(cacheDir, { recursive: true });
-    await fs.writeFile(
-      path.join(cacheDir, 'catalog.json'),
-      JSON.stringify({
+    const catalog = {
         schemaVersion: '1.0.0',
         generatedAt: '2026-11-28T00:00:00Z',
         itemCount: 1,
@@ -283,15 +286,10 @@ test('checkUpdates highlights addedCapabilities and escalates risk when new perm
             status: 'active'
           }
         ]
-      }),
-      'utf8'
-    );
-    await fs.writeFile(
-      path.join(cacheDir, 'catalog.meta.json'),
-      JSON.stringify({ syncedAt: new Date().toISOString(), sourceKey: 'test' }),
-      'utf8'
-    );
-    await saveInstalledState({
+    };
+    const refreshed = await getCatalog({ forceRefresh: true, fetchImpl: async () => Response.json(catalog) });
+    assert.equal(refreshed.source, 'remote');
+    const installedState = {
       schemaVersion: '1.0.0',
       records: {
         'org__cap-demo': {
@@ -304,12 +302,22 @@ test('checkUpdates highlights addedCapabilities and escalates risk when new perm
           installedCapabilities: ['mcp']
         }
       }
-    });
+    };
+    await saveInstalledState(installedState);
 
     const res = await checkUpdates({ includeChangelog: false, fetchImpl: null });
     assert.equal(res.updateCount, 1);
     assert.deepEqual(res.updates[0].addedCapabilities, ['hooks']);
     assert.equal(res.updates[0].riskEscalated, true);
+    assert.deepEqual(res.batchPlan, { concurrencyLimit: 2, safeIds: [], pausedCount: 1 });
+
+    installedState.records['org__cap-demo'].installedCapabilities = ['hooks', 'mcp'];
+    const [record] = Object.values(installedState.records);
+    record.lastScanRisk = 'medium';
+    await saveInstalledState(installedState);
+    const safe = await checkUpdates({ includeChangelog: false, fetchImpl: null });
+    assert.equal(safe.updates[0].riskEscalated, false);
+    assert.deepEqual(safe.batchPlan, { concurrencyLimit: 2, safeIds: ['org__cap-demo'], pausedCount: 0 });
   } finally {
     if (prevHome === undefined) delete process.env.AGY_MARKET_HOME_OVERRIDE;
     else process.env.AGY_MARKET_HOME_OVERRIDE = prevHome;

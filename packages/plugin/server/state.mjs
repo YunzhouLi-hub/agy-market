@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -68,9 +69,18 @@ export async function ensureMarketDirs() {
 
 export async function atomicWriteJson(filePath, data) {
   await fs.mkdir(path.dirname(filePath), { recursive: true });
-  const tmpPath = `${filePath}.${process.pid}.${Date.now()}.tmp`;
-  await fs.writeFile(tmpPath, JSON.stringify(data, null, 2) + '\n', 'utf8');
-  await fs.rename(tmpPath, filePath);
+  const tmpPath = `${filePath}.${crypto.randomUUID()}.tmp`;
+  await fs.writeFile(tmpPath, JSON.stringify(data, null, 2) + '\n', { encoding: 'utf8', mode: 0o600, flag: 'wx' });
+  try {
+    await fs.rename(tmpPath, filePath);
+  } catch (err) {
+    try {
+      await fs.rm(tmpPath, { force: true });
+    } catch (cleanupError) {
+      console.error('[agy-market] state write cleanup failed', cleanupError.code);
+    }
+    throw err;
+  }
 }
 
 export async function readJsonSafe(filePath, fallback) {
@@ -87,6 +97,10 @@ export async function loadSettings() {
   const p = await ensureMarketDirs();
   const saved = await readJsonSafe(p.settingsFile, {});
   return { ...DEFAULT_SETTINGS, ...saved };
+}
+
+export function publicSettings({ githubToken, ...settings }) {
+  return { ...settings, hasGitHubToken: Boolean(githubToken) };
 }
 
 export async function saveSettings(patch) {

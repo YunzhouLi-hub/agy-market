@@ -1,11 +1,13 @@
 import crypto from 'node:crypto';
+import { createReadStream } from 'node:fs';
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { parseGitHubUrl, sanitizeDirName } from '../../shared/src/index.mjs';
+import { isPortablePathSegment, isRepositorySubdir, parseGitHubUrl, sanitizeDirName } from '../../shared/src/index.mjs';
 import { buildActivationGuide, listInstalledExtensions, validateWithAgyCli } from './agy-bridge.mjs';
 import { createPatchSnapshot, restorePatchSnapshot } from './backup.mjs';
 import { getCatalog } from './catalog.mjs';
 import { convertIfNeeded } from './converter.mjs';
+import { readPackageTree, resolvePackageCommit, tryDownloadPackageFiles, verifyPackageFiles } from './github-package.mjs';
 import { fetchWithFallback } from './network.mjs';
 import { scanDirectory } from './scanner.mjs';
 import {
@@ -16,8 +18,24 @@ import {
   saveInstalledState
 } from './state.mjs';
 import { safeExtractArchive } from './tar.mjs';
+import { fetchWhatChanged } from './updater.mjs';
 
 const pendingJobs = new Map();
+const INSTALL_JOB_FORMAT = 2;
+let activeInstallJob = null;
+let installStateQueue = Promise.resolve();
+
+async function withInstallStateLock(operation) {
+  const previous = installStateQueue;
+  let release;
+  installStateQueue = new Promise((resolve) => { release = resolve; });
+  await previous;
+  try {
+    return await operation();
+  } finally {
+    release();
+  }
+}
 
 function sleep(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
@@ -31,11 +49,6 @@ async function renameWithRetry(src, dest, retries = 5) {
       return;
     } catch (err) {
       lastErr = err;
-      if (err.code === 'EXDEV') {
-        await copyDirRecursive(src, dest);
-        await removeWithRetry(src).catch(() => {});
-        return;
-      }
       if (err.code === 'EBUSY' || err.code === 'EPERM' || err.code === 'EACCES' || err.code === 'ENOTEMPTY') {
         await sleep(140 * Math.pow(2, i));
         continue;
@@ -43,13 +56,26 @@ async function renameWithRetry(src, dest, retries = 5) {
       throw err;
     }
   }
-  // Fallback when Antigravity / Defender keeps directory handles inside watched plugins folder
-  if (lastErr && (lastErr.code === 'EPERM' || lastErr.code === 'EBUSY' || lastErr.code === 'EACCES')) {
-    await copyDirRecursive(src, dest);
-    await removeWithRetry(src).catch(() => {});
-    return;
-  }
   throw lastErr;
+}
+
+async function moveStagedPackage(source, destination) {
+  try {
+    await renameWithRetry(source, destination);
+    return;
+  } catch (err) {
+    if (err.code !== 'EXDEV') throw err;
+  }
+  const relay = await fs.mkdtemp(path.join(path.dirname(destination), '.agy-install-'));
+  try {
+    const payload = path.join(relay, 'payload');
+    await copyDirRecursive(source, payload);
+    await renameWithRetry(payload, destination);
+  } finally {
+    await fs.rm(relay, { recursive: true, force: true }).catch((err) => {
+      console.error('[agy-market] cross-volume staging cleanup failed', err.code);
+    });
+  }
 }
 
 async function copyDirRecursive(src, dest) {
@@ -98,6 +124,7 @@ async function resolveTargetDir(type, stagingDir, fallbackName) {
     // ignore
   }
   const dirName = sanitizeDirName(preferredName);
+  if (!isPortablePathSegment(dirName)) throw new Error('扩展清单包含无效的安装目录名');
   const baseMap = {
     plugin: p.geminiPluginsDir,
     mcp: p.geminiPluginsDir,
@@ -118,50 +145,148 @@ async function dirExists(p) {
   }
 }
 
-async function fetchSubdirViaContentsApi(sourceMeta, targetRoot, { fetchImpl, headers = {} } = {}) {
-  const maxFiles = 40;
-  let downloaded = 0;
+function sameResolvedPath(a, b) {
+  const ra = path.resolve(a || '');
+  const rb = path.resolve(b || '');
+  return process.platform === 'win32' ? ra.toLowerCase() === rb.toLowerCase() : ra === rb;
+}
 
-  async function walk(relSubdir, outBase) {
-    const encodedPath = relSubdir.split('/').map(encodeURIComponent).join('/');
-    const apiUrl = `https://api.github.com/repos/${sourceMeta.owner}/${sourceMeta.repoName}/contents/${encodedPath}?ref=${encodeURIComponent(sourceMeta.branch)}`;
-    const { data: entries } = await fetchWithFallback(apiUrl, {
-      expect: 'json',
-      timeoutMs: 10000,
-      headers: { Accept: 'application/vnd.github+json', ...headers },
-      fetchImpl
-    });
-    if (!Array.isArray(entries)) {
-      throw new Error('Contents API did not return directory array');
+function installedOwner(state, source, targetPath) {
+  const records = state.records || {};
+  const own = Object.hasOwn(records, source.id) ? records[source.id] : null;
+  if (Object.values(records).some((record) => record !== own && sameResolvedPath(record.targetPath, targetPath))) {
+    throw new Error('目标目录已由另一个扩展纳管');
+  }
+  if (own && !sameResolvedPath(own.targetPath, targetPath)) throw new Error('更新目标与原安装目录不一致');
+  if (own?.source?.repoUrl) {
+    const previousRepo = parseGitHubUrl(own.source.repoUrl).url.toLowerCase();
+    if (previousRepo !== source.repoUrl.toLowerCase() || (own.source.subdir || '') !== source.subdir) {
+      throw new Error('更新来源与原安装记录不一致，请重新选择安装来源');
     }
-    await fs.mkdir(outBase, { recursive: true });
+  }
+  return own;
+}
+
+async function targetDirectoryExists(targetPath) {
+  const home = path.dirname(getMarketPaths().root);
+  if (!isInsideAllowedExtensionRoot(targetPath)) throw new Error('安装目标超出扩展目录范围');
+  const realHome = await fs.realpath(home);
+  for (let parent = path.dirname(targetPath); !sameResolvedPath(parent, home); parent = path.dirname(parent)) {
+    try {
+      if (!sameResolvedPath(await fs.realpath(parent), path.join(realHome, path.relative(home, parent)))) {
+        throw new Error('安装目标的父目录指向其他位置');
+      }
+      break;
+    } catch (err) {
+      if (err.code !== 'ENOENT') throw err;
+    }
+  }
+  try {
+    const stat = await fs.lstat(targetPath);
+    if (!stat.isDirectory() || stat.isSymbolicLink()) {
+      throw new Error('安装目标必须是普通目录');
+    }
+    return true;
+  } catch (err) {
+    if (err.code === 'ENOENT') return false;
+    throw err;
+  }
+}
+
+async function packageDigest(root) {
+  const digest = crypto.createHash('sha256');
+  async function walk(dir) {
+    const entries = await fs.readdir(dir, { withFileTypes: true });
+    entries.sort((a, b) => a.name < b.name ? -1 : a.name > b.name ? 1 : 0);
     for (const entry of entries) {
-      if (!entry.name || entry.name === '.' || entry.name === '..' || entry.name.includes('/') || entry.name.includes('\\')) {
-        throw new Error(`Unsafe entry name: ${entry.name}`);
-      }
-      const dest = path.join(outBase, entry.name);
-      if (entry.type === 'dir') {
-        await walk(`${relSubdir}/${entry.name}`, dest);
-      } else if (entry.type === 'file' && entry.download_url) {
-        downloaded += 1;
-        if (downloaded > maxFiles) {
-          throw new Error('Subdir exceeds fast-fetch file limit; falling back to tarball');
-        }
-        const { buffer } = await fetchWithFallback(entry.download_url, {
-          expect: 'binary',
-          timeoutMs: 15000,
-          fetchImpl
-        });
-        await fs.writeFile(dest, buffer);
+      const file = path.join(dir, entry.name);
+      const relative = path.relative(root, file);
+      if (entry.isDirectory()) {
+        digest.update(JSON.stringify(['dir', relative]));
+        await walk(file);
+      } else if (entry.isFile()) {
+        const contents = crypto.createHash('sha256');
+        for await (const chunk of createReadStream(file)) contents.update(chunk);
+        digest.update(JSON.stringify(['file', relative, contents.digest('hex')]));
+      } else {
+        throw new Error('安装暂存包含不支持的文件类型');
       }
     }
   }
+  await walk(root);
+  return digest.digest('hex');
+}
 
-  await walk(sourceMeta.subdir, targetRoot);
-  if (downloaded === 0) {
-    throw new Error('No files downloaded via Contents API');
+function computeRiskDiff(scanReport, baselineReport) {
+  const newFindingsList = Array.isArray(scanReport?.findings) ? scanReport.findings : [];
+  if (!baselineReport) {
+    return {
+      hasBaseline: false,
+      totalFindingsCount: newFindingsList.length,
+      unchangedFindingsCount: 0,
+      newFindingsCount: newFindingsList.length,
+      newFindings: newFindingsList,
+      addedCapabilities: null
+    };
   }
-  return downloaded;
+
+  const baselineCounts = new Map();
+  for (const bf of baselineReport.findings || []) {
+    const sig = `${bf.ruleId}|${bf.file}|${String(bf.snippet || '').trim()}`;
+    baselineCounts.set(sig, (baselineCounts.get(sig) || 0) + 1);
+  }
+
+  const newFindings = [];
+  for (const nf of newFindingsList) {
+    const sig = `${nf.ruleId}|${nf.file}|${String(nf.snippet || '').trim()}`;
+    const rem = baselineCounts.get(sig) || 0;
+    if (rem > 0) {
+      baselineCounts.set(sig, rem - 1);
+    } else {
+      newFindings.push(nf);
+    }
+  }
+
+  const baseMcp = new Set((baselineReport.capabilities?.mcpServers || []).map((m) => m.name));
+  const baseHooks = new Set((baselineReport.capabilities?.hooks || []).map((h) => `${h.event}:${h.command}`));
+  const baseSidecars = new Set((baselineReport.capabilities?.sidecars || []).map((s) => s.name));
+  const baseScripts = new Set(baselineReport.capabilities?.installScripts || []);
+  const addedCapabilities = {
+    mcpServers: (scanReport.capabilities?.mcpServers || []).filter((m) => !baseMcp.has(m.name)),
+    hooks: (scanReport.capabilities?.hooks || []).filter((h) => !baseHooks.has(`${h.event}:${h.command}`)),
+    sidecars: (scanReport.capabilities?.sidecars || []).filter((s) => !baseSidecars.has(s.name)),
+    installScripts: (scanReport.capabilities?.installScripts || []).filter((f) => !baseScripts.has(f))
+  };
+
+  return {
+    hasBaseline: true,
+    totalFindingsCount: newFindingsList.length,
+    unchangedFindingsCount: newFindingsList.length - newFindings.length,
+    newFindingsCount: newFindings.length,
+    newFindings,
+    addedCapabilities
+  };
+}
+
+async function readExtensionVersionFromDir(dirPath) {
+  for (const rel of ['plugin.json', '.claude-plugin/plugin.json', '.cursor-plugin/plugin.json', 'gemini-extension.json', 'package.json']) {
+    try {
+      const data = JSON.parse(await fs.readFile(path.join(dirPath, rel), 'utf8'));
+      if (typeof data?.version === 'string' && data.version.trim()) {
+        return data.version.trim();
+      }
+    } catch {
+      // ignore missing/invalid manifest
+    }
+  }
+  try {
+    const skillRaw = await fs.readFile(path.join(dirPath, 'SKILL.md'), 'utf8');
+    const fm = skillRaw.match(/^---\r?\n[\s\S]*?\bversion:\s*["']?([^\r\n"']+)["']?[\s\S]*?\r?\n---/i);
+    if (fm?.[1]) return fm[1].trim();
+  } catch {
+    // ignore missing skill file
+  }
+  return '';
 }
 
 /**
@@ -181,26 +306,36 @@ export async function installPrepare({
   try {
     let sourceMeta;
     let forcePatchHighRisk = false;
+    let useDefaultBranch = false;
 
     const { catalog } = await getCatalog({ preferLocal: true, fetchImpl });
     const catalogMatch = catalog.items.find((i) => i.id === source);
 
     if (catalogMatch) {
+      const declaredRepo = parseGitHubUrl(catalogMatch.repo.url);
+      if (`${declaredRepo.owner}/${declaredRepo.name}`.toLowerCase() !==
+          `${catalogMatch.repo.owner}/${catalogMatch.repo.name}`.toLowerCase()) {
+        throw new Error('目录声明的 GitHub 仓库与实际安装来源不一致');
+      }
       sourceMeta = {
         type: 'catalog',
         id: catalogMatch.id,
         name: catalogMatch.name,
-        repoUrl: catalogMatch.repo.url,
+        repoUrl: declaredRepo.url,
         owner: catalogMatch.repo.owner,
         repoName: catalogMatch.repo.name,
         branch: catalogMatch.repo.defaultBranch || 'main',
-        subdir: catalogMatch.repo.subdir || '',
+        subdir: catalogMatch.repo.subdir ?? '',
         version: catalogMatch.latest?.version || '',
-        commitSha: catalogMatch.latest?.commitSha || ''
+        commitSha: ''
       };
       forcePatchHighRisk = catalogMatch.type === 'patch' || catalogMatch.category === 'theme-patch';
     } else {
       const parsed = parseGitHubUrl(source);
+      const input = String(source).trim();
+      const urlParts = new URL(/^https?:\/\//i.test(input) ? input : parsed.url)
+        .pathname.split('/').filter(Boolean);
+      useDefaultBranch = !['tree', 'blob'].includes(urlParts[2]);
       sourceMeta = {
         type: 'sideload',
         id: `${parsed.owner}__${parsed.name}${parsed.subdir ? `__${sanitizeDirName(parsed.subdir)}` : ''}`,
@@ -215,50 +350,32 @@ export async function installPrepare({
       };
     }
 
-    let tarball = archiveBuffer;
-    let stagingDir = sourceMeta.subdir
-      ? path.resolve(extractedDir, sourceMeta.subdir)
-      : extractedDir;
-    let downloadedViaFastSubdir = false;
-
-    if (!tarball && sourceMeta.subdir) {
-      try {
-        const settings = await loadSettings();
-        const headers = settings.githubToken ? { Authorization: `Bearer ${settings.githubToken}` } : {};
-        await fetchSubdirViaContentsApi(sourceMeta, stagingDir, { fetchImpl, headers });
-        downloadedViaFastSubdir = true;
-      } catch {
-        // Clean partial fast-fetch and fall back to tarball
-        await fs.rm(extractedDir, { recursive: true, force: true }).catch(() => {});
-      }
+    if (!isRepositorySubdir(sourceMeta.subdir)) {
+      throw new Error('Unsafe repository subdirectory');
     }
-
+    const stagingDir = path.resolve(extractedDir, sourceMeta.subdir);
+    const relativeStage = path.relative(extractedDir, stagingDir);
+    if (sourceMeta.subdir && (!relativeStage || relativeStage === '..' ||
+        relativeStage.startsWith(`..${path.sep}`) || path.isAbsolute(relativeStage))) {
+      throw new Error('Repository subdirectory escapes installation staging');
+    }
+    const settings = await loadSettings();
+    let commit = null;
+    let files = null;
+    let downloadedViaFastSubdir = false;
+    if (!archiveBuffer) {
+      commit = await resolvePackageCommit(sourceMeta, { token: settings.githubToken, fetchImpl, useDefaultBranch });
+      sourceMeta.branch = commit.branch;
+      sourceMeta.commitSha = commit.sha;
+      files = await readPackageTree(commit, sourceMeta.subdir);
+      downloadedViaFastSubdir = await tryDownloadPackageFiles(sourceMeta, commit, files, stagingDir, fetchImpl);
+    }
     if (!downloadedViaFastSubdir) {
-      if (!tarball) {
-        const explicitTreeBranch = sourceMeta.type === 'sideload' && /\/tree\//i.test(source);
-        const tryDownloadBranch = async (branchName) => {
-          const tarballUrl = `https://codeload.github.com/${sourceMeta.owner}/${sourceMeta.repoName}/tar.gz/${branchName}`;
-          return fetchWithFallback(tarballUrl, {
-            expect: 'archive',
-            timeoutMs: sourceMeta.subdir ? 90000 : 45000,
-            fetchImpl
-          });
-        };
-        try {
-          const res = await tryDownloadBranch(sourceMeta.branch);
-          tarball = res.buffer;
-        } catch (err) {
-          if (sourceMeta.type === 'sideload' && !explicitTreeBranch && sourceMeta.branch === 'main') {
-            const res = await tryDownloadBranch('master');
-            sourceMeta.branch = 'master';
-            if (sourceMeta.version === 'main') sourceMeta.version = 'master';
-            tarball = res.buffer;
-          } else {
-            throw err;
-          }
-        }
-      }
-
+      await fs.rm(extractedDir, { recursive: true, force: true });
+      const tarball = archiveBuffer || (await fetchWithFallback(
+        `https://codeload.github.com/${sourceMeta.owner}/${sourceMeta.repoName}/tar.gz/${commit.sha}`,
+        { expect: 'archive', timeoutMs: sourceMeta.subdir ? 35000 : 20000, directOnly: true, fetchImpl }
+      )).buffer;
       await safeExtractArchive(tarball, extractedDir, {
         stripComponents: 1,
         subdir: sourceMeta.subdir || ''
@@ -272,6 +389,10 @@ export async function installPrepare({
         const hint = topDirs.length ? `（仓内顶层目录：${topDirs.join(', ')}）` : '';
         throw new Error(`仓库中未找到指定子目录: ${sourceMeta.subdir}${hint}`);
       }
+    }
+    if (files) {
+      await verifyPackageFiles(stagingDir, files);
+      console.error(`[agy-market] verified package job=${jobId} commit=${commit.sha} files=${files.size}`);
     }
 
     const preScan = await scanDirectory(stagingDir, { forcePatchHighRisk });
@@ -288,7 +409,6 @@ export async function installPrepare({
             .catch(() => [])
         : [];
 
-    const settings = await loadSettings();
     const blockInstallScripts = settings.blockInstallScripts !== false;
     scanReport.blockInstallScripts = blockInstallScripts;
 
@@ -297,20 +417,86 @@ export async function installPrepare({
         ? await validateWithAgyCli(stagingDir)
         : { ran: false, valid: null, output: '' };
 
-    const { dirName, targetPath } = await resolveTargetDir(
+    const state = await loadInstalledState();
+    const existing = Object.hasOwn(state.records || {}, sourceMeta.id) ? state.records[sourceMeta.id] : null;
+    let { dirName, targetPath } = await resolveTargetDir(
       scanReport.detectedType,
       stagingDir,
       sourceMeta.name
     );
+    if (existing) {
+      if (existing.type !== scanReport.detectedType || !isInsideAllowedExtensionRoot(existing.targetPath)) {
+        throw new Error('升级后的扩展类型或安装目录与原记录不一致');
+      }
+      targetPath = existing.targetPath;
+      dirName = path.basename(targetPath);
+    }
+    const existingRecord = installedOwner(state, sourceMeta, targetPath);
+    const targetExistsOnDisk = await targetDirectoryExists(targetPath);
+    const hasUnmanagedConflict = !existingRecord && targetExistsOnDisk;
 
-    const state = await loadInstalledState();
-    const isManaged = Boolean(state.records?.[sourceMeta.id]);
-    const hasUnmanagedConflict = !isManaged && (await dirExists(targetPath));
+    const incomingManifestVersion = await readExtensionVersionFromDir(stagingDir);
+    const genericBranchSet = new Set(['main', 'master', 'local', '']);
+    const resolvedTargetVersion = incomingManifestVersion || (!genericBranchSet.has(sourceMeta.version) ? sourceMeta.version : '') || sourceMeta.branch || 'main';
+    sourceMeta.version = resolvedTargetVersion;
+
+    const isAlreadyInstalled = Boolean(existingRecord || targetExistsOnDisk);
+    const diskVersion = targetExistsOnDisk ? await readExtensionVersionFromDir(targetPath) : '';
+    const currentVersion = diskVersion || existingRecord?.source?.installedVersion || '';
+    const currentCommitSha = existingRecord?.source?.installedCommitSha || '';
+
+    let whatChanged = { source: 'none', title: '', summary: '' };
+    if (commit && isAlreadyInstalled) {
+      whatChanged = await fetchWhatChanged(sourceMeta.owner, sourceMeta.repoName, {
+        branch: commit.sha,
+        token: settings.githubToken,
+        fetchImpl
+      });
+    }
+
+    const targetCommitSha = sourceMeta.commitSha || '';
+    let updateStatus = 'new-install';
+    if (isAlreadyInstalled) {
+      const curSemantic = currentVersion && !genericBranchSet.has(currentVersion);
+      const tgtSemantic = resolvedTargetVersion && !genericBranchSet.has(resolvedTargetVersion);
+      if (curSemantic && tgtSemantic && currentVersion !== resolvedTargetVersion) {
+        updateStatus = 'update-available';
+      } else if (currentCommitSha && targetCommitSha && currentCommitSha !== targetCommitSha) {
+        updateStatus = 'update-available';
+      } else if (
+        (currentCommitSha && targetCommitSha && currentCommitSha === targetCommitSha) ||
+        (curSemantic && tgtSemantic && currentVersion === resolvedTargetVersion && (!currentCommitSha || !targetCommitSha))
+      ) {
+        updateStatus = 'up-to-date';
+      } else {
+        updateStatus = 'reinstall';
+      }
+    }
+
+    const baselineReport =
+      isAlreadyInstalled && targetExistsOnDisk && updateStatus !== 'up-to-date'
+        ? await scanDirectory(targetPath, { forcePatchHighRisk }).catch(() => null)
+        : null;
+    const riskDiff = computeRiskDiff(scanReport, baselineReport);
+
+    const updateComparison = {
+      isAlreadyInstalled,
+      status: updateStatus,
+      currentVersion: currentVersion || (currentCommitSha ? currentCommitSha.slice(0, 7) : ''),
+      currentCommitSha,
+      targetVersion: resolvedTargetVersion,
+      targetCommitSha,
+      publishedAt: commit?.date || catalogMatch?.latest?.publishedAt || '',
+      whatChanged,
+      riskDiff
+    };
 
     const job = {
+      format: INSTALL_JOB_FORMAT,
       jobId,
       jobRoot,
       stagingDir,
+      stagingDigest: await packageDigest(stagingDir),
       sourceMeta,
       conversionReport,
       scanReport,
@@ -319,10 +505,11 @@ export async function installPrepare({
       installDirName: dirName,
       targetPath,
       hasUnmanagedConflict,
+      updateComparison,
       createdAt: Date.now()
     };
+    await fs.writeFile(path.join(jobRoot, '.job.json'), JSON.stringify(job), { encoding: 'utf8', mode: 0o600, flag: 'wx' });
     pendingJobs.set(jobId, job);
-    await fs.writeFile(path.join(jobRoot, '.job.json'), JSON.stringify(job), 'utf8');
 
     return {
       jobId,
@@ -331,6 +518,7 @@ export async function installPrepare({
       installDirName: dirName,
       targetPath,
       hasUnmanagedConflict,
+      updateComparison,
       conversionReport,
       hostValidation,
       topLevelEntries,
@@ -343,26 +531,34 @@ export async function installPrepare({
 }
 
 async function loadPendingJob(jobId) {
-  if (!/^job_[a-z0-9_]+$/i.test(String(jobId || ''))) {
-    return null;
-  }
+  if (typeof jobId !== 'string' || !/^job_[a-z0-9_]+$/i.test(jobId)) return null;
   const inMemory = pendingJobs.get(jobId);
   if (inMemory) return inMemory;
+  const jobRoot = path.join(getMarketPaths().tmpDir, jobId);
+  let raw;
   try {
-    const p = getMarketPaths();
-    const raw = await fs.readFile(path.join(p.tmpDir, jobId, '.job.json'), 'utf8');
-    const parsed = JSON.parse(raw);
-    if (parsed?.jobId === jobId && parsed.stagingDir) {
-      pendingJobs.set(jobId, parsed);
-      return parsed;
-    }
-  } catch {
-    // not found on disk
+    raw = await fs.readFile(path.join(jobRoot, '.job.json'), 'utf8');
+  } catch (err) {
+    if (err.code === 'ENOENT') return null;
+    throw err;
   }
-  return null;
+  const parsed = JSON.parse(raw);
+  if (parsed?.format !== INSTALL_JOB_FORMAT || parsed.jobId !== jobId ||
+      parsed.jobRoot !== jobRoot || !isRepositorySubdir(parsed.sourceMeta?.subdir) ||
+      parsed.stagingDir !== path.join(jobRoot, 'extracted', parsed.sourceMeta.subdir) ||
+      typeof parsed.stagingDigest !== 'string' || !/^[a-f0-9]{64}$/.test(parsed.stagingDigest) ||
+      !parsed.scanReport || typeof parsed.targetPath !== 'string') {
+    return null;
+  }
+  pendingJobs.set(jobId, parsed);
+  return parsed;
 }
 
-export async function installCommit({
+export function installCommit(args) {
+  return withInstallStateLock(() => commitPreparedInstall(args));
+}
+
+async function commitPreparedInstall({
   jobId,
   acceptRisk = false,
   conflictPolicy = 'abort', // 'abort' | 'backup-and-overwrite'
@@ -370,66 +566,74 @@ export async function installCommit({
 }) {
   const job = await loadPendingJob(jobId);
   if (!job) {
-    throw new Error(`安装任务不存在或已过期: ${jobId}`);
+    throw new Error('安装任务不存在、已过期或需要按新校验流程重新扫描');
   }
 
-  if (job.scanReport.requiresExplicitRiskAck && !acceptRisk) {
+  if (job.scanReport.requiresExplicitRiskAck && acceptRisk !== true) {
     throw new Error('高风险扩展必须勾选明确风险确认（acceptRisk=true）后方可安装');
   }
 
-  if (job.hasUnmanagedConflict && conflictPolicy !== 'backup-and-overwrite') {
+  activeInstallJob = jobId;
+  const stageCommitDir = path.join(job.jobRoot, 'commit-stage');
+  let consumeJob = false;
+  let stateCommitted = false;
+  let targetReplaced = false;
+  let backupExistingPath = '';
+  const quarantinedScripts = [];
+
+  function requireConflictApproval(hasUnmanagedConflict) {
+    if (!hasUnmanagedConflict || conflictPolicy === 'backup-and-overwrite') return;
     throw new Error(
       `目标目录已存在手动安装的扩展（${job.targetPath}），请选择备份后覆盖或取消安装`
     );
   }
 
-  let createdSnapshotId = null;
-  if (Array.isArray(snapshotPaths) && snapshotPaths.length > 0) {
-    const cleanPaths = snapshotPaths.map((p) => String(p || '').trim()).filter(Boolean);
-    if (cleanPaths.length > 0) {
-      const snap = await createPatchSnapshot(job.sourceMeta.id, cleanPaths);
-      createdSnapshotId = snap.snapshotId;
-    }
-  }
-
-  const parentDir = path.dirname(job.targetPath);
-  await fs.mkdir(parentDir, { recursive: true });
-  const stageCommitDir = path.join(job.jobRoot, 'commit-stage');
-  await fs.rm(stageCommitDir, { recursive: true, force: true }).catch(() => {});
-  const resolvedTmpRoot = path.resolve(stageCommitDir);
-  let backupExistingPath = '';
-  const quarantinedScripts = [];
-
   try {
+    const preflightOwner = installedOwner(await loadInstalledState(), job.sourceMeta, job.targetPath);
+    const preflightExists = await targetDirectoryExists(job.targetPath);
+    requireConflictApproval(!preflightOwner && preflightExists);
+    let createdSnapshotId = null;
+    if (Array.isArray(snapshotPaths) && snapshotPaths.length > 0) {
+      const cleanPaths = snapshotPaths.map((p) => String(p || '').trim()).filter(Boolean);
+      if (cleanPaths.length > 0) {
+        const snap = await createPatchSnapshot(job.sourceMeta.id, cleanPaths);
+        createdSnapshotId = snap.snapshotId;
+      }
+    }
+
+    consumeJob = true;
+    await fs.rm(stageCommitDir, { recursive: true, force: true });
     await copyDirRecursive(job.stagingDir, stageCommitDir);
+    if (await packageDigest(stageCommitDir) !== job.stagingDigest) {
+      throw new Error('安装暂存完整性校验失败，请重新下载并扫描');
+    }
 
     if (job.blockInstallScripts !== false) {
       for (const rel of job.scanReport?.capabilities?.installScripts || []) {
         if (String(rel).includes('#')) continue;
         const absScript = path.resolve(stageCommitDir, rel);
-        if (!absScript.startsWith(resolvedTmpRoot + path.sep)) continue;
-        try {
-          await fs.rename(absScript, `${absScript}.blocked`);
-          quarantinedScripts.push(rel);
-        } catch {
-          // Skip if missing
+        if (!absScript.startsWith(stageCommitDir + path.sep)) {
+          throw new Error('待隔离脚本超出安装暂存目录');
         }
+        await fs.rename(absScript, `${absScript}.blocked`);
+        quarantinedScripts.push(rel);
       }
     }
 
-    if (await dirExists(job.targetPath)) {
-      backupExistingPath = `${job.targetPath}.bak-${Date.now()}`;
-      await renameWithRetry(job.targetPath, backupExistingPath);
-    }
-
-    await renameWithRetry(stageCommitDir, job.targetPath);
-
-    // Clean old backup if this was a managed upgrade; preserve if user asked backup-and-overwrite
-    if (backupExistingPath && !job.hasUnmanagedConflict) {
-      await removeWithRetry(backupExistingPath).catch(() => {});
-    }
-
     const state = await loadInstalledState();
+    const owner = installedOwner(state, job.sourceMeta, job.targetPath);
+    const targetExists = await targetDirectoryExists(job.targetPath);
+    const hasUnmanagedConflict = targetExists && !owner;
+    requireConflictApproval(hasUnmanagedConflict);
+    await fs.mkdir(path.dirname(job.targetPath), { recursive: true });
+    if (targetExists) {
+      const backupPath = `${job.targetPath}.bak-${Date.now()}`;
+      await renameWithRetry(job.targetPath, backupPath);
+      backupExistingPath = backupPath;
+    }
+
+    await moveStagedPackage(stageCommitDir, job.targetPath);
+    targetReplaced = true;
     const now = new Date().toISOString();
     const scanCaps = job.scanReport?.capabilities || {};
     const installedCapabilities = [
@@ -459,6 +663,15 @@ export async function installCommit({
       updatedAt: now
     };
     await saveInstalledState(state);
+    stateCommitted = true;
+
+    if (backupExistingPath && !hasUnmanagedConflict) {
+      try {
+        await removeWithRetry(backupExistingPath);
+      } catch (err) {
+        console.error('[agy-market] installation backup cleanup failed', jobId, err.code);
+      }
+    }
 
     const activationGuide = await buildActivationGuide(
       job.scanReport.detectedType,
@@ -476,31 +689,35 @@ export async function installCommit({
       targetPath: job.targetPath,
       snapshotId: createdSnapshotId,
       quarantinedScripts,
-      backupExistingPath: job.hasUnmanagedConflict ? backupExistingPath : '',
+      backupExistingPath: hasUnmanagedConflict ? backupExistingPath : '',
       activationGuide
     };
   } catch (err) {
-    // Rollback on failure
-    await fs.rm(stageCommitDir, { recursive: true, force: true }).catch(() => {});
-    if (backupExistingPath && !(await dirExists(job.targetPath))) {
-      await renameWithRetry(backupExistingPath, job.targetPath).catch(() => {});
+    if (!stateCommitted) {
+      try {
+        if (targetReplaced) await removeWithRetry(job.targetPath);
+        if (backupExistingPath) await renameWithRetry(backupExistingPath, job.targetPath);
+      } catch (rollbackError) {
+        throw new AggregateError([err, rollbackError], '安装失败且回滚未完成');
+      }
     }
     throw err;
   } finally {
-    pendingJobs.delete(jobId);
-    await fs.rm(job.jobRoot, { recursive: true, force: true }).catch(() => {});
+    if (consumeJob) {
+      pendingJobs.delete(jobId);
+      await fs.rm(job.jobRoot, { recursive: true, force: true }).catch((err) => {
+        console.error('[agy-market] install job cleanup failed', jobId, err.code);
+      });
+    }
+    activeInstallJob = null;
   }
 }
 
 export async function installCancel(jobId) {
-  const job = await loadPendingJob(jobId);
+  if (typeof jobId !== 'string' || !/^job_[a-z0-9_]+$/i.test(jobId)) return { cleaned: false };
+  if (activeInstallJob === jobId) throw new Error('安装任务正在提交');
   pendingJobs.delete(jobId);
-  if (job?.jobRoot) {
-    await fs.rm(job.jobRoot, { recursive: true, force: true }).catch(() => {});
-  } else if (/^job_[a-z0-9_]+$/i.test(String(jobId || ''))) {
-    const p = getMarketPaths();
-    await fs.rm(path.join(p.tmpDir, jobId), { recursive: true, force: true }).catch(() => {});
-  }
+  await fs.rm(path.join(getMarketPaths().tmpDir, jobId), { recursive: true, force: true });
   return { cleaned: true };
 }
 
@@ -513,7 +730,11 @@ function isInsideAllowedExtensionRoot(targetPath) {
   return roots.some((root) => resolved.startsWith(root));
 }
 
-export async function adoptInstalledExtensions({ ids = null, adoptAll = false } = {}) {
+export function adoptInstalledExtensions(args) {
+  return withInstallStateLock(() => adoptExtensions(args));
+}
+
+async function adoptExtensions({ ids = null, adoptAll = false } = {}) {
   const discovered = await listInstalledExtensions();
   const idSet = Array.isArray(ids) && ids.length > 0 ? new Set(ids) : null;
   const targets = discovered.filter(
@@ -546,11 +767,6 @@ export async function adoptInstalledExtensions({ ids = null, adoptAll = false } 
     }
 
     // Choose matched catalog ID if not already occupied by another installed path
-    const sameResolvedPath = (a, b) => {
-      const ra = path.resolve(a || '');
-      const rb = path.resolve(b || '');
-      return process.platform === 'win32' ? ra.toLowerCase() === rb.toLowerCase() : ra === rb;
-    };
     let recordId = item.id;
     if (
       item.matchedCatalogId &&
@@ -611,7 +827,11 @@ export async function adoptInstalledExtensions({ ids = null, adoptAll = false } 
   };
 }
 
-export async function uninstallItem({ id, restoreSnapshot = false, forceRestore = false }) {
+export function uninstallItem(args) {
+  return withInstallStateLock(() => uninstallRecordedItem(args));
+}
+
+async function uninstallRecordedItem({ id, restoreSnapshot = false, forceRestore = false }) {
   const state = await loadInstalledState();
   const record = state.records?.[id];
   if (!record) {

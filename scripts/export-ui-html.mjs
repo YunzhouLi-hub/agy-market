@@ -143,7 +143,7 @@ function buildMockBridgeScript(iconMap, sampleItems, sectionCounts, domainCounts
         routeOrder: ['proxy', 'direct', 'mirror'],
         mirrors: ['https://ghfast.top/', 'https://ghproxy.net/'],
         catalogUrl: 'https://github.com/YunzhouLi-hub/agy-market/releases/download/catalog-latest/catalog.json',
-        githubToken: '',
+        hasGitHubToken: false,
         language: 'zh-CN',
         theme: 'dark',
         savedIds: items[0] ? [items[0].id] : []
@@ -256,10 +256,16 @@ function buildMockBridgeScript(iconMap, sampleItems, sectionCounts, domainCounts
             return { adoptedCount: count, skippedCount: 0, recordsCount: installedState.filter((e) => e.managed).length };
           }
           if (name === 'settings_get') return { ...settingsState };
-          if (name === 'settings_set') { settingsState = { ...settingsState, ...args }; return { ...settingsState }; }
+          if (name === 'settings_set') {
+            const { githubToken, ...patch } = args;
+            settingsState = { ...settingsState, ...patch };
+            if (githubToken !== undefined) settingsState.hasGitHubToken = Boolean(githubToken);
+            return { ...settingsState };
+          }
           if (name === 'snapshots_list') return { snapshots: snapshotsState.slice() };
           if (name === 'install_prepare') {
             const found = items.find((i) => i.id === args.source) || { id: args.source, name: 'plugin', type: 'plugin', riskHint: 'medium' };
+            const inst = installedState.find((i) => i.id === found.id || i.matchedCatalogId === found.id);
             const jobId = 'job-' + Date.now();
             pendingJobs.set(jobId, found);
             return {
@@ -268,6 +274,16 @@ function buildMockBridgeScript(iconMap, sampleItems, sectionCounts, domainCounts
               targetPath: 'C:\\\\Users\\\\Demo\\\\.gemini\\\\config\\\\plugins\\\\' + found.name,
               detectedType: found.type || 'plugin',
               hasUnmanagedConflict: false,
+              updateComparison: {
+                isAlreadyInstalled: Boolean(inst),
+                status: inst ? 'update-available' : 'new-install',
+                currentVersion: inst?.version || '',
+                currentCommitSha: inst ? 'a1b2c3d4' : '',
+                targetVersion: found.latest?.version || '1.0.0',
+                targetCommitSha: 'e5f6a7b8',
+                publishedAt: found.latest?.publishedAt || '',
+                whatChanged: inst ? { source: 'commits', title: '最近 2 条提交', summary: '- e5f6a7b feat: improve performance\\n- 9c8d7e6 fix: edge case' } : { source: 'none', title: '', summary: '' }
+              },
               scanReport: { riskLevel: found.riskHint || 'low', requiresExplicitRiskAck: found.riskHint === 'high', fileCount: 12, findings: [], capabilities: {} }
             };
           }
@@ -303,7 +319,7 @@ function buildMockBridgeScript(iconMap, sampleItems, sectionCounts, domainCounts
             const label = String(args.repoName || args.id || 'AGY').replace(/[^a-zA-Z0-9]/g, '').slice(0, 2).toUpperCase() || 'AG';
             const hue = [...String(args.id || label)].reduce((a, ch) => a + ch.charCodeAt(0), 0) % 360;
             const svg = \`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="hsl(\${hue},72%,48%)"/><stop offset="100%" stop-color="hsl(\${(hue+38)%360},76%,34%)"/></linearGradient></defs><rect width="64" height="64" rx="16" fill="url(#g)"/><text x="50%" y="54%" dominant-baseline="middle" text-anchor="middle" fill="#fff" font-family="system-ui,sans-serif" font-weight="700" font-size="24">\${label}</text></svg>\`;
-            return { dataUri: 'data:image/svg+xml;utf8,' + encodeURIComponent(svg) };
+            return { dataUri: 'data:image/svg+xml;base64,' + btoa(svg) };
           }
           return {};
         }

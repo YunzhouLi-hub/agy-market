@@ -1749,7 +1749,7 @@ dialog.native-modal::backdrop { background: rgba(0,0,0,0.74); backdrop-filter: b
             <strong data-i18n="updatesTitle">统一更新中心（优先本地离线比对）</strong>
             <button id="btn-check-updates" class="btn btn-emerald" data-i18n="btnCheckUpdates">一键检查更新</button>
           </div>
-          <div id="updates-list" style="font-size:12px;color:var(--text-2);" data-i18n="updatesEmpty">
+          <div id="updates-list" style="font-size:12px;color:var(--text-2);" data-i18n="updatesEmpty" aria-live="polite">
             点击右上角按钮检查所有已装社区扩展更新。
           </div>
         </div>
@@ -1809,7 +1809,8 @@ dialog.native-modal::backdrop { background: rgba(0,0,0,0.74); backdrop-filter: b
             <label style="font-size:11.5px;color:var(--text-2);" data-i18n="settingsCatalogUrlLabel">云端索引地址</label>
             <input id="setting-catalog-url" class="field-input" style="font-family:var(--font-mono);font-size:11.5px;" />
             <label style="font-size:11.5px;color:var(--text-2);" data-i18n="settingsTokenLabel">GitHub 访问令牌（可选，提高下载限额与云同步用，永不外传）</label>
-            <input id="setting-token" class="field-input" type="password" placeholder="可选填写" />
+            <input id="setting-token" class="field-input" type="password" autocomplete="new-password" placeholder="可选填写" />
+            <button type="button" id="btn-clear-token" class="btn" data-i18n="btnClearToken" hidden>清除已保存的令牌</button>
             <div class="panel-row">
               <span data-i18n="settingBlockScriptsLabel">默认禁用高危安装脚本（安全模式，绝不自动运行）</span>
               <button type="button" id="setting-block-scripts" class="toggle-switch on" aria-label="拦截高风险脚本"></button>
@@ -1987,6 +1988,7 @@ dialog.native-modal::backdrop { background: rgba(0,0,0,0.74); backdrop-filter: b
       <div id="scan-error" class="scan-box danger hidden" style="font-size:12px;word-break:break-word;"></div>
       <div id="scan-summary" style="font-size:11px;font-family:var(--font-mono);color:var(--text-3);word-break:break-all;"></div>
       <div style="display:flex;flex-direction:column;gap:8px;overflow-y:auto;max-height:48vh;">
+        <div id="scan-version-card" class="scan-box info hidden" style="display:flex;flex-direction:column;gap:6px;"></div>
         <div id="scan-conversion" class="scan-box info hidden"></div>
         <div id="scan-capabilities" class="scan-box hidden"></div>
         <div id="scan-conflict" class="scan-box warn hidden" style="display:flex;flex-direction:column;gap:6px;">
@@ -2006,7 +2008,7 @@ dialog.native-modal::backdrop { background: rgba(0,0,0,0.74); backdrop-filter: b
       </div>
       <label id="high-risk-ack-row" class="hidden" style="align-items:center;gap:8px;font-size:12px;color:var(--high);cursor:pointer;">
         <input id="high-risk-ack" type="checkbox" style="accent-color:var(--high);" />
-        <span data-i18n="highRiskAck">我已审阅上述高风险特征并自行承担安装后果（安装脚本不会自动执行）</span>
+        <span id="high-risk-ack-text" data-i18n="highRiskAck">我已审阅上述高风险特征并自行承担安装后果（安装脚本不会自动执行）</span>
       </label>
       <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:4px;">
         <button id="btn-scan-cancel" class="btn" data-i18n="btnCancel">取消</button>
@@ -6119,7 +6121,7 @@ dialog.native-modal::backdrop { background: rgba(0,0,0,0.74); backdrop-filter: b
         routeOrder: ['proxy', 'direct', 'mirror'],
         mirrors: ['https://ghfast.top/', 'https://ghproxy.net/'],
         catalogUrl: 'https://github.com/YunzhouLi-hub/agy-market/releases/download/catalog-latest/catalog.json',
-        githubToken: '',
+        hasGitHubToken: false,
         language: 'zh-CN',
         theme: 'dark',
         savedIds: items[0] ? [items[0].id] : []
@@ -6232,10 +6234,16 @@ dialog.native-modal::backdrop { background: rgba(0,0,0,0.74); backdrop-filter: b
             return { adoptedCount: count, skippedCount: 0, recordsCount: installedState.filter((e) => e.managed).length };
           }
           if (name === 'settings_get') return { ...settingsState };
-          if (name === 'settings_set') { settingsState = { ...settingsState, ...args }; return { ...settingsState }; }
+          if (name === 'settings_set') {
+            const { githubToken, ...patch } = args;
+            settingsState = { ...settingsState, ...patch };
+            if (githubToken !== undefined) settingsState.hasGitHubToken = Boolean(githubToken);
+            return { ...settingsState };
+          }
           if (name === 'snapshots_list') return { snapshots: snapshotsState.slice() };
           if (name === 'install_prepare') {
             const found = items.find((i) => i.id === args.source) || { id: args.source, name: 'plugin', type: 'plugin', riskHint: 'medium' };
+            const inst = installedState.find((i) => i.id === found.id || i.matchedCatalogId === found.id);
             const jobId = 'job-' + Date.now();
             pendingJobs.set(jobId, found);
             return {
@@ -6244,6 +6252,16 @@ dialog.native-modal::backdrop { background: rgba(0,0,0,0.74); backdrop-filter: b
               targetPath: 'C:\\Users\\Demo\\.gemini\\config\\plugins\\' + found.name,
               detectedType: found.type || 'plugin',
               hasUnmanagedConflict: false,
+              updateComparison: {
+                isAlreadyInstalled: Boolean(inst),
+                status: inst ? 'update-available' : 'new-install',
+                currentVersion: inst?.version || '',
+                currentCommitSha: inst ? 'a1b2c3d4' : '',
+                targetVersion: found.latest?.version || '1.0.0',
+                targetCommitSha: 'e5f6a7b8',
+                publishedAt: found.latest?.publishedAt || '',
+                whatChanged: inst ? { source: 'commits', title: '最近 2 条提交', summary: '- e5f6a7b feat: improve performance\n- 9c8d7e6 fix: edge case' } : { source: 'none', title: '', summary: '' }
+              },
               scanReport: { riskLevel: found.riskHint || 'low', requiresExplicitRiskAck: found.riskHint === 'high', fileCount: 12, findings: [], capabilities: {} }
             };
           }
@@ -6279,7 +6297,7 @@ dialog.native-modal::backdrop { background: rgba(0,0,0,0.74); backdrop-filter: b
             const label = String(args.repoName || args.id || 'AGY').replace(/[^a-zA-Z0-9]/g, '').slice(0, 2).toUpperCase() || 'AG';
             const hue = [...String(args.id || label)].reduce((a, ch) => a + ch.charCodeAt(0), 0) % 360;
             const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="hsl(${hue},72%,48%)"/><stop offset="100%" stop-color="hsl(${(hue+38)%360},76%,34%)"/></linearGradient></defs><rect width="64" height="64" rx="16" fill="url(#g)"/><text x="50%" y="54%" dominant-baseline="middle" text-anchor="middle" fill="#fff" font-family="system-ui,sans-serif" font-weight="700" font-size="24">${label}</text></svg>`;
-            return { dataUri: 'data:image/svg+xml;utf8,' + encodeURIComponent(svg) };
+            return { dataUri: 'data:image/svg+xml;base64,' + btoa(svg) };
           }
           return {};
         }
@@ -6478,6 +6496,7 @@ dialog.native-modal::backdrop { background: rgba(0,0,0,0.74); backdrop-filter: b
           settingsMirrorsLabel: '内置回退镜像列表（每行一个 https:// 前缀）',
           settingsCatalogUrlLabel: '云端索引源（catalog.json URL）',
           settingsTokenLabel: '可选 GitHub PAT（提升侧载限额 / Gist 同步，永不导出至清单）',
+          btnClearToken: '清除已保存的令牌',
           btnSaveSettings: '保存设置',
           btnResetSettings: '恢复默认源',
           backupTitle: '备份导出与 Dry-Run 恢复',
@@ -6582,6 +6601,7 @@ dialog.native-modal::backdrop { background: rgba(0,0,0,0.74); backdrop-filter: b
           settingsMirrorsLabel: 'Built-in Fallback Mirrors (one https:// prefix per line)',
           settingsCatalogUrlLabel: 'Remote Catalog URL (catalog.json)',
           settingsTokenLabel: 'Optional GitHub PAT (Higher rate limit / Gist sync, never exported)',
+          btnClearToken: 'Clear saved token',
           btnSaveSettings: 'Save Settings',
           btnResetSettings: 'Reset Defaults',
           backupTitle: 'Backup Export & Dry-Run Restore',
@@ -6769,9 +6789,11 @@ dialog.native-modal::backdrop { background: rgba(0,0,0,0.74); backdrop-filter: b
         if (!raw) return enMode ? 'Something went wrong. Please try again.' : '操作未能完成，请稍后重试。';
         const low = raw.toLowerCase();
         if (low.includes('all network sources failed') || low.includes('etimedout') || low.includes('abort') || low.includes('fetch failed')) {
-          return enMode
+          const traceLines = raw.split(/\r?\n/).slice(1, 4).map((s) => s.trim()).filter(Boolean).join('；');
+          const baseMsg = enMode
             ? 'Network timeout or download blocked. Try switching network route order in Settings or adding a proxy.'
             : '下载超时或网络连接失败，请检查网络，或在「设置与备份」中调整下载线路顺序后再试。';
+          return traceLines ? `${baseMsg}（${traceLines}）` : baseMsg;
         }
         if (low.includes('http 403') || low.includes('http 429') || low.includes('rate limit')) {
           return enMode
@@ -6938,21 +6960,20 @@ dialog.native-modal::backdrop { background: rgba(0,0,0,0.74); backdrop-filter: b
         return Bridge.iconSvg('Package', 'w-3.5 h-3.5');
       }
 
-      function pluginIconSvg(item, preferredGlyph = '') {
-        const id = String(item?.id || '');
-        const cached = id ? proxiedIconCache.get(id) : '';
-        if (cached && cached.startsWith('data:image/')) {
-          return `<img src="${cached}" alt="" />`;
-        }
-        return fallbackIconSvg(item, preferredGlyph);
+      function isImageDataUri(value) {
+        return typeof value === 'string' &&
+          /^data:image\/(?:png|jpeg|gif|webp|x-icon|avif|svg\+xml);base64,/.test(value);
       }
 
       function applyResolvedIconToDom(id, dataUri) {
-        if (!id || !dataUri || !dataUri.startsWith('data:image/')) return;
+        if (!id || !isImageDataUri(dataUri)) return;
         const safeSelector = `[data-icon-id="${CSS.escape(id)}"]`;
         document.querySelectorAll(safeSelector).forEach((el) => {
+          const img = document.createElement('img');
+          img.alt = '';
+          img.src = dataUri;
           el.classList.add('has-real-icon');
-          el.innerHTML = `<img src="${dataUri}" alt="" />`;
+          el.replaceChildren(img);
         });
       }
 
@@ -6990,7 +7011,7 @@ dialog.native-modal::backdrop { background: rgba(0,0,0,0.74); backdrop-filter: b
                   readmeUrl: it.readmeUrl || '',
                   localIconPath: it.localIconPath || ''
                 });
-                const dataUri = res?.dataUri || '';
+                const dataUri = isImageDataUri(res?.dataUri) ? res.dataUri : '';
                 proxiedIconCache.set(id, dataUri);
                 if (dataUri) applyResolvedIconToDom(id, dataUri);
               } catch {
@@ -7289,7 +7310,7 @@ dialog.native-modal::backdrop { background: rgba(0,0,0,0.74); backdrop-filter: b
                 style="--fan-x:${fanX}px;--fan-y:${fanY}px;--fan-rot:${fanRot}deg;--fan-scale:${fanScale};--fan-opacity:${fanOpacity};--fan-blur:${fanBlur}px;--fan-z:${fanZ};"
               >
                 <div style="display:flex;align-items:center;justify-content:space-between;gap:4px;">
-                  <span class="orig-icon ${proxiedIconCache.get(item.id) ? 'has-real-icon' : ''}" data-icon-id="${escapeHtml(item.id)}" style="width:22px;height:22px;border-radius:6px;">${pluginIconSvg(item)}</span>
+                  <span class="orig-icon" data-icon-id="${escapeHtml(item.id)}" style="width:22px;height:22px;border-radius:6px;">${fallbackIconSvg(item)}</span>
                   <span class="prism-plate-meta">★ ${stars}</span>
                 </div>
                 <span class="prism-plate-reason">${escapeHtml(reason)}</span>
@@ -7369,8 +7390,8 @@ dialog.native-modal::backdrop { background: rgba(0,0,0,0.74); backdrop-filter: b
         const inspIconEl = document.getElementById('insp-icon');
         if (inspIconEl) {
           inspIconEl.setAttribute('data-icon-id', item.id || '');
-          inspIconEl.classList.toggle('has-real-icon', Boolean(proxiedIconCache.get(item.id)));
-          inspIconEl.innerHTML = pluginIconSvg(item);
+          inspIconEl.classList.remove('has-real-icon');
+          inspIconEl.innerHTML = fallbackIconSvg(item);
         }
         document.getElementById('insp-risk-pill').innerHTML = `<span class="dot-ind dot-${risk}"></span>${escapeHtml(riskLabel)}`;
         hydrateVisibleIcons([item]).catch(() => {});
@@ -7459,7 +7480,7 @@ dialog.native-modal::backdrop { background: rgba(0,0,0,0.74); backdrop-filter: b
           <article class="glass-slab ext-card ${isSel ? 'selected' : ''}" data-card-id="${escapeHtml(item.id)}">
             <div class="card-row-1">
               <div class="card-title-grp">
-                <span class="orig-icon ${proxiedIconCache.get(item.id) ? 'has-real-icon' : ''}" data-icon-id="${escapeHtml(item.id)}">${pluginIconSvg(item)}</span>
+                <span class="orig-icon" data-icon-id="${escapeHtml(item.id)}">${fallbackIconSvg(item)}</span>
                 <span class="ext-name" title="${escapeHtml(title)}">${escapeHtml(title)}</span>
               </div>
               ${actionBtn}
@@ -7746,7 +7767,7 @@ dialog.native-modal::backdrop { background: rgba(0,0,0,0.74); backdrop-filter: b
             <article class="glass-slab ext-card ${selectedItem?.id === item.id ? 'selected' : ''}" data-inst-card="${escapeHtml(item.id)}">
               <div class="card-row-1">
                 <div class="card-title-grp">
-                  <span class="orig-icon ${proxiedIconCache.get(iconKey) ? 'has-real-icon' : ''}" data-icon-id="${escapeHtml(iconKey)}">${pluginIconSvg(pseudo, 'PackageCheck')}</span>
+                  <span class="orig-icon" data-icon-id="${escapeHtml(iconKey)}">${fallbackIconSvg(pseudo, 'PackageCheck')}</span>
                   <span class="ext-name">${escapeHtml(item.displayName || item.installDirName)}</span>
                 </div>
                 <div style="display:flex;align-items:center;gap:5px;flex-wrap:wrap;justify-content:flex-end;">
@@ -7755,6 +7776,8 @@ dialog.native-modal::backdrop { background: rgba(0,0,0,0.74); backdrop-filter: b
               </div>
               <div class="card-meta">
                 <span>${escapeHtml(friendlyTypeLabel(item.type || 'plugin'))}</span>
+                ${item.version ? `<span>·</span><span style="font-family:var(--font-mono);">v${escapeHtml(item.version)}</span>` : ''}
+                ${item.matchedVersion && item.version && item.matchedVersion !== item.version && !['main', 'master', 'local'].includes(item.matchedVersion) ? `<span style="color:var(--emerald-bright);font-family:var(--font-mono);">→ v${escapeHtml(item.matchedVersion)}</span>` : ''}
                 <span>·</span>
                 <span style="color:${item.managed ? 'var(--emerald-bright)' : 'var(--med)'};">${item.managed ? (enMode ? '● Managed' : '● 已接入纳管') : (enMode ? '○ Pending Adopt' : '○ 待接入市场')}</span>
                 ${hasSource ? `<span>·</span><span style="color:#38bdf8;">${enMode ? 'Catalog Matched' : '已匹配社区源'}</span>` : ''}
@@ -8602,7 +8625,7 @@ dialog.native-modal::backdrop { background: rgba(0,0,0,0.74); backdrop-filter: b
               }
               try {
                 const res = await callAppTool('asset_proxy', { url: src });
-                if (res?.dataUri && res.dataUri.startsWith('data:image/')) {
+                if (isImageDataUri(res?.dataUri)) {
                   img.onerror = () => replaceBrokenImg(img);
                   img.src = res.dataUri;
                 } else {
@@ -8624,8 +8647,8 @@ dialog.native-modal::backdrop { background: rgba(0,0,0,0.74); backdrop-filter: b
         const detailIconEl = document.getElementById('detail-icon');
         if (detailIconEl) {
           detailIconEl.setAttribute('data-icon-id', item.id || '');
-          detailIconEl.classList.toggle('has-real-icon', Boolean(proxiedIconCache.get(item.id)));
-          detailIconEl.innerHTML = pluginIconSvg(item);
+          detailIconEl.classList.remove('has-real-icon');
+          detailIconEl.innerHTML = fallbackIconSvg(item);
         }
         hydrateVisibleIcons([item]).catch(() => {});
         document.getElementById('detail-meta').textContent =
@@ -8680,12 +8703,23 @@ dialog.native-modal::backdrop { background: rgba(0,0,0,0.74); backdrop-filter: b
           : `安全体检准备：${source}`;
         document.getElementById('scan-badge').innerHTML = '';
         document.getElementById('scan-summary').textContent = '';
+        const verElReset = document.getElementById('scan-version-card');
+        if (verElReset) {
+          verElReset.className = 'scan-box info hidden';
+          verElReset.innerHTML = '';
+        }
         document.getElementById('scan-conversion').classList.add('hidden');
         document.getElementById('scan-capabilities').classList.add('hidden');
         document.getElementById('scan-conflict').classList.add('hidden');
         document.getElementById('scan-snapshot-row').classList.add('hidden');
         document.getElementById('high-risk-ack-row').style.display = 'none';
-        document.getElementById('scan-findings').innerHTML = '';
+        document.getElementById('high-risk-ack-row').style.color = 'var(--high)';
+        document.getElementById('high-risk-ack-text').textContent = t('highRiskAck');
+        document.getElementById('btn-scan-cancel').textContent = t('btnCancel');
+        document.getElementById('btn-scan-confirm').className = 'btn btn-emerald';
+        const findingsElReset = document.getElementById('scan-findings');
+        findingsElReset.classList.remove('hidden');
+        findingsElReset.innerHTML = '';
         setScanModalState({
           loading: true,
           loadingText: lang === 'en'
@@ -8709,10 +8743,68 @@ dialog.native-modal::backdrop { background: rgba(0,0,0,0.74); backdrop-filter: b
           document.getElementById('scan-badge').innerHTML =
             `<span class="dot-ind dot-${risk}"></span>${escapeHtml(risk === 'low' ? t('riskLow') : risk === 'high' ? t('riskHigh') : t('riskMed'))}`;
           document.getElementById('scan-summary').textContent =
-            `将安装到：${prep.targetPath} ｜ 共 ${report.fileCount} 个文件 ｜ 类型：${friendlyTypeLabel(prep.detectedType)}`;
+            `${lang === 'en' ? 'Target' : '将安装到'}：${prep.targetPath} ｜ ${lang === 'en' ? `${report.fileCount} files` : `共 ${report.fileCount} 个文件`} ｜ ${lang === 'en' ? 'Type' : '类型'}：${friendlyTypeLabel(prep.detectedType)}`;
+
+          const verEl = document.getElementById('scan-version-card');
+          const uc = prep.updateComparison;
+          const isUpToDate = uc?.status === 'up-to-date';
+          const isUpdateWithDiff = Boolean(uc?.isAlreadyInstalled && !isUpToDate && uc?.riskDiff?.hasBaseline);
+
+          if (verEl && uc && uc.isAlreadyInstalled) {
+            const enMode = lang === 'en';
+            const curSha = uc.currentCommitSha ? uc.currentCommitSha.slice(0, 7) : '';
+            const tgtSha = uc.targetCommitSha ? uc.targetCommitSha.slice(0, 7) : '';
+            const pubDate = uc.publishedAt ? String(uc.publishedAt).slice(0, 10) : '';
+            const curVerText = uc.currentVersion ? `v${uc.currentVersion}` : (enMode ? 'Unknown' : '未记录版本号');
+            const tgtVerText = uc.targetVersion ? `v${uc.targetVersion}` : 'main';
+
+            let boxCls = 'scan-box info';
+            let statusHeadline = enMode ? 'Installed Extension · Source Comparison' : '已安装扩展 · 版本比对';
+            let statusSub = '';
+            if (uc.status === 'update-available') {
+              boxCls = 'scan-box ok';
+              statusHeadline = enMode ? '↑ Update Available' : '↑ 发现可用新版本（建议更新）';
+              document.getElementById('btn-scan-confirm').className = 'btn btn-emerald';
+              document.getElementById('btn-scan-confirm').textContent = enMode ? 'Confirm Update' : '确认更新版本';
+            } else if (isUpToDate) {
+              boxCls = 'scan-box ok';
+              statusHeadline = enMode ? '✓ Already Up to Date (No Update Needed)' : '✓ 当前已是最新版本（无需更新）';
+              statusSub = enMode
+                ? 'Local version matches the latest upstream source; existing risk notices are omitted.'
+                : '本机已是最新版本，已自动略过原有风险提示；如无需重装可直接点击「关闭」。';
+              document.getElementById('btn-scan-cancel').textContent = enMode ? 'Close' : '关闭';
+              document.getElementById('btn-scan-confirm').className = 'btn';
+              document.getElementById('btn-scan-confirm').textContent = enMode ? 'Reinstall Anyway' : '覆盖重装';
+            } else {
+              boxCls = 'scan-box info';
+              statusHeadline = enMode ? 'Already Installed · Compare Latest Upstream' : '已安装此扩展 · 与远端源码对比';
+              statusSub = enMode
+                ? 'Only newly added risk items (if any) are highlighted below.'
+                : '以下仅对比并展示本次可能新增的风险提示项，与本机一致的历史条目已折叠隐藏。';
+              document.getElementById('btn-scan-confirm').className = 'btn btn-emerald';
+              document.getElementById('btn-scan-confirm').textContent = enMode ? 'Overwrite & Update' : '确认覆盖更新';
+            }
+
+            verEl.className = boxCls;
+            verEl.innerHTML = `
+              <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
+                <strong>${escapeHtml(statusHeadline)}</strong>
+                ${pubDate ? `<span style="font-size:11px;color:var(--text-3);">${enMode ? 'Updated' : '远端更新'}：${escapeHtml(pubDate)}</span>` : ''}
+              </div>
+              <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;font-size:11.5px;font-family:var(--font-mono);background:rgba(0,0,0,0.14);padding:7px 10px;border-radius:8px;">
+                <div><span style="color:var(--text-3);">${enMode ? 'Installed' : '我们的当前版本'}：</span><strong>${escapeHtml(curVerText)}</strong>${curSha ? ` <span style="color:var(--text-3);">(${escapeHtml(curSha)})</span>` : ` <span style="color:var(--text-3);">(${enMode ? 'no SHA' : '无提交SHA'})</span>`}</div>
+                <div><span style="color:var(--text-3);">${enMode ? 'Latest' : '远端最新版本'}：</span><strong style="color:var(--emerald-bright);">${escapeHtml(tgtVerText)}</strong>${tgtSha ? ` <span style="color:var(--text-3);">(${escapeHtml(tgtSha)})</span>` : ''}</div>
+              </div>
+              ${statusSub ? `<div style="font-size:11px;color:var(--text-2);">${escapeHtml(statusSub)}</div>` : ''}
+              ${uc.whatChanged?.summary ? `<div style="font-size:11px;color:var(--text-2);background:rgba(0,0,0,0.12);padding:6px 9px;border-radius:7px;max-height:92px;overflow-y:auto;white-space:pre-wrap;font-family:var(--font-mono);"><strong style="font-family:inherit;">${escapeHtml(uc.whatChanged.title || (enMode ? 'Recent Changes' : '最近更新内容'))}：</strong>\n${escapeHtml(uc.whatChanged.summary)}</div>` : ''}
+            `;
+            verEl.classList.remove('hidden');
+          } else if (verEl) {
+            verEl.classList.add('hidden');
+          }
 
           const convEl = document.getElementById('scan-conversion');
-          if (prep.conversionReport) {
+          if (!isUpToDate && prep.conversionReport) {
             convEl.classList.remove('hidden');
             convEl.innerHTML = `<strong>已自动完成跨平台适配（${escapeHtml(friendlyFormatLabel(prep.conversionReport.sourceFormat))}）</strong>` +
               `<div>已转换：${escapeHtml((prep.conversionReport.converted || []).join('；'))}</div>` +
@@ -8724,30 +8816,32 @@ dialog.native-modal::backdrop { background: rgba(0,0,0,0.74); backdrop-filter: b
           }
 
           const capEl = document.getElementById('scan-capabilities');
-          const caps = report.capabilities || {};
+          const caps = isUpdateWithDiff ? (uc.riskDiff.addedCapabilities || {}) : (report.capabilities || {});
           const scriptMode = report.blockInstallScripts !== false ? '安装后自动禁用保护，不会私自运行' : '保留脚本，但不会自动运行';
-          const capLines = [
-            ...(caps.mcpServers || []).map((m) => `后台工具服务「${m.name}」`),
-            ...(caps.hooks || []).map((h) => `自动触发动作「${h.event}」`),
-            ...(caps.sidecars || []).map((s) => `辅助栏背景面板「${s.name}」`),
-            ...(caps.installScripts || []).map((f) => `附带安装脚本（${scriptMode}）：${f}`),
-            ...(Array.isArray(prep.topLevelEntries) && prep.topLevelEntries.length > 0 && prep.detectedType === 'patch-script'
-              ? [`源码包根目录包含：${prep.topLevelEntries.slice(0, 12).join(', ')}`]
-              : []),
-            ...(prep.hostValidation?.ran
-              ? [`格式完整性预检：${prep.hostValidation.valid ? '通过 ✓' : '存在格式提醒'}`]
-              : [])
-          ];
+          const capLines = isUpToDate
+            ? []
+            : [
+                ...(caps.mcpServers || []).map((m) => `${isUpdateWithDiff ? '新增' : ''}后台工具服务「${m.name}」`),
+                ...(caps.hooks || []).map((h) => `${isUpdateWithDiff ? '新增' : ''}自动触发动作「${h.event}」`),
+                ...(caps.sidecars || []).map((s) => `${isUpdateWithDiff ? '新增' : ''}辅助栏背景面板「${s.name}」`),
+                ...(caps.installScripts || []).map((f) => `${isUpdateWithDiff ? '新增' : ''}附带安装脚本（${scriptMode}）：${f}`),
+                ...(Array.isArray(prep.topLevelEntries) && prep.topLevelEntries.length > 0 && prep.detectedType === 'patch-script'
+                  ? [`源码包根目录包含：${prep.topLevelEntries.slice(0, 12).join(', ')}`]
+                  : []),
+                ...(!isUpdateWithDiff && prep.hostValidation?.ran
+                  ? [`格式完整性预检：${prep.hostValidation.valid ? '通过 ✓' : '存在格式提醒'}`]
+                  : [])
+              ];
           if (capLines.length > 0) {
             capEl.classList.remove('hidden');
-            capEl.innerHTML = '<strong>检测到的后台能力与权限</strong><div style="font-size:11.5px;line-height:1.6;">' +
+            capEl.innerHTML = `<strong>${isUpdateWithDiff ? '本次更新新增的后台能力与权限' : '检测到的后台能力与权限'}</strong><div style="font-size:11.5px;line-height:1.6;">` +
               capLines.map(escapeHtml).join('<br/>') + '</div>';
           } else {
             capEl.classList.add('hidden');
           }
 
           const conflictEl = document.getElementById('scan-conflict');
-          if (prep.hasUnmanagedConflict) {
+          if (!isUpToDate && prep.hasUnmanagedConflict) {
             conflictEl.classList.remove('hidden');
             document.getElementById('scan-conflict-path').textContent = prep.targetPath;
             document.getElementById('conflict-policy').value = 'abort';
@@ -8756,34 +8850,83 @@ dialog.native-modal::backdrop { background: rgba(0,0,0,0.74); backdrop-filter: b
           }
 
           const findingsEl = document.getElementById('scan-findings');
-          if (!report.findings || report.findings.length === 0) {
-            findingsEl.innerHTML = '<div class="scan-box ok">未检出危险脚本、隐私读取或异常外联行为，可放心安装。</div>';
-          } else {
-            const visibleFindings = report.findings.slice(0, 25);
-            const extraCount = report.findings.length - visibleFindings.length;
-            findingsEl.innerHTML =
-              visibleFindings
-                .map((f) => `
-                  <div class="finding-item ${f.severity}">
-                    <strong>${escapeHtml(friendlyRuleLabel(f.ruleId, f.category))}</strong>
-                    <div>${escapeHtml(f.explanation)}</div>
-                    <div style="font-size:11px;color:var(--text-3);word-break:break-all;">位置：${escapeHtml(f.file)}（第 ${f.line} 行）</div>
-                  </div>
-                `)
-                .join('') +
-              (extraCount > 0
-                ? `<div style="font-size:11px;color:var(--text-3);">另有 ${extraCount} 条同类提示未展开，已全部计入上方风险评级。</div>`
-                : '');
-          }
-
           const ackRow = document.getElementById('high-risk-ack-row');
-          document.getElementById('high-risk-ack').checked = false;
-          ackRow.classList.toggle('hidden', !report.requiresExplicitRiskAck);
-          ackRow.style.display = report.requiresExplicitRiskAck ? 'flex' : 'none';
-
+          const ackTextEl = document.getElementById('high-risk-ack-text');
           const snapRow = document.getElementById('scan-snapshot-row');
           document.getElementById('scan-snapshot-paths').value = '';
-          snapRow.classList.toggle('hidden', prep.detectedType !== 'patch');
+
+          if (isUpToDate) {
+            findingsEl.classList.add('hidden');
+            findingsEl.innerHTML = '';
+            document.getElementById('high-risk-ack').checked = false;
+            ackRow.classList.add('hidden');
+            ackRow.style.display = 'none';
+            snapRow.classList.add('hidden');
+          } else {
+            findingsEl.classList.remove('hidden');
+            const displayFindings = isUpdateWithDiff ? (uc.riskDiff.newFindings || []) : (report.findings || []);
+            const unchangedCount = isUpdateWithDiff ? (uc.riskDiff.unchangedFindingsCount || 0) : 0;
+
+            if (displayFindings.length === 0) {
+              findingsEl.innerHTML = isUpdateWithDiff && unchangedCount > 0
+                ? `<div class="scan-box ok">${lang === 'en' ? `No new risk notices added in this update (${unchangedCount} unchanged item(s) omitted).` : `✓ 本次更新未新增任何风险提示项（原有 ${unchangedCount} 项与当前版本一致，已自动隐藏）。`}</div>`
+                : `<div class="scan-box ok">${lang === 'en' ? 'No dangerous scripts, credential paths, or suspicious network calls detected.' : '未检出危险脚本、隐私读取或异常外联行为，可放心安装。'}</div>`;
+            } else {
+              const diffBanner = isUpdateWithDiff
+                ? `<div style="font-size:11.5px;color:var(--med);padding:2px 2px 4px;">${lang === 'en' ? `Showing ${displayFindings.length} newly added finding(s) (${unchangedCount} unchanged omitted):` : `以下仅展示本次更新<strong>新增的 ${displayFindings.length} 项</strong>风险提示（其余 ${unchangedCount} 项与本机当前版本一致，已自动隐藏）：`}</div>`
+                : '';
+              // Group repeated detections of the same rule within the same file so the security report stays scannable
+              const groupedMap = new Map();
+              for (const f of displayFindings) {
+                const gKey = `${f.ruleId}|${f.file}`;
+                if (!groupedMap.has(gKey)) {
+                  groupedMap.set(gKey, { ...f, lines: [f.line], count: 1 });
+                } else {
+                  const g = groupedMap.get(gKey);
+                  g.lines.push(f.line);
+                  g.count += 1;
+                }
+              }
+              const groupedFindings = Array.from(groupedMap.values());
+              const visibleFindings = groupedFindings.slice(0, 20);
+              const extraCount = groupedFindings.length - visibleFindings.length;
+              findingsEl.innerHTML =
+                diffBanner +
+                visibleFindings
+                  .map((f) => {
+                    const uniqueLines = [...new Set(f.lines)].slice(0, 6).join('、');
+                    const moreLines = f.count > 6 ? ` 等共 ${f.count} 处` : (f.count > 1 ? `（共 ${f.count} 处）` : '');
+                    return `
+                      <div class="finding-item ${f.severity}">
+                        <strong>${escapeHtml(friendlyRuleLabel(f.ruleId, f.category))}</strong>
+                        <div>${escapeHtml(f.explanation)}</div>
+                        <div style="font-size:11px;color:var(--text-3);word-break:break-all;">${lang === 'en' ? 'File' : '位置'}：${escapeHtml(f.file)}（${lang === 'en' ? 'line' : '第'} ${escapeHtml(uniqueLines)} ${lang === 'en' ? '' : '行'}${escapeHtml(moreLines)}）</div>
+                      </div>
+                    `;
+                  })
+                  .join('') +
+                (extraCount > 0
+                  ? `<div style="font-size:11px;color:var(--text-3);">另有 ${extraCount} 个文件中的同类提示未展开，已全部计入上方风险评级。</div>`
+                  : '');
+            }
+
+            document.getElementById('high-risk-ack').checked = false;
+            ackRow.classList.toggle('hidden', !report.requiresExplicitRiskAck);
+            ackRow.style.display = report.requiresExplicitRiskAck ? 'flex' : 'none';
+            if (isUpdateWithDiff && displayFindings.length === 0) {
+              ackRow.style.color = 'var(--text-2)';
+              ackTextEl.textContent = lang === 'en'
+                ? 'No new high-risk items added in this update; tick to confirm overwriting with the new version.'
+                : `本次更新未新增高风险特征（原有 ${unchangedCount} 项与当前版本一致），勾选确认覆盖更新`;
+            } else {
+              ackRow.style.color = 'var(--high)';
+              ackTextEl.textContent = isUpdateWithDiff
+                ? (lang === 'en' ? 'I have reviewed the newly added risk items above and confirm updating.' : '我已审阅上述新增高风险特征并自行承担更新后果（安装脚本不会自动执行）')
+                : t('highRiskAck');
+            }
+
+            snapRow.classList.toggle('hidden', prep.detectedType !== 'patch');
+          }
         } catch (err) {
           if (seq === prepareSeq) {
             setScanModalState({
@@ -8916,7 +9059,6 @@ dialog.native-modal::backdrop { background: rgba(0,0,0,0.74); backdrop-filter: b
         }
         document.getElementById('setting-mirrors').value = Array.isArray(s.mirrors) ? s.mirrors.join('\n') : '';
         document.getElementById('setting-catalog-url').value = s.catalogUrl || '';
-        document.getElementById('setting-token').value = s.githubToken || '';
         document.getElementById('gist-id').value = s.gistId || '';
         document.getElementById('webdav-url').value = s.webdavUrl || '';
         document.getElementById('webdav-user').value = s.webdavUser || '';
@@ -8932,6 +9074,16 @@ dialog.native-modal::backdrop { background: rgba(0,0,0,0.74); backdrop-filter: b
           lang = s.language;
           applyI18n();
         }
+        showGitHubTokenStatus(s.hasGitHubToken);
+      }
+
+      function showGitHubTokenStatus(hasToken) {
+        const input = document.getElementById('setting-token');
+        input.value = '';
+        input.placeholder = hasToken
+          ? (lang === 'en' ? 'Saved. Enter a new token to replace it.' : '已保存。输入新令牌可替换。')
+          : (lang === 'en' ? 'Optional' : '可选填写');
+        document.getElementById('btn-clear-token').hidden = !hasToken;
       }
 
       let lastDryRunManifest = null;
@@ -8939,11 +9091,29 @@ dialog.native-modal::backdrop { background: rgba(0,0,0,0.74); backdrop-filter: b
 
       async function runUpdatesCheck({ silent = false } = {}) {
         const box = document.getElementById('updates-list');
+        const button = document.getElementById('btn-check-updates');
         const enMode = lang === 'en';
+        if (button.disabled) return;
+        button.disabled = true;
+        box.setAttribute('aria-busy', 'true');
         if (!silent) box.textContent = enMode ? 'Comparing local records against community catalog...' : '正在比对本地记录与社区目录...';
-        const res = await callAppTool('updates_check', { includeChangelog: !silent });
+        try {
+          const res = await callAppTool('updates_check', { includeChangelog: !silent });
+          renderUpdateResults(box, res, { silent, enMode });
+        } catch (error) {
+          const message = humanizeError(error);
+          box.textContent = enMode ? `Could not check for updates. ${message}` : `检查更新失败。${message}`;
+          console.error('[agy-market:updates] Update check failed', error);
+        } finally {
+          button.disabled = false;
+          box.setAttribute('aria-busy', 'false');
+        }
+      }
+
+      function renderUpdateResults(box, res, { silent, enMode }) {
+        if (!Array.isArray(res?.updates)) throw new Error('Invalid updates_check response: missing update list');
         const bellDot = document.getElementById('updates-bell-dot');
-        if (!res.updates || res.updates.length === 0) {
+        if (res.updates.length === 0) {
           updatableIds = new Set();
           box.textContent = enMode
             ? `Checked ${res.checkedCount || 0} managed extension(s); all up to date.`
@@ -8952,6 +9122,12 @@ dialog.native-modal::backdrop { background: rgba(0,0,0,0.74); backdrop-filter: b
           bellDot.classList.add('hidden');
           return;
         }
+        const plan = res.batchPlan;
+        if (!Array.isArray(plan?.safeIds) || !Number.isInteger(plan.pausedCount) || !Number.isInteger(plan.concurrencyLimit)) {
+          throw new Error('Invalid updates_check response: missing batch plan');
+        }
+        const safeIds = new Set(plan.safeIds);
+        const safeQueue = res.updates.filter((item) => safeIds.has(item.id));
         updatableIds = new Set(res.updates.map((u) => u.id));
         document.getElementById('cnt-updates').textContent = String(res.updates.length);
         bellDot.classList.remove('hidden');
@@ -8962,11 +9138,10 @@ dialog.native-modal::backdrop { background: rgba(0,0,0,0.74); backdrop-filter: b
               : `后台检查发现 ${res.updates.length} 项扩展更新，点击「更新与诊断」查看`
           );
         }
-        const plan = await callAppTool('updates_batch_plan', { updates: res.updates });
         box.innerHTML = `
           <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;padding-bottom:10px;border-bottom:1px solid var(--border);flex-wrap:wrap;">
-            <strong>${enMode ? `Found ${res.updates.length} update(s) (Safe queue: ${plan.safeQueue.length}, Manual review: ${plan.pausedForReview.length})` : `发现 ${res.updates.length} 项更新（安全队列 ${plan.safeQueue.length} 项，风险上升/高风险需确认 ${plan.pausedForReview.length} 项）`}</strong>
-            ${plan.safeQueue.length > 0 ? `<button id="btn-run-safe-updates" class="btn btn-emerald">${enMode ? `Update Safe Queue (${plan.safeQueue.length})` : `一键更新安全队列 (${plan.safeQueue.length})`}</button>` : ''}
+            <strong>${enMode ? `Found ${res.updates.length} update(s) (Safe queue: ${safeQueue.length}, Manual review: ${plan.pausedCount})` : `发现 ${res.updates.length} 项更新（安全队列 ${safeQueue.length} 项，风险上升/高风险需确认 ${plan.pausedCount} 项）`}</strong>
+            ${safeQueue.length > 0 ? `<button id="btn-run-safe-updates" class="btn btn-emerald">${enMode ? `Update Safe Queue (${safeQueue.length})` : `一键更新安全队列 (${safeQueue.length})`}</button>` : ''}
           </div>
           <div style="display:flex;flex-direction:column;gap:8px;padding-top:10px;">
             ${res.updates.map((u) => `
@@ -8998,14 +9173,14 @@ dialog.native-modal::backdrop { background: rgba(0,0,0,0.74); backdrop-filter: b
             let doneCount = 0;
             let cursor = 0;
             let pausedForManual = false;
-            const concurrency = Math.max(1, Math.min(plan.concurrencyLimit || 2, plan.safeQueue.length));
+            const concurrency = Math.max(1, Math.min(plan.concurrencyLimit, safeQueue.length));
             const worker = async () => {
-              while (cursor < plan.safeQueue.length && !pausedForManual) {
-                const item = plan.safeQueue[cursor++];
+              while (cursor < safeQueue.length && !pausedForManual) {
+                const item = safeQueue[cursor++];
                 try {
                   batchBtn.textContent = enMode
-                    ? `Updating (${doneCount}/${plan.safeQueue.length})...`
-                    : `正在更新 (${doneCount}/${plan.safeQueue.length})...`;
+                    ? `Updating (${doneCount}/${safeQueue.length})...`
+                    : `正在更新 (${doneCount}/${safeQueue.length})...`;
                   const prep = await callAppTool('install_prepare', { source: item.id });
                   if (prep.scanReport?.requiresExplicitRiskAck || prep.scanReport?.riskLevel === 'high') {
                     await callAppTool('install_cancel', { jobId: prep.jobId }).catch(() => {});
@@ -9317,7 +9492,17 @@ dialog.native-modal::backdrop { background: rgba(0,0,0,0.74); backdrop-filter: b
           setScanModalState({ loading: false, allowConfirm: false, error: '当前没有可提交的安装任务，请关闭弹窗后重试。' });
           return;
         }
-        const acceptRisk = !activeJob.scanReport.requiresExplicitRiskAck || document.getElementById('high-risk-ack').checked;
+        let acceptRisk = !activeJob.scanReport.requiresExplicitRiskAck || document.getElementById('high-risk-ack').checked;
+        if (!acceptRisk && activeJob.updateComparison?.status === 'up-to-date') {
+          const confirmedReinstall = await showConfirm(
+            lang === 'en'
+              ? 'This extension is already up to date. Reinstall the identical version anyway?'
+              : '本机已是最新版本，是否仍确认使用相同源码覆盖重装？',
+            lang === 'en' ? 'Confirm Reinstall' : '确认覆盖重装'
+          );
+          if (!confirmedReinstall) return;
+          acceptRisk = true;
+        }
         if (!acceptRisk) {
           const msg = lang === 'en' ? 'Please check the high-risk confirmation box first.' : '请先勾选上方高风险确认框，再确认安装。';
           setScanModalState({ loading: false, allowConfirm: true, error: msg });
@@ -9385,7 +9570,7 @@ dialog.native-modal::backdrop { background: rgba(0,0,0,0.74); backdrop-filter: b
       });
 
       document.getElementById('btn-check-updates').addEventListener('click', () => {
-        runUpdatesCheck().catch((err) => showToast(`检查更新遇到问题：${humanizeError(err)}`, 'error'));
+        runUpdatesCheck();
       });
       document.getElementById('btn-reload-snaps').addEventListener('click', loadSnapshots);
       ['setting-block-scripts', 'setting-auto-updates'].forEach((id) => {
@@ -9394,22 +9579,37 @@ dialog.native-modal::backdrop { background: rgba(0,0,0,0.74); backdrop-filter: b
         });
       });
       document.getElementById('btn-save-settings').addEventListener('click', async () => {
-        const mirrors = document.getElementById('setting-mirrors').value.split(/\r?\n/).map((s) => s.trim()).filter(Boolean);
-        const routeOrderRaw = document.getElementById('setting-route-order')?.value || 'proxy,direct,mirror';
-        const routeOrder = routeOrderRaw.split(',').map((s) => s.trim()).filter(Boolean);
-        await callAppTool('settings_set', {
-          proxyPrefix: document.getElementById('setting-proxy').value.trim(),
-          routeOrder,
-          mirrors,
-          catalogUrl: document.getElementById('setting-catalog-url').value.trim(),
-          githubToken: document.getElementById('setting-token').value.trim(),
-          gistId: document.getElementById('gist-id').value.trim(),
-          webdavUrl: document.getElementById('webdav-url').value.trim(),
-          webdavUser: document.getElementById('webdav-user').value.trim(),
-          blockInstallScripts: document.getElementById('setting-block-scripts').classList.contains('on'),
-          autoCheckUpdates: document.getElementById('setting-auto-updates').classList.contains('on')
-        });
-        showToast(lang === 'en' ? 'Settings saved locally.' : '设置已安全保存至本机。');
+        try {
+          const mirrors = document.getElementById('setting-mirrors').value.split(/\r?\n/).map((s) => s.trim()).filter(Boolean);
+          const routeOrderRaw = document.getElementById('setting-route-order')?.value || 'proxy,direct,mirror';
+          const routeOrder = routeOrderRaw.split(',').map((s) => s.trim()).filter(Boolean);
+          const token = document.getElementById('setting-token').value.trim();
+          const saved = await callAppTool('settings_set', {
+            proxyPrefix: document.getElementById('setting-proxy').value.trim(),
+            routeOrder,
+            mirrors,
+            catalogUrl: document.getElementById('setting-catalog-url').value.trim(),
+            ...(token ? { githubToken: token } : {}),
+            gistId: document.getElementById('gist-id').value.trim(),
+            webdavUrl: document.getElementById('webdav-url').value.trim(),
+            webdavUser: document.getElementById('webdav-user').value.trim(),
+            blockInstallScripts: document.getElementById('setting-block-scripts').classList.contains('on'),
+            autoCheckUpdates: document.getElementById('setting-auto-updates').classList.contains('on')
+          });
+          showGitHubTokenStatus(saved.hasGitHubToken);
+          showToast(lang === 'en' ? 'Settings saved locally.' : '设置已安全保存至本机。');
+        } catch (err) {
+          showToast(humanizeError(err), 'error');
+        }
+      });
+      document.getElementById('btn-clear-token').addEventListener('click', async () => {
+        try {
+          const saved = await callAppTool('settings_set', { githubToken: '' });
+          showGitHubTokenStatus(saved.hasGitHubToken);
+          showToast(lang === 'en' ? 'Saved token cleared.' : '已清除保存的令牌。');
+        } catch (err) {
+          showToast(humanizeError(err), 'error');
+        }
       });
       document.getElementById('btn-reset-settings').addEventListener('click', async () => {
         await callAppTool('settings_set', { resetDefaults: true });
@@ -9566,7 +9766,7 @@ dialog.native-modal::backdrop { background: rgba(0,0,0,0.74); backdrop-filter: b
               .catch(() => {});
           }
           if (document.getElementById('setting-auto-updates').classList.contains('on') && installedIds.size > 0) {
-            runUpdatesCheck({ silent: true }).catch(() => {});
+            runUpdatesCheck({ silent: true });
           } else {
             document.getElementById('cnt-updates').textContent = '0';
           }

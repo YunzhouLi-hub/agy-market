@@ -107,6 +107,7 @@ function mockFallback(name) {
     };
   }
   if (name === 'installed_list') return { items: [] };
+  if (name === 'updates_check') return { checkedCount: 0, updates: [] };
   if (name === 'snapshots_list') return { snapshots: [] };
   if (name === 'host_env_info') {
     return { platform: 'browser', nodeVersion: 'preview', agyCli: { available: false } };
@@ -119,7 +120,7 @@ function mockFallback(name) {
     };
   }
   if (name === 'cache_clear') return { resetCircuit: true, clearedAssets: true, clearedCatalog: false };
-  if (name === 'settings_get') return { proxyPrefix: '', githubToken: '', gistId: '', webdavUrl: '', webdavUser: '', language: 'zh-CN' };
+  if (name === 'settings_get') return { proxyPrefix: '', hasGitHubToken: false, gistId: '', webdavUrl: '', webdavUser: '', language: 'zh-CN' };
   return {};
 }
 

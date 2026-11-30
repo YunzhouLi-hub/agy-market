@@ -94,7 +94,7 @@ After running `npm run install:local`, reload `agy-market_agy-market` inside Ant
 
 ## Configuration & Publishing
 
-- **Acceleration Routes**: Configure a custom HTTPS proxy prefix, reorder the 4-tier fallback (`proxy -> direct -> mirror -> cache`), edit mirror prefixes, or supply an optional GitHub PAT under **Settings & Backup**.
+- **Network routes.** README and icon requests can use the proxies and mirrors configured under **Settings & Backup**. The catalog uses direct HTTPS. Installs download a pinned GitHub commit and verify each file against the Git tree.
 - **Catalog Rebuilds**: Run `npm run build:catalog` (online) or `npm run build:catalog:offline` (offline seed/overrides); GitHub Actions publishes `catalog-latest` daily.
-- **Privacy**: Tokens and credentials are never included in exported JSON manifests, Gist syncs, or WebDAV uploads, and `~/.gemini/config/config.json` is never modified.
+- **GitHub access and snapshots.** The PAT is sent only to GitHub's API, and the settings page shows whether it is saved. Patch snapshots are limited to Antigravity application directories. For portable installs, set `AGY_MARKET_PATCH_ROOTS` in the MCP server environment to replace the defaults with absolute local directories. Separate paths with semicolons on Windows or colons on macOS and Linux.
 - **License**: Released under the [MIT License](LICENSE).
