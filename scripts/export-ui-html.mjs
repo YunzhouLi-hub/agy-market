@@ -268,6 +268,19 @@ function buildMockBridgeScript(iconMap, sampleItems, sectionCounts, domainCounts
             const inst = installedState.find((i) => i.id === found.id || i.matchedCatalogId === found.id);
             const jobId = 'job-' + Date.now();
             pendingJobs.set(jobId, found);
+            const riskLevel = found.riskHint || 'low';
+            const findings = riskLevel === 'high' ? [{
+              ruleId: 'POLICY_PATCH', kind: 'policy', category: '补丁类安装需确认', severity: 'high', file: '', line: 0,
+              explanation: '此示例展示安装补丁时需要确认的风险。',
+              action: '核对实际补丁的修改目标，再决定是否创建快照。'
+            }] : riskLevel === 'medium' ? [{
+              ruleId: 'CAP_MCP_CMD', kind: 'capability', category: '本地进程启动', severity: 'medium', file: 'mcp_config.json', line: 0,
+              explanation: '此示例展示了一个本地 MCP 启动声明。',
+              action: '在实际体检中核对命令和参数。'
+            }] : [];
+            const capabilities = riskLevel === 'medium' ? {
+              mcpServers: [{ file: 'mcp_config.json', name: 'preview', command: 'node', args: ['server.mjs'] }]
+            } : {};
             return {
               jobId,
               installDirName: found.name,
@@ -284,7 +297,7 @@ function buildMockBridgeScript(iconMap, sampleItems, sectionCounts, domainCounts
                 publishedAt: found.latest?.publishedAt || '',
                 whatChanged: inst ? { source: 'commits', title: '最近 2 条提交', summary: '- e5f6a7b feat: improve performance\\n- 9c8d7e6 fix: edge case' } : { source: 'none', title: '', summary: '' }
               },
-              scanReport: { riskLevel: found.riskHint || 'low', requiresExplicitRiskAck: found.riskHint === 'high', fileCount: 12, findings: [], capabilities: {} }
+              scanReport: { simulated: true, riskLevel, requiresExplicitRiskAck: riskLevel === 'high', fileCount: 12, findings, capabilities }
             };
           }
           if (name === 'install_commit') {

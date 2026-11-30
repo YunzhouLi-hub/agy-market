@@ -6,9 +6,9 @@
 
 **Antigravity 应用内社区扩展市场**
 
-21,400+ 扩展索引、行为推荐扇形区、已有扩展一键纳管、九大安全体检、快照回滚与多路加速
+21,400+ 扩展索引、行为推荐扇形区、已有扩展一键纳管、安装前静态体检、快照回滚与多路加速
 
-[![Version](https://img.shields.io/badge/Version-v0.1.0-3b82f6?style=flat-square)](packages/plugin/plugin.json)
+[![Version](https://img.shields.io/badge/Version-v0.1.1-3b82f6?style=flat-square)](packages/plugin/plugin.json)
 [![CI](https://github.com/YunzhouLi-hub/agy-market/actions/workflows/ci.yml/badge.svg?style=flat-square)](https://github.com/YunzhouLi-hub/agy-market/actions/workflows/ci.yml)
 [![License](https://img.shields.io/badge/License-MIT-10b981?style=flat-square)](LICENSE)
 [![Catalog](https://img.shields.io/badge/Catalog-21%2C400%2B-0ea5e9?style=flat-square)](packages/registry/sources.json)
@@ -65,7 +65,7 @@
 | **上下固定与分页** | 搜索/分类固定顶栏 + 分页栏固定底栏 + 中间独立滚动 | 支持 `20 / 50 / 100` 条/页切换，过滤结果再少也稳贴底部 |
 | **日常 0 Token** | 搜索、筛选、体检、安装卸载、更新对比、备份全部本地执行 | 仅主动 `/find-plugin` 或开启「AI 搜索」回车时消耗对话额度 |
 | **已有扩展纳管** | 自动扫描本机已装插件/Skills/补丁，一键接入市场统一管理 | 兼容 `.gemini/config/*` 与 `.agents/skills`，支持自保护防误删 |
-| **九大安全体检** | 纯 Node 解压 `.zip`/`.tar.gz`，拦截 Zip-Slip 与危险路径 | 安装脚本默认 `*.blocked` 隔离，支持安装前/后 SHA-256 快照回滚 |
+| **安装前静态体检** | 查看能力声明、命中依据、处理建议和扫描覆盖范围 | 独立安装脚本默认以 `.blocked` 隔离，支持安装前/后 SHA-256 快照回滚 |
 | **多源生态转换** | 聚合 37+ 社区源、Cline 市场、Templates、MCP Registry 与 Open VSX（`21,400+` 扩展） | 自动转换 Claude Code / Cursor 插件与 Gemini Extension 为 Antigravity 格式 |
 | **网络与云同步** | 自定义代理 / 直连 / 多镜像 + `50 MiB` 图床缓存 | 支持 JSON Dry-Run 导入导出、GitHub Private Gist 与 WebDAV 同步 |
 
@@ -89,7 +89,7 @@
 
 ### 版本与环境要求
 
-- **当前版本**：`v0.1.0`
+- **当前版本**：`v0.1.1`
 - **Node.js**：`>= 18.18.0`（推荐 `20+`，构建产物**零外部运行依赖**，不含 `node_modules`）
 - **支持平台**：`Windows` / `macOS` / `Linux`
 
@@ -131,12 +131,12 @@ npm run install:local
 
 > Full standalone English documentation: **[README.en.md](./README.en.md)**
 
-**AGY Market** (`v0.1.0`) is an in-app community extension marketplace for **Google Antigravity** built on the SEP-1865 MCP Apps protocol with zero external runtime dependencies.
+**AGY Market** (`v0.1.1`) is an in-app community extension marketplace for **Google Antigravity** built on the SEP-1865 MCP Apps protocol with zero external runtime dependencies.
 
 - **Obsidian Liquid-Glass UI**: Supports full left sidebar (`global`), right auxiliary pane (`aux_pane`), and `/find-plugin` inline chat cards with Dark/Light themes and EN/中文 switching.
 - **Behavior-Driven Fan Recommendations & Sticky Pagination**: Local 0-token recommendation fan with 2s hover-dwell zoom extract, collapsible header, sticky top search/filter bar, and bottom-pinned `20 / 50 / 100` pagination.
 - **Adopt Existing Installed Extensions**: Automatically discovers pre-existing plugins & skills across `.gemini/config/*` and `.agents/skills`, matches them against `13,195+` catalog entries, and brings them under unified update/backup/uninstall management with 1 click.
-- **9-Rule Static Security & Rollback**: Pure-Node `.zip`/`.tar.gz` extraction blocking Zip-Slip and symlinks, quarantine for install scripts (`*.blocked`), pre/post-patch SHA-256 snapshots, and strict read-only safety toward `~/.gemini/config/config.json`.
+- **Static Security Review & Rollback**. Reports declared capabilities, rule evidence, review steps, and scan coverage. Supports archive path checks, standalone script quarantine (`*.blocked`), and SHA-256 patch snapshots.
 
 ### Quick Start (English)
 
