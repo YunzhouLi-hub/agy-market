@@ -115,7 +115,7 @@ export async function syncBackupToGist({
   const res = await fetchImpl(url, {
     method,
     headers: {
-      'User-Agent': 'agy-market/0.1.1',
+      'User-Agent': 'agy-market/0.1.2',
       Accept: 'application/vnd.github+json',
       Authorization: `Bearer ${authToken}`,
       'Content-Type': 'application/json'
@@ -155,7 +155,7 @@ export async function pullBackupFromGist({
   const settings = await loadSettings();
   const authToken = (token || settings.githubToken || '').trim();
   const headers = {
-    'User-Agent': 'agy-market/0.1.1',
+    'User-Agent': 'agy-market/0.1.2',
     Accept: 'application/vnd.github+json'
   };
   if (authToken) headers.Authorization = `Bearer ${authToken}`;

@@ -25,7 +25,11 @@ test('install preparation pins downloads and verifies the selected commit tree',
     const tree = 'b'.repeat(40);
     const contents = Buffer.from('---\nname: example\n---\nExample skill.');
     const blob = crypto.createHash('sha1').update(`blob ${contents.length}\0`).update(contents).digest('hex');
+    const batchText = '@echo off\nrem Caf\xe9\n';
+    const batch = Buffer.from(batchText, 'latin1');
+    const batchBlob = crypto.createHash('sha1').update(`blob ${batch.length}\0`).update(batch).digest('hex');
     let archiveContents = contents;
+    let archiveBatch = batch;
     const calls = [];
     const fetchImpl = async (url) => {
       calls.push(String(url));
@@ -36,10 +40,16 @@ test('install preparation pins downloads and verifies the selected commit tree',
         return Response.json({ sha, commit: { tree: { sha: tree } } });
       }
       if (String(url).endsWith(`/git/trees/${tree}?recursive=1`)) {
-        return Response.json({ sha: tree, truncated: false, tree: [{ path: 'SKILL.md', type: 'blob', mode: '100644', sha: blob, size: contents.length }] });
+        return Response.json({ sha: tree, truncated: false, tree: [
+          { path: 'SKILL.md', type: 'blob', mode: '100644', sha: blob, size: contents.length },
+          { path: 'sample.bat', type: 'blob', mode: '100644', sha: batchBlob, size: batch.length }
+        ] });
       }
       if (String(url) === `https://codeload.github.com/example/sample/tar.gz/${sha}`) {
-        return new Response(createTarGzBuffer([{ path: 'sample/SKILL.md', content: archiveContents }]));
+        return new Response(createTarGzBuffer([
+          { path: 'sample/SKILL.md', content: archiveContents },
+          { path: 'sample/sample.bat', content: archiveBatch }
+        ]));
       }
       return new Response(null, { status: 404 });
     };
@@ -48,6 +58,16 @@ test('install preparation pins downloads and verifies the selected commit tree',
     assert.match(calls[1], /\/commits\/main$/);
     assert.ok(calls.includes(`https://codeload.github.com/example/sample/tar.gz/${sha}`));
     await installCancel(prepared.jobId);
+
+    archiveBatch = Buffer.from(batchText.replaceAll('\n', '\r\n'), 'latin1');
+    const exported = await installPrepare({ source: 'example/sample', fetchImpl });
+    assert.equal(exported.updateComparison.targetCommitSha, sha);
+    const committed = await installCommit({ jobId: exported.jobId });
+    assert.deepEqual(await fs.readFile(path.join(committed.targetPath, 'sample.bat')), batch);
+
+    archiveBatch = Buffer.from(batchText.replace('off', 'on!').replaceAll('\n', '\r\n'), 'latin1');
+    await assert.rejects(installPrepare({ source: 'example/sample', fetchImpl }), /hash mismatch.*sample\.bat/i);
+    archiveBatch = batch;
     archiveContents = Buffer.from('A different package file.');
     await assert.rejects(installPrepare({ source: 'example/sample', fetchImpl }), /integrity/i);
   } finally {
