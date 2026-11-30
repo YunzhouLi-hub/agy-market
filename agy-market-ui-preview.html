@@ -1867,6 +1867,7 @@ dialog.native-modal::backdrop { background: rgba(0,0,0,0.74); backdrop-filter: b
             </div>
             <div style="height:1px;background:var(--border);margin:2px 0;"></div>
             <input id="webdav-url" class="field-input" data-i18n-placeholder="webdavUrlPlaceholder" placeholder="WebDAV 文件 URL（如 https://dav.example/agy-backup.json）" />
+            <small id="webdav-url-status" hidden style="color:var(--med);"></small>
             <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
               <input id="webdav-user" class="field-input" data-i18n-placeholder="webdavUserPlaceholder" placeholder="用户名" />
               <input id="webdav-pass" class="field-input" type="password" data-i18n-placeholder="webdavPassPlaceholder" placeholder="密码" />
@@ -2024,6 +2025,10 @@ dialog.native-modal::backdrop { background: rgba(0,0,0,0.74); backdrop-filter: b
         <input id="high-risk-ack" type="checkbox" style="accent-color:var(--high);" />
         <span id="high-risk-ack-text" data-i18n="highRiskAck">我已查看高风险项及影响，确认继续</span>
       </label>
+      <label id="coverage-ack-row" class="hidden" style="align-items:center;gap:8px;font-size:12px;color:var(--med);cursor:pointer;">
+        <input id="coverage-ack" type="checkbox" />
+        <span id="coverage-ack-text"></span>
+      </label>
       <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:4px;">
         <button id="btn-scan-cancel" class="btn" data-i18n="btnCancel">取消</button>
         <button id="btn-scan-confirm" class="btn btn-emerald" data-i18n="btnConfirmInstall">确认落盘安装</button>
@@ -2063,7 +2068,7 @@ dialog.native-modal::backdrop { background: rgba(0,0,0,0.74); backdrop-filter: b
   <dialog id="confirm-modal" class="native-modal">
     <div class="glass-slab modal-sheet narrow">
       <strong id="confirm-title" style="font-size:14.5px;">确认操作</strong>
-      <p id="confirm-message" style="margin:0;font-size:12.5px;color:var(--text-2);line-height:1.6;"></p>
+      <p id="confirm-message" style="margin:0;font-size:12.5px;color:var(--text-2);line-height:1.6;white-space:pre-wrap;overflow-wrap:anywhere;max-height:45vh;overflow:auto;"></p>
       <div style="display:flex;justify-content:flex-end;gap:8px;">
         <button id="btn-confirm-cancel" class="btn" data-i18n="btnCancel">取消</button>
         <button id="btn-confirm-ok" class="btn btn-emerald">确认</button>
@@ -6123,8 +6128,10 @@ dialog.native-modal::backdrop { background: rgba(0,0,0,0.74); backdrop-filter: b
           managed: false,
           hostEnabled: null,
           existsOnDisk: true,
-          matchedCatalogId: items[2]?.id || '',
-          matchedRepoUrl: items[2]?.repo?.url || '',
+          suggestedSource: items[2] ? {
+            catalogId: items[2].id, repoUrl: items[2].repo.url,
+            branch: items[2].repo.defaultBranch || 'main', subdir: items[2].repo.subdir || ''
+          } : null,
           summary: '在安装 AGY Market 前已存在于本机目录的扩展，支持一键接入市场统一管理。',
           version: 'local',
           targetPath: 'C:\\Users\\Demo\\.agents\\skills\\demo-local-skill'
@@ -6237,11 +6244,23 @@ dialog.native-modal::backdrop { background: rgba(0,0,0,0.74); backdrop-filter: b
           if (name === 'installed_list') return { items: installedState.slice() };
           if (name === 'adopt_installed') {
             const idSet = Array.isArray(args.ids) && args.ids.length > 0 ? new Set(args.ids) : null;
+            if (args.confirmedSource) {
+              const entry = installedState.find((item) => idSet?.has(item.id) && item.managed);
+              if (!entry?.suggestedSource || Object.entries(entry.suggestedSource).some(([key, value]) => args.confirmedSource[key] !== value)) {
+                throw new Error('更新来源已变更或不可确认');
+              }
+              entry.source = { ...entry.suggestedSource, binding: 'confirmed' };
+              entry.matchedCatalogId = entry.source.catalogId;
+              entry.matchedRepoUrl = entry.source.repoUrl;
+              entry.suggestedSource = null;
+              entry.needsSourceConfirmation = false;
+              return { confirmed: true, id: entry.id };
+            }
             let count = 0;
             for (const entry of installedState) {
               if (!entry.managed && (args.adoptAll || (idSet && idSet.has(entry.id)))) {
                 entry.managed = true;
-                if (entry.matchedCatalogId) entry.id = entry.matchedCatalogId;
+                entry.needsSourceConfirmation = true;
                 count += 1;
               }
             }
@@ -6906,21 +6925,38 @@ dialog.native-modal::backdrop { background: rgba(0,0,0,0.74); backdrop-filter: b
         setTimeout(() => el.remove(), 4200);
       }
 
+      let settleConfirm;
       function showConfirm(message, title = '确认操作') {
+        settleConfirm?.(false);
         return new Promise((resolve) => {
+          const dialog = document.getElementById('confirm-modal');
+          const okButton = document.getElementById('btn-confirm-ok');
+          const cancelButton = document.getElementById('btn-confirm-cancel');
           document.getElementById('confirm-title').textContent = title;
           document.getElementById('confirm-message').textContent = message;
-          openModal('confirm-modal');
-          const cleanup = (result) => {
+          const finish = (result) => {
+            if (settleConfirm !== finish) return;
+            settleConfirm = null;
+            okButton.removeEventListener('click', onOk);
+            cancelButton.removeEventListener('click', onCancel);
+            dialog.removeEventListener('close', onClose);
+            dialog.removeEventListener('cancel', onDismiss);
             closeModal('confirm-modal');
-            document.getElementById('btn-confirm-ok').removeEventListener('click', onOk);
-            document.getElementById('btn-confirm-cancel').removeEventListener('click', onCancel);
             resolve(result);
           };
-          const onOk = () => cleanup(true);
-          const onCancel = () => cleanup(false);
-          document.getElementById('btn-confirm-ok').addEventListener('click', onOk);
-          document.getElementById('btn-confirm-cancel').addEventListener('click', onCancel);
+          const onOk = () => finish(true);
+          const onCancel = () => finish(false);
+          const onClose = () => { if (!dialog.open) finish(false); };
+          const onDismiss = (event) => {
+            event.preventDefault();
+            finish(false);
+          };
+          settleConfirm = finish;
+          okButton.addEventListener('click', onOk);
+          cancelButton.addEventListener('click', onCancel);
+          dialog.addEventListener('close', onClose);
+          dialog.addEventListener('cancel', onDismiss);
+          openModal('confirm-modal');
         });
       }
 
@@ -7653,13 +7689,41 @@ dialog.native-modal::backdrop { background: rgba(0,0,0,0.74); backdrop-filter: b
             showToast(
               enMode
                 ? `Adopted ${res.adoptedCount} existing extension(s) into AGY Market.`
-                : `已将 ${res.adoptedCount} 项已装扩展接入市场统一管理（可执行体检、更新、备份与卸载）。`
+                : `已接入管理 ${res.adoptedCount} 项扩展。请单独确认需要更新的扩展来源。`
             );
           } else {
             showToast(enMode ? 'All existing extensions are already managed.' : '所有本机扩展均已纳入市场管理。');
           }
         } catch (err) {
           showToast(`${enMode ? 'Adoption failed' : '接入管理失败'}：${humanizeError(err)}`, 'error');
+        }
+      }
+
+      async function confirmInstalledSource(item) {
+        let source = item.suggestedSource;
+        if (!source) return;
+        const en = lang === 'en';
+        try {
+          if (!source.branch) {
+            const preview = await callAppTool('adopt_installed', { ids: [item.id], confirmedSource: source });
+            if (preview?.confirmed !== false || !preview.source?.branch) throw new Error('无法确认仓库默认分支');
+            source = preview.source;
+          }
+          const location = source.subdir || (en ? 'repository root' : '仓库根目录');
+          const ref = `${source.repoUrl}\n${source.branch} · ${location}`;
+          const ok = await showConfirm(
+            en ? `Use this source to update ${item.displayName}? Compare it with the original publisher before confirming.\n\n${ref}`
+              : `使用以下来源更新「${item.displayName}」？请先与该扩展原来的发布者核对。\n\n${ref}`,
+            en ? 'Confirm update source' : '确认扩展更新来源'
+          );
+          if (!ok) return;
+          const result = await callAppTool('adopt_installed', { ids: [item.id], confirmedSource: source });
+          if (!result.confirmed) throw new Error('来源未确认，请重新核对');
+          await loadInstalled();
+          renderCurrentView();
+          showToast(en ? 'Update source confirmed.' : '已确认更新来源。');
+        } catch (err) {
+          showToast(humanizeError(err), 'error');
         }
       }
 
@@ -7747,7 +7811,7 @@ dialog.native-modal::backdrop { background: rgba(0,0,0,0.74); backdrop-filter: b
             ? recommendPoolCache.find((c) => c.id === inst.matchedCatalogId) || catalogItems.find((c) => c.id === inst.matchedCatalogId)
             : null;
           if (fromCat) return fromCat;
-          const repoUrl = inst.matchedRepoUrl || inst.source?.repoUrl || '';
+          const repoUrl = inst.needsSourceConfirmation ? '' : inst.matchedRepoUrl || inst.source?.repoUrl || '';
           const m = repoUrl.match(/github\.com\/([^/]+)\/([^/]+)/i);
           return {
             id: inst.id,
@@ -7768,17 +7832,21 @@ dialog.native-modal::backdrop { background: rgba(0,0,0,0.74); backdrop-filter: b
 
         grid.innerHTML = pageSlice
           .map((item) => {
-            const hasSource = Boolean(item.matchedCatalogId || item.matchedRepoUrl || item.source?.repoUrl);
+            const hasSource = !item.needsSourceConfirmation && Boolean(item.matchedCatalogId || item.matchedRepoUrl || item.source?.repoUrl);
             const pseudo = toPseudoCatalogItem(item);
             const iconKey = pseudo.id || item.id;
             const actionButtons = [];
             if (!item.managed) {
               actionButtons.push(`<button class="btn btn-emerald" style="padding:3px 9px;font-size:11px;" data-adopt-id="${escapeHtml(item.id)}">${enMode ? 'Adopt' : '接入管理'}</button>`);
             }
-            if (item.isSelfHost || hasSource) {
+            if (item.isSelfHost || (item.managed && item.existsOnDisk && hasSource && !item.needsSourceConfirmation)) {
               const label = item.isSelfHost ? (enMode ? 'Check version' : '检查版本') : (enMode ? 'Update' : '扫描更新');
-              const source = item.isSelfHost ? 'https://github.com/YunzhouLi-hub/agy-market' : item.matchedCatalogId || item.matchedRepoUrl || item.source?.repoUrl;
+              const source = item.isSelfHost ? 'https://github.com/YunzhouLi-hub/agy-market'
+                : item.source?.binding === 'confirmed' ? item.id : item.matchedCatalogId || item.matchedRepoUrl || item.source?.repoUrl;
               actionButtons.push(`<button class="btn" style="padding:3px 9px;font-size:11px;" data-reinstall-id="${escapeHtml(source)}">${label}</button>`);
+            }
+            if (item.managed && item.suggestedSource && !item.isSelfHost) {
+              actionButtons.push(`<button class="btn" style="padding:3px 9px;font-size:11px;" data-confirm-source="${escapeHtml(item.id)}">${enMode ? 'Confirm source' : '确认来源'}</button>`);
             }
             if (item.managed && !item.isSelfHost) {
               actionButtons.push(`<button class="btn btn-danger" style="padding:3px 9px;font-size:11px;" data-uninstall="${escapeHtml(item.id)}">${enMode ? 'Uninstall' : '卸载'}</button>`);
@@ -7804,7 +7872,9 @@ dialog.native-modal::backdrop { background: rgba(0,0,0,0.74); backdrop-filter: b
                 ${item.matchedVersion && item.version && item.matchedVersion !== item.version && !['main', 'master', 'local'].includes(item.matchedVersion) ? `<span style="color:var(--emerald-bright);font-family:var(--font-mono);">→ v${escapeHtml(item.matchedVersion)}</span>` : ''}
                 <span>·</span>
                 <span style="color:${item.managed ? 'var(--emerald-bright)' : 'var(--med)'};">${item.managed ? (enMode ? '● Managed' : '● 已接入纳管') : (enMode ? '○ Pending Adopt' : '○ 待接入市场')}</span>
-                ${hasSource ? `<span>·</span><span style="color:#38bdf8;">${enMode ? 'Catalog Matched' : '已匹配社区源'}</span>` : ''}
+                ${item.suggestedSource || item.needsSourceConfirmation
+                  ? `<span>·</span><span style="color:var(--med);">${enMode ? 'Source unconfirmed' : '来源待确认'}</span>`
+                  : hasSource ? `<span>·</span><span style="color:#38bdf8;">${enMode ? 'Update source' : '已有更新来源'}</span>` : ''}
                 ${item.hostEnabled === true ? `<span>·</span><span style="color:var(--emerald-bright);">${enMode ? 'Enabled' : '宿主已启用'}</span>` : ''}
                 ${item.hostEnabled === false ? `<span>·</span><span style="color:var(--med);">${enMode ? 'Disabled' : '宿主已停用'}</span>` : ''}
               </div>
@@ -7865,6 +7935,18 @@ dialog.native-modal::backdrop { background: rgba(0,0,0,0.74); backdrop-filter: b
             startInstallPrepare(btn.getAttribute('data-reinstall-id'));
           });
         });
+        grid.querySelectorAll('[data-confirm-source]').forEach((btn) => {
+          btn.addEventListener('click', async () => {
+            const item = installedItems.find((entry) => entry.id === btn.getAttribute('data-confirm-source'));
+            if (!item) return;
+            btn.disabled = true;
+            try {
+              await confirmInstalledSource(item);
+            } finally {
+              btn.disabled = false;
+            }
+          });
+        });
         grid.querySelectorAll('[data-inst-detail]').forEach((btn) => {
           btn.addEventListener('click', (e) => {
             e.stopPropagation();
@@ -7911,24 +7993,32 @@ dialog.native-modal::backdrop { background: rgba(0,0,0,0.74); backdrop-filter: b
             '联动还原补丁快照'
           );
         }
+        let result;
         try {
-          const r = await callAppTool('uninstall_item', { id: targetId, restoreSnapshot });
-          if (restoreSnapshot && r.snapshotRestoreResult && !r.snapshotRestoreResult.restored && r.snapshotRestoreResult.conflicts?.length) {
-            const forceConfirmed = await showConfirm(
-              '客户端文件在打补丁后发生过变更（可能已升级），是否仍强制还原旧快照？',
-              '快照还原冲突警告'
-            );
-            if (forceConfirmed && r.snapshotId) {
-              await callAppTool('snapshot_restore', { snapshotId: r.snapshotId, force: true });
-              showToast('已卸载并强制还原关联快照。');
-            }
-          }
-          showActivationModal(r.activationGuide);
+          result = await callAppTool('uninstall_item', { id: targetId, restoreSnapshot });
+        } catch (err) {
+          showToast(`卸载失败：${err.message}`, 'error');
+          return;
+        }
+        try {
           await loadInstalled();
           renderCurrentView();
         } catch (err) {
-          showToast(`卸载失败：${err.message}`, 'error');
+          showToast(`扩展已卸载，刷新列表失败：${humanizeError(err)}`, 'error');
         }
+        let message = result.activationGuide.message;
+        const conflicts = result.snapshotRestoreResult?.conflicts;
+        if (restoreSnapshot && result.snapshotId && conflicts?.length && await confirmConflictingSnapshotRestore(conflicts)) {
+          try {
+            const forced = await callAppTool('snapshot_restore', { snapshotId: result.snapshotId, force: true });
+            if (!forced.restored) throw new Error('快照未还原');
+            message = '已卸载扩展并强制还原关联快照。';
+          } catch (err) {
+            message = `扩展已卸载，但强制还原快照失败：${humanizeError(err)}`;
+          }
+          if (result.cleanupWarning) message += ` 暂存文件清理失败：${result.cleanupWarning.path}。`;
+        }
+        showActivationModal({ ...result.activationGuide, message });
       }
 
       function renderCatalogGrid() {
@@ -8740,10 +8830,12 @@ dialog.native-modal::backdrop { background: rgba(0,0,0,0.74); backdrop-filter: b
         const coverageText = coverage ? (en
           ? `Text checked in ${coverage.scannedTextFiles} files. ${coverage.unscannedTextFiles} text files exceeded the ${coverage.maxTextFileBytes / 1048576} MiB limit.`
           : `已逐行检查 ${coverage.scannedTextFiles} 个文本文件，${coverage.unscannedTextFiles} 个文本文件超过 ${coverage.maxTextFileBytes / 1048576} MiB 上限。`) : '';
+        const omittedDependencies = coverage?.excludedDependencyDirectoryCount || 0;
         list.innerHTML = `
           <div class="scan-box">
             ${report.simulated ? `<div>${en ? 'Offline preview uses sample scan results.' : '离线预览使用示例体检结果。'}</div>` : ''}
             ${escapeHtml(coverageText)}
+            ${omittedDependencies ? `<div>${en ? `${omittedDependencies} bundled dependency directories were excluded.` : `有 ${omittedDependencies} 个随包依赖目录未纳入扫描。`}</div>` : ''}
             <div>${en ? 'Static checks do not execute plugins or verify the behavior of external services and dependencies.' : '静态体检不会执行插件，也无法验证外部服务和依赖的实际行为。'}</div>
           </div>
           ${diff ? `<div class="scan-box">${en ? `${diff.newFindingsCount} new findings and ${diff.unchangedFindingsCount} carried over.` : `本次新增 ${diff.newFindingsCount} 项，另有 ${diff.unchangedFindingsCount} 项沿用原版本。`}</div>` : ''}
@@ -8826,6 +8918,9 @@ dialog.native-modal::backdrop { background: rgba(0,0,0,0.74); backdrop-filter: b
         document.getElementById('scan-conflict').classList.add('hidden');
         document.getElementById('scan-snapshot-row').classList.add('hidden');
         document.getElementById('high-risk-ack-row').style.display = 'none';
+        document.getElementById('coverage-ack-row').style.display = 'none';
+        document.getElementById('coverage-ack-row').classList.add('hidden');
+        document.getElementById('coverage-ack').checked = false;
         document.getElementById('high-risk-ack-row').style.color = 'var(--high)';
         document.getElementById('high-risk-ack-text').textContent = t('highRiskAck');
         document.getElementById('btn-scan-cancel').textContent = t('btnCancel');
@@ -8980,6 +9075,12 @@ dialog.native-modal::backdrop { background: rgba(0,0,0,0.74); backdrop-filter: b
           document.getElementById('high-risk-ack').checked = false;
           ackRow.classList.toggle('hidden', !report.requiresExplicitRiskAck);
           ackRow.style.display = report.requiresExplicitRiskAck ? 'flex' : 'none';
+          const coverageRow = document.getElementById('coverage-ack-row');
+          coverageRow.classList.toggle('hidden', !report.requiresCoverageReview);
+          coverageRow.style.display = report.requiresCoverageReview ? 'flex' : 'none';
+          document.getElementById('coverage-ack-text').textContent = en
+            ? 'I reviewed the scan coverage limits and want to continue.'
+            : '我已查看扫描覆盖限制，确认继续。';
           document.getElementById('scan-snapshot-paths').value = '';
           document.getElementById('scan-snapshot-row').classList.toggle('hidden',
             prep.detectedType !== 'patch' && !report.findings?.some((finding) => finding.ruleId === 'POLICY_PATCH'));
@@ -9013,6 +9114,20 @@ dialog.native-modal::backdrop { background: rgba(0,0,0,0.74); backdrop-filter: b
         openModal('activation-modal');
       }
 
+      function confirmConflictingSnapshotRestore(conflicts) {
+        const en = lang === 'en';
+        const details = conflicts.map(({ path, code, reason }) => {
+          const explanations = {
+            'target-missing': 'File is missing.',
+            'post-patch-hash-missing': 'Post-patch SHA-256 is missing.',
+            'target-changed': 'File changed since the post-patch hash was recorded.'
+          };
+          return `${path} — ${en ? (explanations[code] || reason) : reason}`;
+        });
+        const warning = en ? 'Force restore may overwrite newer client files. Continue?' : '强制还原可能覆盖较新的客户端文件。是否继续？';
+        return showConfirm(`${details.join('\n')}\n\n${warning}`, en ? 'Snapshot restore conflicts' : '快照还原冲突');
+      }
+
       async function loadSnapshots() {
         const res = await callAppTool('snapshots_list', {});
         const snaps = res.snapshots || [];
@@ -9023,7 +9138,7 @@ dialog.native-modal::backdrop { background: rgba(0,0,0,0.74); backdrop-filter: b
         }
         box.innerHTML = snaps
           .map((s) => {
-            const hasPost = Array.isArray(s.entries) && s.entries.some((e) => Boolean(e.postPatchSha256));
+            const hasPost = Array.isArray(s.entries) && s.entries.length > 0 && s.entries.every((e) => Boolean(e.postPatchSha256));
             return `
             <div class="panel-row" style="gap:8px;flex-wrap:wrap;">
               <div style="min-width:0;flex:1 1 180px;">
@@ -9031,7 +9146,7 @@ dialog.native-modal::backdrop { background: rgba(0,0,0,0.74); backdrop-filter: b
                 <div style="font-size:11px;font-family:var(--font-mono);color:var(--text-3);">${escapeHtml(s.snapshotId)} (${s.entries?.length || 0} 文件 · ${hasPost ? '已记录改后哈希' : '待记录改后哈希'})</div>
               </div>
               <div style="display:flex;gap:6px;flex-wrap:wrap;">
-                <button class="btn" data-record-post="${escapeHtml(s.snapshotId)}">记录改后哈希</button>
+                <button class="btn" data-record-post="${escapeHtml(s.snapshotId)}"${s.entries?.some((entry) => entry.postPatchSha256) ? ' disabled' : ''}>记录改后哈希</button>
                 <button class="btn" data-restore="${escapeHtml(s.snapshotId)}">还原快照</button>
               </div>
             </div>
@@ -9041,30 +9156,33 @@ dialog.native-modal::backdrop { background: rgba(0,0,0,0.74); backdrop-filter: b
         box.querySelectorAll('[data-record-post]').forEach((btn) => {
           btn.addEventListener('click', async () => {
             const snapId = btn.getAttribute('data-record-post');
+            btn.disabled = true;
             try {
               await callAppTool('snapshot_record_post_patch', { snapshotId: snapId });
               showToast(`已为快照 ${snapId} 记录改后文件 SHA-256。`);
               await loadSnapshots();
             } catch (err) {
               showToast(`记录失败：${err.message}`, 'error');
+              btn.disabled = false;
             }
           });
         });
         box.querySelectorAll('[data-restore]').forEach((btn) => {
           btn.addEventListener('click', async () => {
             const snapId = btn.getAttribute('data-restore');
-            const r = await callAppTool('snapshot_restore', { snapshotId: snapId, force: false });
-            if (!r.restored && r.conflicts?.length) {
-              const confirmed = await showConfirm(
-                '检测到客户端文件在打补丁后已变更（可能已升级），是否仍强制还原旧快照？',
-                '快照还原冲突警告'
-              );
-              if (confirmed) {
-                await callAppTool('snapshot_restore', { snapshotId: snapId, force: true });
-                showToast('已强制还原快照。');
+            btn.disabled = true;
+            try {
+              let result = await callAppTool('snapshot_restore', { snapshotId: snapId, force: false });
+              if (!result.restored && result.conflicts?.length) {
+                if (!await confirmConflictingSnapshotRestore(result.conflicts)) return;
+                result = await callAppTool('snapshot_restore', { snapshotId: snapId, force: true });
               }
-            } else {
-              showToast(`已无损还原 ${r.restoredCount || 0} 个文件。`);
+              if (!result.restored) throw new Error('快照未还原');
+              showToast(`已还原 ${result.restoredCount} 个文件。`);
+            } catch (err) {
+              showToast(humanizeError(err), 'error');
+            } finally {
+              btn.disabled = false;
             }
           });
         });
@@ -9130,6 +9248,11 @@ dialog.native-modal::backdrop { background: rgba(0,0,0,0.74); backdrop-filter: b
           lang = s.language;
           applyI18n();
         }
+        const webDavStatus = document.getElementById('webdav-url-status');
+        webDavStatus.hidden = !s.webdavUrlNeedsReview;
+        webDavStatus.textContent = lang === 'en'
+          ? 'Enter the final HTTPS WebDAV file URL. Use the separate fields for credentials.'
+          : '请重新填写最终的 HTTPS WebDAV 文件地址，凭据请填入单独的字段。';
         showGitHubTokenStatus(s.hasGitHubToken);
       }
 
@@ -9242,7 +9365,7 @@ dialog.native-modal::backdrop { background: rgba(0,0,0,0.74); backdrop-filter: b
                     if (prep.officialRelease.status !== 'up-to-date') reviewQueue.push(item);
                     continue;
                   }
-                  if (prep.scanReport?.requiresExplicitRiskAck || prep.updateComparison?.requiresManualReview) {
+                  if (prep.scanReport?.requiresExplicitRiskAck || prep.scanReport?.requiresCoverageReview || prep.updateComparison?.requiresManualReview) {
                     await callAppTool('install_cancel', { jobId: prep.jobId });
                     reviewQueue.push(item);
                     continue;
@@ -9270,9 +9393,11 @@ dialog.native-modal::backdrop { background: rgba(0,0,0,0.74); backdrop-filter: b
         const box = document.getElementById('dryrun-result');
         const enMode = lang === 'en';
         const pendingItems = [...(plan.toInstall || []), ...(plan.toUpdate || [])];
+        const unconfirmedCount = plan.needsSourceConfirmation?.length || 0;
+        const sourceNotice = unconfirmedCount ? (enMode ? ` · ${unconfirmedCount} need source confirmation` : ` ｜ ${unconfirmedCount} 项来源待确认`) : '';
         const prefBadge = plan.hasPreferences ? (enMode ? ' · +Preferences' : ' · 含收藏/加速配置') : '';
         box.innerHTML =
-          `<span>${escapeHtml(label)}：${enMode ? `Install ${plan.toInstall.length} | Update ${plan.toUpdate.length} | Unchanged ${plan.skipped.length}` : `待安装 ${plan.toInstall.length} 项 ｜ 待更新 ${plan.toUpdate.length} 项 ｜ 已一致跳过 ${plan.skipped.length} 项`}${escapeHtml(prefBadge)}</span>` +
+          `<span>${escapeHtml(label)}：${enMode ? `Install ${plan.toInstall.length} | Update ${plan.toUpdate.length} | Unchanged ${plan.skipped.length}` : `待安装 ${plan.toInstall.length} 项 ｜ 待更新 ${plan.toUpdate.length} 项 ｜ 已一致跳过 ${plan.skipped.length} 项`}${escapeHtml(prefBadge + sourceNotice)}</span>` +
           (pendingItems.length > 0 || plan.hasPreferences
             ? `<button id="btn-run-restore" class="btn btn-emerald">${enMode ? `Run Restore (${pendingItems.length})` : `一键执行恢复队列 (${pendingItems.length})`}</button>`
             : '');
@@ -9296,7 +9421,8 @@ dialog.native-modal::backdrop { background: rgba(0,0,0,0.74); backdrop-filter: b
                   skipped += 1;
                   continue;
                 }
-                if (prep.officialRelease || prep.scanReport?.requiresExplicitRiskAck || prep.updateComparison?.requiresManualReview || prep.hasUnmanagedConflict) {
+                if (prep.officialRelease || prep.scanReport?.requiresExplicitRiskAck || prep.scanReport?.requiresCoverageReview ||
+                    prep.updateComparison?.requiresManualReview || prep.hasUnmanagedConflict) {
                   if (prep.jobId) await callAppTool('install_cancel', { jobId: prep.jobId }).catch(() => {});
                   const go = await showConfirm(
                     enMode ? `${item.id} requires review before restore. Open security scan?` : `恢复项 ${item.id} 需要人工确认。是否打开体检报告？`,
@@ -9555,6 +9681,12 @@ dialog.native-modal::backdrop { background: rgba(0,0,0,0.74); backdrop-filter: b
           return;
         }
         const acceptRisk = document.getElementById('high-risk-ack').checked;
+        const acceptCoverageReview = document.getElementById('coverage-ack').checked;
+        if (activeJob.scanReport.requiresCoverageReview && !acceptCoverageReview) {
+          const error = lang === 'en' ? 'Review and acknowledge the scan coverage limits first.' : '请先查看并确认扫描覆盖限制。';
+          setScanModalState({ loading: false, allowConfirm: true, error });
+          return;
+        }
         if (!acceptRisk && activeJob.scanReport.requiresExplicitRiskAck) {
           const msg = lang === 'en' ? 'Please review and check the high-risk confirmation box first.' : '请先查看高风险项并勾选确认框。';
           setScanModalState({ loading: false, allowConfirm: true, error: msg });
@@ -9585,6 +9717,7 @@ dialog.native-modal::backdrop { background: rgba(0,0,0,0.74); backdrop-filter: b
           const res = await callAppTool('install_commit', {
             jobId: activeJob.jobId,
             acceptRisk,
+            acceptCoverageReview,
             acceptUpdateReview: activeJob.updateComparison?.requiresManualReview === true,
             conflictPolicy,
             snapshotPaths
@@ -9659,6 +9792,7 @@ dialog.native-modal::backdrop { background: rgba(0,0,0,0.74); backdrop-filter: b
             autoCheckUpdates: document.getElementById('setting-auto-updates').classList.contains('on')
           });
           showGitHubTokenStatus(saved.hasGitHubToken);
+          document.getElementById('webdav-url-status').hidden = !saved.webdavUrlNeedsReview;
           showToast(lang === 'en' ? 'Settings saved locally.' : '设置已安全保存至本机。');
         } catch (err) {
           showToast(humanizeError(err), 'error');
@@ -9764,7 +9898,8 @@ dialog.native-modal::backdrop { background: rgba(0,0,0,0.74); backdrop-filter: b
         try {
           const url = document.getElementById('webdav-url').value.trim();
           const username = document.getElementById('webdav-user').value.trim();
-          await callAppTool('settings_set', { webdavUrl: url, webdavUser: username }).catch(() => {});
+          await callAppTool('settings_set', { webdavUrl: url, webdavUser: username });
+          document.getElementById('webdav-url-status').hidden = true;
           const r = await callAppTool('backup_webdav_push', {
             url,
             username,
@@ -9772,14 +9907,15 @@ dialog.native-modal::backdrop { background: rgba(0,0,0,0.74); backdrop-filter: b
           });
           showToast(`已将 ${r.itemCount} 项配置上传至网盘`);
         } catch (err) {
-          showToast(`网盘上传失败：${humanizeError(err)}`, 'error');
+          showToast(`网盘上传失败：${err.message}`, 'error');
         }
       });
       document.getElementById('btn-dav-pull').addEventListener('click', async () => {
         try {
           const url = document.getElementById('webdav-url').value.trim();
           const username = document.getElementById('webdav-user').value.trim();
-          await callAppTool('settings_set', { webdavUrl: url, webdavUser: username }).catch(() => {});
+          await callAppTool('settings_set', { webdavUrl: url, webdavUser: username });
+          document.getElementById('webdav-url-status').hidden = true;
           const r = await callAppTool('backup_webdav_pull', {
             url,
             username,
@@ -9788,7 +9924,7 @@ dialog.native-modal::backdrop { background: rgba(0,0,0,0.74); backdrop-filter: b
           document.getElementById('backup-json').value = JSON.stringify(r.manifest, null, 2);
           renderDryRunResult(r.dryRun, lang === 'en' ? 'WebDAV Pull Preview' : '网盘拉取预览', r.manifest);
         } catch (err) {
-          showToast(`网盘拉取失败：${humanizeError(err)}`, 'error');
+          showToast(`网盘拉取失败：${err.message}`, 'error');
         }
       });
 

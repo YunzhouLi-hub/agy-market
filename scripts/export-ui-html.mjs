@@ -131,8 +131,10 @@ function buildMockBridgeScript(iconMap, sampleItems, sectionCounts, domainCounts
           managed: false,
           hostEnabled: null,
           existsOnDisk: true,
-          matchedCatalogId: items[2]?.id || '',
-          matchedRepoUrl: items[2]?.repo?.url || '',
+          suggestedSource: items[2] ? {
+            catalogId: items[2].id, repoUrl: items[2].repo.url,
+            branch: items[2].repo.defaultBranch || 'main', subdir: items[2].repo.subdir || ''
+          } : null,
           summary: '在安装 AGY Market 前已存在于本机目录的扩展，支持一键接入市场统一管理。',
           version: 'local',
           targetPath: 'C:\\\\Users\\\\Demo\\\\.agents\\\\skills\\\\demo-local-skill'
@@ -245,11 +247,23 @@ function buildMockBridgeScript(iconMap, sampleItems, sectionCounts, domainCounts
           if (name === 'installed_list') return { items: installedState.slice() };
           if (name === 'adopt_installed') {
             const idSet = Array.isArray(args.ids) && args.ids.length > 0 ? new Set(args.ids) : null;
+            if (args.confirmedSource) {
+              const entry = installedState.find((item) => idSet?.has(item.id) && item.managed);
+              if (!entry?.suggestedSource || Object.entries(entry.suggestedSource).some(([key, value]) => args.confirmedSource[key] !== value)) {
+                throw new Error('更新来源已变更或不可确认');
+              }
+              entry.source = { ...entry.suggestedSource, binding: 'confirmed' };
+              entry.matchedCatalogId = entry.source.catalogId;
+              entry.matchedRepoUrl = entry.source.repoUrl;
+              entry.suggestedSource = null;
+              entry.needsSourceConfirmation = false;
+              return { confirmed: true, id: entry.id };
+            }
             let count = 0;
             for (const entry of installedState) {
               if (!entry.managed && (args.adoptAll || (idSet && idSet.has(entry.id)))) {
                 entry.managed = true;
-                if (entry.matchedCatalogId) entry.id = entry.matchedCatalogId;
+                entry.needsSourceConfirmation = true;
                 count += 1;
               }
             }

@@ -81,7 +81,12 @@ export interface ScanReport {
   sourceFormat: SourceFormat;
   fileCount: number;
   totalBytes: number;
-  coverage: { scannedTextFiles: number; unscannedTextFiles: number; maxTextFileBytes: number };
+  coverage: {
+    scannedTextFiles: number;
+    unscannedTextFiles: number;
+    maxTextFileBytes: number;
+    excludedDependencyDirectoryCount: number;
+  };
   capabilities: {
     hooks: Array<{ file: string; event: string; command: string; configurationKey: string }>;
     mcpServers: Array<{ file: string; name: string; command: string; args: string[]; remote?: true; endpoint?: string; envKeys: string[]; configurationKey: string }>;
@@ -91,4 +96,5 @@ export interface ScanReport {
   };
   findings: ScanFinding[];
   requiresExplicitRiskAck: boolean;
+  requiresCoverageReview: boolean;
 }

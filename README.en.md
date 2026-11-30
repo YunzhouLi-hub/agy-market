@@ -64,7 +64,7 @@ Extensions and skills placed on disk manually prior to installing AGY Market can
 
 1. **Read-Only Discovery & Catalog Matching**: Scans `.gemini/config/plugins`, `.gemini/config/skills`, `.agents/skills`, `.gemini/config/sidecars`, and `.agy-market/patches`, reading `plugin.json`, `SKILL.md` frontmatter, and `.git/config` origins to match items against the `13,195+` catalog index automatically.
 2. **One-Click Bulk or Per-Card Adoption**: Open **Installed** and click **Adopt All Into Market** (or **Adopt** on an individual card) to run an instant offline security scan and register management metadata in `~/.agy-market/installed.json` without altering your files or `~/.gemini/config/config.json`.
-3. **Unified Management**: Adopted items immediately gain README detail inspection, update checking, backup export inclusion, and safe uninstallation (with built-in protection preventing accidental removal of `agy-market` itself).
+3. **Unified Management**: Adopted items support details, backup export, and uninstall. Use **Confirm source** to verify the repository, branch, and subdirectory before enabling updates. Records adopted by earlier versions also require confirmation.
 
 ---
 

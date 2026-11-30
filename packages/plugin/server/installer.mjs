@@ -13,15 +13,18 @@ import { scanDirectory } from './scanner.mjs';
 import {
   ensureMarketDirs,
   getMarketPaths,
+  hasConfirmedAdoptedSource,
+  isAdoptedRecord,
   loadInstalledState,
   loadSettings,
-  saveInstalledState
+  saveInstalledState,
+  UNINSTALL_STAGING_PREFIX
 } from './state.mjs';
 import { safeExtractArchive } from './tar.mjs';
 import { checkOfficialMarketRelease, fetchWhatChanged, OFFICIAL_MARKET_REPOSITORY } from './updater.mjs';
 
 const pendingJobs = new Map();
-const INSTALL_JOB_FORMAT = 3;
+const INSTALL_JOB_FORMAT = 4;
 const officialMarketRepository = OFFICIAL_MARKET_REPOSITORY.toLowerCase();
 let activeInstallJob = null;
 let installStateQueue = Promise.resolve();
@@ -159,9 +162,13 @@ function installedOwner(state, source, targetPath) {
     throw new Error('目标目录已由另一个扩展纳管');
   }
   if (own && !sameResolvedPath(own.targetPath, targetPath)) throw new Error('更新目标与原安装目录不一致');
+  if (isAdoptedRecord(own) && !hasConfirmedAdoptedSource(own)) {
+    throw new Error('请先在已安装扩展中确认更新来源');
+  }
   if (own?.source?.repoUrl) {
     const previousRepo = parseGitHubUrl(own.source.repoUrl).url.toLowerCase();
-    if (previousRepo !== source.repoUrl.toLowerCase() || (own.source.subdir || '') !== source.subdir) {
+    if (previousRepo !== source.repoUrl.toLowerCase() || (own.source.subdir || '') !== source.subdir ||
+        (isAdoptedRecord(own) && own.source.branch && own.source.branch !== source.branch)) {
       throw new Error('更新来源与原安装记录不一致，请重新选择安装来源');
     }
   }
@@ -322,8 +329,27 @@ export async function installPrepare({
 
     const { catalog } = await getCatalog({ preferLocal: true, fetchImpl });
     const catalogMatch = catalog.items.find((i) => i.id === source);
+    const records = (await loadInstalledState()).records || {};
+    const recorded = Object.hasOwn(records, source) ? records[source] : null;
 
-    if (catalogMatch) {
+    if (isAdoptedRecord(recorded)) {
+      if (!hasConfirmedAdoptedSource(recorded)) throw new Error('请先在已安装扩展中确认更新来源');
+      const declared = parseGitHubUrl(recorded.source.repoUrl);
+      useDefaultBranch = !recorded.source.branch;
+      sourceMeta = {
+        type: recorded.source.type,
+        id: recorded.id,
+        name: recorded.installDirName,
+        repoUrl: declared.url,
+        owner: declared.owner,
+        repoName: declared.name,
+        branch: recorded.source.branch,
+        subdir: recorded.source.subdir || '',
+        version: '',
+        commitSha: ''
+      };
+      forcePatchHighRisk = recorded.type === 'patch';
+    } else if (catalogMatch) {
       const declaredRepo = parseGitHubUrl(catalogMatch.repo.url);
       if (`${declaredRepo.owner}/${declaredRepo.name}`.toLowerCase() !==
           `${catalogMatch.repo.owner}/${catalogMatch.repo.name}`.toLowerCase()) {
@@ -497,7 +523,7 @@ export async function installPrepare({
     const riskDiff = computeRiskDiff(scanReport, baselineReport);
     const requiresManualReview = isAlreadyInstalled &&
       (!baselineReport || compareRiskLevel(scanReport.riskLevel, baselineReport.riskLevel) > 0 ||
-        riskDiff.newFindings.some((finding) => finding.kind === 'coverage') ||
+        scanReport.requiresCoverageReview ||
         Object.values(riskDiff.addedCapabilities).some((entries) => entries.length > 0));
     if (updateStatus === 'up-to-date' && requiresManualReview) updateStatus = 'reinstall';
 
@@ -587,6 +613,7 @@ export function installCommit(args) {
 async function commitPreparedInstall({
   jobId,
   acceptRisk = false,
+  acceptCoverageReview = false,
   acceptUpdateReview = false,
   conflictPolicy = 'abort', // 'abort' | 'backup-and-overwrite'
   snapshotPaths = []
@@ -598,6 +625,9 @@ async function commitPreparedInstall({
 
   if (job.scanReport.requiresExplicitRiskAck && acceptRisk !== true) {
     throw new Error('高风险扩展必须勾选明确风险确认（acceptRisk=true）后方可安装');
+  }
+  if (job.scanReport.requiresCoverageReview && acceptCoverageReview !== true) {
+    throw new Error('扫描覆盖有限，请打开安全体检并确认未检查的内容后继续');
   }
   if (job.updateComparison?.requiresManualReview && acceptUpdateReview !== true) {
     throw new Error('风险、扫描覆盖或启动声明有变化，请打开安全体检确认更新');
@@ -677,17 +707,19 @@ async function commitPreparedInstall({
       targetPath: job.targetPath,
       type: job.scanReport.detectedType,
       source: {
-        type: job.sourceMeta.type,
+        type: isAdoptedRecord(owner) ? owner.source.type : job.sourceMeta.type,
         repoUrl: job.sourceMeta.repoUrl,
         branch: job.sourceMeta.branch,
         subdir: job.sourceMeta.subdir,
         installedVersion: job.sourceMeta.version,
-        installedCommitSha: job.sourceMeta.commitSha
+        installedCommitSha: job.sourceMeta.commitSha,
+        ...(isAdoptedRecord(owner) ? { binding: owner.source.binding, catalogId: owner.source.catalogId } : {})
       },
       convertedFrom: job.conversionReport?.sourceFormat || null,
       lastScanRisk: job.scanReport.riskLevel,
       installedCapabilities,
       snapshotId: createdSnapshotId || state.records[job.sourceMeta.id]?.snapshotId || null,
+      ...(owner?.adoptedAt ? { adoptedAt: owner.adoptedAt } : {}),
       installedAt: state.records[job.sourceMeta.id]?.installedAt || now,
       updatedAt: now
     };
@@ -750,21 +782,65 @@ export async function installCancel(jobId) {
   return { cleaned: true };
 }
 
-function isInsideAllowedExtensionRoot(targetPath) {
+function getExtensionRoots() {
   const p = getMarketPaths();
-  const resolved = path.resolve(targetPath);
-  const roots = [p.geminiPluginsDir, p.geminiSkillsDir, p.agentsSkillsDir, p.geminiSidecarsDir, p.patchesDir].map((r) =>
-    path.resolve(r) + path.sep
-  );
-  return roots.some((root) => resolved.startsWith(root));
+  return [p.geminiPluginsDir, p.geminiSkillsDir, p.agentsSkillsDir, p.geminiSidecarsDir, p.patchesDir];
+}
+
+function isInsideAllowedExtensionRoot(targetPath) {
+  return getExtensionRoots().some((root) => {
+    const relative = path.relative(root, targetPath);
+    return relative && relative !== '..' && !relative.startsWith('..' + path.sep) && !path.isAbsolute(relative);
+  });
 }
 
 export function adoptInstalledExtensions(args) {
   return withInstallStateLock(() => adoptExtensions(args));
 }
 
-async function adoptExtensions({ ids = null, adoptAll = false } = {}) {
+async function adoptExtensions({ ids = null, adoptAll = false, confirmedSource, fetchImpl } = {}) {
   const discovered = await listInstalledExtensions();
+  if (confirmedSource !== undefined) {
+    if (adoptAll || !Array.isArray(ids) || ids.length !== 1) {
+      throw new Error('必须单独确认每个扩展的更新来源');
+    }
+    const item = discovered.find((entry) => entry.id === ids[0] && entry.managed && entry.existsOnDisk);
+    const candidate = item?.suggestedSource;
+    if (!candidate || item.isSelfHost || !confirmedSource ||
+        confirmedSource.catalogId !== candidate.catalogId || confirmedSource.repoUrl !== candidate.repoUrl ||
+        confirmedSource.subdir !== candidate.subdir) {
+      throw new Error('更新来源已变更或不可确认，请刷新已安装列表并重新核对');
+    }
+    let branch = candidate.branch;
+    if (!branch) {
+      const { owner, name } = parseGitHubUrl(candidate.repoUrl);
+      const { githubToken } = await loadSettings();
+      const resolved = await resolvePackageCommit({ owner, repoName: name }, { token: githubToken, useDefaultBranch: true, fetchImpl });
+      branch = resolved.branch;
+      if (confirmedSource.branch === '') return { confirmed: false, source: { ...candidate, branch } };
+    }
+    if (confirmedSource.branch !== branch) {
+      throw new Error('更新分支已变更，请刷新已安装列表并重新核对');
+    }
+    await targetDirectoryExists(item.targetPath);
+    const state = await loadInstalledState();
+    const record = state.records?.[item.id];
+    if (!isAdoptedRecord(record) || hasConfirmedAdoptedSource(record) || !sameResolvedPath(record.targetPath, item.targetPath)) {
+      throw new Error('扩展纳管记录已变更，请刷新后重新确认来源');
+    }
+    record.source = {
+      ...candidate,
+      branch,
+      type: candidate.catalogId ? 'catalog-adopted' : 'github-adopted',
+      binding: 'confirmed',
+      installedVersion: item.version || 'local',
+      installedCommitSha: ''
+    };
+    record.updatedAt = new Date().toISOString();
+    await saveInstalledState(state);
+    console.error('[agy-market] confirmed update source for adopted extension', item.id);
+    return { confirmed: true, id: item.id };
+  }
   const idSet = Array.isArray(ids) && ids.length > 0 ? new Set(ids) : null;
   const targets = discovered.filter(
     (item) =>
@@ -795,18 +871,7 @@ async function adoptExtensions({ ids = null, adoptAll = false } = {}) {
       continue;
     }
 
-    // Choose matched catalog ID if not already occupied by another installed path
-    let recordId = item.id;
-    if (
-      item.matchedCatalogId &&
-      (!state.records[item.matchedCatalogId] ||
-        sameResolvedPath(state.records[item.matchedCatalogId].targetPath, item.targetPath))
-    ) {
-      recordId = item.matchedCatalogId;
-    }
-    if (state.records[recordId] && !sameResolvedPath(state.records[recordId].targetPath, item.targetPath)) {
-      recordId = item.id;
-    }
+    const recordId = item.id;
 
     const scanReport = await scanDirectory(item.targetPath);
 
@@ -824,10 +889,10 @@ async function adoptExtensions({ ids = null, adoptAll = false } = {}) {
       targetPath: item.targetPath,
       type: item.type,
       source: {
-        type: item.matchedCatalogId ? 'catalog-adopted' : item.matchedRepoUrl ? 'github-adopted' : 'local-adopted',
-        repoUrl: item.matchedRepoUrl || '',
-        branch: item.matchedBranch || 'main',
-        subdir: item.matchedSubdir || '',
+        type: 'local-adopted',
+        repoUrl: '',
+        branch: '',
+        subdir: '',
         installedVersion: item.version || 'local',
         installedCommitSha: ''
       },
@@ -857,48 +922,97 @@ export function uninstallItem(args) {
 
 async function uninstallRecordedItem({ id, restoreSnapshot = false, forceRestore = false }) {
   const state = await loadInstalledState();
-  const record = state.records?.[id];
+  const records = state.records || {};
+  const record = Object.hasOwn(records, id) ? records[id] : null;
   if (!record) {
     throw new Error(`未找到由 AGY Market 纳管的安装记录: ${id}`);
   }
-  if (record.installDirName === 'agy-market') {
+  if (typeof record.targetPath !== 'string' || !path.isAbsolute(record.targetPath) || typeof record.installDirName !== 'string') {
+    throw new Error('卸载记录缺少有效的扩展目录');
+  }
+  const target = path.resolve(record.targetPath);
+  const targetName = path.basename(target);
+  if (record.installDirName.toLowerCase() === 'agy-market' || targetName.toLowerCase() === 'agy-market') {
     throw new Error('不能在 AGY Market 界面内卸载正在运行 Market 自身的扩展本体。');
   }
-  if (!isInsideAllowedExtensionRoot(record.targetPath)) {
+  const parent = path.dirname(target);
+  const namesMatch = process.platform === 'win32'
+    ? targetName.toLowerCase() === record.installDirName.toLowerCase() : targetName === record.installDirName;
+  if (!namesMatch || !getExtensionRoots().some((root) => sameResolvedPath(parent, root))) {
     throw new Error('安全策略拦截：该目录超出允许管理的扩展根路径范围。');
   }
-
-  if (await dirExists(record.targetPath)) {
-    await removeWithRetry(record.targetPath);
+  if (Object.values(records).some((other) => other !== record && sameResolvedPath(other.targetPath, target))) {
+    throw new Error('多个安装记录指向同一扩展目录，请检查纳管记录后再卸载');
   }
 
+  let quarantine;
+  let staged = false;
+  try {
+    if (await targetDirectoryExists(target)) {
+      quarantine = await fs.mkdtemp(path.join(parent, UNINSTALL_STAGING_PREFIX));
+      if (!await targetDirectoryExists(quarantine) || !await targetDirectoryExists(target)) {
+        throw new Error('扩展目录在卸载准备期间发生变化');
+      }
+      await renameWithRetry(target, path.join(quarantine, 'payload'));
+      staged = true;
+    }
+    delete records[id];
+    await saveInstalledState(state);
+  } catch (error) {
+    if (quarantine) {
+      try {
+        if (!await targetDirectoryExists(quarantine)) throw new Error('卸载暂存目录已不存在');
+        if (staged) {
+          if (await targetDirectoryExists(target)) throw new Error('原扩展目录已被占用');
+          await renameWithRetry(path.join(quarantine, 'payload'), target);
+        }
+        await fs.rmdir(quarantine);
+      } catch (rollbackError) {
+        console.error('[agy-market] uninstall rollback failed', id, rollbackError.message);
+        throw new AggregateError([error, rollbackError],
+          `卸载失败（${error.message}），无法完整回滚（${rollbackError.message}）。请核对原目录和暂存路径 ${quarantine}`);
+      }
+    }
+    throw error;
+  }
+
+  let cleanupWarning = null;
+  if (quarantine) {
+    try {
+      if (await targetDirectoryExists(quarantine)) await removeWithRetry(quarantine);
+    } catch (error) {
+      console.error('[agy-market] uninstall cleanup failed', id, error.message);
+      cleanupWarning = { path: quarantine, error: error.message };
+    }
+  }
   let snapshotRestoreResult = null;
   if (restoreSnapshot && record.snapshotId) {
     try {
-      snapshotRestoreResult = await restorePatchSnapshot(record.snapshotId, { force: Boolean(forceRestore) });
+      snapshotRestoreResult = await restorePatchSnapshot(record.snapshotId, { force: forceRestore === true });
     } catch (err) {
       snapshotRestoreResult = { restored: false, error: err.message };
     }
   }
 
-  delete state.records[id];
-  await saveInstalledState(state);
-
   let message = '已卸载并清理目录。若该插件包含 MCP 或 Sidecar，请重启 Antigravity 释放残留进程。';
   if (snapshotRestoreResult?.restored) {
     message = `已卸载扩展并同步无损还原安装前快照（恢复 ${snapshotRestoreResult.restoredCount} 个文件）。`;
   } else if (snapshotRestoreResult && !snapshotRestoreResult.restored) {
-    message = `已卸载扩展，但快照还原因客户端变更暂停（请在「设置与备份」确认强行还原或手动检查）。`;
+    message = snapshotRestoreResult.error
+      ? `已卸载扩展，快照还原失败：${snapshotRestoreResult.error}`
+      : '已卸载扩展，快照还原需要核对目标状态。可在「设置与备份」查看冲突。';
   } else if (record.snapshotId) {
     message += ` 关联快照 ${record.snapshotId} 已保留在「设置与备份」中。`;
   }
+  if (cleanupWarning) message += ` 扩展已移出原目录，暂存文件清理失败：${cleanupWarning.path}。`;
 
   return {
     success: true,
     id,
-    removedPath: record.targetPath,
+    removedPath: target,
     snapshotId: record.snapshotId || null,
     snapshotRestoreResult,
+    ...(cleanupWarning ? { cleanupWarning } : {}),
     activationGuide: {
       mode: 'restart-if-needed',
       message

@@ -6,9 +6,83 @@ import path from 'node:path';
 import test from 'node:test';
 import { validateCatalogItem } from '../../shared/src/index.mjs';
 import { handleToolCall } from '../server/index.mjs';
-import { installCancel, installCommit, installPrepare } from '../server/installer.mjs';
-import { loadInstalledState, saveSettings } from '../server/state.mjs';
+import { installCancel, installCommit, installPrepare, uninstallItem } from '../server/installer.mjs';
+import { loadInstalledState, saveInstalledState, saveSettings } from '../server/state.mjs';
 import { createTarGzBuffer } from '../server/tar.mjs';
+
+async function uninstallFixture(t) {
+  const home = await fs.mkdtemp(path.join(os.tmpdir(), 'agy-uninstall-'));
+  const previous = process.env.AGY_MARKET_HOME_OVERRIDE;
+  process.env.AGY_MARKET_HOME_OVERRIDE = home;
+  const id = 'example__test-skill';
+  const root = path.join(home, '.gemini', 'config', 'skills');
+  const target = path.join(root, 'test-skill');
+  await saveInstalledState({ records: { [id]: {
+    id, installDirName: 'test-skill', type: 'skill', targetPath: target
+  } } });
+  t.after(async () => {
+    if (previous === undefined) delete process.env.AGY_MARKET_HOME_OVERRIDE;
+    else process.env.AGY_MARKET_HOME_OVERRIDE = previous;
+    await fs.rm(home, { recursive: true, force: true });
+  });
+  return { home, id, root, target };
+}
+
+test('uninstall restores the extension directory when saving the install records fails', async (t) => {
+  const { home, id, root, target } = await uninstallFixture(t);
+  const fixture = path.join(target, 'SKILL.md');
+  await fs.mkdir(target, { recursive: true });
+  await fs.writeFile(fixture, '# Fixture');
+  const rename = fs.rename;
+  const remove = fs.rm;
+  t.mock.method(fs, 'rename', async (from, to) => {
+    if (to === path.join(home, '.agy-market', 'installed.json')) throw new Error('simulated install index write failure');
+    return rename(from, to);
+  });
+  t.mock.method(fs, 'rm', async (file, options) => {
+    assert.notEqual(file, target, 'original install directory must be staged before index persistence');
+    return remove(file, options);
+  });
+  await assert.rejects(uninstallItem({ id }), /simulated install index write failure/);
+  assert.equal(await fs.readFile(fixture, 'utf8'), '# Fixture');
+  assert.ok((await loadInstalledState()).records[id]);
+  assert.deepEqual(await fs.readdir(root), ['test-skill']);
+});
+
+test('uninstall refuses extension roots redirected by a filesystem link', async (t) => {
+  const { home, id, root, target } = await uninstallFixture(t);
+  const redirected = path.join(home, 'other-files');
+  const fixture = path.join(redirected, 'test-skill', 'SKILL.md');
+  await fs.mkdir(path.dirname(fixture), { recursive: true });
+  await fs.writeFile(fixture, '# Fixture');
+  await fs.mkdir(path.dirname(root), { recursive: true });
+  await fs.symlink(redirected, root, process.platform === 'win32' ? 'junction' : 'dir');
+  const remove = fs.rm;
+  t.mock.method(fs, 'rm', async (file, options) => {
+    assert.notEqual(file, target, 'a redirected target must never reach deletion');
+    return remove(file, options);
+  });
+  await assert.rejects(uninstallItem({ id }), /父目录指向其他位置/);
+  assert.equal(await fs.readFile(fixture, 'utf8'), '# Fixture');
+  assert.ok((await loadInstalledState()).records[id]);
+});
+
+test('uninstall reports cleanup failure after the extension is removed from the index', async (t) => {
+  const { id, target } = await uninstallFixture(t);
+  await fs.mkdir(target, { recursive: true });
+  await fs.writeFile(path.join(target, 'SKILL.md'), '# Fixture');
+  const remove = fs.rm;
+  t.mock.method(fs, 'rm', async (file, options) => {
+    if (path.basename(file).startsWith('.agy-uninstall-')) throw new Error('simulated staging cleanup failure');
+    return remove(file, options);
+  });
+  const result = await uninstallItem({ id });
+  assert.equal(result.success, true);
+  assert.match(result.cleanupWarning.error, /simulated staging cleanup failure/);
+  assert.equal(await fs.readFile(path.join(result.cleanupWarning.path, 'payload', 'SKILL.md'), 'utf8'), '# Fixture');
+  await assert.rejects(fs.stat(target), { code: 'ENOENT' });
+  assert.equal((await loadInstalledState()).records[id], undefined);
+});
 
 test('catalog repository subdirectories must be portable relative paths', () => {
   const repo = { owner: 'example', name: 'skills', url: 'https://github.com/example/skills' };

@@ -56,6 +56,20 @@ export function parsePublicUrl(input) {
   return url;
 }
 
+export function parseWebDavUrl(input) {
+  if (typeof input !== 'string' || !/^https:\/\//i.test(input.trim()) || /[\u0000-\u001f\u007f]/.test(input)) {
+    throw new Error('请提供有效的 HTTPS WebDAV 文件 URL');
+  }
+  let url;
+  try {
+    url = new URL(input);
+  } catch (error) {
+    throw new Error('请提供有效的 HTTPS WebDAV 文件 URL', { cause: error });
+  }
+  if (url.username || url.password || url.hash) throw new Error('WebDAV 文件 URL 不能包含内嵌凭据或片段');
+  return url;
+}
+
 function abortableLookup(host, signal) {
   signal.throwIfAborted();
   return new Promise((resolve, reject) => {
@@ -144,7 +158,9 @@ export async function fetchPublicResponse(input, { headers, signal, fetchImpl, r
 
 export async function readResponseBuffer(response, maxBytes) {
   const declaredLength = response.headers?.get?.('content-length');
-  const oversized = () => new Error(`Response exceeds maximum size (${maxBytes} bytes)`);
+  const oversized = () => Object.assign(new Error(`Response exceeds maximum size (${maxBytes} bytes)`), {
+    code: 'RESPONSE_TOO_LARGE'
+  });
   if (/^\d+$/.test(declaredLength || '') && Number(declaredLength) > maxBytes) throw oversized();
   if (!response.body) {
     if (!response.arrayBuffer) return Buffer.alloc(0);

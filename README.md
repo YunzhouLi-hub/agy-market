@@ -79,7 +79,7 @@
 
 1. **自动只读盘点与匹配**：启动时只读扫描 `.gemini/config/plugins`、`.gemini/config/skills`、`.agents/skills`、`.gemini/config/sidecars` 与 `.agy-market/patches`，自动解析 `plugin.json`、`SKILL.md` Frontmatter 与 `.git/config` 仓库信息，并与 `13,195+` 社区目录自动匹配。
 2. **一键全部接入 / 单项接入**：在左侧「已安装」视图顶栏点击 **「一键全部接入市场管理」**，或单独点击某张卡片上的 **「接入管理」**，即可瞬间完成本地静态安全体检并录入市场状态记录（**零网络下载、零文件破坏、绝不改写 `~/.gemini/config/config.json`**）。
-3. **统一生命周期**：纳入管理后即可享受与市场直装扩展一致的**详情预览、版本更新检查、云备份导出与一键安全卸载**，并内置对 `agy-market` 本体的防误删保护。
+3. **统一生命周期**：纳管扩展可以查看详情、导出备份及卸载。在扩展卡片点击 **「确认来源」**，核对仓库、分支和子目录后开启更新。旧版纳管记录也需确认一次。
 
 ---
 
@@ -123,6 +123,8 @@ npm run install:local
 - **下载线路**：README 与图标可按「设置与备份」中的顺序使用代理和镜像。云端索引通过 HTTPS 直连下载。安装通过 GitHub 直连固定提交并逐文件核对 Git 对象哈希。
 - **社区索引同步**：日常浏览默认秒开本机离线/缓存索引；运行 `npm run build:catalog`（联网）或 `npm run build:catalog:offline`（离线）可手动重建本地目录索引，GitHub Actions 每日定时更新 `catalog-latest`。
 - **凭据与快照**：GitHub PAT 仅发送到 GitHub 官方 API，设置页面只显示保存状态。补丁快照限于 Antigravity 应用目录。便携版可在启动 MCP 服务时设置 `AGY_MARKET_PATCH_ROOTS`，以本机绝对目录替换默认列表。多个目录在 Windows 用分号分隔，在 macOS 或 Linux 用冒号分隔。
+- **体检与还原**：体检列出未扫描的随包依赖等覆盖限制，此类安装或更新需单独确认。补丁完成后可记录改后哈希，普通还原只覆盖当前哈希与该记录一致的文件。
+- **WebDAV 备份**：填写最终的 HTTPS 文件地址，将用户名和密码填入各自的字段。每次请求限时 15 秒，上传和下载的备份上限为 4 MiB。服务器返回重定向时，需要改填最终地址。
 - **插件投稿**：欢迎通过 [Submit Plugin Issue 模板](./.github/ISSUE_TEMPLATE/submit-plugin.yml) 提交新插件，本地可使用 `npm run validate:submission -- path/to/submission.json` 校验格式。
 
 ---

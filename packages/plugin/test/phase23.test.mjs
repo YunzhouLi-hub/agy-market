@@ -18,11 +18,12 @@ import {
 import { listInstalledExtensions } from '../server/agy-bridge.mjs';
 import { convertIfNeeded } from '../server/converter.mjs';
 import { filterCatalogItems, getCatalog } from '../server/catalog.mjs';
-import { handleRpcMessage } from '../server/index.mjs';
-import { adoptInstalledExtensions, uninstallItem } from '../server/installer.mjs';
+import { handleRpcMessage, handleToolCall } from '../server/index.mjs';
+import { adoptInstalledExtensions, installCancel, installPrepare, uninstallItem } from '../server/installer.mjs';
 import { buildCandidateUrls } from '../server/network.mjs';
-import { saveInstalledState } from '../server/state.mjs';
+import { saveInstalledState, saveSettings } from '../server/state.mjs';
 import { checkUpdates, planBatchUpdates } from '../server/updater.mjs';
+import { createTarGzBuffer } from '../server/tar.mjs';
 
 test('backup Gist push/pull and WebDAV push/pull work cleanly without leaking tokens', async () => {
   const fakeHome = await fs.mkdtemp(path.join(os.tmpdir(), 'agy-cloud-sync-'));
@@ -60,11 +61,14 @@ test('backup Gist push/pull and WebDAV push/pull work cleanly without leaking to
 
     let davContent = '';
     const mockDavFetch = async (_url, opts = {}) => {
+      assert.equal(opts.redirect, 'manual');
+      assert.ok(opts.signal instanceof AbortSignal);
+      assert.equal(opts.headers.Authorization, 'Basic dTpw');
       if (opts.method === 'PUT') {
         davContent = opts.body;
-        return { ok: true };
+        return new Response(null, { status: 204 });
       }
-      return { ok: true, text: async () => davContent };
+      return new Response(davContent);
     };
     const davUp = await syncBackupToWebDav({
       url: 'https://dav.example/agy.json',
@@ -85,6 +89,61 @@ test('backup Gist push/pull and WebDAV push/pull work cleanly without leaking to
     else process.env.AGY_MARKET_HOME_OVERRIDE = prevHome;
     await fs.rm(fakeHome, { recursive: true, force: true });
   }
+});
+
+test('WebDAV requires an HTTPS file URL without inline credentials', async () => {
+  const fetchImpl = () => assert.fail('Invalid WebDAV URLs must not start a request');
+  await assert.rejects(pullBackupFromWebDav({ url: 'http://dav.example/backup.json', fetchImpl }), /HTTPS/);
+  await assert.rejects(pullBackupFromWebDav({ url: 'https://demo@dav.example/backup.json', fetchImpl }), /凭据/);
+  await assert.rejects(handleToolCall('settings_set', { webdavUrl: 'http://dav.example/backup.json' }), /HTTPS/);
+});
+
+test('WebDAV rejects oversized uploads before starting a request', async (t) => {
+  const home = await fs.mkdtemp(path.join(os.tmpdir(), 'agy-webdav-limit-'));
+  const previous = process.env.AGY_MARKET_HOME_OVERRIDE;
+  process.env.AGY_MARKET_HOME_OVERRIDE = home;
+  t.after(async () => {
+    if (previous === undefined) delete process.env.AGY_MARKET_HOME_OVERRIDE;
+    else process.env.AGY_MARKET_HOME_OVERRIDE = previous;
+    await fs.rm(home, { recursive: true, force: true });
+  });
+  await saveSettings({ savedIds: ['a'.repeat(4 * 1024 * 1024)] });
+  await assert.rejects(syncBackupToWebDav({
+    url: 'https://dav.example/backup.json',
+    fetchImpl: () => assert.fail('Oversized WebDAV uploads must not start a request')
+  }), /超过.*大小/);
+});
+
+test('WebDAV reports redirects as an invalid file URL', async () => {
+  const fetchImpl = async () => new Response(null, {
+    status: 307, headers: { Location: 'https://dav.example/archive/backup.json' }
+  });
+  await assert.rejects(pullBackupFromWebDav({ url: 'https://dav.example/backup.json', fetchImpl }), /重定向/);
+});
+
+test('WebDAV bounds streamed backups and surfaces timeout errors', async (t) => {
+  let canceled = false;
+  const response = new Response(new ReadableStream({
+    pull(controller) { controller.enqueue(new Uint8Array(2 * 1024 * 1024)); },
+    cancel() { canceled = true; }
+  }));
+  // Against the old transport, fail at the unbounded reader rather than consuming the fixture.
+  t.mock.method(response, 'text', () => assert.fail('WebDAV must use a bounded reader'));
+  await assert.rejects(pullBackupFromWebDav({
+    url: 'https://dav.example/backup.json', fetchImpl: async () => response
+  }), /超过.*大小/);
+  assert.equal(canceled, true);
+
+  const timeout = new DOMException('fixture deadline', 'TimeoutError');
+  const signal = AbortSignal.abort(timeout);
+  t.mock.method(AbortSignal, 'timeout', () => signal);
+  await assert.rejects(pullBackupFromWebDav({
+    url: 'https://dav.example/backup.json',
+    fetchImpl: async (_url, options) => {
+      assert.equal(options.signal, signal);
+      throw timeout;
+    }
+  }), /超时/);
 });
 
 test('planBatchUpdates pauses risk-escalated and high-risk items automatically', () => {
@@ -447,6 +506,107 @@ test('listInstalledExtensions auto-matches pre-existing extensions and adoptInst
   }
 });
 
+test('directory-name suggestions stay unbound until individually confirmed', async (t) => {
+  const home = await fs.mkdtemp(path.join(os.tmpdir(), 'agy-adopt-source-'));
+  const previous = process.env.AGY_MARKET_HOME_OVERRIDE;
+  process.env.AGY_MARKET_HOME_OVERRIDE = home;
+  t.after(async () => {
+    if (previous === undefined) delete process.env.AGY_MARKET_HOME_OVERRIDE;
+    else process.env.AGY_MARKET_HOME_OVERRIDE = previous;
+    await fs.rm(home, { recursive: true, force: true });
+  });
+  const targetPath = path.join(home, '.gemini', 'config', 'plugins', 'agy-fast');
+  await fs.mkdir(targetPath, { recursive: true });
+  await fs.writeFile(path.join(targetPath, 'plugin.json'), JSON.stringify({ name: 'agy-fast', version: '0.2.0' }));
+  const [discovered] = await listInstalledExtensions();
+  assert.equal(discovered.matchedCatalogId, '');
+  assert.equal(discovered.suggestedSource.catalogId, 'ink-q__agy-fast');
+  await adoptInstalledExtensions({ adoptAll: true });
+  const [managed] = await listInstalledExtensions();
+  assert.equal(managed.source.repoUrl, '');
+  assert.equal((await checkUpdates()).updateCount, 0);
+  const backup = await exportBackupManifest();
+  const plan = await dryRunImportManifest(backup);
+  assert.deepEqual(plan.needsSourceConfirmation.map((item) => item.id), [managed.id]);
+  const confirmedSource = managed.suggestedSource;
+  await assert.rejects(adoptInstalledExtensions({
+    ids: [managed.id], confirmedSource: { ...confirmedSource, repoUrl: 'https://github.com/example/different' }
+  }), /来源/);
+  await adoptInstalledExtensions({ ids: [managed.id], confirmedSource });
+  const [bound] = await listInstalledExtensions();
+  assert.equal(bound.id, managed.id);
+  assert.equal(bound.source.repoUrl.toLowerCase(), 'https://github.com/ink-q/agy-fast');
+  assert.equal(bound.source.binding, 'confirmed');
+  const archiveBuffer = createTarGzBuffer([
+    { path: 'repo/plugin.json', content: JSON.stringify({ name: 'agy-fast', version: '0.3.0' }) }
+  ]);
+  const update = await installPrepare({ source: bound.id, archiveBuffer });
+  assert.equal(update.id, bound.id);
+  assert.equal(update.hasUnmanagedConflict, false);
+  assert.equal(update.targetPath, targetPath);
+  await installCancel(update.jobId);
+});
+
+test('legacy adoption records require confirmation before update checks or portable restores', async (t) => {
+  const home = await fs.mkdtemp(path.join(os.tmpdir(), 'agy-legacy-adopt-'));
+  const previous = process.env.AGY_MARKET_HOME_OVERRIDE;
+  process.env.AGY_MARKET_HOME_OVERRIDE = home;
+  t.after(async () => {
+    if (previous === undefined) delete process.env.AGY_MARKET_HOME_OVERRIDE;
+    else process.env.AGY_MARKET_HOME_OVERRIDE = previous;
+    await fs.rm(home, { recursive: true, force: true });
+  });
+  const id = 'ink-q__agy-fast';
+  await saveInstalledState({ records: { [id]: {
+    id, type: 'plugin', installDirName: 'agy-fast',
+    targetPath: path.join(home, '.gemini', 'config', 'plugins', 'agy-fast'),
+    adoptedAt: '2026-11-30T00:00:00.000Z',
+    source: {
+      type: 'catalog-adopted', repoUrl: 'https://github.com/ink-q/agy-fast',
+      branch: 'main', subdir: '', installedVersion: '0.2.0', installedCommitSha: ''
+    }
+  } } });
+  assert.equal((await checkUpdates()).checkedCount, 0);
+  await assert.rejects(installPrepare({ source: id }), /确认更新来源/);
+  const { items } = await exportBackupManifest();
+  assert.equal(items[0].repoUrl, '');
+  assert.equal(items[0].sourceRequiresConfirmation, true);
+});
+
+test('a declared repository outside the catalog binds only the branch shown for confirmation', async (t) => {
+  const home = await fs.mkdtemp(path.join(os.tmpdir(), 'agy-adopt-branch-'));
+  const previous = process.env.AGY_MARKET_HOME_OVERRIDE;
+  process.env.AGY_MARKET_HOME_OVERRIDE = home;
+  t.after(async () => {
+    if (previous === undefined) delete process.env.AGY_MARKET_HOME_OVERRIDE;
+    else process.env.AGY_MARKET_HOME_OVERRIDE = previous;
+    await fs.rm(home, { recursive: true, force: true });
+  });
+  const target = path.join(home, '.gemini', 'config', 'plugins', 'local-test-plugin');
+  const repoUrl = 'https://github.com/example/local-test-plugin';
+  await fs.mkdir(target, { recursive: true });
+  await fs.writeFile(path.join(target, 'plugin.json'), JSON.stringify({ name: 'local-test-plugin', repository: repoUrl }));
+  await adoptInstalledExtensions({ adoptAll: true });
+
+  const [item] = await listInstalledExtensions();
+  let branch = 'stable';
+  const fetchImpl = async (url) => {
+    const suffix = new URL(url).pathname;
+    if (suffix === '/repos/example/local-test-plugin') return Response.json({ default_branch: branch });
+    assert.equal(suffix, '/repos/example/local-test-plugin/commits/' + branch);
+    return Response.json({ sha: 'a'.repeat(40), commit: { tree: { sha: 'b'.repeat(40) } } });
+  };
+  const confirm = (confirmedSource) => adoptInstalledExtensions({ ids: [item.id], confirmedSource, fetchImpl });
+  const preview = await confirm(item.suggestedSource);
+  assert.deepEqual(preview, { confirmed: false, source: { catalogId: '', repoUrl, branch: 'stable', subdir: '' } });
+  assert.equal((await listInstalledExtensions())[0].source.repoUrl, '');
+  branch = 'release';
+  await assert.rejects(confirm(preview.source), /更新分支已变更/);
+  const current = await confirm(item.suggestedSource);
+  assert.equal((await confirm(current.source)).confirmed, true);
+  assert.equal((await listInstalledExtensions())[0].source.branch, 'release');
+});
+
 test('diagnostics_info, cache_clear, and cloud settings persistence with portable backup preferences work end-to-end', async () => {
   const fakeHome = await fs.mkdtemp(path.join(os.tmpdir(), 'agy-diag-backup-'));
   const prevHome = process.env.AGY_MARKET_HOME_OVERRIDE;
@@ -485,6 +645,13 @@ test('diagnostics_info, cache_clear, and cloud settings persistence with portabl
     assert.equal(getRes.result.structuredContent.gistId, 'my_gist_42');
     assert.equal(getRes.result.structuredContent.webdavUrl, 'https://dav.example.com/agy.json');
     assert.equal(getRes.result.structuredContent.webdavUser, 'alice');
+    assert.equal(getRes.result.structuredContent.webdavUrlNeedsReview, false);
+
+    await saveSettings({ webdavUrl: 'https://alice:fixture-secret@dav.example.com/agy.json' });
+    const legacy = await handleToolCall('settings_get');
+    assert.equal(legacy.webdavUrl, '');
+    assert.equal(legacy.webdavUrlNeedsReview, true);
+    assert.ok(!JSON.stringify(legacy).includes('fixture-secret'));
 
     const assetFile = path.join(fakeHome, '.agy-market', 'cache', 'assets', 'sample.json');
     await fs.mkdir(path.dirname(assetFile), { recursive: true });

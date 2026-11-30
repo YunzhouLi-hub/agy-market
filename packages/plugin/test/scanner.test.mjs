@@ -208,7 +208,8 @@ test('scanner explains incomplete coverage and keeps encoded data separate from 
   await fs.writeFile(path.join(dir, 'app.html'), '<p>Managed panel</p>');
   const report = await scanDirectory(dir);
   assert.equal(report.riskLevel, 'medium');
-  assert.deepEqual(report.coverage, { scannedTextFiles: 3, unscannedTextFiles: 1, maxTextFileBytes: 2 * 1024 * 1024 });
+  assert.deepEqual(report.coverage, { scannedTextFiles: 3, unscannedTextFiles: 1, maxTextFileBytes: 2 * 1024 * 1024, excludedDependencyDirectoryCount: 0 });
+  assert.equal(report.requiresCoverageReview, true);
   assert.deepEqual(report.findings.filter((finding) => finding.kind === 'coverage').map(({ file }) => file).sort(), ['app.html', 'oversize.js']);
   const encoded = report.findings.find((finding) => finding.ruleId === 'REVIEW_ENCODED_CONTENT');
   assert.match(encoded.evidence, /501/);

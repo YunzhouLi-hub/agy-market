@@ -89,6 +89,7 @@ test('restore rolls back earlier files if replacement of a later file fails', as
     await Promise.all(originals.map((file) => fs.writeFile(file, 'original')));
     const snapshot = await createPatchSnapshot('demo', originals);
     await Promise.all(originals.map((file) => fs.writeFile(file, 'patched')));
+    await recordPostPatchHashes(snapshot.snapshotId);
     const rename = fs.rename;
     t.mock.method(fs, 'rename', async (from, to) => {
       if (path.basename(to) === 'second.txt') throw new Error('simulated application file lock');
@@ -98,6 +99,25 @@ test('restore rolls back earlier files if replacement of a later file fails', as
     await assert.rejects(restorePatchSnapshot(snapshot.snapshotId), /simulated application file lock/);
     assert.deepEqual(await Promise.all(originals.map((file) => fs.readFile(file, 'utf8'))), ['patched', 'patched']);
     assert.deepEqual((await fs.readdir(app)).sort(), ['first.txt', 'second.txt']);
+  });
+});
+
+test('ordinary snapshot restore requires a recorded post-patch hash', async () => {
+  await withPatchFixture(async ({ app }) => {
+    const asset = path.join(app, 'asset.txt');
+    await fs.writeFile(asset, 'original');
+    const snapshot = await createPatchSnapshot('demo', [asset]);
+    const result = await restorePatchSnapshot(snapshot.snapshotId);
+    assert.equal(result.restored, false);
+    assert.equal(result.conflicts[0].code, 'post-patch-hash-missing');
+    assert.equal(result.conflicts[0].path, await fs.realpath(asset));
+    assert.equal(await fs.readFile(asset, 'utf8'), 'original');
+    assert.equal((await restorePatchSnapshot(snapshot.snapshotId, { force: true })).restored, true);
+    const recordings = await Promise.allSettled([
+      recordPostPatchHashes(snapshot.snapshotId), recordPostPatchHashes(snapshot.snapshotId)
+    ]);
+    assert.equal(recordings.filter((recording) => recording.status === 'fulfilled').length, 1);
+    await assert.rejects(recordPostPatchHashes(snapshot.snapshotId), /已记录补丁后哈希/);
   });
 });
 
@@ -111,6 +131,7 @@ test('existing snapshot IDs remain readable and use the same safety checks', asy
     await fs.rename(path.join(snapshots, snapshot.snapshotId), legacyPath);
     await fs.writeFile(path.join(legacyPath, 'snapshot-meta.json'), JSON.stringify({ ...snapshot, snapshotId: legacyId }));
     await fs.writeFile(asset, 'patched');
+    await recordPostPatchHashes(legacyId);
     assert.equal((await restorePatchSnapshot(legacyId)).restored, true);
     assert.equal(await fs.readFile(asset, 'utf8'), 'original');
   });

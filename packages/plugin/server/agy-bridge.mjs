@@ -5,7 +5,7 @@ import path from 'node:path';
 import { promisify } from 'node:util';
 import { sanitizeDirName } from '../../shared/src/index.mjs';
 import { getCatalog } from './catalog.mjs';
-import { getMarketPaths, loadInstalledState } from './state.mjs';
+import { getMarketPaths, hasConfirmedAdoptedSource, isAdoptedRecord, loadInstalledState, UNINSTALL_STAGING_PREFIX } from './state.mjs';
 
 const execFileAsync = promisify(execFile);
 
@@ -46,9 +46,17 @@ export async function validateWithAgyCli(targetDir) {
 }
 
 function extractGitHubSlugFromUrl(rawUrl) {
-  const m = String(rawUrl || '').match(/github\.com[:/]([^/\s]+)\/([^/\s#.]+)/i);
+  const m = String(rawUrl || '').trim().match(/^(?:git\+)?(?:https?:\/\/(?:www\.)?github\.com\/|git@github\.com:)([a-z0-9_.-]+)\/([a-z0-9_.-]+)\/?$/i);
   if (!m) return '';
   return `${m[1]}/${m[2].replace(/\.git$/i, '')}`.toLowerCase();
+}
+
+function catalogSource(item) {
+  if (!item) return null;
+  const repo = item.repo;
+  const slug = extractGitHubSlugFromUrl(repo?.url);
+  if (!slug || slug !== `${repo.owner}/${repo.name}`.toLowerCase()) return null;
+  return { catalogId: item.id, repoUrl: `https://github.com/${slug}`, branch: repo.defaultBranch || 'main', subdir: repo.subdir || '' };
 }
 
 function parseSkillFrontmatterSummary(raw) {
@@ -86,7 +94,7 @@ async function scanReadOnlyDir(dirPath, type, sourceLocation) {
   const items = [];
   try {
     const entries = await fs.readdir(dirPath, { withFileTypes: true });
-    const dirEntries = entries.filter((e) => e.isDirectory());
+    const dirEntries = entries.filter((e) => e.isDirectory() && !e.name.startsWith(UNINSTALL_STAGING_PREFIX));
     const parsedList = await Promise.all(
       dirEntries.map(async (entry) => {
         const fullPath = path.join(dirPath, entry.name);
@@ -112,7 +120,8 @@ async function scanReadOnlyDir(dirPath, type, sourceLocation) {
           version = meta.version || '';
           summary = meta.description || '';
           const repoField = typeof meta.repository === 'string' ? meta.repository : meta.repository?.url;
-          if (repoField && /github\.com/i.test(repoField)) detectedRepoUrl = repoField;
+          const slug = extractGitHubSlugFromUrl(repoField);
+          if (slug) detectedRepoUrl = `https://github.com/${slug}`;
           const iconRel = typeof meta.logo === 'string' ? meta.logo : typeof meta.icon === 'string' ? meta.icon : '';
           if (iconRel && !/^https?:\/\//i.test(iconRel)) {
             const candidate = path.resolve(fullPath, iconRel.replace(/^\.?\//, ''));
@@ -128,7 +137,8 @@ async function scanReadOnlyDir(dirPath, type, sourceLocation) {
           if (!summary && fm.description) summary = fm.description;
         }
         if (!detectedRepoUrl && gitConfig) {
-          const slug = extractGitHubSlugFromUrl(gitConfig);
+          const origin = /^\s*\[remote "origin"\]\s*$([\s\S]*?)(?=^\s*\[|$(?![\s\S]))/m.exec(gitConfig)?.[1];
+          const slug = extractGitHubSlugFromUrl(/^\s*url\s*=\s*(.+)$/m.exec(origin || '')?.[1]);
           if (slug) detectedRepoUrl = `https://github.com/${slug}`;
         }
 
@@ -216,7 +226,10 @@ export async function listInstalledExtensions() {
   // Build fast catalog lookup index to auto-recognize pre-existing installed extensions
   const byRepoSlug = new Map();
   const byDirSlug = new Map();
+  const byCatalogId = new Map();
   for (const cItem of catalogRes?.catalog?.items || []) {
+    if (!catalogSource(cItem)) continue;
+    byCatalogId.set(cItem.id, cItem);
     const slug = extractGitHubSlugFromUrl(cItem.repo?.url);
     if (slug && !cItem.repo?.subdir) {
       const existing = byRepoSlug.get(slug);
@@ -237,11 +250,7 @@ export async function listInstalledExtensions() {
     }
   }
 
-  const findCatalogMatch = (diskItem) => {
-    const repoSlug = extractGitHubSlugFromUrl(diskItem.detectedRepoUrl);
-    if (repoSlug && byRepoSlug.has(repoSlug)) {
-      return byRepoSlug.get(repoSlug);
-    }
+  const findNameSuggestion = (diskItem) => {
     let dirKey = '';
     try { dirKey = sanitizeDirName(diskItem.installDirName); } catch { dirKey = diskItem.installDirName.toLowerCase(); }
     const candidates = byDirSlug.get(dirKey);
@@ -260,7 +269,21 @@ export async function listInstalledExtensions() {
     seenPaths.add(resolved);
     const managed = managedByPath.get(resolved);
     const hostInfo = diskItem.type === 'plugin' ? hostPlugins.get(diskItem.installDirName) : null;
-    const matchedCatalog = findCatalogMatch(diskItem);
+    const declaredSlug = extractGitHubSlugFromUrl(diskItem.detectedRepoUrl);
+    const declaredCatalog = byRepoSlug.get(declaredSlug);
+    const needsSourceConfirmation = !managed || (isAdoptedRecord(managed) && !hasConfirmedAdoptedSource(managed));
+    const suggestedSource = needsSourceConfirmation
+      ? catalogSource(declaredSlug ? declaredCatalog : findNameSuggestion(diskItem)) ||
+        (declaredSlug ? { catalogId: '', repoUrl: diskItem.detectedRepoUrl, branch: '', subdir: '' } : null)
+      : null;
+    const boundCatalog = byCatalogId.get(managed?.source?.catalogId || managed?.id);
+    const boundCatalogSource = catalogSource(boundCatalog);
+    const matchedCatalog = !managed ? declaredCatalog
+      : !needsSourceConfirmation && boundCatalogSource &&
+        boundCatalogSource.repoUrl === managed.source?.repoUrl?.toLowerCase() &&
+        boundCatalogSource.subdir === (managed.source?.subdir || '') &&
+        boundCatalogSource.branch === managed.source?.branch
+        ? boundCatalog : null;
     const isSelfHost = diskItem.installDirName === 'agy-market';
 
     if (managed) {
@@ -273,8 +296,10 @@ export async function listInstalledExtensions() {
         displayName: diskItem.displayName || managed.installDirName,
         version: diskItem.version || managed.source?.installedVersion || '',
         summary: diskItem.summary || matchedCatalog?.summary?.['zh-CN'] || '',
-        matchedCatalogId: matchedCatalog?.id || (managed.id && !String(managed.id).startsWith('external__') ? managed.id : ''),
-        matchedRepoUrl: matchedCatalog?.repo?.url || managed.source?.repoUrl || diskItem.detectedRepoUrl || '',
+        matchedCatalogId: matchedCatalog?.id || '',
+        matchedRepoUrl: needsSourceConfirmation ? '' : managed.source?.repoUrl || '',
+        suggestedSource,
+        needsSourceConfirmation,
         matchedIconUrl: matchedCatalog?.iconUrl || '',
         localIconPath: diskItem.localIconPath || '',
         matchedVersion: matchedCatalog?.latest?.version || '',
@@ -298,6 +323,7 @@ export async function listInstalledExtensions() {
         matchedSubdir: matchedCatalog?.repo?.subdir || '',
         matchedBranch: matchedCatalog?.repo?.defaultBranch || 'main',
         matchedVersion: matchedCatalog?.latest?.version || '',
+        suggestedSource,
         isSelfHost,
         managed: false,
         existsOnDisk: true,

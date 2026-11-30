@@ -38,6 +38,7 @@ import {
   proxyAssetAsDataUri,
   resolveItemIconDataUri
 } from './network.mjs';
+import { parseWebDavUrl } from './outbound.mjs';
 import { cleanupStaleTmpDirs, DEFAULT_SETTINGS, loadSettings, publicSettings, saveSettings } from './state.mjs';
 import { checkUpdates, planBatchUpdates } from './updater.mjs';
 
@@ -175,7 +176,17 @@ export const TOOL_DEFINITIONS = [
       type: 'object',
       properties: {
         ids: { type: 'array', items: { type: 'string' } },
-        adoptAll: { type: 'boolean' }
+        adoptAll: { type: 'boolean' },
+        confirmedSource: {
+          type: 'object',
+          required: ['catalogId', 'repoUrl', 'branch', 'subdir'],
+          properties: {
+            catalogId: { type: 'string' },
+            repoUrl: { type: 'string' },
+            branch: { type: 'string' },
+            subdir: { type: 'string' }
+          }
+        }
       }
     },
     _meta: { ui: { visibility: ['app'] } }
@@ -201,7 +212,8 @@ export const TOOL_DEFINITIONS = [
         acceptRisk: { type: 'boolean' },
         acceptUpdateReview: { type: 'boolean', description: '用户已在安全体检中确认本次更新变更' },
         conflictPolicy: { type: 'string', enum: ['abort', 'backup-and-overwrite'] },
-        snapshotPaths: { type: 'array', items: { type: 'string' } }
+        snapshotPaths: { type: 'array', items: { type: 'string' } },
+        acceptCoverageReview: { type: 'boolean' }
       }
     },
     _meta: { ui: { visibility: ['app'] } }
@@ -510,7 +522,8 @@ export async function handleToolCall(name, args = {}) {
     case 'adopt_installed':
       return adoptInstalledExtensions({
         ids: args.ids || null,
-        adoptAll: Boolean(args.adoptAll)
+        adoptAll: Boolean(args.adoptAll),
+        confirmedSource: args.confirmedSource
       });
     case 'install_prepare':
       return installPrepare({ source: args.source });
@@ -522,7 +535,7 @@ export async function handleToolCall(name, args = {}) {
       return uninstallItem({
         id: args.id,
         restoreSnapshot: Boolean(args.restoreSnapshot),
-        forceRestore: Boolean(args.forceRestore)
+        forceRestore: args.forceRestore === true
       });
     case 'updates_check':
       return checkUpdates({ ids: args.ids || null, includeChangelog: Boolean(args.includeChangelog) });
@@ -536,10 +549,14 @@ export async function handleToolCall(name, args = {}) {
       return syncBackupToGist(args);
     case 'backup_gist_pull':
       return pullBackupFromGist(args);
-    case 'backup_webdav_push':
-      return syncBackupToWebDav(args);
-    case 'backup_webdav_pull':
-      return pullBackupFromWebDav(args);
+    case 'backup_webdav_push': {
+      const { url, username, password } = args;
+      return syncBackupToWebDav({ url, username, password });
+    }
+    case 'backup_webdav_pull': {
+      const { url, username, password } = args;
+      return pullBackupFromWebDav({ url, username, password });
+    }
     case 'snapshots_list':
       return { snapshots: await listPatchSnapshots() };
     case 'snapshot_create':
@@ -548,7 +565,7 @@ export async function handleToolCall(name, args = {}) {
         (args.paths || []).map((p) => String(p || '').trim()).filter(Boolean)
       );
     case 'snapshot_restore':
-      return restorePatchSnapshot(args.snapshotId, { force: Boolean(args.force) });
+      return restorePatchSnapshot(args.snapshotId, { force: args.force === true });
     case 'snapshot_record_post_patch':
       return recordPostPatchHashes(args.snapshotId);
     case 'settings_get':
@@ -596,11 +613,8 @@ export async function handleToolCall(name, args = {}) {
         patch.savedIds = [...new Set(patch.savedIds.map((x) => String(x || '').trim()).filter(Boolean))];
       }
       if (patch.webdavUrl !== undefined) {
-        const cleanDav = String(patch.webdavUrl).trim();
-        if (cleanDav && !/^https?:\/\//i.test(cleanDav)) {
-          throw new Error('webdavUrl 必须以 http:// 或 https:// 开头');
-        }
-        patch.webdavUrl = cleanDav;
+        const cleanDav = typeof patch.webdavUrl === 'string' ? patch.webdavUrl.trim() : patch.webdavUrl;
+        patch.webdavUrl = cleanDav === '' ? '' : parseWebDavUrl(cleanDav).href;
       }
       if (patch.gistId !== undefined) patch.gistId = String(patch.gistId).trim();
       if (patch.webdavUser !== undefined) patch.webdavUser = String(patch.webdavUser).trim();
