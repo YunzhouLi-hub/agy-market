@@ -1,12 +1,15 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import { disposeResponse, fetchPublicResponse, parsePublicUrl, readResponseBuffer, unsafeOutboundUrl } from './outbound.mjs';
 import { ensureMarketDirs, loadSettings } from './state.mjs';
 
 const FAILURE_THRESHOLD = 3;
 const COOLDOWN_MS = 10 * 60 * 1000;
 const ASSET_CACHE_MAX_BYTES = 50 * 1024 * 1024; // 50 MiB
-const VALID_ICON_EXT = /\.(svg|png|jpe?g|webp|ico)(?:[?#].*)?$/i;
+const MIB = 1024 * 1024;
+const RESPONSE_MAX_BYTES = { json: 64 * MIB, archive: 100 * MIB, text: 4 * MIB, binary: 8 * MIB };
+const VALID_ICON_EXT = /\.(svg|png|jpe?g|webp|ico|gif|avif)(?:[?#].*)?$/i;
 const IGNORE_ICON_PATTERN = /(shields\.io|badgen\.net|\/badge|star-history|komarev|actions\/workflows|glama\.ai|hol\.org|goreportcard|coveralls|codecov|travis-ci|sponsor|donate|wechat|alipay|paypal|buymeacoffee|ko-fi|qr[-_]?code|screenshot|preview|demo|before[-_]?after|infographic|\bhero\b)/i;
 const iconMemoryCache = new Map();
 const circuitState = new Map();
@@ -41,23 +44,35 @@ function recordSuccess(key) {
   circuitState.delete(key);
 }
 
+function toMirrorFriendlyUrl(targetUrl) {
+  const codeloadMatch = String(targetUrl || '').match(
+    /^https:\/\/codeload\.github\.com\/([^/]+)\/([^/]+)\/tar\.gz\/(.+)$/
+  );
+  if (codeloadMatch) {
+    const [, owner, repo, ref] = codeloadMatch;
+    return `https://github.com/${owner}/${repo}/archive/${ref}.tar.gz`;
+  }
+  return targetUrl;
+}
+
 export function buildCandidateUrls(targetUrl, settings) {
   const candidates = [];
   const order = Array.isArray(settings.routeOrder) && settings.routeOrder.length > 0
     ? settings.routeOrder
     : ['proxy', 'direct', 'mirror'];
   const prefix = (settings.proxyPrefix || '').trim();
+  const mirrorTarget = toMirrorFriendlyUrl(targetUrl);
 
   for (const step of order) {
     if (step === 'proxy' && prefix) {
       const normalized = prefix.endsWith('/') ? prefix : `${prefix}/`;
-      candidates.push({ key: `proxy:${normalized}`, url: `${normalized}${targetUrl}` });
+      candidates.push({ key: `proxy:${normalized}`, url: `${normalized}${mirrorTarget}` });
     } else if (step === 'direct') {
       candidates.push({ key: 'direct', url: targetUrl });
     } else if (step === 'mirror') {
       for (const mirror of settings.mirrors || []) {
         const normalized = mirror.endsWith('/') ? mirror : `${mirror}/`;
-        candidates.push({ key: `mirror:${normalized}`, url: `${normalized}${targetUrl}` });
+        candidates.push({ key: `mirror:${normalized}`, url: `${normalized}${mirrorTarget}` });
       }
     }
   }
@@ -94,6 +109,18 @@ export function looksLikeHtmlErrorPage(buf, contentType = '') {
   return head.startsWith('<!doctype html') || head.startsWith('<html');
 }
 
+function imageMimeType(bytes) {
+  if (bytes.subarray(0, 8).toString('hex') === '89504e470d0a1a0a') return 'image/png';
+  if (bytes.subarray(0, 3).toString('hex') === 'ffd8ff') return 'image/jpeg';
+  if (bytes.subarray(0, 4).toString('hex') === '00000100') return 'image/x-icon';
+  if (/^GIF8[79]a$/.test(bytes.subarray(0, 6).toString('ascii'))) return 'image/gif';
+  if (bytes.toString('ascii', 0, 4) === 'RIFF' && bytes.toString('ascii', 8, 12) === 'WEBP') return 'image/webp';
+  if (bytes.toString('ascii', 4, 8) === 'ftyp' && /^(avif|avis)$/.test(bytes.toString('ascii', 8, 12))) return 'image/avif';
+  const start = bytes.subarray(0, 4096).toString('utf8')
+    .replace(/^\s*(?:<\?xml\s[^?]*\?>\s*)?(?:<!--[\s\S]*?-->\s*)*/i, '');
+  return /^<svg[\s/>]/i.test(start) ? 'image/svg+xml' : '';
+}
+
 export async function fetchWithFallback(
   targetUrl,
   {
@@ -101,46 +128,82 @@ export async function fetchWithFallback(
     timeoutMs = 20000,
     headers = {},
     settings: customSettings,
+    skipCircuitBreaker = false,
+    directOnly = false,
+    redirectOrigins = [],
+    maxBytes = RESPONSE_MAX_BYTES[expect],
     fetchImpl = globalThis.fetch
   } = {}
 ) {
-  const settings = customSettings || (await loadSettings());
-  const candidates = buildCandidateUrls(targetUrl, settings);
+  let target;
+  const suppliedHeaders = headers instanceof Headers ? Object.fromEntries(headers) : headers;
+  const requestHeaders = { 'User-Agent': 'agy-market/0.1.0', ...suppliedHeaders };
+  const headerNames = new Set(Object.keys(requestHeaders).map((key) => key.toLowerCase()));
+  const authenticated = headerNames.has('authorization');
+  const requireDirect = directOnly || authenticated;
+  try {
+    target = parsePublicUrl(targetUrl);
+    if (headerNames.has('cookie') || headerNames.has('proxy-authorization')) {
+      throw unsafeOutboundUrl('unsupported credential header');
+    }
+    if (authenticated && target.origin !== 'https://api.github.com') {
+      throw unsafeOutboundUrl('GitHub credentials require the official HTTPS API origin');
+    }
+    if (requireDirect && target.protocol !== 'https:') {
+      throw unsafeOutboundUrl('direct requests require HTTPS');
+    }
+  } catch (error) {
+    console.warn(`[agy-market:network] ${error.message}`);
+    throw error;
+  }
+  if (!Number.isSafeInteger(maxBytes) || maxBytes < 1) throw new RangeError('Invalid response size limit');
+  const allowedRedirects = requireDirect ? new Set(authenticated ? [] : redirectOrigins) : undefined;
+  const candidates = requireDirect
+    ? [{ key: 'direct', url: target.href }]
+    : buildCandidateUrls(target.href, customSettings || (await loadSettings()));
   const errors = [];
 
   for (const candidate of candidates) {
-    if (isSourceInCooldown(candidate.key)) {
-      errors.push(`${candidate.key}: skipped (cooldown)`);
+    const breakerKey = candidate.key === 'direct' ? `direct@${target.host}` : candidate.key;
+    const useCircuitBreaker = !requireDirect && !skipCircuitBreaker;
+    const route = candidate.key.split(':', 1)[0];
+    if (useCircuitBreaker && isSourceInCooldown(breakerKey)) {
+      errors.push(`${route}: skipped (cooldown)`);
       continue;
     }
 
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    const timer = setTimeout(() => controller.abort(new Error('Request timed out')), timeoutMs);
+    let res;
     try {
-      const res = await fetchImpl(candidate.url, {
-        headers: {
-          'User-Agent': 'agy-market/0.1.0',
-          ...headers
-        },
-        signal: controller.signal
+      res = await fetchPublicResponse(candidate.url, {
+        headers: requestHeaders,
+        signal: controller.signal,
+        fetchImpl,
+        redirectOrigins: allowedRedirects
       });
       if (!res.ok) {
         const httpErr = new Error(`HTTP ${res.status}`);
+        httpErr.httpStatus = res.status;
         if (res.status === 404 || res.status === 400 || res.status === 410) {
           httpErr.noCircuitBreak = true;
         }
         throw httpErr;
       }
       const contentType = res.headers?.get?.('content-type') || '';
-      const arrBuf = await res.arrayBuffer();
-      const buf = Buffer.from(arrBuf);
+      const buf = await readResponseBuffer(res, maxBytes);
 
       if (expect === 'json') {
         if (looksLikeHtmlErrorPage(buf, contentType)) {
           throw new Error('Rejected HTML response disguised as HTTP 200 JSON');
         }
-        const parsed = JSON.parse(buf.toString('utf8'));
-        recordSuccess(candidate.key);
+        let parsed;
+        try {
+          parsed = JSON.parse(buf.toString('utf8'));
+        } catch {
+          throw new Error('Invalid JSON response');
+        }
+        recordSuccess(breakerKey);
         return { data: parsed, buffer: buf, sourceKey: candidate.key, contentType };
       }
 
@@ -148,34 +211,39 @@ export async function fetchWithFallback(
         if (looksLikeHtmlErrorPage(buf, contentType) || !isValidArchiveMagic(buf)) {
           throw new Error('Invalid archive magic bytes (possible proxy hijack HTML page)');
         }
-        recordSuccess(candidate.key);
+        recordSuccess(breakerKey);
         return { data: buf, buffer: buf, sourceKey: candidate.key, contentType };
       }
 
       if (expect === 'text') {
-        recordSuccess(candidate.key);
+        recordSuccess(breakerKey);
         return { data: buf.toString('utf8'), buffer: buf, sourceKey: candidate.key, contentType };
       }
 
-      recordSuccess(candidate.key);
+      recordSuccess(breakerKey);
       return { data: buf, buffer: buf, sourceKey: candidate.key, contentType };
     } catch (err) {
-      if (!err.noCircuitBreak) recordFailure(candidate.key);
-      errors.push(`${candidate.key}: ${err.message}`);
+      if (err.code === 'UNSAFE_OUTBOUND_URL') {
+        console.warn(`[agy-market:network] ${route}: ${err.message}`);
+        if (requireDirect || candidate.key === 'direct') throw err;
+      } else if (!err.noCircuitBreak && useCircuitBreaker) {
+        recordFailure(breakerKey);
+      }
+      if (requireDirect) throw err;
+      errors.push(`${route}: ${err.message}`);
     } finally {
+      disposeResponse(res);
       clearTimeout(timer);
     }
   }
 
-  throw new Error(`All network sources failed for ${targetUrl}:\n${errors.join('\n')}`);
+  throw new Error(`All network sources failed for ${target.host}:\n${errors.join('\n')}`);
 }
 
 export async function proxyAssetAsDataUri(url, opts = {}) {
-  if (!/^https?:\/\//i.test(String(url || '').trim())) {
-    throw new Error('asset_proxy 仅支持 http/https 图片地址');
-  }
+  parsePublicUrl(url);
   const p = await ensureMarketDirs();
-  const hash = crypto.createHash('sha256').update(url).digest('hex');
+  const hash = crypto.createHash('sha256').update(`verified-asset:${url}`).digest('hex');
   const cachePath = path.join(p.assetsCacheDir, `${hash}.json`);
 
   try {
@@ -184,34 +252,22 @@ export async function proxyAssetAsDataUri(url, opts = {}) {
     const now = new Date();
     await fs.utimes(cachePath, now, now).catch(() => {});
     return cached;
-  } catch {
-    // cache miss
+  } catch (err) {
+    if (err.code !== 'ENOENT') throw err;
   }
 
   const { buffer, contentType } = await fetchWithFallback(url, {
     expect: 'binary',
     timeoutMs: 10000,
+    maxBytes: 5 * MIB,
     ...opts
   });
 
   if (looksLikeHtmlErrorPage(buffer, contentType)) {
     throw new Error('Rejected HTML page disguised as image asset');
   }
-  let mimeType = (contentType.split(';')[0] || '').trim().toLowerCase();
-  if (!mimeType.startsWith('image/')) {
-    const cleanUrl = url.split(/[?#]/)[0].toLowerCase();
-    const headText = buffer.subarray(0, 256).toString('utf8').trimStart().toLowerCase();
-    if (cleanUrl.endsWith('.svg') || headText.startsWith('<svg') || headText.startsWith('<?xml')) {
-      mimeType = 'image/svg+xml';
-    } else if (cleanUrl.endsWith('.png')) mimeType = 'image/png';
-    else if (cleanUrl.endsWith('.jpg') || cleanUrl.endsWith('.jpeg')) mimeType = 'image/jpeg';
-    else if (cleanUrl.endsWith('.webp')) mimeType = 'image/webp';
-    else if (cleanUrl.endsWith('.gif')) mimeType = 'image/gif';
-    else if (cleanUrl.endsWith('.ico')) mimeType = 'image/x-icon';
-  }
-  if (!mimeType.startsWith('image/')) {
-    throw new Error(`Unsupported asset mime type: ${mimeType || 'unknown'}`);
-  }
+  const mimeType = imageMimeType(buffer);
+  if (!mimeType) throw new Error('Unsupported image format');
   const payload = {
     dataUri: `data:${mimeType};base64,${buffer.toString('base64')}`,
     mimeType,
@@ -257,36 +313,47 @@ export function extractIconUrlFromReadme(markdown, rawBaseUrl) {
 
 async function readLocalIconDataUri(localIconPath, p) {
   if (!localIconPath) return null;
+  const mimeMap = {
+    '.svg': 'image/svg+xml',
+    '.png': 'image/png',
+    '.jpg': 'image/jpeg',
+    '.jpeg': 'image/jpeg',
+    '.webp': 'image/webp',
+    '.ico': 'image/x-icon',
+    '.gif': 'image/gif',
+    '.avif': 'image/avif'
+  };
+  const isInside = (root, target) => {
+    const rel = path.relative(root, target);
+    return rel && rel !== '..' && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel);
+  };
   const resolved = path.resolve(localIconPath);
-  const allowedRoots = [p.geminiPluginsDir, p.geminiSkillsDir, p.agentsSkillsDir, p.geminiSidecarsDir, p.patchesDir]
-    .filter(Boolean)
-    .map((r) => path.resolve(r));
-  const inside = allowedRoots.some((root) => {
-    const rel = path.relative(root, resolved);
-    return rel && !rel.startsWith('..') && !path.isAbsolute(rel);
-  });
-  if (!inside || !VALID_ICON_EXT.test(resolved)) return null;
+  const root = [p.geminiPluginsDir, p.geminiSkillsDir, p.agentsSkillsDir, p.geminiSidecarsDir, p.patchesDir]
+    .find((candidate) => isInside(candidate, resolved));
+  const mimeType = mimeMap[path.extname(resolved).toLowerCase()];
+  if (!path.isAbsolute(localIconPath) || !root || !mimeType) {
+    throw new Error('Local icon path is outside the allowed extension directories or file types');
+  }
+
+  const home = path.dirname(p.root);
   try {
-    const stat = await fs.stat(resolved);
+    const [actual, realHome] = await Promise.all([fs.realpath(resolved), fs.realpath(home)]);
+    const realRoot = path.join(realHome, path.relative(home, root));
+    if (!isInside(realRoot, actual) || mimeMap[path.extname(actual).toLowerCase()] !== mimeType) {
+      throw new Error('Local icon resolves outside the allowed extension directory or file type');
+    }
+    const stat = await fs.stat(actual);
     if (!stat.isFile() || stat.size === 0 || stat.size > 512 * 1024) return null;
-    const buf = await fs.readFile(resolved);
-    const ext = path.extname(resolved).toLowerCase();
-    const mimeMap = {
-      '.svg': 'image/svg+xml',
-      '.png': 'image/png',
-      '.jpg': 'image/jpeg',
-      '.jpeg': 'image/jpeg',
-      '.webp': 'image/webp',
-      '.ico': 'image/x-icon'
-    };
-    const mimeType = mimeMap[ext] || 'image/png';
+    const buf = await fs.readFile(actual);
+    if (imageMimeType(buf) !== mimeType) throw new Error('Local icon contents do not match the file type');
     return {
       dataUri: `data:${mimeType};base64,${buf.toString('base64')}`,
       mimeType,
       sourceUrl: 'local'
     };
-  } catch {
-    return null;
+  } catch (error) {
+    if (error.code === 'ENOENT') return null;
+    throw error;
   }
 }
 
@@ -301,6 +368,7 @@ async function probeRepoLogoUrl({ owner, name, branch = 'main', subdir = '', rea
       const { data } = await fetchWithFallback(`${baseRaw}${mf}`, {
         expect: 'json',
         timeoutMs: 3000,
+        skipCircuitBreaker: true,
         ...opts
       });
       const raw = data?.logo || data?.icon;
@@ -316,7 +384,12 @@ async function probeRepoLogoUrl({ owner, name, branch = 'main', subdir = '', rea
 
   const readmeTarget = readmeUrl || `${baseRaw}README.md`;
   try {
-    const { data: md } = await fetchWithFallback(readmeTarget, { expect: 'text', timeoutMs: 3500, ...opts });
+    const { data: md } = await fetchWithFallback(readmeTarget, {
+      expect: 'text',
+      timeoutMs: 3500,
+      skipCircuitBreaker: true,
+      ...opts
+    });
     const iconFromMd = extractIconUrlFromReadme(md, baseRaw);
     if (iconFromMd) return iconFromMd;
   } catch {
@@ -342,13 +415,16 @@ export async function resolveItemIconDataUri(
   } = {},
   opts = {}
 ) {
-  const cacheKey = `${id}|${iconUrl}|${repoOwner}/${repoName}|${localIconPath}`;
+  const p = await ensureMarketDirs();
+  const localResult = await readLocalIconDataUri(localIconPath, p);
+  if (localResult) return localResult;
+
+  const cacheKey = JSON.stringify([id, iconUrl, repoOwner, repoName, branch, subdir, readmeUrl]);
   if (iconMemoryCache.has(cacheKey)) {
     return iconMemoryCache.get(cacheKey);
   }
 
-  const p = await ensureMarketDirs();
-  const metaHash = crypto.createHash('sha256').update(`item-icon:${cacheKey}`).digest('hex');
+  const metaHash = crypto.createHash('sha256').update(`item-icon-v3:${cacheKey}`).digest('hex');
   const iconCachePath = path.join(p.assetsCacheDir, `icon_${metaHash}.json`);
 
   try {
@@ -368,9 +444,6 @@ export async function resolveItemIconDataUri(
     iconMemoryCache.set(cacheKey, payload);
     return payload;
   };
-
-  const localRes = await readLocalIconDataUri(localIconPath, p);
-  if (localRes) return saveAndReturn(localRes);
 
   const isGenericAvatar = /avatars\.githubusercontent\.com/i.test(iconUrl || '');
   const candidates = [];
@@ -392,7 +465,7 @@ export async function resolveItemIconDataUri(
 
   for (const url of candidates) {
     try {
-      const res = await proxyAssetAsDataUri(url, { timeoutMs: 5000, ...opts });
+      const res = await proxyAssetAsDataUri(url, { timeoutMs: 5000, skipCircuitBreaker: true, ...opts });
       if (res?.dataUri) {
         return saveAndReturn({ ...res, sourceUrl: url });
       }
@@ -434,8 +507,11 @@ export async function getNetworkDiagnostics() {
   const cooldowns = [];
   for (const [key, entry] of circuitState.entries()) {
     if (entry.cooldownUntil && now < entry.cooldownUntil) {
+      const source = /^(?:proxy|mirror):/.test(key)
+        ? `${key.slice(0, key.indexOf(':'))}@${new URL(key.slice(key.indexOf(':') + 1)).hostname}`
+        : key;
       cooldowns.push({
-        source: key,
+        source,
         failures: entry.failures,
         remainingSec: Math.ceil((entry.cooldownUntil - now) / 1000)
       });

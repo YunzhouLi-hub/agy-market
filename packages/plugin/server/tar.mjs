@@ -1,9 +1,13 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import { promisify } from 'node:util';
 import zlib from 'node:zlib';
+import { isPortablePathSegment } from '../../shared/src/index.mjs';
 
 const DEFAULT_MAX_BYTES = 100 * 1024 * 1024; // 100 MiB
 const DEFAULT_MAX_FILES = 5000;
+const gunzip = promisify(zlib.gunzip);
+const inflateRaw = promisify(zlib.inflateRaw);
 
 function readNullTerminated(buf, start, length) {
   const slice = buf.subarray(start, start + length);
@@ -14,7 +18,8 @@ function readNullTerminated(buf, start, length) {
 function parseOctal(str) {
   const cleaned = str.replace(/\0/g, '').trim();
   if (!cleaned) return 0;
-  return parseInt(cleaned, 8);
+  if (!/^[0-7]+$/.test(cleaned)) throw new Error('Invalid TAR entry size');
+  return Number.parseInt(cleaned, 8);
 }
 
 /**
@@ -30,7 +35,17 @@ export async function safeExtractTarGz(
     maxFiles = DEFAULT_MAX_FILES
   } = {}
 ) {
-  const tarBuf = zlib.gunzipSync(gzipBuffer);
+  // Include space for TAR headers, padding and PAX records in the decompressor's cap.
+  const maxOutputLength = maxBytes + Math.min(16 * 1024 * 1024, (maxFiles + 1) * 4096 + 64 * 1024);
+  let tarBuf;
+  try {
+    tarBuf = await gunzip(gzipBuffer, { maxOutputLength });
+  } catch (err) {
+    if (err.code === 'ERR_BUFFER_TOO_LARGE') {
+      throw new Error(`TAR decompression size limit exceeded (${maxOutputLength} bytes)`, { cause: err });
+    }
+    throw err;
+  }
   const resolvedDest = path.resolve(destDir);
   await fs.mkdir(resolvedDest, { recursive: true });
   const cleanSubdir = String(subdir || '')
@@ -41,12 +56,15 @@ export async function safeExtractTarGz(
   let offset = 0;
   let fileCount = 0;
   let totalBytes = 0;
+  let entryCount = 0;
   let paxPathOverride = null;
 
   while (offset + 512 <= tarBuf.length) {
     const header = tarBuf.subarray(offset, offset + 512);
     // Two consecutive zero blocks mark end of archive
     if (header.every((b) => b === 0)) break;
+    entryCount += 1;
+    if (entryCount > maxFiles * 4 + 16) throw new Error('TAR archive has too many entries');
 
     const name = readNullTerminated(header, 0, 100);
     const size = parseOctal(readNullTerminated(header, 124, 12));
@@ -55,8 +73,9 @@ export async function safeExtractTarGz(
     const prefix = readNullTerminated(header, 345, 155);
 
     offset += 512;
-    const dataBlock = tarBuf.subarray(offset, offset + size);
     const padded = Math.ceil(size / 512) * 512;
+    if (offset + padded > tarBuf.length) throw new Error('Truncated TAR entry');
+    const dataBlock = tarBuf.subarray(offset, offset + size);
     offset += padded;
 
     // PAX extended header for long filenames
@@ -85,6 +104,9 @@ export async function safeExtractTarGz(
     const strippedRel = strippedParts.join('/');
     if (cleanSubdir && strippedRel !== cleanSubdir && !strippedRel.startsWith(subdirPrefix)) {
       continue;
+    }
+    if (!strippedParts.every(isPortablePathSegment)) {
+      throw new Error(`Unsafe archive path: ${rawEntryPath}`);
     }
 
     // Block symlinks and hardlinks to prevent escape & Windows non-admin failures
@@ -120,7 +142,7 @@ export async function safeExtractTarGz(
 }
 
 /**
- * Pure Node.js .zip extractor using Central Directory + zlib.inflateRawSync
+ * Pure Node.js .zip extractor using Central Directory + bounded zlib inflation
  * with Zip-Slip, symlink, decompression bomb, and subdir guards.
  */
 export async function safeExtractZip(
@@ -155,6 +177,7 @@ export async function safeExtractZip(
   }
 
   const totalEntries = buf.readUInt16LE(eocdOffset + 10);
+  if (totalEntries > maxFiles * 4 + 16) throw new Error('ZIP archive has too many entries');
   const cdOffset = buf.readUInt32LE(eocdOffset + 16);
   let cursor = cdOffset;
   let fileCount = 0;
@@ -194,6 +217,9 @@ export async function safeExtractZip(
     if (cleanSubdir && strippedRel !== cleanSubdir && !strippedRel.startsWith(subdirPrefix)) {
       continue;
     }
+    if (!strippedParts.every(isPortablePathSegment)) {
+      throw new Error(`Unsafe archive path: ${rawEntryPath}`);
+    }
 
     const outPath = path.resolve(resolvedDest, ...strippedParts);
     if (outPath !== resolvedDest && !outPath.startsWith(resolvedDest + path.sep)) {
@@ -219,17 +245,20 @@ export async function safeExtractZip(
     const lNameLen = buf.readUInt16LE(localHeaderOffset + 26);
     const lExtraLen = buf.readUInt16LE(localHeaderOffset + 28);
     const dataStart = localHeaderOffset + 30 + lNameLen + lExtraLen;
+    if (dataStart + compressedSize > buf.length) throw new Error(`Truncated ZIP data for ${rawEntryPath}`);
     const compData = buf.subarray(dataStart, dataStart + compressedSize);
 
     let fileData;
     if (method === 0) {
+      if (compressedSize !== uncompressedSize) throw new Error(`Invalid ZIP entry size for ${rawEntryPath}`);
       fileData = compData;
     } else if (method === 8) {
-      fileData = zlib.inflateRawSync(compData, { maxOutputLength: maxBytes - totalBytes });
+      fileData = await inflateRaw(compData, { maxOutputLength: Math.max(1, uncompressedSize) });
     } else {
       throw new Error(`Unsupported ZIP compression method (${method}) for ${rawEntryPath}`);
     }
 
+    if (fileData.length !== uncompressedSize) throw new Error(`Invalid ZIP entry size for ${rawEntryPath}`);
     totalBytes += fileData.length;
     if (totalBytes > maxBytes) {
       throw new Error(`Archive exceeds max unpacked size (${maxBytes} bytes)`);

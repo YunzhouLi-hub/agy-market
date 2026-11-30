@@ -1,11 +1,11 @@
 import crypto from 'node:crypto';
+import { constants, createWriteStream } from 'node:fs';
 import fs from 'node:fs/promises';
+import os from 'node:os';
 import path from 'node:path';
-import { ensureMarketDirs, loadInstalledState, loadSettings, saveSettings } from './state.mjs';
-
-function sha256Buffer(buf) {
-  return crypto.createHash('sha256').update(buf).digest('hex');
-}
+import { Transform } from 'node:stream';
+import { pipeline } from 'node:stream/promises';
+import { getHomeDir, getMarketPaths, loadInstalledState, loadSettings, saveSettings } from './state.mjs';
 
 export async function exportBackupManifest() {
   const [state, settings] = await Promise.all([loadInstalledState(), loadSettings()]);
@@ -222,112 +222,368 @@ export async function pullBackupFromWebDav({
   return { manifest, dryRun };
 }
 
-/**
- * High-risk patch snapshot: copies target files with SHA-256 checksums before modification.
- */
-export async function createPatchSnapshot(pluginId, filePaths) {
-  const p = await ensureMarketDirs();
-  const snapshotId = `${pluginId}_${Date.now()}`;
-  const snapDir = path.join(p.snapshotsDir, snapshotId);
-  await fs.mkdir(path.join(snapDir, 'files'), { recursive: true });
 
-  const entries = [];
-  for (let i = 0; i < filePaths.length; i += 1) {
-    const origPath = path.resolve(filePaths[i]);
-    const buf = await fs.readFile(origPath);
-    const backupName = `file_${i}.bak`;
-    await fs.writeFile(path.join(snapDir, 'files', backupName), buf);
-    entries.push({
-      originalPath: origPath,
-      backupName,
-      originalSha256: sha256Buffer(buf),
-      postPatchSha256: ''
-    });
-  }
+const MAX_SNAPSHOT_FILES = 256;
+const SNAPSHOT_ID_PATTERN = /^(?:[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}|[^\u0000-\u001f\u007f/\\<>:"|?*]{1,196}_[0-9]{13})$/i;
+const SHA256_PATTERN = /^[a-f0-9]{64}$/;
+const SNAPSHOT_METADATA = 'snapshot-meta.json';
 
-  const meta = {
-    schemaVersion: '1.0.0',
-    snapshotId,
-    pluginId,
-    createdAt: new Date().toISOString(),
-    entries
-  };
-  await fs.writeFile(
-    path.join(snapDir, 'snapshot-meta.json'),
-    JSON.stringify(meta, null, 2) + '\n',
-    'utf8'
-  );
-  return meta;
+function isSnapshotId(id) {
+  return typeof id === 'string' && SNAPSHOT_ID_PATTERN.test(id);
 }
 
-export async function listPatchSnapshots() {
-  const p = await ensureMarketDirs();
-  const snapshots = [];
+function isInside(root, target) {
+  const relative = path.relative(root, target);
+  return Boolean(relative && relative !== '..' && !relative.startsWith('..' + path.sep) && !path.isAbsolute(relative));
+}
+
+function absoluteFilePath(file) {
+  // Require a local disk path on Windows, excluding device paths and alternate data streams.
+  if (typeof file !== 'string' || !path.isAbsolute(file) || /[\u0000-\u001f]/.test(file)) {
+    throw new Error('快照路径必须是本机绝对路径');
+  }
+  if (process.platform === 'win32' && (
+    !/^[a-z]:[\\/]/i.test(file) ||
+    file.slice(3).split(/[\\/]/).some((part) =>
+      /[<>:"|?*]|[ .]$|^(?:con|prn|aux|nul|com[1-9¹²³]|lpt[1-9¹²³])(?:\.|$)/i.test(part)
+    )
+  )) {
+    throw new Error('快照路径包含 Windows 设备名或无效字符');
+  }
+  return path.normalize(file);
+}
+
+async function checkedPath(fullPath, kind, allowMissing = false) {
+  let stat;
   try {
-    const entries = await fs.readdir(p.snapshotsDir, { withFileTypes: true });
-    for (const entry of entries) {
-      if (!entry.isDirectory()) continue;
-      try {
-        const meta = JSON.parse(
-          await fs.readFile(path.join(p.snapshotsDir, entry.name, 'snapshot-meta.json'), 'utf8')
-        );
-        snapshots.push(meta);
-      } catch {
-        // skip incomplete snapshot
-      }
+    stat = await fs.lstat(fullPath);
+  } catch (err) {
+    if (allowMissing && err.code === 'ENOENT') {
+      await checkedPath(path.dirname(fullPath), 'directory');
+      return null;
     }
+    throw err;
+  }
+  if (stat.isSymbolicLink() || path.relative(fullPath, await fs.realpath(fullPath))) {
+    throw new Error('快照路径包含符号链接或目录联接');
+  }
+  if (kind === 'directory' ? !stat.isDirectory() : !stat.isFile() || stat.nlink !== 1) {
+    throw new Error('快照路径类型无效或文件存在硬链接');
+  }
+  return stat;
+}
+
+async function snapshotStorage() {
+  const paths = getMarketPaths();
+  const home = await fs.realpath(path.resolve(getHomeDir()));
+  const market = path.join(home, path.basename(paths.root));
+  const snapshots = path.join(market, path.basename(paths.snapshotsDir));
+  for (const dir of [market, snapshots]) {
+    try {
+      await fs.mkdir(dir, { mode: 0o700 });
+    } catch (err) {
+      if (err.code !== 'EEXIST') throw err;
+    }
+    await checkedPath(dir, 'directory');
+  }
+  if (process.platform !== 'win32') await fs.chmod(snapshots, 0o700);
+  return { home, snapshots };
+}
+
+async function allowedPatchRoots(home, filePaths) {
+  const configured = (process.env.AGY_MARKET_PATCH_ROOTS || '').split(path.delimiter).filter(Boolean).map(absoluteFilePath);
+  const localApp = process.env.LOCALAPPDATA;
+  const programFiles = [process.env.ProgramFiles, process.env['ProgramFiles(x86)']].filter(Boolean);
+  const defaults = {
+    win32: [
+      ...(localApp ? [path.join(localApp, 'Programs', 'Antigravity')] : []),
+      ...programFiles.map((base) => path.join(base, 'Antigravity'))
+    ],
+    darwin: ['/Applications/Antigravity.app', path.join(home, 'Applications', 'Antigravity.app')],
+    linux: ['/opt/Antigravity', '/opt/antigravity', '/usr/share/antigravity']
+  };
+  const broadRoots = [
+    localApp, ...programFiles, process.env.APPDATA, process.env.SystemRoot, os.tmpdir(),
+    '/Applications', '/etc', '/home', '/opt', '/tmp', '/usr', '/usr/share', '/var', path.join(home, 'Applications')
+  ].filter(Boolean);
+  const reserved = [
+    '.agy-market', '.ssh', '.aws', '.gemini', '.gnupg', '.config', '.agents', '.codex'
+  ].map((name) => path.join(home, name));
+  const locations = configured.length ? configured : (defaults[process.platform] || []).filter((candidate) =>
+    filePaths.some((file) => isInside(candidate, absoluteFilePath(file)))
+  );
+  const roots = [];
+  for (const candidate of new Set(locations)) {
+    const stat = await fs.lstat(candidate);
+    if (stat.isSymbolicLink() || !stat.isDirectory()) throw new Error('Antigravity 安装根目录必须是普通目录');
+    const root = await fs.realpath(candidate);
+    if (
+      root === path.parse(root).root || !path.relative(root, home) || isInside(root, home) ||
+      broadRoots.some((broad) => !path.relative(root, broad)) ||
+      reserved.some((dir) => !path.relative(root, dir) || isInside(dir, root) || isInside(root, dir))
+    ) {
+      throw new Error('快照根目录不能覆盖用户目录、凭据目录或通用安装目录');
+    }
+    roots.push({ root, declared: candidate });
+  }
+  return roots;
+}
+
+async function patchTarget(file, roots, allowMissing = false) {
+  const fullPath = absoluteFilePath(file);
+  for (const { root, declared } of roots) {
+    const base = isInside(root, fullPath) ? root : declared;
+    if (!isInside(base, fullPath)) continue;
+    const canonical = path.join(root, path.relative(base, fullPath));
+    return { path: canonical, stat: await checkedPath(canonical, 'file', allowMissing) };
+  }
+  throw new Error('快照目标不在允许的 Antigravity 安装目录内');
+}
+
+async function openCheckedFile(file) {
+  const handle = await fs.open(file.path, constants.O_RDONLY | (constants.O_NOFOLLOW || 0));
+  try {
+    const stat = await handle.stat();
+    if (!stat.isFile() || stat.nlink !== 1 || file.stat.dev !== stat.dev || file.stat.ino !== stat.ino) {
+      throw new Error('快照文件在校验后发生变化');
+    }
+    return handle;
+  } catch (err) {
+    await handle.close();
+    throw err;
+  }
+}
+
+async function digestFile(file, destination, mode = 0o600) {
+  const handle = await openCheckedFile(file);
+  try {
+    const hash = crypto.createHash('sha256');
+    const stream = handle.createReadStream({ autoClose: false });
+    if (destination) {
+      const digest = new Transform({
+        transform(chunk, _encoding, done) {
+          hash.update(chunk);
+          done(null, chunk);
+        }
+      });
+      await pipeline(stream, digest, createWriteStream(destination, { flags: 'wx', mode }));
+    } else {
+      for await (const chunk of stream) hash.update(chunk);
+    }
+    return hash.digest('hex');
+  } finally {
+    await handle.close();
+  }
+}
+
+async function readSnapshot(snapshots, id) {
+  if (!isSnapshotId(id)) throw new Error('无效的快照 ID');
+  const dir = path.join(snapshots, id);
+  await checkedPath(dir, 'directory');
+  const metadata = path.join(dir, SNAPSHOT_METADATA);
+  const stat = await checkedPath(metadata, 'file');
+  if (stat.size > 1024 * 1024) throw new Error('快照元数据超过大小限制');
+  const handle = await openCheckedFile({ path: metadata, stat });
+  let meta;
+  try {
+    meta = JSON.parse(await handle.readFile('utf8'));
+  } finally {
+    await handle.close();
+  }
+  if (meta?.schemaVersion !== '1.0.0' || meta.snapshotId !== id || typeof meta.pluginId !== 'string' ||
+      typeof meta.createdAt !== 'string' || !Array.isArray(meta.entries) ||
+      meta.entries.length === 0 || meta.entries.length > MAX_SNAPSHOT_FILES ||
+      !meta.entries.every((entry, i) =>
+        typeof entry?.originalPath === 'string' && entry.backupName === backupFileName(i) &&
+        typeof entry.originalSha256 === 'string' && SHA256_PATTERN.test(entry.originalSha256) &&
+        typeof entry.postPatchSha256 === 'string' &&
+        (!entry.postPatchSha256 || SHA256_PATTERN.test(entry.postPatchSha256)) &&
+        (entry.originalMode === undefined || (Number.isInteger(entry.originalMode) && entry.originalMode >= 0 && entry.originalMode <= 0o777)))) {
+    throw new Error('无效的快照元数据');
+  }
+  return { dir, metadata, meta };
+}
+
+function backupFileName(index) {
+  return 'file_' + index + '.bak';
+}
+
+async function cleanupAfterFailure(error, cleanup) {
+  try {
+    await cleanup();
+  } catch (cleanupError) {
+    throw new AggregateError([error, cleanupError], error.message + '，且清理快照临时文件失败');
+  }
+  throw error;
+}
+
+async function unlinkStagedFile(file) {
+  if (!file) return;
+  try {
+    await fs.unlink(file);
   } catch (err) {
     if (err.code !== 'ENOENT') throw err;
   }
-  snapshots.sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)));
-  return snapshots;
+}
+
+async function cleanRestorePlan(staged) {
+  const results = await Promise.allSettled(staged.flatMap(({ pending, previous }) =>
+    [unlinkStagedFile(pending), unlinkStagedFile(previous)]
+  ));
+  const errors = results.filter((result) => result.status === 'rejected').map((result) => result.reason);
+  if (errors.length) throw new AggregateError(errors, '无法清理全部快照还原临时文件');
+}
+
+async function getTargets(filePaths, roots, allowMissing = false) {
+  const targets = [];
+  for (const file of filePaths) {
+    const target = await patchTarget(file, roots, allowMissing);
+    if (targets.some((other) => !path.relative(other.path, target.path))) {
+      throw new Error('同一快照不能重复包含同一文件');
+    }
+    targets.push(target);
+  }
+  return targets;
+}
+
+export async function createPatchSnapshot(pluginId, filePaths) {
+  if (typeof pluginId !== 'string' || !pluginId.trim() || pluginId.length > 200) throw new Error('无效的快照插件 ID');
+  if (!Array.isArray(filePaths) || filePaths.length === 0 || filePaths.length > MAX_SNAPSHOT_FILES) {
+    throw new Error('每个快照必须包含 1 至 ' + MAX_SNAPSHOT_FILES + ' 个文件');
+  }
+  const { home, snapshots } = await snapshotStorage();
+  const roots = await allowedPatchRoots(home, filePaths);
+  const targets = await getTargets(filePaths, roots);
+  const snapshotId = crypto.randomUUID();
+  const pending = await fs.mkdtemp(path.join(snapshots, '.pending-'));
+  try {
+    const files = path.join(pending, 'files');
+    await fs.mkdir(files, { mode: 0o700 });
+    const entries = [];
+    for (const [index, target] of targets.entries()) {
+      const backupName = backupFileName(index);
+      entries.push({
+        originalPath: target.path,
+        backupName,
+        originalSha256: await digestFile(target, path.join(files, backupName)),
+        postPatchSha256: '',
+        originalMode: target.stat.mode & 0o777
+      });
+    }
+    const meta = { schemaVersion: '1.0.0', snapshotId, pluginId, createdAt: new Date().toISOString(), entries };
+    await fs.writeFile(path.join(pending, SNAPSHOT_METADATA), JSON.stringify(meta, null, 2) + '\n', { flag: 'wx', mode: 0o600 });
+    await fs.rename(pending, path.join(snapshots, snapshotId));
+    return meta;
+  } catch (err) {
+    return cleanupAfterFailure(err, () => fs.rm(pending, { recursive: true, force: true }));
+  }
+}
+
+export async function listPatchSnapshots() {
+  const { snapshots } = await snapshotStorage();
+  const entries = await fs.readdir(snapshots);
+  const snapshotsList = [];
+  for (const id of entries.filter(isSnapshotId)) {
+    const { meta } = await readSnapshot(snapshots, id);
+    snapshotsList.push(meta);
+  }
+  return snapshotsList.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
 }
 
 export async function recordPostPatchHashes(snapshotId) {
-  const p = await ensureMarketDirs();
-  const metaPath = path.join(p.snapshotsDir, snapshotId, 'snapshot-meta.json');
-  const meta = JSON.parse(await fs.readFile(metaPath, 'utf8'));
-  for (const entry of meta.entries) {
-    const buf = await fs.readFile(entry.originalPath);
-    entry.postPatchSha256 = sha256Buffer(buf);
+  const { home, snapshots } = await snapshotStorage();
+  const { metadata, meta } = await readSnapshot(snapshots, snapshotId);
+  const originalPaths = meta.entries.map((entry) => entry.originalPath);
+  const roots = await allowedPatchRoots(home, originalPaths);
+  const targets = await getTargets(originalPaths, roots);
+  for (const [index, target] of targets.entries()) {
+    meta.entries[index].postPatchSha256 = await digestFile(target);
   }
-  await fs.writeFile(metaPath, JSON.stringify(meta, null, 2) + '\n', 'utf8');
+  const pending = metadata + '.' + crypto.randomUUID() + '.tmp';
+  try {
+    await fs.writeFile(pending, JSON.stringify(meta, null, 2) + '\n', { flag: 'wx', mode: 0o600 });
+    await fs.rename(pending, metadata);
+  } catch (err) {
+    return cleanupAfterFailure(err, () => unlinkStagedFile(pending));
+  }
   return meta;
 }
 
 export async function restorePatchSnapshot(snapshotId, { force = false } = {}) {
-  const p = await ensureMarketDirs();
-  const snapDir = path.join(p.snapshotsDir, snapshotId);
-  const meta = JSON.parse(await fs.readFile(path.join(snapDir, 'snapshot-meta.json'), 'utf8'));
-
-  const conflicts = [];
-  for (const entry of meta.entries) {
-    try {
-      const currentBuf = await fs.readFile(entry.originalPath);
-      const currentHash = sha256Buffer(currentBuf);
-      if (entry.postPatchSha256 && currentHash !== entry.postPatchSha256) {
+  const { home, snapshots } = await snapshotStorage();
+  const { dir, meta } = await readSnapshot(snapshots, snapshotId);
+  const originalPaths = meta.entries.map((entry) => entry.originalPath);
+  const roots = await allowedPatchRoots(home, originalPaths);
+  const targets = await getTargets(originalPaths, roots, true);
+  if (force !== true) {
+    const conflicts = [];
+    for (const [index, target] of targets.entries()) {
+      const expected = meta.entries[index].postPatchSha256;
+      if (!target.stat || (expected && await digestFile(target) !== expected)) {
         conflicts.push({
-          path: entry.originalPath,
-          reason: '检测到目标文件在打补丁后已发生变化（可能是客户端已升级）'
+          path: target.path,
+          reason: target.stat ? '检测到目标文件在打补丁后已发生变化（可能是客户端已升级）' : '目标文件已不存在'
         });
       }
-    } catch {
-      conflicts.push({
-        path: entry.originalPath,
-        reason: '目标文件已不存在'
-      });
     }
+    if (conflicts.length) return { restored: false, conflicts };
   }
 
-  if (conflicts.length > 0 && !force) {
-    return { restored: false, conflicts };
+  const files = path.join(dir, 'files');
+  await checkedPath(files, 'directory');
+  const staged = [];
+  const applied = [];
+  try {
+    // Validate and stage every backup before replacing any application file.
+    for (const [index, target] of targets.entries()) {
+      const entry = meta.entries[index];
+      const backup = path.join(files, backupFileName(index));
+      const stat = await checkedPath(backup, 'file');
+      const pending = path.join(path.dirname(target.path), '.agy-restore-' + crypto.randomUUID());
+      const item = { target: target.path, pending, previous: '' };
+      staged.push(item);
+      const mode = target.stat ? target.stat.mode & 0o777 : entry.originalMode ?? 0o600;
+      if (await digestFile({ path: backup, stat }, pending) !== entry.originalSha256) {
+        throw new Error('快照备份 SHA-256 校验失败：' + backupFileName(index));
+      }
+      if (process.platform !== 'win32') await fs.chmod(pending, mode);
+      if (target.stat) {
+        item.previous = pending + '.previous';
+        await digestFile(target, item.previous);
+        if (process.platform !== 'win32') await fs.chmod(item.previous, mode);
+      }
+    }
+    for (const target of targets) {
+      const current = await checkedPath(target.path, 'file', true);
+      if (Boolean(current) !== Boolean(target.stat) || (current &&
+          (current.dev !== target.stat.dev || current.ino !== target.stat.ino ||
+           current.mtimeMs !== target.stat.mtimeMs || current.size !== target.stat.size))) {
+        throw new Error('快照目标在还原准备期间发生变化');
+      }
+    }
+    for (const item of staged) {
+      await fs.rename(item.pending, item.target);
+      applied.push(item);
+    }
+  } catch (err) {
+    const rollbackErrors = [];
+    for (const item of applied.reverse()) {
+      try {
+        if (item.previous) await fs.rename(item.previous, item.target);
+        else await fs.unlink(item.target);
+      } catch (rollbackError) {
+        rollbackErrors.push(rollbackError);
+        if (item.previous) {
+          console.error('[snapshot] Rollback copy retained at %s', item.previous);
+          item.previous = '';
+        }
+      }
+    }
+    const error = rollbackErrors.length
+      ? new AggregateError([err, ...rollbackErrors], err.message + '，且无法完全撤销快照还原')
+      : err;
+    return cleanupAfterFailure(error, () => cleanRestorePlan(staged));
   }
-
-  for (const entry of meta.entries) {
-    const bakBuf = await fs.readFile(path.join(snapDir, 'files', entry.backupName));
-    await fs.mkdir(path.dirname(entry.originalPath), { recursive: true });
-    await fs.writeFile(entry.originalPath, bakBuf);
-  }
-
-  return { restored: true, conflicts: [], restoredCount: meta.entries.length };
+  await cleanRestorePlan(staged);
+  return { restored: true, conflicts: [], restoredCount: targets.length };
 }

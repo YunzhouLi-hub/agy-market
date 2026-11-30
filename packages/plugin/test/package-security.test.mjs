@@ -1,0 +1,198 @@
+import assert from 'node:assert/strict';
+import crypto from 'node:crypto';
+import fs from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import test from 'node:test';
+import { validateCatalogItem } from '../../shared/src/index.mjs';
+import { handleToolCall } from '../server/index.mjs';
+import { installCancel, installCommit, installPrepare } from '../server/installer.mjs';
+import { loadInstalledState, saveSettings } from '../server/state.mjs';
+import { createTarGzBuffer } from '../server/tar.mjs';
+
+test('catalog repository subdirectories must be portable relative paths', () => {
+  const repo = { owner: 'example', name: 'skills', url: 'https://github.com/example/skills' };
+  assert.ok(validateCatalogItem({ repo: { ...repo, subdir: '/skills' } }).includes('invalid repo subdir'));
+  assert.ok(!validateCatalogItem({ repo: { ...repo, subdir: 'skills/example folder' } }).includes('invalid repo subdir'));
+});
+
+test('install preparation pins downloads and verifies the selected commit tree', async () => {
+  const home = await fs.mkdtemp(path.join(os.tmpdir(), 'agy-package-integrity-'));
+  const previousHome = process.env.AGY_MARKET_HOME_OVERRIDE;
+  process.env.AGY_MARKET_HOME_OVERRIDE = home;
+  try {
+    const sha = 'a'.repeat(40);
+    const tree = 'b'.repeat(40);
+    const contents = Buffer.from('---\nname: example\n---\nExample skill.');
+    const blob = crypto.createHash('sha1').update(`blob ${contents.length}\0`).update(contents).digest('hex');
+    let archiveContents = contents;
+    const calls = [];
+    const fetchImpl = async (url) => {
+      calls.push(String(url));
+      if (String(url) === 'https://api.github.com/repos/example/sample') {
+        return Response.json({ default_branch: 'main' });
+      }
+      if (String(url).endsWith('/commits/main')) {
+        return Response.json({ sha, commit: { tree: { sha: tree } } });
+      }
+      if (String(url).endsWith(`/git/trees/${tree}?recursive=1`)) {
+        return Response.json({ sha: tree, truncated: false, tree: [{ path: 'SKILL.md', type: 'blob', mode: '100644', sha: blob, size: contents.length }] });
+      }
+      if (String(url) === `https://codeload.github.com/example/sample/tar.gz/${sha}`) {
+        return new Response(createTarGzBuffer([{ path: 'sample/SKILL.md', content: archiveContents }]));
+      }
+      return new Response(null, { status: 404 });
+    };
+    const prepared = await installPrepare({ source: 'example/sample', fetchImpl });
+    assert.equal(prepared.updateComparison.targetCommitSha, sha);
+    assert.match(calls[1], /\/commits\/main$/);
+    assert.ok(calls.includes(`https://codeload.github.com/example/sample/tar.gz/${sha}`));
+    await installCancel(prepared.jobId);
+    archiveContents = Buffer.from('A different package file.');
+    await assert.rejects(installPrepare({ source: 'example/sample', fetchImpl }), /integrity/i);
+  } finally {
+    if (previousHome === undefined) delete process.env.AGY_MARKET_HOME_OVERRIDE;
+    else process.env.AGY_MARKET_HOME_OVERRIDE = previousHome;
+    await fs.rm(home, { recursive: true, force: true });
+  }
+});
+
+test('public settings return credential status after saving and clearing a token', async () => {
+  const home = await fs.mkdtemp(path.join(os.tmpdir(), 'agy-settings-security-'));
+  const previousHome = process.env.AGY_MARKET_HOME_OVERRIDE;
+  process.env.AGY_MARKET_HOME_OVERRIDE = home;
+  try {
+    const secret = 'unit-test-secret';
+    const saved = await handleToolCall('settings_set', { githubToken: secret });
+    const settings = await handleToolCall('settings_get');
+    const applied = await handleToolCall('backup_apply_preferences', { manifest: { preferences: { savedIds: [] } } });
+    for (const result of [saved, settings, applied.settings]) {
+      assert.equal(result.hasGitHubToken, true);
+      assert.ok(!JSON.stringify(result).includes(secret));
+    }
+    assert.equal((await handleToolCall('settings_set', { githubToken: '' })).hasGitHubToken, false);
+  } finally {
+    if (previousHome === undefined) delete process.env.AGY_MARKET_HOME_OVERRIDE;
+    else process.env.AGY_MARKET_HOME_OVERRIDE = previousHome;
+    await fs.rm(home, { recursive: true, force: true });
+  }
+});
+
+test('private subdirectory installation uses authenticated official Git blobs', async () => {
+  const home = await fs.mkdtemp(path.join(os.tmpdir(), 'agy-private-package-'));
+  const previousHome = process.env.AGY_MARKET_HOME_OVERRIDE;
+  process.env.AGY_MARKET_HOME_OVERRIDE = home;
+  try {
+    await saveSettings({ githubToken: 'test-only', routeOrder: ['mirror', 'direct'] });
+    const [sha, rootTree, childTree] = ['a', 'b', 'c'].map((letter) => letter.repeat(40));
+    const contents = Buffer.from('# Private sample');
+    const blob = crypto.createHash('sha1').update(`blob ${contents.length}\0`).update(contents).digest('hex');
+    const calls = [];
+    const fetchImpl = async (input, opts) => {
+      const url = new URL(input);
+      calls.push(url.host);
+      const auth = new Headers(opts.headers).get('authorization');
+      if (url.host === 'raw.githubusercontent.com') {
+        assert.equal(auth, null);
+        assert.ok(url.pathname.includes(sha));
+        return new Response(null, { status: 404 });
+      }
+      assert.equal(url.origin, 'https://api.github.com');
+      assert.equal(auth, 'Bearer test-only');
+      if (url.pathname.endsWith('/commits/main')) return Response.json({ sha, commit: { tree: { sha: rootTree } } });
+      if (url.pathname.endsWith(rootTree)) return Response.json({ sha: rootTree, truncated: false, tree: [{ path: 'skills', type: 'tree', sha: childTree }] });
+      if (url.pathname.endsWith(childTree)) return Response.json({ sha: childTree, truncated: false, tree: [{ path: 'SKILL.md', type: 'blob', mode: '100644', sha: blob, size: contents.length }] });
+      assert.ok(url.pathname.endsWith(`/git/blobs/${blob}`));
+      return Response.json({ sha: blob, size: contents.length, encoding: 'base64', content: contents.toString('base64') });
+    };
+    const prepared = await installPrepare({ source: 'https://github.com/example/private/tree/main/skills', fetchImpl });
+    assert.equal(prepared.scanReport.fileCount, 1);
+    assert.equal(prepared.updateComparison.targetCommitSha, sha);
+    assert.equal(calls.length, 5);
+    await installCancel(prepared.jobId);
+  } finally {
+    if (previousHome === undefined) delete process.env.AGY_MARKET_HOME_OVERRIDE;
+    else process.env.AGY_MARKET_HOME_OVERRIDE = previousHome;
+    await fs.rm(home, { recursive: true, force: true });
+  }
+});
+
+test('commit refuses old jobs and changes to already scanned files', async () => {
+  const home = await fs.mkdtemp(path.join(os.tmpdir(), 'agy-staged-integrity-'));
+  const previousHome = process.env.AGY_MARKET_HOME_OVERRIDE;
+  process.env.AGY_MARKET_HOME_OVERRIDE = home;
+  try {
+    const tmpDir = path.join(home, '.agy-market', 'tmp');
+    const oldJob = path.join(tmpDir, 'job_previous');
+    await fs.mkdir(oldJob, { recursive: true });
+    await fs.writeFile(path.join(oldJob, '.job.json'), JSON.stringify({
+      jobId: 'job_previous',
+      stagingDir: path.join(oldJob, 'extracted')
+    }));
+    await assert.rejects(installCommit({ jobId: 'job_previous' }), /重新扫描/);
+
+    const prepared = await installPrepare({
+      source: 'example/safe-skill',
+      archiveBuffer: createTarGzBuffer([{ path: 'repo/SKILL.md', content: '# Original skill' }])
+    });
+    await fs.writeFile(path.join(tmpDir, prepared.jobId, 'extracted', 'SKILL.md'), '# Unreviewed revision');
+    await assert.rejects(installCommit({ jobId: prepared.jobId }), /完整性校验失败/);
+    await assert.rejects(fs.access(prepared.targetPath), { code: 'ENOENT' });
+  } finally {
+    if (previousHome === undefined) delete process.env.AGY_MARKET_HOME_OVERRIDE;
+    else process.env.AGY_MARKET_HOME_OVERRIDE = previousHome;
+    await fs.rm(home, { recursive: true, force: true });
+  }
+});
+
+test('concurrent installation commits preserve both installed records', async () => {
+  const home = await fs.mkdtemp(path.join(os.tmpdir(), 'agy-concurrent-install-'));
+  const previousHome = process.env.AGY_MARKET_HOME_OVERRIDE;
+  process.env.AGY_MARKET_HOME_OVERRIDE = home;
+  try {
+    const archiveBuffer = createTarGzBuffer([{ path: 'repo/SKILL.md', content: '# Sample' }]);
+    const prepared = await Promise.all(['first', 'second'].map((name) =>
+      installPrepare({ source: `example/${name}`, archiveBuffer })
+    ));
+    await Promise.all(prepared.map(({ jobId }) => installCommit({ jobId })));
+    assert.deepEqual(Object.keys((await loadInstalledState()).records).sort(), ['example__first', 'example__second']);
+  } finally {
+    if (previousHome === undefined) delete process.env.AGY_MARKET_HOME_OVERRIDE;
+    else process.env.AGY_MARKET_HOME_OVERRIDE = previousHome;
+    await fs.rm(home, { recursive: true, force: true });
+  }
+});
+
+test('a failed cross-volume copy leaves the previous installed package active', async (t) => {
+  const home = await fs.mkdtemp(path.join(os.tmpdir(), 'agy-cross-volume-install-'));
+  const previousHome = process.env.AGY_MARKET_HOME_OVERRIDE;
+  process.env.AGY_MARKET_HOME_OVERRIDE = home;
+  try {
+    const prepare = (content) => installPrepare({
+      source: 'example/cross-volume',
+      archiveBuffer: createTarGzBuffer([{ path: 'repo/SKILL.md', content }])
+    });
+    const installed = await prepare('# Current package');
+    await installCommit({ jobId: installed.jobId });
+    const next = await prepare('# New package');
+    const realRename = fs.rename;
+    const realCopy = fs.copyFile;
+    t.mock.method(fs, 'rename', async (src, dest) => {
+      if (path.basename(src) === 'commit-stage' && dest === next.targetPath) {
+        throw Object.assign(new Error('separate volume'), { code: 'EXDEV' });
+      }
+      return realRename(src, dest);
+    });
+    t.mock.method(fs, 'copyFile', async (src, dest) => {
+      if (dest.includes(`${path.sep}.agy-install-`)) throw new Error('simulated failed copy');
+      return realCopy(src, dest);
+    });
+    await assert.rejects(installCommit({ jobId: next.jobId }), /simulated failed copy/);
+    assert.equal(await fs.readFile(path.join(installed.targetPath, 'SKILL.md'), 'utf8'), '# Current package');
+    assert.deepEqual(await fs.readdir(path.dirname(installed.targetPath)), [installed.installDirName]);
+  } finally {
+    if (previousHome === undefined) delete process.env.AGY_MARKET_HOME_OVERRIDE;
+    else process.env.AGY_MARKET_HOME_OVERRIDE = previousHome;
+    await fs.rm(home, { recursive: true, force: true });
+  }
+});

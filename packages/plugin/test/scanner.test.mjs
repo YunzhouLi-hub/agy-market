@@ -95,3 +95,41 @@ test('safeExtractTarGz blocks Zip-Slip traversal and symlinks', async () => {
     await fs.rm(dir, { recursive: true, force: true });
   }
 });
+
+test('scanner avoids false-positive high risk on comments, data:image base64 assets, JSON blocklists, and Sidecar CDP ports', async () => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'agy-scan-fp-'));
+  try {
+    await fs.writeFile(path.join(dir, 'plugin.json'), JSON.stringify({ name: 'clean-sidecar', version: '1.0.0' }), 'utf8');
+    await fs.writeFile(path.join(dir, 'sidecar.json'), JSON.stringify({ name: 'clean-sidecar', command: 'node daemon.mjs' }), 'utf8');
+    await fs.writeFile(
+      path.join(dir, 'sensitive-path-rules.json'),
+      JSON.stringify({ blockedNames: ['id_rsa', 'login data', 'keychains'] }),
+      'utf8'
+    );
+    const fakeWebpB64 = 'UklGR' + 'A'.repeat(600);
+    await fs.writeFile(
+      path.join(dir, 'daemon.mjs'),
+      [
+        '// 跳过 ~/.gemini/config/config.json 启停检查',
+        '// 绝不触碰桌面端 app.asar',
+        'const POSIX_APP_RE = /(?:^|\\/)antigravity\\/resources\\/app/i;',
+        `const ASSET_WEBP = "data:image/webp;base64,${fakeWebpB64}";`,
+        "const BLOCKED = new Set(['keychains', '/library/keychains']);",
+        "const child = spawn(exe, ['--remote-debugging-port=0']);"
+      ].join('\n'),
+      'utf8'
+    );
+
+    const report = await scanDirectory(dir);
+    assert.equal(report.riskLevel, 'medium', JSON.stringify(report.findings.map(({ ruleId, file, line }) => ({ ruleId, file, line }))));
+    assert.equal(report.requiresExplicitRiskAck, false);
+    const ruleIds = new Set(report.findings.map((f) => f.ruleId));
+    assert.ok(ruleIds.has('CAP_SIDECAR'));
+    assert.ok(ruleIds.has('CAP_CDP_DEBUG'));
+    assert.ok(!ruleIds.has('RISK_CLIENT_PATCH'));
+    assert.ok(!ruleIds.has('RISK_SENSITIVE_PATH'));
+    assert.ok(!ruleIds.has('RISK_OBFUSCATION'));
+  } finally {
+    await fs.rm(dir, { recursive: true, force: true });
+  }
+});

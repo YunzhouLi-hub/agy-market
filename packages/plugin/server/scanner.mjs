@@ -12,6 +12,28 @@ const INSTALL_SCRIPT_NAMES = new Set([
   'install.sh', 'install.ps1', 'install.bat', 'install.cmd', 'setup.sh', 'setup.ps1'
 ]);
 
+const JS_SOURCE = /^(?:\.[cm]?[jt]s)$/;
+const HASH_COMMENT_SOURCE = /^\.(?:sh|bash|zsh|ps1|py|ya?ml)$/;
+const BLOCKED_NAMES_KEYS = /^(?:blocked(?:_?names)?|block_?list|deny_?list)$/i;
+const LITERAL_BLOCKLIST = /^\s*(?:const|let)\s+(?:blocked(?:_?names)?|block_?list|deny_?list)\s*=\s*new Set\(\[\s*(?:(?:'[^'\\]*'|"[^"\\]*")\s*(?:,\s*|(?=\])))+\]\);?\s*$/i;
+const LITERAL_RASTER = /^\s*(?:const|let)\s+[\w$]+\s*=\s*(['"])data:image\/(?:png|jpeg|gif|webp|avif);base64,[a-z0-9+/]+={0,2}\1;?\s*$/i;
+const LITERAL_REGEXP = /^\s*(?:const|let)\s+[\w$]+\s*=\s*\/(?:\\.|[^/\\])+\/[dgimsuvy]*;?\s*$/;
+const CDP_FLAG = /--remote-debugging-port\b/i;
+const EPHEMERAL_CDP = /--remote-debugging-port=0(?=['"\s,\]]|$)/gi;
+
+function isJsonNamesBlocklist(content) {
+  try {
+    const entries = Object.entries(JSON.parse(content) ?? {});
+    if (entries.length !== 1) return false;
+    const [[name, values]] = entries;
+    return BLOCKED_NAMES_KEYS.test(name) && Array.isArray(values) &&
+      values.every((value) => typeof value === 'string' && /^[\w. -]+$/.test(value));
+  } catch {
+    // Malformed JSON is still scanned as raw text.
+    return false;
+  }
+}
+
 const TEXT_RULES = [
   {
     ruleId: 'RISK_SENSITIVE_PATH',
@@ -24,7 +46,7 @@ const TEXT_RULES = [
     ruleId: 'RISK_CLIENT_PATCH',
     category: '客户端篡改/注入',
     severity: 'high',
-    pattern: /(resources[\\/]+app|app\.asar|--remote-debugging-port|cdp\s*inject|electron.*asar)/i,
+    pattern: /(resources[\\/]+app|app\.asar|--remote-debugging-address|--remote-debugging-port|cdp\s*inject|electron.*asar)/i,
     explanation: '试图修改 Antigravity 客户端程序文件或注入运行时代码'
   },
   {
@@ -136,6 +158,9 @@ export async function detectExtensionStructure(dirPath) {
 export async function scanDirectory(dirPath, { forcePatchHighRisk = false } = {}) {
   const files = await walkFiles(dirPath);
   const { detectedType, sourceFormat } = await detectExtensionStructure(dirPath);
+  const sidecarEntry = files.find((file) => file.relPath === 'sidecar.json');
+  const sidecarManifest = sidecarEntry ? await readJsonFileSafe(sidecarEntry.fullPath) : null;
+  const sidecarScript = /^node\s+(?:\.\/)?([\w./-]+\.[cm]?js)(?:\s|$)/.exec(sidecarManifest?.command || '')?.[1];
 
   const findings = [];
   const capabilities = {
@@ -260,10 +285,34 @@ export async function scanDirectory(dirPath, { forcePatchHighRisk = false } = {}
     if (SCANNABLE_EXTENSIONS.has(ext) && file.size <= 2 * 1024 * 1024) {
       const content = await fs.readFile(file.fullPath, 'utf8');
       const lines = content.split(/\r?\n/);
+      const isJsonBlocklist = ext === '.json' && isJsonNamesBlocklist(content);
+      const isSidecarEntry = file.relPath === sidecarScript && !/--remote-debugging-address\b/i.test(content);
       for (let idx = 0; idx < lines.length; idx += 1) {
         const line = lines[idx];
+        if ((JS_SOURCE.test(ext) && /^\s*\/\//.test(line)) ||
+            (HASH_COMMENT_SOURCE.test(ext) && /^\s*#/.test(line))) continue;
+        const normalizedCdp = isSidecarEntry && CDP_FLAG.test(line)
+          ? line.replace(EPHEMERAL_CDP, '')
+          : line;
+        if (normalizedCdp !== line && !CDP_FLAG.test(normalizedCdp)) {
+          elevate('medium');
+          findings.push({
+            ruleId: 'CAP_CDP_DEBUG',
+            category: '本地浏览器调试',
+            severity: 'medium',
+            file: file.relPath,
+            line: idx + 1,
+            snippet: line.trim().slice(0, 140),
+            explanation: 'Sidecar 请求动态调试端口，请确认调试服务仅监听本机'
+          });
+        }
         for (const rule of TEXT_RULES) {
-          if (rule.pattern.test(line)) {
+          if (rule.ruleId === 'RISK_SENSITIVE_PATH' &&
+              (isJsonBlocklist || (JS_SOURCE.test(ext) && line.length <= 4096 && LITERAL_BLOCKLIST.test(line)))) continue;
+          if (rule.ruleId === 'RISK_OBFUSCATION' && JS_SOURCE.test(ext) && LITERAL_RASTER.test(line)) continue;
+          if (rule.ruleId === 'RISK_CLIENT_PATCH' && JS_SOURCE.test(ext) && LITERAL_REGEXP.test(line)) continue;
+          const candidate = rule.ruleId === 'RISK_CLIENT_PATCH' ? normalizedCdp : line;
+          if (rule.pattern.test(candidate)) {
             elevate(rule.severity);
             findings.push({
               ruleId: rule.ruleId,

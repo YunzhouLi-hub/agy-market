@@ -120,9 +120,9 @@ npm run install:local
 
 ## 配置说明
 
-- **下载加速线路**：可在界面右上角进入「设置与备份」自定义 HTTPS 代理前缀、调整四级回退顺序（代理 / 直连 / 镜像），或配置内置镜像源（默认含 `ghfast.top`、`ghproxy.net`）及 `GitHub PAT` 提高限额。
+- **下载线路**：README 与图标可按「设置与备份」中的顺序使用代理和镜像。云端索引通过 HTTPS 直连下载。安装通过 GitHub 直连固定提交并逐文件核对 Git 对象哈希。
 - **社区索引同步**：日常浏览默认秒开本机离线/缓存索引；运行 `npm run build:catalog`（联网）或 `npm run build:catalog:offline`（离线）可手动重建本地目录索引，GitHub Actions 每日定时更新 `catalog-latest`。
-- **隐私与宿主保护**：市场严格只读宿主机配置，代理令牌与个人凭证绝不写入任何导出清单或上传至第三方。
+- **凭据与快照**：GitHub PAT 仅发送到 GitHub 官方 API，设置页面只显示保存状态。补丁快照限于 Antigravity 应用目录。便携版可在启动 MCP 服务时设置 `AGY_MARKET_PATCH_ROOTS`，以本机绝对目录替换默认列表。多个目录在 Windows 用分号分隔，在 macOS 或 Linux 用冒号分隔。
 - **插件投稿**：欢迎通过 [Submit Plugin Issue 模板](./.github/ISSUE_TEMPLATE/submit-plugin.yml) 提交新插件，本地可使用 `npm run validate:submission -- path/to/submission.json` 校验格式。
 
 ---

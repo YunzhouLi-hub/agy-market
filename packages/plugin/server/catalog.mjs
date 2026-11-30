@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -15,6 +16,11 @@ let memoryCatalog = null;
 let memoryCatalogHome = '';
 let bundledSeedCache = null;
 const haystackCache = new WeakMap();
+const OFFICIAL_CATALOG_URL = 'https://github.com/YunzhouLi-hub/agy-market/releases/download/catalog-latest/catalog.json';
+
+function catalogHash(catalog) {
+  return crypto.createHash('sha256').update(JSON.stringify(catalog)).digest('hex');
+}
 
 export const CATALOG_STALE_MS = 6 * 60 * 60 * 1000;
 
@@ -57,8 +63,12 @@ export async function getCatalog({ forceRefresh = false, preferLocal = false, fe
     return memoryCatalog;
   }
 
-  const cached = await readJsonSafe(p.catalogCacheFile, null);
   const meta = await readJsonSafe(p.catalogMetaFile, {});
+  const storedCatalog = meta.catalogUrl === settings.catalogUrl && meta.sha256
+    ? await readJsonSafe(p.catalogCacheFile, null)
+    : null;
+  const cached = storedCatalog && catalogHash(storedCatalog) === meta.sha256 ? storedCatalog : null;
+  if (storedCatalog && !cached) console.error('[agy-market] cached catalog checksum mismatch');
   const bundled = !forceRefresh ? await loadBundledSeedCatalog() : null;
 
   const cachedTimestamp = meta.syncedAt || cached?.generatedAt || '';
@@ -99,21 +109,29 @@ export async function getCatalog({ forceRefresh = false, preferLocal = false, fe
     try {
       const headers = {};
       if (meta.etag && !forceRefresh) headers['If-None-Match'] = meta.etag;
+      const catalogUrl = new URL(settings.catalogUrl);
+      const redirectOrigins = [catalogUrl.origin];
+      if (catalogUrl.href === OFFICIAL_CATALOG_URL) redirectOrigins.push('https://release-assets.githubusercontent.com');
       const { data, sourceKey } = await fetchWithFallback(settings.catalogUrl, {
         expect: 'json',
         timeoutMs: 6000,
         headers,
         settings,
+        directOnly: true,
+        redirectOrigins,
         fetchImpl
       });
       const validation = validateCatalog(data);
       if (!validation.valid) {
         throw new Error(`Invalid remote catalog: ${validation.errors.join('; ')}`);
       }
+      for (const item of data.items) delete item.localIconPath;
       await atomicWriteJson(p.catalogCacheFile, data);
       await atomicWriteJson(p.catalogMetaFile, {
         syncedAt: new Date().toISOString(),
-        sourceKey
+        sourceKey,
+        catalogUrl: settings.catalogUrl,
+        sha256: catalogHash(data)
       });
       memoryCatalog = {
         catalog: data,
@@ -124,6 +142,7 @@ export async function getCatalog({ forceRefresh = false, preferLocal = false, fe
       memoryCatalogHome = p.root;
       return memoryCatalog;
     } catch (err) {
+      console.error(`[agy-market] catalog refresh failed: ${err.message}`);
       if (cached) {
         memoryCatalog = {
           catalog: cached,
@@ -139,7 +158,7 @@ export async function getCatalog({ forceRefresh = false, preferLocal = false, fe
         catalog: bundled,
         source: 'bundled-seed',
         syncedAt: bundled.generatedAt,
-        staleWarning: '当前处于离线或无缓存状态，已自动加载内置精选种子目录'
+        staleWarning: `远程索引拉取失败，当前展示内置种子目录（${err.message}）`
       };
       memoryCatalogHome = p.root;
       return memoryCatalog;

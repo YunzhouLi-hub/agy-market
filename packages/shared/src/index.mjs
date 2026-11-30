@@ -32,6 +32,17 @@ export function sanitizeDirName(input) {
   return cleaned.slice(0, 64);
 }
 
+export function isPortablePathSegment(segment) {
+  return typeof segment === 'string' && segment.length > 0 &&
+    !/[\\/:<>"|?*\u0000-\u001f]/.test(segment) &&
+    !/[. ]$/.test(segment) &&
+    !/^(?:con|prn|aux|nul|com[0-9¹²³]|lpt[0-9¹²³]|conin\$|conout\$)(?:\.|$)/i.test(segment);
+}
+
+export function isRepositorySubdir(value) {
+  return value === '' || (typeof value === 'string' && value.split('/').every(isPortablePathSegment));
+}
+
 /**
  * Parse GitHub URLs in forms:
  * - https://github.com/owner/repo
@@ -81,12 +92,12 @@ export function parseGitHubUrl(raw) {
   let subdir = '';
 
   if ((parts[2] === 'tree' || parts[2] === 'blob') && parts.length >= 4) {
-    branch = parts[3];
-    subdir = parts.slice(4).join('/');
-  }
-
-  if (subdir.includes('..')) {
-    throw new Error('子目录路径包含非法穿越字符 ".."');
+    branch = decodeURIComponent(parts[3]);
+    const subdirParts = parts.slice(4).map(decodeURIComponent);
+    if (!subdirParts.every(isPortablePathSegment)) {
+      throw new Error('GitHub URL 包含不安全的子目录路径');
+    }
+    subdir = subdirParts.join('/');
   }
 
   return {
@@ -112,6 +123,9 @@ export function validateCatalogItem(item) {
   if (!ITEM_STATUSES.includes(item.status)) errors.push(`invalid status: ${item.status}`);
   if (!item.repo || !item.repo.owner || !item.repo.name || !item.repo.url) {
     errors.push('invalid repo metadata');
+  }
+  if (item.repo?.subdir !== undefined && !isRepositorySubdir(item.repo.subdir)) {
+    errors.push('invalid repo subdir');
   }
   if (!item.displayName || !item.displayName['zh-CN'] || !item.displayName.en) {
     errors.push('missing localized displayName');

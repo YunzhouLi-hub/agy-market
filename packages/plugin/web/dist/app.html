@@ -303,7 +303,7 @@
             <strong data-i18n="updatesTitle">统一更新中心（优先本地离线比对）</strong>
             <button id="btn-check-updates" class="btn btn-emerald" data-i18n="btnCheckUpdates">一键检查更新</button>
           </div>
-          <div id="updates-list" style="font-size:12px;color:var(--text-2);" data-i18n="updatesEmpty">
+          <div id="updates-list" style="font-size:12px;color:var(--text-2);" data-i18n="updatesEmpty" aria-live="polite">
             点击右上角按钮检查所有已装社区扩展更新。
           </div>
         </div>
@@ -363,7 +363,8 @@
             <label style="font-size:11.5px;color:var(--text-2);" data-i18n="settingsCatalogUrlLabel">云端索引地址</label>
             <input id="setting-catalog-url" class="field-input" style="font-family:var(--font-mono);font-size:11.5px;" />
             <label style="font-size:11.5px;color:var(--text-2);" data-i18n="settingsTokenLabel">GitHub 访问令牌（可选，提高下载限额与云同步用，永不外传）</label>
-            <input id="setting-token" class="field-input" type="password" placeholder="可选填写" />
+            <input id="setting-token" class="field-input" type="password" autocomplete="new-password" placeholder="可选填写" />
+            <button type="button" id="btn-clear-token" class="btn" data-i18n="btnClearToken" hidden>清除已保存的令牌</button>
             <div class="panel-row">
               <span data-i18n="settingBlockScriptsLabel">默认禁用高危安装脚本（安全模式，绝不自动运行）</span>
               <button type="button" id="setting-block-scripts" class="toggle-switch on" aria-label="拦截高风险脚本"></button>
@@ -541,6 +542,7 @@
       <div id="scan-error" class="scan-box danger hidden" style="font-size:12px;word-break:break-word;"></div>
       <div id="scan-summary" style="font-size:11px;font-family:var(--font-mono);color:var(--text-3);word-break:break-all;"></div>
       <div style="display:flex;flex-direction:column;gap:8px;overflow-y:auto;max-height:48vh;">
+        <div id="scan-version-card" class="scan-box info hidden" style="display:flex;flex-direction:column;gap:6px;"></div>
         <div id="scan-conversion" class="scan-box info hidden"></div>
         <div id="scan-capabilities" class="scan-box hidden"></div>
         <div id="scan-conflict" class="scan-box warn hidden" style="display:flex;flex-direction:column;gap:6px;">
@@ -560,7 +562,7 @@
       </div>
       <label id="high-risk-ack-row" class="hidden" style="align-items:center;gap:8px;font-size:12px;color:var(--high);cursor:pointer;">
         <input id="high-risk-ack" type="checkbox" style="accent-color:var(--high);" />
-        <span data-i18n="highRiskAck">我已审阅上述高风险特征并自行承担安装后果（安装脚本不会自动执行）</span>
+        <span id="high-risk-ack-text" data-i18n="highRiskAck">我已审阅上述高风险特征并自行承担安装后果（安装脚本不会自动执行）</span>
       </label>
       <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:4px;">
         <button id="btn-scan-cancel" class="btn" data-i18n="btnCancel">取消</button>
@@ -714,7 +716,7 @@ Boolean requesting whether a visible border and background is provided by the ho
 - omitted: host decides border`)}),OA=f.object({method:f.literal("ui/request-display-mode"),params:f.object({mode:Kc.describe("The display mode being requested.")})}),xE=f.object({mode:Kc.describe("The display mode that was actually set. May differ from requested if not supported.")}).passthrough(),IE=f.union([f.literal("model"),f.literal("app")]).describe("Tool visibility scope - who can access the tool."),NA=f.object({resourceUri:f.string().optional(),visibility:f.array(IE).optional().describe(`Who can access this tool. Default: ["model", "app"]
 - "model": Tool visible to and callable by the agent
 - "app": Tool callable by the app from this server only`),csp:f.never().optional(),permissions:f.never().optional()}),jA=f.object({mimeTypes:f.array(f.string()).optional().describe('Array of supported MIME types for UI resources.\nMust include `"text/html;profile=mcp-app"` for MCP Apps support.')}),AA=f.object({method:f.literal("ui/download-file"),params:f.object({contents:f.array(f.union([kn,xn])).describe("Resource contents to download \u2014 embedded (inline data) or linked (host fetches). Uses standard MCP resource types.")})}),UA=f.object({method:f.literal("ui/message"),params:f.object({role:f.literal("user").describe('Message role, currently only "user" is supported.'),content:f.array(Kt).describe("Message content blocks (text, image, etc.).")})}),DA=f.object({method:f.literal("ui/notifications/sandbox-resource-ready"),params:f.object({html:f.string().describe("HTML content to load into the inner iframe."),sandbox:f.string().optional().describe("Optional override for the inner iframe's sandbox attribute."),csp:i_.optional().describe("CSP configuration from resource metadata."),permissions:o_.optional().describe("Sandbox permissions from resource metadata.")})}),RE=f.object({method:f.literal("ui/notifications/tool-result"),params:Ur.describe("Standard MCP tool execution result.")}),Cz=f.object({toolInfo:f.object({id:kt.optional().describe("JSON-RPC id of the tools/call request."),tool:Ar.describe("Tool definition including name, inputSchema, etc.")}).optional().describe("Metadata of the tool call that instantiated this App."),theme:dE.optional().describe("Current color theme preference."),styles:yE.optional().describe("Style configuration for theming the app."),displayMode:Kc.optional().describe("How the UI is currently displayed."),availableDisplayModes:f.array(Kc).optional().describe("Display modes the host supports."),containerDimensions:f.union([f.object({height:f.number().describe("Fixed container height in pixels.")}),f.object({maxHeight:f.union([f.number(),f.undefined()]).optional().describe("Maximum container height in pixels.")})]).and(f.union([f.object({width:f.number().describe("Fixed container width in pixels.")}),f.object({maxWidth:f.union([f.number(),f.undefined()]).optional().describe("Maximum container width in pixels.")})])).optional().describe(`Container dimensions. Represents the dimensions of the iframe or other
-container holding the app. Specify either width or maxWidth, and either height or maxHeight.`),locale:f.string().optional().describe("User's language and region preference in BCP 47 format."),timeZone:f.string().optional().describe("User's timezone in IANA format."),userAgent:f.string().optional().describe("Host application identifier."),platform:f.union([f.literal("web"),f.literal("desktop"),f.literal("mobile")]).optional().describe("Platform type for responsive design decisions."),deviceCapabilities:f.object({touch:f.boolean().optional().describe("Whether the device supports touch input."),hover:f.boolean().optional().describe("Whether the device supports hover interactions.")}).optional().describe("Device input capabilities."),safeAreaInsets:f.object({top:f.number().describe("Top safe area inset in pixels."),right:f.number().describe("Right safe area inset in pixels."),bottom:f.number().describe("Bottom safe area inset in pixels."),left:f.number().describe("Left safe area inset in pixels.")}).optional().describe("Mobile safe area boundaries in pixels.")}).passthrough(),PE=f.object({method:f.literal("ui/notifications/host-context-changed"),params:Cz.describe("Partial context update containing only changed fields.")}),MA=f.object({method:f.literal("ui/update-model-context"),params:f.object({content:f.array(Kt).optional().describe("Context content blocks (text, image, etc.)."),structuredContent:f.record(f.string(),f.unknown().describe("Structured content for machine-readable context data.")).optional().describe("Structured content for machine-readable context data.")})}),LA=f.object({method:f.literal("ui/initialize"),params:f.object({appInfo:Jt.describe("App identification (name and version)."),appCapabilities:kE.describe("Features and capabilities this app provides."),protocolVersion:f.string().describe("Protocol version this app supports.")})}),TE=f.object({protocolVersion:f.string().describe('Negotiated protocol version string (e.g., "2025-11-21").'),hostInfo:Jt.describe("Host application identification and version."),hostCapabilities:wE.describe("Features and capabilities provided by the host."),hostContext:Cz.describe("Rich context about the host environment.")}).passthrough(),EE={target:"draft-2020-12"};async function Tz(e,t){let n=e["~standard"];if(n.jsonSchema)return n.jsonSchema[t](EE);throw Error(`Schema (vendor: ${n.vendor}) does not implement Standard JSON Schema (~standard.jsonSchema). Use a library that does (zod v4, ArkType, Valibot) or wrap your schema accordingly.`)}async function Ez(e,t,n=""){let o=await e["~standard"].validate(t);if(o.issues){let r=o.issues.map(i=>{let a=i.path?.map(s=>typeof s=="object"?s.key:s).join(".");return a?`${a}: ${i.message}`:i.message}).join("; ");throw Error(n+r)}return o.value}function CE(e,t){let n={...e,...t};return t.experimental!==void 0&&(n.experimental={...e.experimental,...t.experimental}),t.tools!==void 0&&(n.tools={...e.tools,...t.tools}),n}var om=class om extends Jc{constructor(n,o={},r={autoResize:!0}){super(r);R(this,"_appInfo");R(this,"_appCapabilities");R(this,"options");R(this,"_hostCapabilities");R(this,"_hostInfo");R(this,"_hostContext");R(this,"_registeredTools",{});R(this,"_initializedSent",!1);R(this,"_registeredEvents",new Set);R(this,"_events",new t_);R(this,"_methods",new r_);R(this,"setRequestHandler",(...n)=>{let[o,...r]=Rz("request",n)??n;this._methods.claim(o,"setRequestHandler"),super.setRequestHandler.call(this,o,...r)});R(this,"setNotificationHandler",(...n)=>{let[o,...r]=Rz("notification",n)??n;this._methods.claim(o,"setNotificationHandler"),super.setNotificationHandler.call(this,o,...r)});R(this,"removeRequestHandler",n=>{this._methods.release(n),super.removeRequestHandler(n)});R(this,"removeNotificationHandler",n=>{this._methods.release(n),super.removeNotificationHandler(n)});R(this,"replaceRequestHandler",(n,...o)=>{this._methods.replace(n),super.setRequestHandler.call(this,n,...o)});R(this,"eventSchemas",{toolinput:vE,toolinputpartial:_E,toolresult:RE,toolcancelled:SE,hostcontextchanged:PE});R(this,"_everHadListener",new Set);R(this,"_toolHandlersInitialized",!1);R(this,"_onteardown");R(this,"_oncalltool");R(this,"_onlisttools");R(this,"sendOpenLink",this.openLink);this._appInfo=n,this._appCapabilities=o,this.options=r,this._methods.replace("notifications/cancelled"),this._methods.replace("notifications/progress"),!r.allowUnsafeEval&&f.config({jitless:!0}),this.replaceRequestHandler("ping",i=>(console.log("Received ping:",i.params),{})),this.setEventHandler("hostcontextchanged",void 0)}_assertInitialized(n){if(this._initializedSent)return;let o=`[ext-apps] App.${n}() called before connect() completed the ui/initialize handshake. Await app.connect() before calling this method, or move data loading to an ontoolresult handler.`;if(this.options?.strict)throw Error(o);console.warn(`${o}. This will throw in a future release.`)}_assertHandlerTiming(n){if(!om.ONE_SHOT_EVENTS.has(n)||this._everHadListener.has(n)||(this._everHadListener.add(n),!this._initializedSent))return;let o=`[ext-apps] "${String(n)}" handler registered after connect() completed the ui/initialize handshake. The host may have already sent this notification. Register handlers before calling app.connect().`;if(this.options?.strict)throw Error(o);console.warn(o)}setEventHandler(n,o){o&&this._assertHandlerTiming(n),this._ensureEventSlot(n),this._events.setHandler(n,o)}addEventListener(n,o){this._assertHandlerTiming(n),this._ensureEventSlot(n),this._events.addEventListener(n,o)}removeEventListener(n,o){this._events.removeEventListener(n,o)}_ensureEventSlot(n){if(this._registeredEvents.has(n))return;let o=this.eventSchemas[n];if(!o)throw Error(`Unknown event: ${String(n)}`);this.setNotificationHandler(o.shape.method.value,{params:o.shape.params},r=>{let i=r;n==="hostcontextchanged"&&(this._hostContext={...this._hostContext,...i}),this._events.dispatch(n,i)}),this._registeredEvents.add(n)}getEventHandler(n){return this._events.getHandler(n)}warnIfRequestHandlerReplaced(n,o,r){o&&r&&console.warn(`[MCP Apps] ${n} handler replaced. Previous handler will no longer be called.`)}buildContext(n){return n}registerAppCapabilities(n){if(this.transport)throw Error("Cannot register capabilities after transport is established");this._appCapabilities=CE(this._appCapabilities,n)}registerTool(n,o,r){if(this._registeredTools[n])throw Error(`Tool ${n} is already registered`);let i=this,a=()=>{i._initializedSent&&i._appCapabilities.tools?.listChanged&&i.sendToolListChanged()},s=o.inputSchema!==void 0,c={title:o.title,description:o.description,inputSchema:o.inputSchema,outputSchema:o.outputSchema,annotations:o.annotations,_meta:o._meta,enabled:!0,enable(){this.enabled=!0,a()},disable(){this.enabled=!1,a()},update(l){Object.assign(this,l),a()},remove(){i._registeredTools[n]===c&&(delete i._registeredTools[n],a())},handler:async(l,d)=>{if(!c.enabled)throw Error(`Tool ${n} is disabled`);let m;if(s){let p=c.inputSchema,h=p?await Ez(p,l??{},`Invalid input for tool ${n}: `):l??{};m=await r(h,d)}else m=await r(d);return c.outputSchema&&!m.isError&&(m.structuredContent=await Ez(c.outputSchema,m.structuredContent,`Invalid output for tool ${n}: `)),m}};return this._registeredTools[n]=c,!this._appCapabilities.tools&&!this.transport&&this.registerAppCapabilities({tools:{listChanged:!0}}),this.ensureToolHandlersInitialized(),a(),c}ensureToolHandlersInitialized(){this._toolHandlersInitialized||(this._toolHandlersInitialized=!0,this.oncalltool=async(n,o)=>{let r=this._registeredTools[n.name];if(!r)throw Error(`Tool ${n.name} not found`);return r.handler(n.arguments,o)},this.onlisttools=async(n,o)=>({tools:await Promise.all(Object.entries(this._registeredTools).filter(([r,i])=>i.enabled).map(async([r,i])=>{let a={name:r,title:i.title,description:i.description,inputSchema:i.inputSchema?await Tz(i.inputSchema,"input"):{type:"object",properties:{}}};return i.outputSchema&&(a.outputSchema=await Tz(i.outputSchema,"output")),i.annotations&&(a.annotations=i.annotations),i._meta&&(a._meta=i._meta),a}))}))}async sendToolListChanged(n={}){this._assertInitialized("sendToolListChanged"),await this.notification({method:"notifications/tools/list_changed",params:n})}getHostCapabilities(){return this._hostCapabilities}getHostVersion(){return this._hostInfo}getHostContext(){return this._hostContext}get ontoolinput(){return this.getEventHandler("toolinput")}set ontoolinput(n){this.setEventHandler("toolinput",n)}get ontoolinputpartial(){return this.getEventHandler("toolinputpartial")}set ontoolinputpartial(n){this.setEventHandler("toolinputpartial",n)}get ontoolresult(){return this.getEventHandler("toolresult")}set ontoolresult(n){this.setEventHandler("toolresult",n)}get ontoolcancelled(){return this.getEventHandler("toolcancelled")}set ontoolcancelled(n){this.setEventHandler("toolcancelled",n)}get onhostcontextchanged(){return this.getEventHandler("hostcontextchanged")}set onhostcontextchanged(n){this.setEventHandler("hostcontextchanged",n)}get onteardown(){return this._onteardown}set onteardown(n){this.warnIfRequestHandlerReplaced("onteardown",this._onteardown,n),this._onteardown=n,this.replaceRequestHandler("ui/resource-teardown",{params:$E.shape.params,result:zE},(o,r)=>{if(!this._onteardown)throw Error("No onteardown handler set");return this._onteardown(o,r)})}get oncalltool(){return this._oncalltool}set oncalltool(n){this.warnIfRequestHandlerReplaced("oncalltool",this._oncalltool,n),this._oncalltool=n,this.replaceRequestHandler("tools/call",(o,r)=>{if(!this._oncalltool)throw Error("No oncalltool handler set");return this._oncalltool(o.params,r)})}get onlisttools(){return this._onlisttools}set onlisttools(n){this.warnIfRequestHandlerReplaced("onlisttools",this._onlisttools,n),this._onlisttools=n,this.replaceRequestHandler("tools/list",(o,r)=>{if(!this._onlisttools)throw Error("No onlisttools handler set");return this._onlisttools(o.params,r)})}assertCapabilityForMethod(n){switch(n){case"sampling/createMessage":if(!this._hostCapabilities?.sampling)throw Error(`Host does not support sampling (required for ${n})`);break}}assertRequestHandlerCapability(n){switch(n){case"tools/call":case"tools/list":if(!this._appCapabilities.tools)throw Error(`Client does not support tool capability (required for ${n})`);return;default:return}}assertNotificationCapability(n){}async callServerTool(n,o){if(this._assertInitialized("callServerTool"),typeof n=="string")throw Error(`callServerTool() expects an object as its first argument, but received a string ("${n}"). Did you mean: callServerTool({ name: "${n}", arguments: { ... } })?`);return await this.request({method:"tools/call",params:n},{onprogress:()=>{},resetTimeoutOnProgress:!0,...o})}async readServerResource(n,o){return this._assertInitialized("readServerResource"),await this.request({method:"resources/read",params:n},o)}async listServerResources(n,o){return this._assertInitialized("listServerResources"),await this.request({method:"resources/list",params:n},o)}async createSamplingMessage(n,o){return this._assertInitialized("createSamplingMessage"),await this.request({method:"sampling/createMessage",params:n},o)}sendMessage(n,o){return this._assertInitialized("sendMessage"),this.request({method:"ui/message",params:n},gE,o)}sendLog(n){return this.notification({method:"notifications/message",params:n})}updateModelContext(n,o){return this._assertInitialized("updateModelContext"),this.request({method:"ui/update-model-context",params:n},Nr,o)}openLink(n,o){return this._assertInitialized("openLink"),this.request({method:"ui/open-link",params:n},fE,o)}downloadFile(n,o){return this._assertInitialized("downloadFile"),this.request({method:"ui/download-file",params:n},hE,o)}requestTeardown(n={}){return this.notification({method:"ui/notifications/request-teardown",params:n})}requestDisplayMode(n,o){return this._assertInitialized("requestDisplayMode"),this.request({method:"ui/request-display-mode",params:n},xE,o)}sendSizeChanged(n){return this.notification({method:"ui/notifications/size-changed",params:n})}setupSizeChangedNotifications(){let n=!1,o=0,r=0,i=()=>{n||(n=!0,requestAnimationFrame(()=>{n=!1;let s=document.documentElement,c=s.style.height;s.style.height="max-content";let l=Math.ceil(s.getBoundingClientRect().height);s.style.height=c;let d=Math.ceil(window.innerWidth);(d!==o||l!==r)&&(o=d,r=l,this.sendSizeChanged({width:d,height:l}))}))};i();let a=new ResizeObserver(i);return a.observe(document.documentElement),a.observe(document.body),()=>a.disconnect()}async connect(n=new n_(window.parent,window.parent),o){if(this.transport)throw Error("App is already connected. Call close() before connecting again.");this._initializedSent=!1;try{await super.connect(n);let r=await this.request({method:"ui/initialize",params:{appCapabilities:this._appCapabilities,appInfo:this._appInfo,protocolVersion:lE}},TE,o);if(r===void 0)throw Error(`Server sent invalid initialize result: ${r}`);this._hostCapabilities=r.hostCapabilities,this._hostInfo=r.hostInfo,this._hostContext=r.hostContext,await this.notification({method:"ui/notifications/initialized"}),this._initializedSent=!0,this.options?.autoResize&&this.setupSizeChangedNotifications()}catch(r){throw this.close(),r}}};R(om,"ONE_SHOT_EVENTS",new Set(["toolinput","toolinputpartial","toolresult","toolcancelled"]));var im=om;var Oz=[["path",{d:"M22 12h-2.48a2 2 0 0 0-1.93 1.46l-2.35 8.36a.25.25 0 0 1-.48 0L9.24 2.18a.25.25 0 0 0-.48 0l-2.35 8.36A2 2 0 0 1 4.49 12H2"}]];var Nz=[["path",{d:"M5 12h14"}],["path",{d:"m12 5 7 7-7 7"}]];var jz=[["path",{d:"M10.268 21a2 2 0 0 0 3.464 0"}],["path",{d:"M3.262 15.326A1 1 0 0 0 4 17h16a1 1 0 0 0 .74-1.673C19.41 13.956 18 12.499 18 8A6 6 0 0 0 6 8c0 4.499-1.411 5.956-2.738 7.326"}]];var Az=[["path",{d:"M20 6 9 17l-5-5"}]];var Uz=[["path",{d:"m15 18-6-6 6-6"}]];var Dz=[["path",{d:"m9 18 6-6-6-6"}]];var Mz=[["rect",{width:"14",height:"14",x:"8",y:"8",rx:"2",ry:"2"}],["path",{d:"M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"}]];var Lz=[["path",{d:"M20 4v7a4 4 0 0 1-4 4H4"}],["path",{d:"m9 10-5 5 5 5"}]];var qz=[["path",{d:"M12 20v2"}],["path",{d:"M12 2v2"}],["path",{d:"M17 20v2"}],["path",{d:"M17 2v2"}],["path",{d:"M2 12h2"}],["path",{d:"M2 17h2"}],["path",{d:"M2 7h2"}],["path",{d:"M20 12h2"}],["path",{d:"M20 17h2"}],["path",{d:"M20 7h2"}],["path",{d:"M7 20v2"}],["path",{d:"M7 2v2"}],["rect",{x:"4",y:"4",width:"16",height:"16",rx:"2"}],["rect",{x:"8",y:"8",width:"8",height:"8",rx:"1"}]];var Vz=[["path",{d:"M12 15V3"}],["path",{d:"M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"}],["path",{d:"m7 10 5 5 5-5"}]];var Zz=[["path",{d:"M15 3h6v6"}],["path",{d:"M10 14 21 3"}],["path",{d:"M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"}]];var Fz=[["path",{d:"M18 19a5 5 0 0 1-5-5v8"}],["path",{d:"M9 20H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H20a2 2 0 0 1 2 2v5"}],["circle",{cx:"13",cy:"12",r:"2"}],["circle",{cx:"20",cy:"19",r:"2"}]];var Hz=[["circle",{cx:"12",cy:"12",r:"10"}],["path",{d:"M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20"}],["path",{d:"M2 12h20"}]];var Jz=[["path",{d:"M12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83z"}],["path",{d:"M2 12a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9A1 1 0 0 0 22 12"}],["path",{d:"M2 17a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9A1 1 0 0 0 22 17"}]];var a_=[["path",{d:"M11 21.73a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73z"}],["path",{d:"M12 22V12"}],["polyline",{points:"3.29 7 12 12 20.71 7"}],["path",{d:"m7.5 4.27 9 5.15"}]];var Bz=[["path",{d:"M12 22V12"}],["path",{d:"m16 17 2 2 4-4"}],["path",{d:"M21 11.127V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.729l7 4a2 2 0 0 0 2 .001l1.32-.753"}],["path",{d:"M3.29 7 12 12l8.71-5"}],["path",{d:"m7.5 4.27 8.997 5.148"}]];var Kz=[["path",{d:"M12 22a1 1 0 0 1 0-20 10 9 0 0 1 10 9 5 5 0 0 1-5 5h-2.25a1.75 1.75 0 0 0-1.4 2.8l.3.4a1.75 1.75 0 0 1-1.4 2.8z"}],["circle",{cx:"13.5",cy:"6.5",r:".5",fill:"currentColor"}],["circle",{cx:"17.5",cy:"10.5",r:".5",fill:"currentColor"}],["circle",{cx:"6.5",cy:"12.5",r:".5",fill:"currentColor"}],["circle",{cx:"8.5",cy:"7.5",r:".5",fill:"currentColor"}]];var Gz=[["path",{d:"M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"}],["path",{d:"M21 3v5h-5"}],["path",{d:"M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"}],["path",{d:"M8 16H3v5"}]];var Wz=[["path",{d:"M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"}],["path",{d:"M3 3v5h5"}]];var Yz=[["path",{d:"m21 21-4.34-4.34"}],["circle",{cx:"11",cy:"11",r:"8"}]];var Xz=[["path",{d:"M9.671 4.136a2.34 2.34 0 0 1 4.659 0 2.34 2.34 0 0 0 3.319 1.915 2.34 2.34 0 0 1 2.33 4.033 2.34 2.34 0 0 0 0 3.831 2.34 2.34 0 0 1-2.33 4.033 2.34 2.34 0 0 0-3.319 1.915 2.34 2.34 0 0 1-4.659 0 2.34 2.34 0 0 0-3.32-1.915 2.34 2.34 0 0 1-2.33-4.033 2.34 2.34 0 0 0 0-3.831A2.34 2.34 0 0 1 6.35 6.051a2.34 2.34 0 0 0 3.319-1.915"}],["circle",{cx:"12",cy:"12",r:"3"}]];var Qz=[["path",{d:"M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"}]];var ew=[["path",{d:"M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"}],["path",{d:"M12 8v4"}],["path",{d:"M12 16h.01"}]];var tw=[["path",{d:"M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"}],["path",{d:"m9 12 2 2 4-4"}]];var rw=[["path",{d:"M11.017 2.814a1 1 0 0 1 1.966 0l1.051 5.558a2 2 0 0 0 1.594 1.594l5.558 1.051a1 1 0 0 1 0 1.966l-5.558 1.051a2 2 0 0 0-1.594 1.594l-1.051 5.558a1 1 0 0 1-1.966 0l-1.051-5.558a2 2 0 0 0-1.594-1.594l-5.558-1.051a1 1 0 0 1 0-1.966l5.558-1.051a2 2 0 0 0 1.594-1.594z"}],["path",{d:"M20 2v4"}],["path",{d:"M22 4h-4"}],["circle",{cx:"4",cy:"20",r:"2"}]];var nw=[["path",{d:"M11.525 2.295a.53.53 0 0 1 .95 0l2.31 4.679a2.123 2.123 0 0 0 1.595 1.16l5.166.756a.53.53 0 0 1 .294.904l-3.736 3.638a2.123 2.123 0 0 0-.611 1.878l.882 5.14a.53.53 0 0 1-.771.56l-4.618-2.428a2.122 2.122 0 0 0-1.973 0L6.396 21.01a.53.53 0 0 1-.77-.56l.881-5.139a2.122 2.122 0 0 0-.611-1.879L2.16 9.795a.53.53 0 0 1 .294-.906l5.165-.755a2.122 2.122 0 0 0 1.597-1.16z"}]];var iw=[["path",{d:"M15 21v-5a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v5"}],["path",{d:"M17.774 10.31a1.12 1.12 0 0 0-1.549 0 2.5 2.5 0 0 1-3.451 0 1.12 1.12 0 0 0-1.548 0 2.5 2.5 0 0 1-3.452 0 1.12 1.12 0 0 0-1.549 0 2.5 2.5 0 0 1-3.77-3.248l2.889-4.184A2 2 0 0 1 7 2h10a2 2 0 0 1 1.653.873l2.895 4.192a2.5 2.5 0 0 1-3.774 3.244"}],["path",{d:"M4 10.95V19a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8.05"}]];var ow=[["path",{d:"M12 19h8"}],["path",{d:"m4 17 6-6-6-6"}]];var aw=[["path",{d:"M10 11v6"}],["path",{d:"M14 11v6"}],["path",{d:"M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"}],["path",{d:"M3 6h18"}],["path",{d:"M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"}]];var sw=[["path",{d:"M12 3v12"}],["path",{d:"m17 8-5-5-5 5"}],["path",{d:"M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"}]];var cw=[["path",{d:"M18 6 6 18"}],["path",{d:"m6 6 12 12"}]];var OE={Activity:Oz,ArrowRight:Nz,Bell:jz,Check:Az,ChevronLeft:Uz,ChevronRight:Dz,Copy:Mz,CornerDownLeft:Lz,Cpu:qz,Download:Vz,ExternalLink:Zz,FolderGit2:Fz,Globe:Hz,Layers:Jz,Package:a_,PackageCheck:Bz,Palette:Kz,RefreshCw:Gz,RotateCcw:Wz,Search:Yz,Settings:Xz,Shield:Qz,ShieldAlert:ew,ShieldCheck:tw,Sparkles:rw,Star:nw,Store:iw,Terminal:ow,Trash2:aw,Upload:sw,X:cw};function NE(e,t="w-4 h-4"){let o=(OE[e]||a_).map(([i,a])=>{let s=Object.entries(a).map(([c,l])=>`${c}="${String(l).replace(/"/g,"&quot;")}"`).join(" ");return`<${i} ${s}></${i}>`}).join(""),r=t.includes("w-4")?16:14;return`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="${r}" height="${r}" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="${t}" aria-hidden="true">${o}</svg>`}var Wt=null,Wc=!1,s_=null,am=null,sm=null,jE=3,Gc=0,uw=[];function lw(e){return e==="catalog_list"?{items:[],staleWarning:"\u72EC\u7ACB\u6D4F\u89C8\u5668\u9884\u89C8\u6A21\u5F0F\uFF1A\u8BF7\u5728 Antigravity \u4E2D\u52A0\u8F7D\u672C\u63D2\u4EF6\u4EE5\u8FDE\u63A5\u672C\u5730 MCP Server\u3002"}:e==="installed_list"?{items:[]}:e==="snapshots_list"?{snapshots:[]}:e==="host_env_info"?{platform:"browser",nodeVersion:"preview",agyCli:{available:!1}}:e==="diagnostics_info"?{network:{cooldowns:[],memoryIconCount:0},cache:{assetFiles:0,assetBytes:0,maxAssetBytes:50*1024*1024,hasCatalogCache:!1,catalogCacheBytes:0},host:{platform:"browser",nodeVersion:"preview",agyCli:{available:!1}}}:e==="cache_clear"?{resetCircuit:!0,clearedAssets:!0,clearedCatalog:!1}:e==="settings_get"?{proxyPrefix:"",githubToken:"",gistId:"",webdavUrl:"",webdavUser:"",language:"zh-CN"}:{}}async function dw({onToolResult:e,onToolInput:t}={}){return am=e||null,sm=t||null,window.parent===window?(Wc=!1,{mode:"browser-preview"}):(s_||(s_=(async()=>{let n=new im({name:"AGY Market",version:"0.1.0"},{});return Wt=n,n.ontoolinput=o=>{sm&&sm(o)},n.ontoolresult=o=>{am&&am(o?.structuredContent||o)},n.onhostcontextchanged=o=>{},await n.connect(),Wc=!0,n.getHostContext(),{mode:"mcp-app",capabilities:n.getHostCapabilities()}})()),s_)}async function AE(){if(Gc<jE){Gc+=1;return}await new Promise(e=>uw.push(e)),Gc+=1}function UE(){Gc=Math.max(0,Gc-1);let e=uw.shift();e&&e()}async function DE(e,t={}){if(window.parent===window||(await dw({onToolResult:am,onToolInput:sm}),!Wc||!Wt))return lw(e);await AE();try{let n=await Wt.callServerTool({name:e,arguments:t});if(n?.isError){let r=n.content?.find(i=>i.type==="text")?.text||"\u5DE5\u5177\u8C03\u7528\u8FD4\u56DE\u9519\u8BEF";throw new Error(r)}if(n?.structuredContent!==void 0)return n.structuredContent;let o=n?.content?.find(r=>r.type==="text")?.text;if(o)try{return JSON.parse(o)}catch{return{text:o}}return n||{}}finally{UE()}}async function ME(e){if(e){if(Wc&&Wt&&typeof Wt.openLink=="function"&&(Wt.getHostCapabilities?.()?.openLinks!==void 0||window.parent!==window))try{await Wt.openLink({url:e});return}catch{}window.open(e,"_blank","noopener,noreferrer")}}function mw(){return!Wc||!Wt?!1:!!Wt.getHostCapabilities?.()?.message}async function LE(e){return mw()?(await Wt.sendMessage({role:"user",content:[{type:"text",text:String(e||"")}]}),{sent:!0}):{sent:!1,reason:"no-conversation-surface"}}return Sw(qE);})();
+container holding the app. Specify either width or maxWidth, and either height or maxHeight.`),locale:f.string().optional().describe("User's language and region preference in BCP 47 format."),timeZone:f.string().optional().describe("User's timezone in IANA format."),userAgent:f.string().optional().describe("Host application identifier."),platform:f.union([f.literal("web"),f.literal("desktop"),f.literal("mobile")]).optional().describe("Platform type for responsive design decisions."),deviceCapabilities:f.object({touch:f.boolean().optional().describe("Whether the device supports touch input."),hover:f.boolean().optional().describe("Whether the device supports hover interactions.")}).optional().describe("Device input capabilities."),safeAreaInsets:f.object({top:f.number().describe("Top safe area inset in pixels."),right:f.number().describe("Right safe area inset in pixels."),bottom:f.number().describe("Bottom safe area inset in pixels."),left:f.number().describe("Left safe area inset in pixels.")}).optional().describe("Mobile safe area boundaries in pixels.")}).passthrough(),PE=f.object({method:f.literal("ui/notifications/host-context-changed"),params:Cz.describe("Partial context update containing only changed fields.")}),MA=f.object({method:f.literal("ui/update-model-context"),params:f.object({content:f.array(Kt).optional().describe("Context content blocks (text, image, etc.)."),structuredContent:f.record(f.string(),f.unknown().describe("Structured content for machine-readable context data.")).optional().describe("Structured content for machine-readable context data.")})}),LA=f.object({method:f.literal("ui/initialize"),params:f.object({appInfo:Jt.describe("App identification (name and version)."),appCapabilities:kE.describe("Features and capabilities this app provides."),protocolVersion:f.string().describe("Protocol version this app supports.")})}),TE=f.object({protocolVersion:f.string().describe('Negotiated protocol version string (e.g., "2025-11-21").'),hostInfo:Jt.describe("Host application identification and version."),hostCapabilities:wE.describe("Features and capabilities provided by the host."),hostContext:Cz.describe("Rich context about the host environment.")}).passthrough(),EE={target:"draft-2020-12"};async function Tz(e,t){let n=e["~standard"];if(n.jsonSchema)return n.jsonSchema[t](EE);throw Error(`Schema (vendor: ${n.vendor}) does not implement Standard JSON Schema (~standard.jsonSchema). Use a library that does (zod v4, ArkType, Valibot) or wrap your schema accordingly.`)}async function Ez(e,t,n=""){let o=await e["~standard"].validate(t);if(o.issues){let r=o.issues.map(i=>{let a=i.path?.map(s=>typeof s=="object"?s.key:s).join(".");return a?`${a}: ${i.message}`:i.message}).join("; ");throw Error(n+r)}return o.value}function CE(e,t){let n={...e,...t};return t.experimental!==void 0&&(n.experimental={...e.experimental,...t.experimental}),t.tools!==void 0&&(n.tools={...e.tools,...t.tools}),n}var om=class om extends Jc{constructor(n,o={},r={autoResize:!0}){super(r);R(this,"_appInfo");R(this,"_appCapabilities");R(this,"options");R(this,"_hostCapabilities");R(this,"_hostInfo");R(this,"_hostContext");R(this,"_registeredTools",{});R(this,"_initializedSent",!1);R(this,"_registeredEvents",new Set);R(this,"_events",new t_);R(this,"_methods",new r_);R(this,"setRequestHandler",(...n)=>{let[o,...r]=Rz("request",n)??n;this._methods.claim(o,"setRequestHandler"),super.setRequestHandler.call(this,o,...r)});R(this,"setNotificationHandler",(...n)=>{let[o,...r]=Rz("notification",n)??n;this._methods.claim(o,"setNotificationHandler"),super.setNotificationHandler.call(this,o,...r)});R(this,"removeRequestHandler",n=>{this._methods.release(n),super.removeRequestHandler(n)});R(this,"removeNotificationHandler",n=>{this._methods.release(n),super.removeNotificationHandler(n)});R(this,"replaceRequestHandler",(n,...o)=>{this._methods.replace(n),super.setRequestHandler.call(this,n,...o)});R(this,"eventSchemas",{toolinput:vE,toolinputpartial:_E,toolresult:RE,toolcancelled:SE,hostcontextchanged:PE});R(this,"_everHadListener",new Set);R(this,"_toolHandlersInitialized",!1);R(this,"_onteardown");R(this,"_oncalltool");R(this,"_onlisttools");R(this,"sendOpenLink",this.openLink);this._appInfo=n,this._appCapabilities=o,this.options=r,this._methods.replace("notifications/cancelled"),this._methods.replace("notifications/progress"),!r.allowUnsafeEval&&f.config({jitless:!0}),this.replaceRequestHandler("ping",i=>(console.log("Received ping:",i.params),{})),this.setEventHandler("hostcontextchanged",void 0)}_assertInitialized(n){if(this._initializedSent)return;let o=`[ext-apps] App.${n}() called before connect() completed the ui/initialize handshake. Await app.connect() before calling this method, or move data loading to an ontoolresult handler.`;if(this.options?.strict)throw Error(o);console.warn(`${o}. This will throw in a future release.`)}_assertHandlerTiming(n){if(!om.ONE_SHOT_EVENTS.has(n)||this._everHadListener.has(n)||(this._everHadListener.add(n),!this._initializedSent))return;let o=`[ext-apps] "${String(n)}" handler registered after connect() completed the ui/initialize handshake. The host may have already sent this notification. Register handlers before calling app.connect().`;if(this.options?.strict)throw Error(o);console.warn(o)}setEventHandler(n,o){o&&this._assertHandlerTiming(n),this._ensureEventSlot(n),this._events.setHandler(n,o)}addEventListener(n,o){this._assertHandlerTiming(n),this._ensureEventSlot(n),this._events.addEventListener(n,o)}removeEventListener(n,o){this._events.removeEventListener(n,o)}_ensureEventSlot(n){if(this._registeredEvents.has(n))return;let o=this.eventSchemas[n];if(!o)throw Error(`Unknown event: ${String(n)}`);this.setNotificationHandler(o.shape.method.value,{params:o.shape.params},r=>{let i=r;n==="hostcontextchanged"&&(this._hostContext={...this._hostContext,...i}),this._events.dispatch(n,i)}),this._registeredEvents.add(n)}getEventHandler(n){return this._events.getHandler(n)}warnIfRequestHandlerReplaced(n,o,r){o&&r&&console.warn(`[MCP Apps] ${n} handler replaced. Previous handler will no longer be called.`)}buildContext(n){return n}registerAppCapabilities(n){if(this.transport)throw Error("Cannot register capabilities after transport is established");this._appCapabilities=CE(this._appCapabilities,n)}registerTool(n,o,r){if(this._registeredTools[n])throw Error(`Tool ${n} is already registered`);let i=this,a=()=>{i._initializedSent&&i._appCapabilities.tools?.listChanged&&i.sendToolListChanged()},s=o.inputSchema!==void 0,c={title:o.title,description:o.description,inputSchema:o.inputSchema,outputSchema:o.outputSchema,annotations:o.annotations,_meta:o._meta,enabled:!0,enable(){this.enabled=!0,a()},disable(){this.enabled=!1,a()},update(l){Object.assign(this,l),a()},remove(){i._registeredTools[n]===c&&(delete i._registeredTools[n],a())},handler:async(l,d)=>{if(!c.enabled)throw Error(`Tool ${n} is disabled`);let m;if(s){let p=c.inputSchema,h=p?await Ez(p,l??{},`Invalid input for tool ${n}: `):l??{};m=await r(h,d)}else m=await r(d);return c.outputSchema&&!m.isError&&(m.structuredContent=await Ez(c.outputSchema,m.structuredContent,`Invalid output for tool ${n}: `)),m}};return this._registeredTools[n]=c,!this._appCapabilities.tools&&!this.transport&&this.registerAppCapabilities({tools:{listChanged:!0}}),this.ensureToolHandlersInitialized(),a(),c}ensureToolHandlersInitialized(){this._toolHandlersInitialized||(this._toolHandlersInitialized=!0,this.oncalltool=async(n,o)=>{let r=this._registeredTools[n.name];if(!r)throw Error(`Tool ${n.name} not found`);return r.handler(n.arguments,o)},this.onlisttools=async(n,o)=>({tools:await Promise.all(Object.entries(this._registeredTools).filter(([r,i])=>i.enabled).map(async([r,i])=>{let a={name:r,title:i.title,description:i.description,inputSchema:i.inputSchema?await Tz(i.inputSchema,"input"):{type:"object",properties:{}}};return i.outputSchema&&(a.outputSchema=await Tz(i.outputSchema,"output")),i.annotations&&(a.annotations=i.annotations),i._meta&&(a._meta=i._meta),a}))}))}async sendToolListChanged(n={}){this._assertInitialized("sendToolListChanged"),await this.notification({method:"notifications/tools/list_changed",params:n})}getHostCapabilities(){return this._hostCapabilities}getHostVersion(){return this._hostInfo}getHostContext(){return this._hostContext}get ontoolinput(){return this.getEventHandler("toolinput")}set ontoolinput(n){this.setEventHandler("toolinput",n)}get ontoolinputpartial(){return this.getEventHandler("toolinputpartial")}set ontoolinputpartial(n){this.setEventHandler("toolinputpartial",n)}get ontoolresult(){return this.getEventHandler("toolresult")}set ontoolresult(n){this.setEventHandler("toolresult",n)}get ontoolcancelled(){return this.getEventHandler("toolcancelled")}set ontoolcancelled(n){this.setEventHandler("toolcancelled",n)}get onhostcontextchanged(){return this.getEventHandler("hostcontextchanged")}set onhostcontextchanged(n){this.setEventHandler("hostcontextchanged",n)}get onteardown(){return this._onteardown}set onteardown(n){this.warnIfRequestHandlerReplaced("onteardown",this._onteardown,n),this._onteardown=n,this.replaceRequestHandler("ui/resource-teardown",{params:$E.shape.params,result:zE},(o,r)=>{if(!this._onteardown)throw Error("No onteardown handler set");return this._onteardown(o,r)})}get oncalltool(){return this._oncalltool}set oncalltool(n){this.warnIfRequestHandlerReplaced("oncalltool",this._oncalltool,n),this._oncalltool=n,this.replaceRequestHandler("tools/call",(o,r)=>{if(!this._oncalltool)throw Error("No oncalltool handler set");return this._oncalltool(o.params,r)})}get onlisttools(){return this._onlisttools}set onlisttools(n){this.warnIfRequestHandlerReplaced("onlisttools",this._onlisttools,n),this._onlisttools=n,this.replaceRequestHandler("tools/list",(o,r)=>{if(!this._onlisttools)throw Error("No onlisttools handler set");return this._onlisttools(o.params,r)})}assertCapabilityForMethod(n){switch(n){case"sampling/createMessage":if(!this._hostCapabilities?.sampling)throw Error(`Host does not support sampling (required for ${n})`);break}}assertRequestHandlerCapability(n){switch(n){case"tools/call":case"tools/list":if(!this._appCapabilities.tools)throw Error(`Client does not support tool capability (required for ${n})`);return;default:return}}assertNotificationCapability(n){}async callServerTool(n,o){if(this._assertInitialized("callServerTool"),typeof n=="string")throw Error(`callServerTool() expects an object as its first argument, but received a string ("${n}"). Did you mean: callServerTool({ name: "${n}", arguments: { ... } })?`);return await this.request({method:"tools/call",params:n},{onprogress:()=>{},resetTimeoutOnProgress:!0,...o})}async readServerResource(n,o){return this._assertInitialized("readServerResource"),await this.request({method:"resources/read",params:n},o)}async listServerResources(n,o){return this._assertInitialized("listServerResources"),await this.request({method:"resources/list",params:n},o)}async createSamplingMessage(n,o){return this._assertInitialized("createSamplingMessage"),await this.request({method:"sampling/createMessage",params:n},o)}sendMessage(n,o){return this._assertInitialized("sendMessage"),this.request({method:"ui/message",params:n},gE,o)}sendLog(n){return this.notification({method:"notifications/message",params:n})}updateModelContext(n,o){return this._assertInitialized("updateModelContext"),this.request({method:"ui/update-model-context",params:n},Nr,o)}openLink(n,o){return this._assertInitialized("openLink"),this.request({method:"ui/open-link",params:n},fE,o)}downloadFile(n,o){return this._assertInitialized("downloadFile"),this.request({method:"ui/download-file",params:n},hE,o)}requestTeardown(n={}){return this.notification({method:"ui/notifications/request-teardown",params:n})}requestDisplayMode(n,o){return this._assertInitialized("requestDisplayMode"),this.request({method:"ui/request-display-mode",params:n},xE,o)}sendSizeChanged(n){return this.notification({method:"ui/notifications/size-changed",params:n})}setupSizeChangedNotifications(){let n=!1,o=0,r=0,i=()=>{n||(n=!0,requestAnimationFrame(()=>{n=!1;let s=document.documentElement,c=s.style.height;s.style.height="max-content";let l=Math.ceil(s.getBoundingClientRect().height);s.style.height=c;let d=Math.ceil(window.innerWidth);(d!==o||l!==r)&&(o=d,r=l,this.sendSizeChanged({width:d,height:l}))}))};i();let a=new ResizeObserver(i);return a.observe(document.documentElement),a.observe(document.body),()=>a.disconnect()}async connect(n=new n_(window.parent,window.parent),o){if(this.transport)throw Error("App is already connected. Call close() before connecting again.");this._initializedSent=!1;try{await super.connect(n);let r=await this.request({method:"ui/initialize",params:{appCapabilities:this._appCapabilities,appInfo:this._appInfo,protocolVersion:lE}},TE,o);if(r===void 0)throw Error(`Server sent invalid initialize result: ${r}`);this._hostCapabilities=r.hostCapabilities,this._hostInfo=r.hostInfo,this._hostContext=r.hostContext,await this.notification({method:"ui/notifications/initialized"}),this._initializedSent=!0,this.options?.autoResize&&this.setupSizeChangedNotifications()}catch(r){throw this.close(),r}}};R(om,"ONE_SHOT_EVENTS",new Set(["toolinput","toolinputpartial","toolresult","toolcancelled"]));var im=om;var Oz=[["path",{d:"M22 12h-2.48a2 2 0 0 0-1.93 1.46l-2.35 8.36a.25.25 0 0 1-.48 0L9.24 2.18a.25.25 0 0 0-.48 0l-2.35 8.36A2 2 0 0 1 4.49 12H2"}]];var Nz=[["path",{d:"M5 12h14"}],["path",{d:"m12 5 7 7-7 7"}]];var jz=[["path",{d:"M10.268 21a2 2 0 0 0 3.464 0"}],["path",{d:"M3.262 15.326A1 1 0 0 0 4 17h16a1 1 0 0 0 .74-1.673C19.41 13.956 18 12.499 18 8A6 6 0 0 0 6 8c0 4.499-1.411 5.956-2.738 7.326"}]];var Az=[["path",{d:"M20 6 9 17l-5-5"}]];var Uz=[["path",{d:"m15 18-6-6 6-6"}]];var Dz=[["path",{d:"m9 18 6-6-6-6"}]];var Mz=[["rect",{width:"14",height:"14",x:"8",y:"8",rx:"2",ry:"2"}],["path",{d:"M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"}]];var Lz=[["path",{d:"M20 4v7a4 4 0 0 1-4 4H4"}],["path",{d:"m9 10-5 5 5 5"}]];var qz=[["path",{d:"M12 20v2"}],["path",{d:"M12 2v2"}],["path",{d:"M17 20v2"}],["path",{d:"M17 2v2"}],["path",{d:"M2 12h2"}],["path",{d:"M2 17h2"}],["path",{d:"M2 7h2"}],["path",{d:"M20 12h2"}],["path",{d:"M20 17h2"}],["path",{d:"M20 7h2"}],["path",{d:"M7 20v2"}],["path",{d:"M7 2v2"}],["rect",{x:"4",y:"4",width:"16",height:"16",rx:"2"}],["rect",{x:"8",y:"8",width:"8",height:"8",rx:"1"}]];var Vz=[["path",{d:"M12 15V3"}],["path",{d:"M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"}],["path",{d:"m7 10 5 5 5-5"}]];var Zz=[["path",{d:"M15 3h6v6"}],["path",{d:"M10 14 21 3"}],["path",{d:"M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"}]];var Fz=[["path",{d:"M18 19a5 5 0 0 1-5-5v8"}],["path",{d:"M9 20H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H20a2 2 0 0 1 2 2v5"}],["circle",{cx:"13",cy:"12",r:"2"}],["circle",{cx:"20",cy:"19",r:"2"}]];var Hz=[["circle",{cx:"12",cy:"12",r:"10"}],["path",{d:"M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20"}],["path",{d:"M2 12h20"}]];var Jz=[["path",{d:"M12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83z"}],["path",{d:"M2 12a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9A1 1 0 0 0 22 12"}],["path",{d:"M2 17a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9A1 1 0 0 0 22 17"}]];var a_=[["path",{d:"M11 21.73a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73z"}],["path",{d:"M12 22V12"}],["polyline",{points:"3.29 7 12 12 20.71 7"}],["path",{d:"m7.5 4.27 9 5.15"}]];var Bz=[["path",{d:"M12 22V12"}],["path",{d:"m16 17 2 2 4-4"}],["path",{d:"M21 11.127V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.729l7 4a2 2 0 0 0 2 .001l1.32-.753"}],["path",{d:"M3.29 7 12 12l8.71-5"}],["path",{d:"m7.5 4.27 8.997 5.148"}]];var Kz=[["path",{d:"M12 22a1 1 0 0 1 0-20 10 9 0 0 1 10 9 5 5 0 0 1-5 5h-2.25a1.75 1.75 0 0 0-1.4 2.8l.3.4a1.75 1.75 0 0 1-1.4 2.8z"}],["circle",{cx:"13.5",cy:"6.5",r:".5",fill:"currentColor"}],["circle",{cx:"17.5",cy:"10.5",r:".5",fill:"currentColor"}],["circle",{cx:"6.5",cy:"12.5",r:".5",fill:"currentColor"}],["circle",{cx:"8.5",cy:"7.5",r:".5",fill:"currentColor"}]];var Gz=[["path",{d:"M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"}],["path",{d:"M21 3v5h-5"}],["path",{d:"M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"}],["path",{d:"M8 16H3v5"}]];var Wz=[["path",{d:"M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"}],["path",{d:"M3 3v5h5"}]];var Yz=[["path",{d:"m21 21-4.34-4.34"}],["circle",{cx:"11",cy:"11",r:"8"}]];var Xz=[["path",{d:"M9.671 4.136a2.34 2.34 0 0 1 4.659 0 2.34 2.34 0 0 0 3.319 1.915 2.34 2.34 0 0 1 2.33 4.033 2.34 2.34 0 0 0 0 3.831 2.34 2.34 0 0 1-2.33 4.033 2.34 2.34 0 0 0-3.319 1.915 2.34 2.34 0 0 1-4.659 0 2.34 2.34 0 0 0-3.32-1.915 2.34 2.34 0 0 1-2.33-4.033 2.34 2.34 0 0 0 0-3.831A2.34 2.34 0 0 1 6.35 6.051a2.34 2.34 0 0 0 3.319-1.915"}],["circle",{cx:"12",cy:"12",r:"3"}]];var Qz=[["path",{d:"M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"}]];var ew=[["path",{d:"M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"}],["path",{d:"M12 8v4"}],["path",{d:"M12 16h.01"}]];var tw=[["path",{d:"M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"}],["path",{d:"m9 12 2 2 4-4"}]];var rw=[["path",{d:"M11.017 2.814a1 1 0 0 1 1.966 0l1.051 5.558a2 2 0 0 0 1.594 1.594l5.558 1.051a1 1 0 0 1 0 1.966l-5.558 1.051a2 2 0 0 0-1.594 1.594l-1.051 5.558a1 1 0 0 1-1.966 0l-1.051-5.558a2 2 0 0 0-1.594-1.594l-5.558-1.051a1 1 0 0 1 0-1.966l5.558-1.051a2 2 0 0 0 1.594-1.594z"}],["path",{d:"M20 2v4"}],["path",{d:"M22 4h-4"}],["circle",{cx:"4",cy:"20",r:"2"}]];var nw=[["path",{d:"M11.525 2.295a.53.53 0 0 1 .95 0l2.31 4.679a2.123 2.123 0 0 0 1.595 1.16l5.166.756a.53.53 0 0 1 .294.904l-3.736 3.638a2.123 2.123 0 0 0-.611 1.878l.882 5.14a.53.53 0 0 1-.771.56l-4.618-2.428a2.122 2.122 0 0 0-1.973 0L6.396 21.01a.53.53 0 0 1-.77-.56l.881-5.139a2.122 2.122 0 0 0-.611-1.879L2.16 9.795a.53.53 0 0 1 .294-.906l5.165-.755a2.122 2.122 0 0 0 1.597-1.16z"}]];var iw=[["path",{d:"M15 21v-5a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v5"}],["path",{d:"M17.774 10.31a1.12 1.12 0 0 0-1.549 0 2.5 2.5 0 0 1-3.451 0 1.12 1.12 0 0 0-1.548 0 2.5 2.5 0 0 1-3.452 0 1.12 1.12 0 0 0-1.549 0 2.5 2.5 0 0 1-3.77-3.248l2.889-4.184A2 2 0 0 1 7 2h10a2 2 0 0 1 1.653.873l2.895 4.192a2.5 2.5 0 0 1-3.774 3.244"}],["path",{d:"M4 10.95V19a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8.05"}]];var ow=[["path",{d:"M12 19h8"}],["path",{d:"m4 17 6-6-6-6"}]];var aw=[["path",{d:"M10 11v6"}],["path",{d:"M14 11v6"}],["path",{d:"M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"}],["path",{d:"M3 6h18"}],["path",{d:"M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"}]];var sw=[["path",{d:"M12 3v12"}],["path",{d:"m17 8-5-5-5 5"}],["path",{d:"M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"}]];var cw=[["path",{d:"M18 6 6 18"}],["path",{d:"m6 6 12 12"}]];var OE={Activity:Oz,ArrowRight:Nz,Bell:jz,Check:Az,ChevronLeft:Uz,ChevronRight:Dz,Copy:Mz,CornerDownLeft:Lz,Cpu:qz,Download:Vz,ExternalLink:Zz,FolderGit2:Fz,Globe:Hz,Layers:Jz,Package:a_,PackageCheck:Bz,Palette:Kz,RefreshCw:Gz,RotateCcw:Wz,Search:Yz,Settings:Xz,Shield:Qz,ShieldAlert:ew,ShieldCheck:tw,Sparkles:rw,Star:nw,Store:iw,Terminal:ow,Trash2:aw,Upload:sw,X:cw};function NE(e,t="w-4 h-4"){let o=(OE[e]||a_).map(([i,a])=>{let s=Object.entries(a).map(([c,l])=>`${c}="${String(l).replace(/"/g,"&quot;")}"`).join(" ");return`<${i} ${s}></${i}>`}).join(""),r=t.includes("w-4")?16:14;return`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="${r}" height="${r}" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="${t}" aria-hidden="true">${o}</svg>`}var Wt=null,Wc=!1,s_=null,am=null,sm=null,jE=3,Gc=0,uw=[];function lw(e){return e==="catalog_list"?{items:[],staleWarning:"\u72EC\u7ACB\u6D4F\u89C8\u5668\u9884\u89C8\u6A21\u5F0F\uFF1A\u8BF7\u5728 Antigravity \u4E2D\u52A0\u8F7D\u672C\u63D2\u4EF6\u4EE5\u8FDE\u63A5\u672C\u5730 MCP Server\u3002"}:e==="installed_list"?{items:[]}:e==="updates_check"?{checkedCount:0,updates:[]}:e==="snapshots_list"?{snapshots:[]}:e==="host_env_info"?{platform:"browser",nodeVersion:"preview",agyCli:{available:!1}}:e==="diagnostics_info"?{network:{cooldowns:[],memoryIconCount:0},cache:{assetFiles:0,assetBytes:0,maxAssetBytes:50*1024*1024,hasCatalogCache:!1,catalogCacheBytes:0},host:{platform:"browser",nodeVersion:"preview",agyCli:{available:!1}}}:e==="cache_clear"?{resetCircuit:!0,clearedAssets:!0,clearedCatalog:!1}:e==="settings_get"?{proxyPrefix:"",hasGitHubToken:!1,gistId:"",webdavUrl:"",webdavUser:"",language:"zh-CN"}:{}}async function dw({onToolResult:e,onToolInput:t}={}){return am=e||null,sm=t||null,window.parent===window?(Wc=!1,{mode:"browser-preview"}):(s_||(s_=(async()=>{let n=new im({name:"AGY Market",version:"0.1.0"},{});return Wt=n,n.ontoolinput=o=>{sm&&sm(o)},n.ontoolresult=o=>{am&&am(o?.structuredContent||o)},n.onhostcontextchanged=o=>{},await n.connect(),Wc=!0,n.getHostContext(),{mode:"mcp-app",capabilities:n.getHostCapabilities()}})()),s_)}async function AE(){if(Gc<jE){Gc+=1;return}await new Promise(e=>uw.push(e)),Gc+=1}function UE(){Gc=Math.max(0,Gc-1);let e=uw.shift();e&&e()}async function DE(e,t={}){if(window.parent===window||(await dw({onToolResult:am,onToolInput:sm}),!Wc||!Wt))return lw(e);await AE();try{let n=await Wt.callServerTool({name:e,arguments:t});if(n?.isError){let r=n.content?.find(i=>i.type==="text")?.text||"\u5DE5\u5177\u8C03\u7528\u8FD4\u56DE\u9519\u8BEF";throw new Error(r)}if(n?.structuredContent!==void 0)return n.structuredContent;let o=n?.content?.find(r=>r.type==="text")?.text;if(o)try{return JSON.parse(o)}catch{return{text:o}}return n||{}}finally{UE()}}async function ME(e){if(e){if(Wc&&Wt&&typeof Wt.openLink=="function"&&(Wt.getHostCapabilities?.()?.openLinks!==void 0||window.parent!==window))try{await Wt.openLink({url:e});return}catch{}window.open(e,"_blank","noopener,noreferrer")}}function mw(){return!Wc||!Wt?!1:!!Wt.getHostCapabilities?.()?.message}async function LE(e){return mw()?(await Wt.sendMessage({role:"user",content:[{type:"text",text:String(e||"")}]}),{sent:!0}):{sent:!1,reason:"no-conversation-surface"}}return Sw(qE);})();
 /*! Bundled license information:
 
 @modelcontextprotocol/client/dist/src-CeKsbNLO.mjs:
@@ -955,6 +957,7 @@ lucide/dist/esm/icons/x.mjs:
           settingsMirrorsLabel: '内置回退镜像列表（每行一个 https:// 前缀）',
           settingsCatalogUrlLabel: '云端索引源（catalog.json URL）',
           settingsTokenLabel: '可选 GitHub PAT（提升侧载限额 / Gist 同步，永不导出至清单）',
+          btnClearToken: '清除已保存的令牌',
           btnSaveSettings: '保存设置',
           btnResetSettings: '恢复默认源',
           backupTitle: '备份导出与 Dry-Run 恢复',
@@ -1059,6 +1062,7 @@ lucide/dist/esm/icons/x.mjs:
           settingsMirrorsLabel: 'Built-in Fallback Mirrors (one https:// prefix per line)',
           settingsCatalogUrlLabel: 'Remote Catalog URL (catalog.json)',
           settingsTokenLabel: 'Optional GitHub PAT (Higher rate limit / Gist sync, never exported)',
+          btnClearToken: 'Clear saved token',
           btnSaveSettings: 'Save Settings',
           btnResetSettings: 'Reset Defaults',
           backupTitle: 'Backup Export & Dry-Run Restore',
@@ -1246,9 +1250,11 @@ lucide/dist/esm/icons/x.mjs:
         if (!raw) return enMode ? 'Something went wrong. Please try again.' : '操作未能完成，请稍后重试。';
         const low = raw.toLowerCase();
         if (low.includes('all network sources failed') || low.includes('etimedout') || low.includes('abort') || low.includes('fetch failed')) {
-          return enMode
+          const traceLines = raw.split(/\r?\n/).slice(1, 4).map((s) => s.trim()).filter(Boolean).join('；');
+          const baseMsg = enMode
             ? 'Network timeout or download blocked. Try switching network route order in Settings or adding a proxy.'
             : '下载超时或网络连接失败，请检查网络，或在「设置与备份」中调整下载线路顺序后再试。';
+          return traceLines ? `${baseMsg}（${traceLines}）` : baseMsg;
         }
         if (low.includes('http 403') || low.includes('http 429') || low.includes('rate limit')) {
           return enMode
@@ -1415,21 +1421,20 @@ lucide/dist/esm/icons/x.mjs:
         return Bridge.iconSvg('Package', 'w-3.5 h-3.5');
       }
 
-      function pluginIconSvg(item, preferredGlyph = '') {
-        const id = String(item?.id || '');
-        const cached = id ? proxiedIconCache.get(id) : '';
-        if (cached && cached.startsWith('data:image/')) {
-          return `<img src="${cached}" alt="" />`;
-        }
-        return fallbackIconSvg(item, preferredGlyph);
+      function isImageDataUri(value) {
+        return typeof value === 'string' &&
+          /^data:image\/(?:png|jpeg|gif|webp|x-icon|avif|svg\+xml);base64,/.test(value);
       }
 
       function applyResolvedIconToDom(id, dataUri) {
-        if (!id || !dataUri || !dataUri.startsWith('data:image/')) return;
+        if (!id || !isImageDataUri(dataUri)) return;
         const safeSelector = `[data-icon-id="${CSS.escape(id)}"]`;
         document.querySelectorAll(safeSelector).forEach((el) => {
+          const img = document.createElement('img');
+          img.alt = '';
+          img.src = dataUri;
           el.classList.add('has-real-icon');
-          el.innerHTML = `<img src="${dataUri}" alt="" />`;
+          el.replaceChildren(img);
         });
       }
 
@@ -1467,7 +1472,7 @@ lucide/dist/esm/icons/x.mjs:
                   readmeUrl: it.readmeUrl || '',
                   localIconPath: it.localIconPath || ''
                 });
-                const dataUri = res?.dataUri || '';
+                const dataUri = isImageDataUri(res?.dataUri) ? res.dataUri : '';
                 proxiedIconCache.set(id, dataUri);
                 if (dataUri) applyResolvedIconToDom(id, dataUri);
               } catch {
@@ -1766,7 +1771,7 @@ lucide/dist/esm/icons/x.mjs:
                 style="--fan-x:${fanX}px;--fan-y:${fanY}px;--fan-rot:${fanRot}deg;--fan-scale:${fanScale};--fan-opacity:${fanOpacity};--fan-blur:${fanBlur}px;--fan-z:${fanZ};"
               >
                 <div style="display:flex;align-items:center;justify-content:space-between;gap:4px;">
-                  <span class="orig-icon ${proxiedIconCache.get(item.id) ? 'has-real-icon' : ''}" data-icon-id="${escapeHtml(item.id)}" style="width:22px;height:22px;border-radius:6px;">${pluginIconSvg(item)}</span>
+                  <span class="orig-icon" data-icon-id="${escapeHtml(item.id)}" style="width:22px;height:22px;border-radius:6px;">${fallbackIconSvg(item)}</span>
                   <span class="prism-plate-meta">★ ${stars}</span>
                 </div>
                 <span class="prism-plate-reason">${escapeHtml(reason)}</span>
@@ -1846,8 +1851,8 @@ lucide/dist/esm/icons/x.mjs:
         const inspIconEl = document.getElementById('insp-icon');
         if (inspIconEl) {
           inspIconEl.setAttribute('data-icon-id', item.id || '');
-          inspIconEl.classList.toggle('has-real-icon', Boolean(proxiedIconCache.get(item.id)));
-          inspIconEl.innerHTML = pluginIconSvg(item);
+          inspIconEl.classList.remove('has-real-icon');
+          inspIconEl.innerHTML = fallbackIconSvg(item);
         }
         document.getElementById('insp-risk-pill').innerHTML = `<span class="dot-ind dot-${risk}"></span>${escapeHtml(riskLabel)}`;
         hydrateVisibleIcons([item]).catch(() => {});
@@ -1936,7 +1941,7 @@ lucide/dist/esm/icons/x.mjs:
           <article class="glass-slab ext-card ${isSel ? 'selected' : ''}" data-card-id="${escapeHtml(item.id)}">
             <div class="card-row-1">
               <div class="card-title-grp">
-                <span class="orig-icon ${proxiedIconCache.get(item.id) ? 'has-real-icon' : ''}" data-icon-id="${escapeHtml(item.id)}">${pluginIconSvg(item)}</span>
+                <span class="orig-icon" data-icon-id="${escapeHtml(item.id)}">${fallbackIconSvg(item)}</span>
                 <span class="ext-name" title="${escapeHtml(title)}">${escapeHtml(title)}</span>
               </div>
               ${actionBtn}
@@ -2223,7 +2228,7 @@ lucide/dist/esm/icons/x.mjs:
             <article class="glass-slab ext-card ${selectedItem?.id === item.id ? 'selected' : ''}" data-inst-card="${escapeHtml(item.id)}">
               <div class="card-row-1">
                 <div class="card-title-grp">
-                  <span class="orig-icon ${proxiedIconCache.get(iconKey) ? 'has-real-icon' : ''}" data-icon-id="${escapeHtml(iconKey)}">${pluginIconSvg(pseudo, 'PackageCheck')}</span>
+                  <span class="orig-icon" data-icon-id="${escapeHtml(iconKey)}">${fallbackIconSvg(pseudo, 'PackageCheck')}</span>
                   <span class="ext-name">${escapeHtml(item.displayName || item.installDirName)}</span>
                 </div>
                 <div style="display:flex;align-items:center;gap:5px;flex-wrap:wrap;justify-content:flex-end;">
@@ -2232,6 +2237,8 @@ lucide/dist/esm/icons/x.mjs:
               </div>
               <div class="card-meta">
                 <span>${escapeHtml(friendlyTypeLabel(item.type || 'plugin'))}</span>
+                ${item.version ? `<span>·</span><span style="font-family:var(--font-mono);">v${escapeHtml(item.version)}</span>` : ''}
+                ${item.matchedVersion && item.version && item.matchedVersion !== item.version && !['main', 'master', 'local'].includes(item.matchedVersion) ? `<span style="color:var(--emerald-bright);font-family:var(--font-mono);">→ v${escapeHtml(item.matchedVersion)}</span>` : ''}
                 <span>·</span>
                 <span style="color:${item.managed ? 'var(--emerald-bright)' : 'var(--med)'};">${item.managed ? (enMode ? '● Managed' : '● 已接入纳管') : (enMode ? '○ Pending Adopt' : '○ 待接入市场')}</span>
                 ${hasSource ? `<span>·</span><span style="color:#38bdf8;">${enMode ? 'Catalog Matched' : '已匹配社区源'}</span>` : ''}
@@ -3079,7 +3086,7 @@ lucide/dist/esm/icons/x.mjs:
               }
               try {
                 const res = await callAppTool('asset_proxy', { url: src });
-                if (res?.dataUri && res.dataUri.startsWith('data:image/')) {
+                if (isImageDataUri(res?.dataUri)) {
                   img.onerror = () => replaceBrokenImg(img);
                   img.src = res.dataUri;
                 } else {
@@ -3101,8 +3108,8 @@ lucide/dist/esm/icons/x.mjs:
         const detailIconEl = document.getElementById('detail-icon');
         if (detailIconEl) {
           detailIconEl.setAttribute('data-icon-id', item.id || '');
-          detailIconEl.classList.toggle('has-real-icon', Boolean(proxiedIconCache.get(item.id)));
-          detailIconEl.innerHTML = pluginIconSvg(item);
+          detailIconEl.classList.remove('has-real-icon');
+          detailIconEl.innerHTML = fallbackIconSvg(item);
         }
         hydrateVisibleIcons([item]).catch(() => {});
         document.getElementById('detail-meta').textContent =
@@ -3157,12 +3164,23 @@ lucide/dist/esm/icons/x.mjs:
           : `安全体检准备：${source}`;
         document.getElementById('scan-badge').innerHTML = '';
         document.getElementById('scan-summary').textContent = '';
+        const verElReset = document.getElementById('scan-version-card');
+        if (verElReset) {
+          verElReset.className = 'scan-box info hidden';
+          verElReset.innerHTML = '';
+        }
         document.getElementById('scan-conversion').classList.add('hidden');
         document.getElementById('scan-capabilities').classList.add('hidden');
         document.getElementById('scan-conflict').classList.add('hidden');
         document.getElementById('scan-snapshot-row').classList.add('hidden');
         document.getElementById('high-risk-ack-row').style.display = 'none';
-        document.getElementById('scan-findings').innerHTML = '';
+        document.getElementById('high-risk-ack-row').style.color = 'var(--high)';
+        document.getElementById('high-risk-ack-text').textContent = t('highRiskAck');
+        document.getElementById('btn-scan-cancel').textContent = t('btnCancel');
+        document.getElementById('btn-scan-confirm').className = 'btn btn-emerald';
+        const findingsElReset = document.getElementById('scan-findings');
+        findingsElReset.classList.remove('hidden');
+        findingsElReset.innerHTML = '';
         setScanModalState({
           loading: true,
           loadingText: lang === 'en'
@@ -3186,10 +3204,68 @@ lucide/dist/esm/icons/x.mjs:
           document.getElementById('scan-badge').innerHTML =
             `<span class="dot-ind dot-${risk}"></span>${escapeHtml(risk === 'low' ? t('riskLow') : risk === 'high' ? t('riskHigh') : t('riskMed'))}`;
           document.getElementById('scan-summary').textContent =
-            `将安装到：${prep.targetPath} ｜ 共 ${report.fileCount} 个文件 ｜ 类型：${friendlyTypeLabel(prep.detectedType)}`;
+            `${lang === 'en' ? 'Target' : '将安装到'}：${prep.targetPath} ｜ ${lang === 'en' ? `${report.fileCount} files` : `共 ${report.fileCount} 个文件`} ｜ ${lang === 'en' ? 'Type' : '类型'}：${friendlyTypeLabel(prep.detectedType)}`;
+
+          const verEl = document.getElementById('scan-version-card');
+          const uc = prep.updateComparison;
+          const isUpToDate = uc?.status === 'up-to-date';
+          const isUpdateWithDiff = Boolean(uc?.isAlreadyInstalled && !isUpToDate && uc?.riskDiff?.hasBaseline);
+
+          if (verEl && uc && uc.isAlreadyInstalled) {
+            const enMode = lang === 'en';
+            const curSha = uc.currentCommitSha ? uc.currentCommitSha.slice(0, 7) : '';
+            const tgtSha = uc.targetCommitSha ? uc.targetCommitSha.slice(0, 7) : '';
+            const pubDate = uc.publishedAt ? String(uc.publishedAt).slice(0, 10) : '';
+            const curVerText = uc.currentVersion ? `v${uc.currentVersion}` : (enMode ? 'Unknown' : '未记录版本号');
+            const tgtVerText = uc.targetVersion ? `v${uc.targetVersion}` : 'main';
+
+            let boxCls = 'scan-box info';
+            let statusHeadline = enMode ? 'Installed Extension · Source Comparison' : '已安装扩展 · 版本比对';
+            let statusSub = '';
+            if (uc.status === 'update-available') {
+              boxCls = 'scan-box ok';
+              statusHeadline = enMode ? '↑ Update Available' : '↑ 发现可用新版本（建议更新）';
+              document.getElementById('btn-scan-confirm').className = 'btn btn-emerald';
+              document.getElementById('btn-scan-confirm').textContent = enMode ? 'Confirm Update' : '确认更新版本';
+            } else if (isUpToDate) {
+              boxCls = 'scan-box ok';
+              statusHeadline = enMode ? '✓ Already Up to Date (No Update Needed)' : '✓ 当前已是最新版本（无需更新）';
+              statusSub = enMode
+                ? 'Local version matches the latest upstream source; existing risk notices are omitted.'
+                : '本机已是最新版本，已自动略过原有风险提示；如无需重装可直接点击「关闭」。';
+              document.getElementById('btn-scan-cancel').textContent = enMode ? 'Close' : '关闭';
+              document.getElementById('btn-scan-confirm').className = 'btn';
+              document.getElementById('btn-scan-confirm').textContent = enMode ? 'Reinstall Anyway' : '覆盖重装';
+            } else {
+              boxCls = 'scan-box info';
+              statusHeadline = enMode ? 'Already Installed · Compare Latest Upstream' : '已安装此扩展 · 与远端源码对比';
+              statusSub = enMode
+                ? 'Only newly added risk items (if any) are highlighted below.'
+                : '以下仅对比并展示本次可能新增的风险提示项，与本机一致的历史条目已折叠隐藏。';
+              document.getElementById('btn-scan-confirm').className = 'btn btn-emerald';
+              document.getElementById('btn-scan-confirm').textContent = enMode ? 'Overwrite & Update' : '确认覆盖更新';
+            }
+
+            verEl.className = boxCls;
+            verEl.innerHTML = `
+              <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
+                <strong>${escapeHtml(statusHeadline)}</strong>
+                ${pubDate ? `<span style="font-size:11px;color:var(--text-3);">${enMode ? 'Updated' : '远端更新'}：${escapeHtml(pubDate)}</span>` : ''}
+              </div>
+              <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;font-size:11.5px;font-family:var(--font-mono);background:rgba(0,0,0,0.14);padding:7px 10px;border-radius:8px;">
+                <div><span style="color:var(--text-3);">${enMode ? 'Installed' : '我们的当前版本'}：</span><strong>${escapeHtml(curVerText)}</strong>${curSha ? ` <span style="color:var(--text-3);">(${escapeHtml(curSha)})</span>` : ` <span style="color:var(--text-3);">(${enMode ? 'no SHA' : '无提交SHA'})</span>`}</div>
+                <div><span style="color:var(--text-3);">${enMode ? 'Latest' : '远端最新版本'}：</span><strong style="color:var(--emerald-bright);">${escapeHtml(tgtVerText)}</strong>${tgtSha ? ` <span style="color:var(--text-3);">(${escapeHtml(tgtSha)})</span>` : ''}</div>
+              </div>
+              ${statusSub ? `<div style="font-size:11px;color:var(--text-2);">${escapeHtml(statusSub)}</div>` : ''}
+              ${uc.whatChanged?.summary ? `<div style="font-size:11px;color:var(--text-2);background:rgba(0,0,0,0.12);padding:6px 9px;border-radius:7px;max-height:92px;overflow-y:auto;white-space:pre-wrap;font-family:var(--font-mono);"><strong style="font-family:inherit;">${escapeHtml(uc.whatChanged.title || (enMode ? 'Recent Changes' : '最近更新内容'))}：</strong>\n${escapeHtml(uc.whatChanged.summary)}</div>` : ''}
+            `;
+            verEl.classList.remove('hidden');
+          } else if (verEl) {
+            verEl.classList.add('hidden');
+          }
 
           const convEl = document.getElementById('scan-conversion');
-          if (prep.conversionReport) {
+          if (!isUpToDate && prep.conversionReport) {
             convEl.classList.remove('hidden');
             convEl.innerHTML = `<strong>已自动完成跨平台适配（${escapeHtml(friendlyFormatLabel(prep.conversionReport.sourceFormat))}）</strong>` +
               `<div>已转换：${escapeHtml((prep.conversionReport.converted || []).join('；'))}</div>` +
@@ -3201,30 +3277,32 @@ lucide/dist/esm/icons/x.mjs:
           }
 
           const capEl = document.getElementById('scan-capabilities');
-          const caps = report.capabilities || {};
+          const caps = isUpdateWithDiff ? (uc.riskDiff.addedCapabilities || {}) : (report.capabilities || {});
           const scriptMode = report.blockInstallScripts !== false ? '安装后自动禁用保护，不会私自运行' : '保留脚本，但不会自动运行';
-          const capLines = [
-            ...(caps.mcpServers || []).map((m) => `后台工具服务「${m.name}」`),
-            ...(caps.hooks || []).map((h) => `自动触发动作「${h.event}」`),
-            ...(caps.sidecars || []).map((s) => `辅助栏背景面板「${s.name}」`),
-            ...(caps.installScripts || []).map((f) => `附带安装脚本（${scriptMode}）：${f}`),
-            ...(Array.isArray(prep.topLevelEntries) && prep.topLevelEntries.length > 0 && prep.detectedType === 'patch-script'
-              ? [`源码包根目录包含：${prep.topLevelEntries.slice(0, 12).join(', ')}`]
-              : []),
-            ...(prep.hostValidation?.ran
-              ? [`格式完整性预检：${prep.hostValidation.valid ? '通过 ✓' : '存在格式提醒'}`]
-              : [])
-          ];
+          const capLines = isUpToDate
+            ? []
+            : [
+                ...(caps.mcpServers || []).map((m) => `${isUpdateWithDiff ? '新增' : ''}后台工具服务「${m.name}」`),
+                ...(caps.hooks || []).map((h) => `${isUpdateWithDiff ? '新增' : ''}自动触发动作「${h.event}」`),
+                ...(caps.sidecars || []).map((s) => `${isUpdateWithDiff ? '新增' : ''}辅助栏背景面板「${s.name}」`),
+                ...(caps.installScripts || []).map((f) => `${isUpdateWithDiff ? '新增' : ''}附带安装脚本（${scriptMode}）：${f}`),
+                ...(Array.isArray(prep.topLevelEntries) && prep.topLevelEntries.length > 0 && prep.detectedType === 'patch-script'
+                  ? [`源码包根目录包含：${prep.topLevelEntries.slice(0, 12).join(', ')}`]
+                  : []),
+                ...(!isUpdateWithDiff && prep.hostValidation?.ran
+                  ? [`格式完整性预检：${prep.hostValidation.valid ? '通过 ✓' : '存在格式提醒'}`]
+                  : [])
+              ];
           if (capLines.length > 0) {
             capEl.classList.remove('hidden');
-            capEl.innerHTML = '<strong>检测到的后台能力与权限</strong><div style="font-size:11.5px;line-height:1.6;">' +
+            capEl.innerHTML = `<strong>${isUpdateWithDiff ? '本次更新新增的后台能力与权限' : '检测到的后台能力与权限'}</strong><div style="font-size:11.5px;line-height:1.6;">` +
               capLines.map(escapeHtml).join('<br/>') + '</div>';
           } else {
             capEl.classList.add('hidden');
           }
 
           const conflictEl = document.getElementById('scan-conflict');
-          if (prep.hasUnmanagedConflict) {
+          if (!isUpToDate && prep.hasUnmanagedConflict) {
             conflictEl.classList.remove('hidden');
             document.getElementById('scan-conflict-path').textContent = prep.targetPath;
             document.getElementById('conflict-policy').value = 'abort';
@@ -3233,34 +3311,83 @@ lucide/dist/esm/icons/x.mjs:
           }
 
           const findingsEl = document.getElementById('scan-findings');
-          if (!report.findings || report.findings.length === 0) {
-            findingsEl.innerHTML = '<div class="scan-box ok">未检出危险脚本、隐私读取或异常外联行为，可放心安装。</div>';
-          } else {
-            const visibleFindings = report.findings.slice(0, 25);
-            const extraCount = report.findings.length - visibleFindings.length;
-            findingsEl.innerHTML =
-              visibleFindings
-                .map((f) => `
-                  <div class="finding-item ${f.severity}">
-                    <strong>${escapeHtml(friendlyRuleLabel(f.ruleId, f.category))}</strong>
-                    <div>${escapeHtml(f.explanation)}</div>
-                    <div style="font-size:11px;color:var(--text-3);word-break:break-all;">位置：${escapeHtml(f.file)}（第 ${f.line} 行）</div>
-                  </div>
-                `)
-                .join('') +
-              (extraCount > 0
-                ? `<div style="font-size:11px;color:var(--text-3);">另有 ${extraCount} 条同类提示未展开，已全部计入上方风险评级。</div>`
-                : '');
-          }
-
           const ackRow = document.getElementById('high-risk-ack-row');
-          document.getElementById('high-risk-ack').checked = false;
-          ackRow.classList.toggle('hidden', !report.requiresExplicitRiskAck);
-          ackRow.style.display = report.requiresExplicitRiskAck ? 'flex' : 'none';
-
+          const ackTextEl = document.getElementById('high-risk-ack-text');
           const snapRow = document.getElementById('scan-snapshot-row');
           document.getElementById('scan-snapshot-paths').value = '';
-          snapRow.classList.toggle('hidden', prep.detectedType !== 'patch');
+
+          if (isUpToDate) {
+            findingsEl.classList.add('hidden');
+            findingsEl.innerHTML = '';
+            document.getElementById('high-risk-ack').checked = false;
+            ackRow.classList.add('hidden');
+            ackRow.style.display = 'none';
+            snapRow.classList.add('hidden');
+          } else {
+            findingsEl.classList.remove('hidden');
+            const displayFindings = isUpdateWithDiff ? (uc.riskDiff.newFindings || []) : (report.findings || []);
+            const unchangedCount = isUpdateWithDiff ? (uc.riskDiff.unchangedFindingsCount || 0) : 0;
+
+            if (displayFindings.length === 0) {
+              findingsEl.innerHTML = isUpdateWithDiff && unchangedCount > 0
+                ? `<div class="scan-box ok">${lang === 'en' ? `No new risk notices added in this update (${unchangedCount} unchanged item(s) omitted).` : `✓ 本次更新未新增任何风险提示项（原有 ${unchangedCount} 项与当前版本一致，已自动隐藏）。`}</div>`
+                : `<div class="scan-box ok">${lang === 'en' ? 'No dangerous scripts, credential paths, or suspicious network calls detected.' : '未检出危险脚本、隐私读取或异常外联行为，可放心安装。'}</div>`;
+            } else {
+              const diffBanner = isUpdateWithDiff
+                ? `<div style="font-size:11.5px;color:var(--med);padding:2px 2px 4px;">${lang === 'en' ? `Showing ${displayFindings.length} newly added finding(s) (${unchangedCount} unchanged omitted):` : `以下仅展示本次更新<strong>新增的 ${displayFindings.length} 项</strong>风险提示（其余 ${unchangedCount} 项与本机当前版本一致，已自动隐藏）：`}</div>`
+                : '';
+              // Group repeated detections of the same rule within the same file so the security report stays scannable
+              const groupedMap = new Map();
+              for (const f of displayFindings) {
+                const gKey = `${f.ruleId}|${f.file}`;
+                if (!groupedMap.has(gKey)) {
+                  groupedMap.set(gKey, { ...f, lines: [f.line], count: 1 });
+                } else {
+                  const g = groupedMap.get(gKey);
+                  g.lines.push(f.line);
+                  g.count += 1;
+                }
+              }
+              const groupedFindings = Array.from(groupedMap.values());
+              const visibleFindings = groupedFindings.slice(0, 20);
+              const extraCount = groupedFindings.length - visibleFindings.length;
+              findingsEl.innerHTML =
+                diffBanner +
+                visibleFindings
+                  .map((f) => {
+                    const uniqueLines = [...new Set(f.lines)].slice(0, 6).join('、');
+                    const moreLines = f.count > 6 ? ` 等共 ${f.count} 处` : (f.count > 1 ? `（共 ${f.count} 处）` : '');
+                    return `
+                      <div class="finding-item ${f.severity}">
+                        <strong>${escapeHtml(friendlyRuleLabel(f.ruleId, f.category))}</strong>
+                        <div>${escapeHtml(f.explanation)}</div>
+                        <div style="font-size:11px;color:var(--text-3);word-break:break-all;">${lang === 'en' ? 'File' : '位置'}：${escapeHtml(f.file)}（${lang === 'en' ? 'line' : '第'} ${escapeHtml(uniqueLines)} ${lang === 'en' ? '' : '行'}${escapeHtml(moreLines)}）</div>
+                      </div>
+                    `;
+                  })
+                  .join('') +
+                (extraCount > 0
+                  ? `<div style="font-size:11px;color:var(--text-3);">另有 ${extraCount} 个文件中的同类提示未展开，已全部计入上方风险评级。</div>`
+                  : '');
+            }
+
+            document.getElementById('high-risk-ack').checked = false;
+            ackRow.classList.toggle('hidden', !report.requiresExplicitRiskAck);
+            ackRow.style.display = report.requiresExplicitRiskAck ? 'flex' : 'none';
+            if (isUpdateWithDiff && displayFindings.length === 0) {
+              ackRow.style.color = 'var(--text-2)';
+              ackTextEl.textContent = lang === 'en'
+                ? 'No new high-risk items added in this update; tick to confirm overwriting with the new version.'
+                : `本次更新未新增高风险特征（原有 ${unchangedCount} 项与当前版本一致），勾选确认覆盖更新`;
+            } else {
+              ackRow.style.color = 'var(--high)';
+              ackTextEl.textContent = isUpdateWithDiff
+                ? (lang === 'en' ? 'I have reviewed the newly added risk items above and confirm updating.' : '我已审阅上述新增高风险特征并自行承担更新后果（安装脚本不会自动执行）')
+                : t('highRiskAck');
+            }
+
+            snapRow.classList.toggle('hidden', prep.detectedType !== 'patch');
+          }
         } catch (err) {
           if (seq === prepareSeq) {
             setScanModalState({
@@ -3393,7 +3520,6 @@ lucide/dist/esm/icons/x.mjs:
         }
         document.getElementById('setting-mirrors').value = Array.isArray(s.mirrors) ? s.mirrors.join('\n') : '';
         document.getElementById('setting-catalog-url').value = s.catalogUrl || '';
-        document.getElementById('setting-token').value = s.githubToken || '';
         document.getElementById('gist-id').value = s.gistId || '';
         document.getElementById('webdav-url').value = s.webdavUrl || '';
         document.getElementById('webdav-user').value = s.webdavUser || '';
@@ -3409,6 +3535,16 @@ lucide/dist/esm/icons/x.mjs:
           lang = s.language;
           applyI18n();
         }
+        showGitHubTokenStatus(s.hasGitHubToken);
+      }
+
+      function showGitHubTokenStatus(hasToken) {
+        const input = document.getElementById('setting-token');
+        input.value = '';
+        input.placeholder = hasToken
+          ? (lang === 'en' ? 'Saved. Enter a new token to replace it.' : '已保存。输入新令牌可替换。')
+          : (lang === 'en' ? 'Optional' : '可选填写');
+        document.getElementById('btn-clear-token').hidden = !hasToken;
       }
 
       let lastDryRunManifest = null;
@@ -3416,11 +3552,29 @@ lucide/dist/esm/icons/x.mjs:
 
       async function runUpdatesCheck({ silent = false } = {}) {
         const box = document.getElementById('updates-list');
+        const button = document.getElementById('btn-check-updates');
         const enMode = lang === 'en';
+        if (button.disabled) return;
+        button.disabled = true;
+        box.setAttribute('aria-busy', 'true');
         if (!silent) box.textContent = enMode ? 'Comparing local records against community catalog...' : '正在比对本地记录与社区目录...';
-        const res = await callAppTool('updates_check', { includeChangelog: !silent });
+        try {
+          const res = await callAppTool('updates_check', { includeChangelog: !silent });
+          renderUpdateResults(box, res, { silent, enMode });
+        } catch (error) {
+          const message = humanizeError(error);
+          box.textContent = enMode ? `Could not check for updates. ${message}` : `检查更新失败。${message}`;
+          console.error('[agy-market:updates] Update check failed', error);
+        } finally {
+          button.disabled = false;
+          box.setAttribute('aria-busy', 'false');
+        }
+      }
+
+      function renderUpdateResults(box, res, { silent, enMode }) {
+        if (!Array.isArray(res?.updates)) throw new Error('Invalid updates_check response: missing update list');
         const bellDot = document.getElementById('updates-bell-dot');
-        if (!res.updates || res.updates.length === 0) {
+        if (res.updates.length === 0) {
           updatableIds = new Set();
           box.textContent = enMode
             ? `Checked ${res.checkedCount || 0} managed extension(s); all up to date.`
@@ -3429,6 +3583,12 @@ lucide/dist/esm/icons/x.mjs:
           bellDot.classList.add('hidden');
           return;
         }
+        const plan = res.batchPlan;
+        if (!Array.isArray(plan?.safeIds) || !Number.isInteger(plan.pausedCount) || !Number.isInteger(plan.concurrencyLimit)) {
+          throw new Error('Invalid updates_check response: missing batch plan');
+        }
+        const safeIds = new Set(plan.safeIds);
+        const safeQueue = res.updates.filter((item) => safeIds.has(item.id));
         updatableIds = new Set(res.updates.map((u) => u.id));
         document.getElementById('cnt-updates').textContent = String(res.updates.length);
         bellDot.classList.remove('hidden');
@@ -3439,11 +3599,10 @@ lucide/dist/esm/icons/x.mjs:
               : `后台检查发现 ${res.updates.length} 项扩展更新，点击「更新与诊断」查看`
           );
         }
-        const plan = await callAppTool('updates_batch_plan', { updates: res.updates });
         box.innerHTML = `
           <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;padding-bottom:10px;border-bottom:1px solid var(--border);flex-wrap:wrap;">
-            <strong>${enMode ? `Found ${res.updates.length} update(s) (Safe queue: ${plan.safeQueue.length}, Manual review: ${plan.pausedForReview.length})` : `发现 ${res.updates.length} 项更新（安全队列 ${plan.safeQueue.length} 项，风险上升/高风险需确认 ${plan.pausedForReview.length} 项）`}</strong>
-            ${plan.safeQueue.length > 0 ? `<button id="btn-run-safe-updates" class="btn btn-emerald">${enMode ? `Update Safe Queue (${plan.safeQueue.length})` : `一键更新安全队列 (${plan.safeQueue.length})`}</button>` : ''}
+            <strong>${enMode ? `Found ${res.updates.length} update(s) (Safe queue: ${safeQueue.length}, Manual review: ${plan.pausedCount})` : `发现 ${res.updates.length} 项更新（安全队列 ${safeQueue.length} 项，风险上升/高风险需确认 ${plan.pausedCount} 项）`}</strong>
+            ${safeQueue.length > 0 ? `<button id="btn-run-safe-updates" class="btn btn-emerald">${enMode ? `Update Safe Queue (${safeQueue.length})` : `一键更新安全队列 (${safeQueue.length})`}</button>` : ''}
           </div>
           <div style="display:flex;flex-direction:column;gap:8px;padding-top:10px;">
             ${res.updates.map((u) => `
@@ -3475,14 +3634,14 @@ lucide/dist/esm/icons/x.mjs:
             let doneCount = 0;
             let cursor = 0;
             let pausedForManual = false;
-            const concurrency = Math.max(1, Math.min(plan.concurrencyLimit || 2, plan.safeQueue.length));
+            const concurrency = Math.max(1, Math.min(plan.concurrencyLimit, safeQueue.length));
             const worker = async () => {
-              while (cursor < plan.safeQueue.length && !pausedForManual) {
-                const item = plan.safeQueue[cursor++];
+              while (cursor < safeQueue.length && !pausedForManual) {
+                const item = safeQueue[cursor++];
                 try {
                   batchBtn.textContent = enMode
-                    ? `Updating (${doneCount}/${plan.safeQueue.length})...`
-                    : `正在更新 (${doneCount}/${plan.safeQueue.length})...`;
+                    ? `Updating (${doneCount}/${safeQueue.length})...`
+                    : `正在更新 (${doneCount}/${safeQueue.length})...`;
                   const prep = await callAppTool('install_prepare', { source: item.id });
                   if (prep.scanReport?.requiresExplicitRiskAck || prep.scanReport?.riskLevel === 'high') {
                     await callAppTool('install_cancel', { jobId: prep.jobId }).catch(() => {});
@@ -3794,7 +3953,17 @@ lucide/dist/esm/icons/x.mjs:
           setScanModalState({ loading: false, allowConfirm: false, error: '当前没有可提交的安装任务，请关闭弹窗后重试。' });
           return;
         }
-        const acceptRisk = !activeJob.scanReport.requiresExplicitRiskAck || document.getElementById('high-risk-ack').checked;
+        let acceptRisk = !activeJob.scanReport.requiresExplicitRiskAck || document.getElementById('high-risk-ack').checked;
+        if (!acceptRisk && activeJob.updateComparison?.status === 'up-to-date') {
+          const confirmedReinstall = await showConfirm(
+            lang === 'en'
+              ? 'This extension is already up to date. Reinstall the identical version anyway?'
+              : '本机已是最新版本，是否仍确认使用相同源码覆盖重装？',
+            lang === 'en' ? 'Confirm Reinstall' : '确认覆盖重装'
+          );
+          if (!confirmedReinstall) return;
+          acceptRisk = true;
+        }
         if (!acceptRisk) {
           const msg = lang === 'en' ? 'Please check the high-risk confirmation box first.' : '请先勾选上方高风险确认框，再确认安装。';
           setScanModalState({ loading: false, allowConfirm: true, error: msg });
@@ -3862,7 +4031,7 @@ lucide/dist/esm/icons/x.mjs:
       });
 
       document.getElementById('btn-check-updates').addEventListener('click', () => {
-        runUpdatesCheck().catch((err) => showToast(`检查更新遇到问题：${humanizeError(err)}`, 'error'));
+        runUpdatesCheck();
       });
       document.getElementById('btn-reload-snaps').addEventListener('click', loadSnapshots);
       ['setting-block-scripts', 'setting-auto-updates'].forEach((id) => {
@@ -3871,22 +4040,37 @@ lucide/dist/esm/icons/x.mjs:
         });
       });
       document.getElementById('btn-save-settings').addEventListener('click', async () => {
-        const mirrors = document.getElementById('setting-mirrors').value.split(/\r?\n/).map((s) => s.trim()).filter(Boolean);
-        const routeOrderRaw = document.getElementById('setting-route-order')?.value || 'proxy,direct,mirror';
-        const routeOrder = routeOrderRaw.split(',').map((s) => s.trim()).filter(Boolean);
-        await callAppTool('settings_set', {
-          proxyPrefix: document.getElementById('setting-proxy').value.trim(),
-          routeOrder,
-          mirrors,
-          catalogUrl: document.getElementById('setting-catalog-url').value.trim(),
-          githubToken: document.getElementById('setting-token').value.trim(),
-          gistId: document.getElementById('gist-id').value.trim(),
-          webdavUrl: document.getElementById('webdav-url').value.trim(),
-          webdavUser: document.getElementById('webdav-user').value.trim(),
-          blockInstallScripts: document.getElementById('setting-block-scripts').classList.contains('on'),
-          autoCheckUpdates: document.getElementById('setting-auto-updates').classList.contains('on')
-        });
-        showToast(lang === 'en' ? 'Settings saved locally.' : '设置已安全保存至本机。');
+        try {
+          const mirrors = document.getElementById('setting-mirrors').value.split(/\r?\n/).map((s) => s.trim()).filter(Boolean);
+          const routeOrderRaw = document.getElementById('setting-route-order')?.value || 'proxy,direct,mirror';
+          const routeOrder = routeOrderRaw.split(',').map((s) => s.trim()).filter(Boolean);
+          const token = document.getElementById('setting-token').value.trim();
+          const saved = await callAppTool('settings_set', {
+            proxyPrefix: document.getElementById('setting-proxy').value.trim(),
+            routeOrder,
+            mirrors,
+            catalogUrl: document.getElementById('setting-catalog-url').value.trim(),
+            ...(token ? { githubToken: token } : {}),
+            gistId: document.getElementById('gist-id').value.trim(),
+            webdavUrl: document.getElementById('webdav-url').value.trim(),
+            webdavUser: document.getElementById('webdav-user').value.trim(),
+            blockInstallScripts: document.getElementById('setting-block-scripts').classList.contains('on'),
+            autoCheckUpdates: document.getElementById('setting-auto-updates').classList.contains('on')
+          });
+          showGitHubTokenStatus(saved.hasGitHubToken);
+          showToast(lang === 'en' ? 'Settings saved locally.' : '设置已安全保存至本机。');
+        } catch (err) {
+          showToast(humanizeError(err), 'error');
+        }
+      });
+      document.getElementById('btn-clear-token').addEventListener('click', async () => {
+        try {
+          const saved = await callAppTool('settings_set', { githubToken: '' });
+          showGitHubTokenStatus(saved.hasGitHubToken);
+          showToast(lang === 'en' ? 'Saved token cleared.' : '已清除保存的令牌。');
+        } catch (err) {
+          showToast(humanizeError(err), 'error');
+        }
       });
       document.getElementById('btn-reset-settings').addEventListener('click', async () => {
         await callAppTool('settings_set', { resetDefaults: true });
@@ -4043,7 +4227,7 @@ lucide/dist/esm/icons/x.mjs:
               .catch(() => {});
           }
           if (document.getElementById('setting-auto-updates').classList.contains('on') && installedIds.size > 0) {
-            runUpdatesCheck({ silent: true }).catch(() => {});
+            runUpdatesCheck({ silent: true });
           } else {
             document.getElementById('cnt-updates').textContent = '0';
           }

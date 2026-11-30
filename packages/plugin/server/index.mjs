@@ -38,7 +38,7 @@ import {
   proxyAssetAsDataUri,
   resolveItemIconDataUri
 } from './network.mjs';
-import { cleanupStaleTmpDirs, DEFAULT_SETTINGS, loadSettings, saveSettings } from './state.mjs';
+import { cleanupStaleTmpDirs, DEFAULT_SETTINGS, loadSettings, publicSettings, saveSettings } from './state.mjs';
 import { checkUpdates, planBatchUpdates } from './updater.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -231,7 +231,7 @@ export const TOOL_DEFINITIONS = [
   },
   {
     name: 'updates_check',
-    description: '检查所有已装社区扩展的可用更新（App-only）',
+    description: '检查已装社区扩展的可用更新并返回批量更新计划（App-only）',
     inputSchema: {
       type: 'object',
       properties: {
@@ -551,23 +551,33 @@ export async function handleToolCall(name, args = {}) {
     case 'snapshot_record_post_patch':
       return recordPostPatchHashes(args.snapshotId);
     case 'settings_get':
-      return loadSettings();
+      return publicSettings(await loadSettings());
     case 'settings_set': {
       if (args.resetDefaults) {
         invalidateCatalogMemoryCache();
-        return saveSettings({
+        return publicSettings(await saveSettings({
           proxyPrefix: '',
           routeOrder: DEFAULT_SETTINGS.routeOrder,
           mirrors: DEFAULT_SETTINGS.mirrors,
           catalogUrl: DEFAULT_SETTINGS.catalogUrl
-        });
+        }));
       }
-      const patch = { ...args };
-      delete patch.resetDefaults;
+      const patch = Object.fromEntries(
+        Object.entries(args).filter(([key]) => Object.hasOwn(DEFAULT_SETTINGS, key))
+      );
+      if (patch.githubToken !== undefined) {
+        if (typeof patch.githubToken !== 'string' || /\s/.test(patch.githubToken.trim())) {
+          throw new Error('GitHub Token 必须是单行字符串');
+        }
+        patch.githubToken = patch.githubToken.trim();
+      }
       if (patch.catalogUrl !== undefined) {
         const cleanUrl = String(patch.catalogUrl).trim();
-        if (cleanUrl && !/^https?:\/\//i.test(cleanUrl)) {
-          throw new Error('catalogUrl 必须以 http:// 或 https:// 开头');
+        if (cleanUrl) {
+          const url = new URL(cleanUrl);
+          if (url.protocol !== 'https:' || url.username || url.password) {
+            throw new Error('catalogUrl 必须使用不含凭据的 HTTPS 地址');
+          }
         }
         patch.catalogUrl = cleanUrl || DEFAULT_SETTINGS.catalogUrl;
         invalidateCatalogMemoryCache();
@@ -593,10 +603,12 @@ export async function handleToolCall(name, args = {}) {
       }
       if (patch.gistId !== undefined) patch.gistId = String(patch.gistId).trim();
       if (patch.webdavUser !== undefined) patch.webdavUser = String(patch.webdavUser).trim();
-      return saveSettings(patch);
+      return publicSettings(await saveSettings(patch));
     }
-    case 'backup_apply_preferences':
-      return applyBackupPreferences(args.manifest);
+    case 'backup_apply_preferences': {
+      const result = await applyBackupPreferences(args.manifest);
+      return result.applied ? { ...result, settings: publicSettings(result.settings) } : result;
+    }
     case 'diagnostics_info': {
       const [diag, cli] = await Promise.all([getNetworkDiagnostics(), probeAgyCli()]);
       return {

@@ -8,6 +8,7 @@ import { filterCatalogItems, getCatalog, invalidateCatalogMemoryCache } from '..
 import { handleRpcMessage, TOOL_DEFINITIONS } from '../server/index.mjs';
 import { detectExtensionStructure } from '../server/scanner.mjs';
 import {
+  buildCandidateUrls,
   extractIconUrlFromReadme,
   fetchWithFallback,
   proxyAssetAsDataUri,
@@ -313,4 +314,43 @@ test('filterCatalogItems supports multi-word space-separated queries', () => {
   ];
   const matched = filterCatalogItems(items, { query: 'pdf mcp' });
   assert.deepEqual(matched.map((i) => i.id), ['a__pdf-mcp']);
+});
+
+test('buildCandidateUrls rewrites codeload tarballs for mirrors and isolates circuit breakers by host', async () => {
+  resetCircuitBreakers();
+  const candidates = buildCandidateUrls('https://codeload.github.com/RMvdesi/obsidian-prism/tar.gz/main', {
+    proxyPrefix: 'https://my-proxy.example/',
+    mirrors: ['https://ghfast.top/'],
+    routeOrder: ['proxy', 'direct', 'mirror']
+  });
+  assert.equal(candidates[0].url, 'https://my-proxy.example/https://github.com/RMvdesi/obsidian-prism/archive/main.tar.gz');
+  assert.equal(candidates[1].url, 'https://codeload.github.com/RMvdesi/obsidian-prism/tar.gz/main');
+  assert.equal(candidates[2].url, 'https://ghfast.top/https://github.com/RMvdesi/obsidian-prism/archive/main.tar.gz');
+
+  // 3 failures against raw.githubusercontent.com must NOT block direct calls to codeload.github.com
+  for (let i = 0; i < 3; i += 1) {
+    await assert.rejects(() =>
+      fetchWithFallback(`https://raw.githubusercontent.com/a/b/main/file${i}.png`, {
+        expect: 'binary',
+        settings: { proxyPrefix: '', mirrors: [] },
+        fetchImpl: async () => ({ ok: false, status: 500, headers: { get: () => 'text/plain' } })
+      })
+    );
+  }
+
+  let codeloadTried = false;
+  const okRes = await fetchWithFallback('https://codeload.github.com/a/b/tar.gz/main', {
+    expect: 'archive',
+    settings: { proxyPrefix: '', mirrors: [] },
+    fetchImpl: async () => {
+      codeloadTried = true;
+      return {
+        ok: true,
+        headers: { get: () => 'application/gzip' },
+        arrayBuffer: async () => Buffer.from([0x1f, 0x8b, 0x08, 0x00])
+      };
+    }
+  });
+  assert.equal(codeloadTried, true);
+  assert.equal(okRes.sourceKey, 'direct');
 });
