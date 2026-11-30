@@ -135,7 +135,7 @@ export async function initBridge({ onToolResult, onToolInput } = {}) {
 
   if (!connectPromise) {
     connectPromise = (async () => {
-      const app = new App({ name: 'AGY Market', version: '0.1.3' }, {});
+      const app = new App({ name: 'AGY Market', version: '0.1.4' }, {});
       appInstance = app;
 
       // Register handlers BEFORE connect() so initial tool input/result is never missed
