@@ -18,10 +18,11 @@ import {
   saveInstalledState
 } from './state.mjs';
 import { safeExtractArchive } from './tar.mjs';
-import { fetchWhatChanged } from './updater.mjs';
+import { checkOfficialMarketRelease, fetchWhatChanged, OFFICIAL_MARKET_REPOSITORY } from './updater.mjs';
 
 const pendingJobs = new Map();
 const INSTALL_JOB_FORMAT = 3;
+const officialMarketRepository = OFFICIAL_MARKET_REPOSITORY.toLowerCase();
 let activeInstallJob = null;
 let installStateQueue = Promise.resolve();
 
@@ -290,9 +291,18 @@ async function readExtensionVersionFromDir(dirPath) {
   return '';
 }
 
+function isDirectOfficialMarketRoot(source) {
+  const input = String(source || '').trim();
+  if (input.replace(/\.git$/i, '').toLowerCase() === officialMarketRepository) return true;
+  if (!/^https?:\/\/(?:www\.)?github\.com\//i.test(input)) return false;
+  const [owner, repo] = new URL(input).pathname.split('/').filter(Boolean);
+  if ([owner, repo?.replace(/\.git$/i, '')].join('/').toLowerCase() !== officialMarketRepository) return false;
+  return !parseGitHubUrl(input).subdir;
+}
+
 /**
- * Phase 1 of installation: download tarball to isolated tmp/, safely extract, convert if needed, and scan.
- * Never touches ~/.gemini/config/ until installCommit() is called.
+ * Download, safely extract, convert, and scan an installation candidate in a temporary directory.
+ * Official AGY Market repository links return release information instead of an installation job.
  */
 export async function installPrepare({
   source, // catalog item ID or GitHub URL
@@ -300,6 +310,7 @@ export async function installPrepare({
   fetchImpl
 }) {
   const p = await ensureMarketDirs();
+  if (isDirectOfficialMarketRoot(source)) return { officialRelease: await checkOfficialMarketRelease({ fetchImpl }) };
   const jobId = `job_${Date.now()}_${crypto.randomBytes(4).toString('hex')}`;
   const jobRoot = path.join(p.tmpDir, jobId);
   const extractedDir = path.join(jobRoot, 'extracted');
@@ -349,6 +360,11 @@ export async function installPrepare({
         version: parsed.branch,
         commitSha: ''
       };
+    }
+
+    if (!sourceMeta.subdir &&
+        (`${sourceMeta.owner}/${sourceMeta.repoName}`).toLowerCase() === officialMarketRepository) {
+      return { officialRelease: await checkOfficialMarketRelease({ fetchImpl }) };
     }
 
     if (!isRepositorySubdir(sourceMeta.subdir)) {

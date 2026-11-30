@@ -182,7 +182,7 @@ export const TOOL_DEFINITIONS = [
   },
   {
     name: 'install_prepare',
-    description: '下载至临时沙箱目录并执行静态安全扫描（App-only）',
+    description: '下载扩展并执行静态安全扫描，AGY Market 官方仓库地址用于检查正式版本（App-only）',
     inputSchema: {
       type: 'object',
       required: ['source'],

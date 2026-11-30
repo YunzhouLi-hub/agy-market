@@ -16,6 +16,53 @@ test('catalog repository subdirectories must be portable relative paths', () => 
   assert.ok(!validateCatalogItem({ repo: { ...repo, subdir: 'skills/example folder' } }).includes('invalid repo subdir'));
 });
 
+test('AGY Market repository root checks official releases without creating an install job', async (t) => {
+  const home = await fs.mkdtemp(path.join(os.tmpdir(), 'agy-official-release-'));
+  const previous = process.env.AGY_MARKET_HOME_OVERRIDE;
+  process.env.AGY_MARKET_HOME_OVERRIDE = home;
+  t.after(async () => {
+    if (previous === undefined) delete process.env.AGY_MARKET_HOME_OVERRIDE;
+    else process.env.AGY_MARKET_HOME_OVERRIDE = previous;
+    await fs.rm(home, { recursive: true, force: true });
+  });
+  const { version } = JSON.parse(await fs.readFile(new URL('../plugin.json', import.meta.url), 'utf8'));
+  const source = 'https://github.com/YunzhouLi-hub/agy-market';
+  let latest = version;
+  let available = true;
+  const fetchImpl = async (url) => {
+    assert.equal(String(url), 'https://api.github.com/repos/YunzhouLi-hub/agy-market/releases?per_page=20');
+    if (!available) return new Response(null, { status: 503 });
+    return Response.json([
+      { tag_name: 'catalog-latest', draft: false, prerelease: false, assets: [{ name: 'catalog.json' }] },
+      { tag_name: 'v999.0.0', draft: false, prerelease: false, assets: [] },
+      {
+        tag_name: 'v' + latest, draft: false, prerelease: false,
+        assets: [{ name: 'agy-market-v' + latest + '.zip' }, { name: 'sha256sums.txt' }]
+      }
+    ]);
+  };
+
+  const current = await installPrepare({ source, fetchImpl });
+  assert.equal(current.jobId, undefined);
+  assert.deepEqual(current.officialRelease, {
+    status: 'up-to-date', installedVersion: version, latestVersion: version, releaseUrl: source + '/releases/tag/v' + version
+  });
+
+  latest = '99.0.0';
+  const update = await installPrepare({ source: 'yunzhouli-hub/agy-market', fetchImpl });
+  assert.equal(update.jobId, undefined);
+  assert.equal(update.officialRelease.status, 'update-available');
+  assert.equal(update.officialRelease.latestVersion, latest);
+
+  available = false;
+  const unavailable = await installPrepare({ source: source + '/releases/latest', fetchImpl });
+  assert.equal(unavailable.jobId, undefined);
+  assert.deepEqual(unavailable.officialRelease, {
+    status: 'unavailable', installedVersion: version, latestVersion: '', releaseUrl: source + '/releases'
+  });
+  assert.deepEqual(await fs.readdir(path.join(home, '.agy-market', 'tmp')), []);
+});
+
 test('install preparation pins downloads and verifies the selected commit tree', async () => {
   const home = await fs.mkdtemp(path.join(os.tmpdir(), 'agy-package-integrity-'));
   const previousHome = process.env.AGY_MARKET_HOME_OVERRIDE;
