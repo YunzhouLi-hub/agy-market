@@ -242,27 +242,23 @@ d:\antigravity\market/
 
    * 提取所有外部命令（如 `mcp_config.json` 中的 `command`/`args`、`hooks.json` 的触发事件与执行脚本、`sidecar.json` 的常驻进程配置）。
 
-4. **静态规则扫描**：遍历脚本与文本文件（`.sh`、`.bash`、`.ps1`、`.bat`、`.cmd`、`.js`、`.mjs`、`.cjs`、`.ts`、`.py`、`.json`），按以下规则矩阵生成命中列表：
+4. **静态规则扫描**：逐行检查支持的脚本和文本，每个文件上限 2 MiB。报告分开列出配置声明、代码迹象、覆盖限制和安装规则。
 
-| 规则类别 | 规则 ID | 典型检测特征 | 风险等级 | 面向用户的白话说明 | 
-| ----- | ----- | ----- | ----- | ----- | 
-| **声明式自动执行** | `CAP_HOOKS` | 存在 `hooks.json` | 中（若含危险命令升为高） | 包含生命周期钩子，会在对话或工具调用前后自动运行本地脚本 | 
-| **本地进程启动** | `CAP_MCP_CMD` | 存在 `mcp_config.json` | 中 | 会启动本地 MCP 进程，清单中展示完整启动命令与参数 | 
-| **常驻后台进程** | `CAP_SIDECAR` | 存在 `sidecar.json` | 中 | 会运行后台 Sidecar 服务或自定义面板进程 | 
-| **敏感凭据路径** | `RISK_SENSITIVE_PATH` | 匹配 `~/.ssh`、`~/.aws`、`~/.gemini/config/config.json`、Keychain/Credential Manager、浏览器 Cookie/Profile 路径 | 高 | 脚本中引用了本机敏感凭据或宿主核心配置文件路径 | 
-| **客户端篡改/注入** | `RISK_CLIENT_PATCH` | 匹配 `resources/app`、`app.asar`、`--remote-debugging-port`、CDP 注入特征 | 高 | 试图修改 Antigravity 客户端程序文件或注入运行时代码 | 
-| **远程下载即执行** | `RISK_PIPE_EXEC` | 匹配 `curl ... | sh/bash`、`wget ... | sh`、`iwr ... | iex`、`Invoke-Expression` | 高 | 存在从远程拉取脚本并直接执行的指令，无法在安装前审阅实际代码 | 
-| **代码混淆特征** | `RISK_OBFUSCATION` | 超过 500 字符的连续 Base64/Hex 解码执行、`eval(atob(...))`、`new Function(...)` | 高 | 存在混淆或动态解码执行代码，难以确认实际行为 | 
-| **可疑外连** | `RISK_SUSPICIOUS_NET` | 硬编码裸 IP（非 `127.0.0.1`/`localhost`）、短链域名或 webhook 域名发送本机环境变量/文件内容 | 高 | 存在向非标准域名或裸 IP 外传数据的可疑逻辑 | 
-| **安装脚本** | `RISK_INSTALL_SCRIPT` | 包含 `install.sh` / `install.ps1` / `postinstall` 钩子 | 高 | 包含独立安装脚本，市场不会自动执行，需您审阅后手动决定 | 
+| 规则 | 风险等级 | 展示内容 |
+| --- | --- | --- |
+| CAP_HOOKS、CAP_MCP_CMD、CAP_MCP_REMOTE、CAP_SIDECAR、CAP_CDP_DEBUG | 中 | 显示声明的事件、命令和参数，或远端服务与调试端口。 |
+| RISK_SENSITIVE_PATH、RISK_CLIENT_PATCH、RISK_SUSPICIOUS_NET | 高 | 显示命中的路径、参数或端点特征。结合调用处判断是否读取、修改、发送或监听。 |
+| RISK_PIPE_EXEC、RISK_OBFUSCATION、RISK_POWERSHELL_EXPRESSION | 高 | 标明下载结果进入解释器，或字符串被用来构造及执行代码。 |
+| REVIEW_ENCODED_CONTENT | 中 | 长编码内容需要核对资源来源和使用方式。 |
+| RISK_INSTALL_SCRIPT | 高 | 分别列出独立脚本与 npm 安装钩子。脚本隔离设置仅适用于独立脚本，npm 声明保留在清单中。 |
+| SCAN_UNINSPECTED_RUNTIME、SCAN_INVALID_MANIFEST | 中、高 | 列出未逐行检查的运行文件或无法读取的启动配置。 |
+| POLICY_PATCH | 高 | 标明补丁分类或缺少可识别的清单和入口，并提示核对修改目标。 |
 
 #### 风险分级与确认门禁
 
-* **安全（Low）**：仅包含 `SKILL.md`、Rules、文档或静态资源，未命中任何中/高风险规则 → 弹出简洁权限摘要卡片，一键点击“确认安装”。
-
-* **中风险（Medium）**：包含 `mcp_config.json` / `sidecar.json` / `hooks.json`，但未命中高危特征 → 展示结构化权限清单（列出每个命令、触发时机、目标目录），点击“信任并安装”。
-
-* **高风险（High）**：命中任意 `RISK_*` 规则或属于 `patch` 补丁专区 → 红色警示卡片，逐条展示**命中文件路径、行号、匹配摘要与风险说明**，要求勾选“我已查看风险项并自行承担后果”后才解锁安装按钮；若含安装脚本，仅完成文件落盘与命令预览，**不自动执行**。
+* **低风险**表示在本次检查范围内未发现中风险或高风险事项。报告显示已扫描文本数量及体积限制。外部依赖和服务的行为需另行验证。
+* **中风险**展示可核对的配置声明和需要另行查看的文件。
+* **高风险**展示命中依据、影响与建议操作。安装、更新及重装均要求确认。更新报告保留既有高风险项，并标出新增项。批量更新遇到高风险、风险升级或启动声明变更时暂停该项。
 
 ### 4.3 安装、侧载、启停与卸载（Phase 1）
 

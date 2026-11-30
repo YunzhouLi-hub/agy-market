@@ -193,7 +193,7 @@
             </select>
             <select id="risk-filter" class="mini-select" aria-label="风险">
               <option value="all" data-i18n="filterAllRisks">全部风险</option>
-              <option value="low" data-i18n="riskLow">安全 (Low)</option>
+              <option value="low" data-i18n="riskLow">低风险</option>
               <option value="medium" data-i18n="riskMed">中风险</option>
               <option value="high" data-i18n="riskHigh">高风险</option>
             </select>
@@ -559,7 +559,7 @@
       </div>
       <label id="high-risk-ack-row" class="hidden" style="align-items:center;gap:8px;font-size:12px;color:var(--high);cursor:pointer;">
         <input id="high-risk-ack" type="checkbox" style="accent-color:var(--high);" />
-        <span id="high-risk-ack-text" data-i18n="highRiskAck">我已审阅上述高风险特征并自行承担安装后果（安装脚本不会自动执行）</span>
+        <span id="high-risk-ack-text" data-i18n="highRiskAck">我已查看高风险项及影响，确认继续</span>
       </label>
       <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:4px;">
         <button id="btn-scan-cancel" class="btn" data-i18n="btnCancel">取消</button>
@@ -768,7 +768,7 @@
           filterInstalled: '已安装',
           filterUpdatable: '可更新',
           filterAllRisks: '全部风险',
-          riskLow: '安全 (Low)',
+          riskLow: '低风险',
           riskMed: '中风险',
           riskHigh: '高风险',
           filterAllPlats: '全部平台',
@@ -841,7 +841,7 @@
           conflictTitle: '检测到同名手动安装目录冲突',
           conflictAbort: '取消安装（保留原有手动目录）',
           conflictOverwrite: '先备份原目录再覆盖安装',
-          highRiskAck: '我已审阅上述高风险特征并自行承担安装后果（安装脚本不会自动执行）',
+          highRiskAck: '我已查看高风险项及影响，确认继续',
           sideloadTitle: '通过 GitHub URL 侧载安装（支持跨生态自动转换）',
           sideloadHint: '支持 https://github.com/owner/repo、owner/repo、带 /tree/branch/subdir 的子目录，自动识别 Antigravity / Claude Code / Gemini Extension / SKILL.md',
           btnDownloadScan: '下载并安全扫描',
@@ -873,7 +873,7 @@
           filterInstalled: 'Installed',
           filterUpdatable: 'Updatable',
           filterAllRisks: 'All Risks',
-          riskLow: 'Safe (Low)',
+          riskLow: 'Low risk',
           riskMed: 'Medium',
           riskHigh: 'High',
           filterAllPlats: 'All OS',
@@ -946,7 +946,7 @@
           conflictTitle: 'Existing Unmanaged Directory Conflict',
           conflictAbort: 'Abort (Keep Existing Directory)',
           conflictOverwrite: 'Backup Existing Directory & Overwrite',
-          highRiskAck: 'I have reviewed these high-risk findings and accept responsibility (scripts are not auto-run)',
+          highRiskAck: 'I have reviewed the high-risk findings and their impact and want to continue',
           sideloadTitle: 'Sideload from GitHub URL (with Auto Cross-Ecosystem Conversion)',
           sideloadHint: 'Supports https://github.com/owner/repo, owner/repo, /tree/branch/subdir',
           btnDownloadScan: 'Download & Scan',
@@ -1062,31 +1062,26 @@
       }
 
       function friendlyRuleLabel(ruleId, category) {
-        const enMode = lang === 'en';
-        const map = enMode
-          ? {
-              CAP_HOOKS: 'Lifecycle Auto-Run Hooks',
-              CAP_MCP_CMD: 'Starts Local Tool Service',
-              CAP_SIDECAR: 'Runs Background Sidecar Panel',
-              RISK_SENSITIVE_PATH: 'Reads System Credentials / Core Config',
-              RISK_CLIENT_PATCH: 'Modifies Antigravity App Files',
-              RISK_PIPE_EXEC: 'Downloads & Runs Remote Script',
-              RISK_OBFUSCATION: 'Contains Hidden / Encoded Code',
-              RISK_SUSPICIOUS_NET: 'Sends Data to Unknown Server',
-              RISK_INSTALL_SCRIPT: 'Includes Setup Script (Blocked by Default)'
-            }
-          : {
-              CAP_HOOKS: '包含自动触发钩子',
-              CAP_MCP_CMD: '会启动本地工具服务',
-              CAP_SIDECAR: '会启动后台辅助面板',
-              RISK_SENSITIVE_PATH: '涉及系统密钥或核心配置文件',
-              RISK_CLIENT_PATCH: '可能修改客户端程序文件',
-              RISK_PIPE_EXEC: '存在联网拉取并立即执行脚本',
-              RISK_OBFUSCATION: '代码含隐藏加密或混淆片段',
-              RISK_SUSPICIOUS_NET: '可能向非标准地址发送本机信息',
-              RISK_INSTALL_SCRIPT: '包含独立安装脚本（默认已拦截）'
-            };
-        return map[ruleId] || category || (enMode ? 'Security Notice' : '安全提示');
+        if (lang !== 'en') return category || '安全提示';
+        const english = {
+          CAP_HOOKS: 'Lifecycle hook declaration',
+          CAP_MCP_CMD: 'Local MCP command declaration',
+          CAP_MCP_REMOTE: 'Remote MCP endpoint declaration',
+          CAP_SIDECAR: 'Sidecar command declaration',
+          CAP_CDP_DEBUG: 'Browser debugging port',
+          RISK_SENSITIVE_PATH: 'Sensitive path reference',
+          RISK_CLIENT_PATCH: 'Client file or debugging reference',
+          RISK_PIPE_EXEC: 'Download piped into an interpreter',
+          RISK_OBFUSCATION: 'Dynamic code construction or execution',
+          RISK_POWERSHELL_EXPRESSION: 'PowerShell string evaluation',
+          REVIEW_ENCODED_CONTENT: 'Long encoded content',
+          RISK_SUSPICIOUS_NET: 'Hard-coded IP or webhook reference',
+          RISK_INSTALL_SCRIPT: 'Setup script or npm lifecycle hook',
+          POLICY_PATCH: 'Patch review required',
+          SCAN_INVALID_MANIFEST: 'Startup configuration could not be read',
+          SCAN_UNINSPECTED_RUNTIME: 'Runtime file needs separate review'
+        };
+        return english[ruleId] || category || 'Security notice';
       }
 
       function humanizeError(errOrMsg) {
@@ -2999,6 +2994,69 @@
             : t('btnConfirmInstall');
       }
 
+      function renderScanFindings(report, diff) {
+        const list = document.getElementById('scan-findings');
+        const en = lang === 'en';
+        const groups = new Map();
+        const rank = { high: 0, medium: 1, low: 2 };
+        const kindLabels = en
+          ? { indicator: 'Code indicator', capability: 'Declared capability', coverage: 'Scan coverage', policy: 'Install policy' }
+          : { indicator: '代码迹象', capability: '配置声明', coverage: '扫描覆盖', policy: '安装规则' };
+        const findingKey = (finding) => JSON.stringify([finding.ruleId, finding.file, finding.line, finding.evidence, finding.evidenceKey]);
+        const newFindings = new Set((diff?.newFindings || []).map(findingKey));
+        for (const finding of report.findings || []) {
+          const isNew = newFindings.has(findingKey(finding));
+          const key = JSON.stringify([finding.ruleId, finding.category, finding.severity, finding.file, isNew, finding.evidence]);
+          if (!groups.has(key)) groups.set(key, { ...finding, isNew, count: 0, lines: new Set() });
+          const group = groups.get(key);
+          group.count += 1;
+          if (finding.line > 0 && group.lines.size < 6) group.lines.add(finding.line);
+        }
+        const ordered = [...groups.values()].sort((a, b) => (rank[a.severity] ?? 2) - (rank[b.severity] ?? 2) || Number(b.isNew) - Number(a.isNew));
+        const coverage = report.coverage;
+        const coverageText = coverage ? (en
+          ? `Text checked in ${coverage.scannedTextFiles} files. ${coverage.unscannedTextFiles} text files exceeded the ${coverage.maxTextFileBytes / 1048576} MiB limit.`
+          : `已逐行检查 ${coverage.scannedTextFiles} 个文本文件，${coverage.unscannedTextFiles} 个文本文件超过 ${coverage.maxTextFileBytes / 1048576} MiB 上限。`) : '';
+        list.innerHTML = `
+          <div class="scan-box">
+            ${report.simulated ? `<div>${en ? 'Offline preview uses sample scan results.' : '离线预览使用示例体检结果。'}</div>` : ''}
+            ${escapeHtml(coverageText)}
+            <div>${en ? 'Static checks do not execute plugins or verify the behavior of external services and dependencies.' : '静态体检不会执行插件，也无法验证外部服务和依赖的实际行为。'}</div>
+          </div>
+          ${diff ? `<div class="scan-box">${en ? `${diff.newFindingsCount} new findings and ${diff.unchangedFindingsCount} carried over.` : `本次新增 ${diff.newFindingsCount} 项，另有 ${diff.unchangedFindingsCount} 项沿用原版本。`}</div>` : ''}
+          ${ordered.length ? '' : `<div class="scan-box ok">${en ? 'No findings in the scanned scope.' : '本次扫描范围内没有命中风险规则。'}</div>`}
+        `;
+        const more = document.createElement('button');
+        more.type = 'button';
+        more.className = 'btn';
+        let offset = 0;
+        function showNext() {
+          const html = ordered.slice(offset, offset + 12).map((finding) => {
+            const severity = finding.severity === 'high' ? 'high' : finding.severity === 'medium' ? 'medium' : 'low';
+            const lines = [...finding.lines].sort((a, b) => a - b).join(', ');
+            return `
+              <div class="finding-item ${severity}">
+                <strong>${escapeHtml(friendlyRuleLabel(finding.ruleId, finding.category))}</strong>
+                <div class="finding-meta">${escapeHtml(t(severity === 'high' ? 'riskHigh' : severity === 'medium' ? 'riskMed' : 'riskLow'))} · ${escapeHtml(kindLabels[finding.kind] || (en ? 'Notice' : '提示'))}${finding.isNew ? (en ? ' · New' : ' · 本次新增') : ''}</div>
+                <div>${escapeHtml(finding.explanation)}</div>
+                ${finding.file ? `<div class="finding-meta">${escapeHtml(finding.file)}${lines ? ` (${lines})` : ''}${finding.count > 1 ? ` · ×${finding.count}` : ''}</div>` : ''}
+                ${finding.evidence ? `<code class="finding-evidence">${escapeHtml(finding.evidence)}</code>` : ''}
+                ${finding.action ? `<div>${escapeHtml(finding.action)}</div>` : ''}
+              </div>
+            `;
+          }).join('');
+          more.insertAdjacentHTML('beforebegin', html);
+          offset += 12;
+          if (offset >= ordered.length) more.remove();
+          else more.textContent = en ? `Show more (${ordered.length - offset})` : `查看更多（${ordered.length - offset}）`;
+        }
+        if (ordered.length) {
+          list.append(more);
+          more.addEventListener('click', showNext);
+          showNext();
+        }
+      }
+
       async function startInstallPrepare(source) {
         const knownItem = catalogItems.find((x) => x.id === source) || recommendPoolCache.find((x) => x.id === source);
         if (knownItem) recordBehavior({ item: knownItem, weight: 4 });
@@ -3029,8 +3087,8 @@
         setScanModalState({
           loading: true,
           loadingText: lang === 'en'
-            ? 'Downloading archive & running 9 static security rules...'
-            : '正在从多路镜像拉取源码并执行九大安全规则扫描...',
+            ? 'Downloading the package and inspecting its files…'
+            : '正在下载插件包并检查文件…',
           allowConfirm: false
         });
         openModal('scan-modal');
@@ -3076,8 +3134,8 @@
               boxCls = 'scan-box ok';
               statusHeadline = enMode ? '✓ Already Up to Date (No Update Needed)' : '✓ 当前已是最新版本（无需更新）';
               statusSub = enMode
-                ? 'Local version matches the latest upstream source; existing risk notices are omitted.'
-                : '本机已是最新版本，已自动略过原有风险提示；如无需重装可直接点击「关闭」。';
+                ? 'The version or commit identifiers match. Review the scan below before reinstalling.'
+                : '已安装版本或提交标识一致。若要覆盖重装，请先查看下方体检报告。';
               document.getElementById('btn-scan-cancel').textContent = enMode ? 'Close' : '关闭';
               document.getElementById('btn-scan-confirm').className = 'btn';
               document.getElementById('btn-scan-confirm').textContent = enMode ? 'Reinstall Anyway' : '覆盖重装';
@@ -3085,8 +3143,8 @@
               boxCls = 'scan-box info';
               statusHeadline = enMode ? 'Already Installed · Compare Latest Upstream' : '已安装此扩展 · 与远端源码对比';
               statusSub = enMode
-                ? 'Only newly added risk items (if any) are highlighted below.'
-                : '以下仅对比并展示本次可能新增的风险提示项，与本机一致的历史条目已折叠隐藏。';
+                ? 'The report includes existing findings and labels newly detected items.'
+                : '下方保留现有风险项，并标出本次新发现的事项。';
               document.getElementById('btn-scan-confirm').className = 'btn btn-emerald';
               document.getElementById('btn-scan-confirm').textContent = enMode ? 'Overwrite & Update' : '确认覆盖更新';
             }
@@ -3123,31 +3181,34 @@
 
           const capEl = document.getElementById('scan-capabilities');
           const caps = isUpdateWithDiff ? (uc.riskDiff.addedCapabilities || {}) : (report.capabilities || {});
-          const scriptMode = report.blockInstallScripts !== false ? '安装后自动禁用保护，不会私自运行' : '保留脚本，但不会自动运行';
-          const capLines = isUpToDate
-            ? []
-            : [
-                ...(caps.mcpServers || []).map((m) => `${isUpdateWithDiff ? '新增' : ''}后台工具服务「${m.name}」`),
-                ...(caps.hooks || []).map((h) => `${isUpdateWithDiff ? '新增' : ''}自动触发动作「${h.event}」`),
-                ...(caps.sidecars || []).map((s) => `${isUpdateWithDiff ? '新增' : ''}辅助栏背景面板「${s.name}」`),
-                ...(caps.installScripts || []).map((f) => `${isUpdateWithDiff ? '新增' : ''}附带安装脚本（${scriptMode}）：${f}`),
-                ...(Array.isArray(prep.topLevelEntries) && prep.topLevelEntries.length > 0 && prep.detectedType === 'patch-script'
-                  ? [`源码包根目录包含：${prep.topLevelEntries.slice(0, 12).join(', ')}`]
-                  : []),
-                ...(!isUpdateWithDiff && prep.hostValidation?.ran
-                  ? [`格式完整性预检：${prep.hostValidation.valid ? '通过 ✓' : '存在格式提醒'}`]
-                  : [])
-              ];
+          const en = lang === 'en';
+          const scriptMode = report.blockInstallScripts !== false ? '隔离为 .blocked' : '保留原文件名';
+          const capLines = [
+            ...(caps.mcpServers || []).map((m) => [
+              `MCP · ${m.name}`,
+              m.command ? JSON.stringify([m.command, ...m.args]) : '',
+              m.remote ? [m.endpoint, en ? 'Check full address and authentication in config' : '完整地址与认证项请核对配置文件'].filter(Boolean).join(' · ') : '',
+              m.envKeys?.length ? `${en ? 'Env names' : '环境变量名'} ${m.envKeys.join(', ')}` : '',
+              m.file
+            ].filter(Boolean).join(' · ')),
+            ...(caps.hooks || []).map((h) => `${en ? 'Hook' : '触发事件'} · ${h.event} · ${h.command} · ${h.file}`),
+            ...(caps.sidecars || []).map((s) => `Sidecar · ${s.name} · ${s.command}${s.port === undefined ? '' : ` · ${en ? 'port' : '端口'} ${s.port}`} · ${s.file}`),
+            ...(caps.installScripts || []).map((f) => `${en ? 'Setup script' : '独立安装脚本'} · ${f} · ${en ? (report.blockInstallScripts !== false ? 'quarantine as .blocked' : 'keep original name') : scriptMode}`),
+            ...(caps.npmLifecycleHooks || []).map((h) => `npm · ${h.event} · ${h.command} · ${h.file}`)
+          ];
           if (capLines.length > 0) {
             capEl.classList.remove('hidden');
-            capEl.innerHTML = `<strong>${isUpdateWithDiff ? '本次更新新增的后台能力与权限' : '检测到的后台能力与权限'}</strong><div style="font-size:11.5px;line-height:1.6;">` +
-              capLines.map(escapeHtml).join('<br/>') + '</div>';
+            const title = isUpdateWithDiff
+              ? (en ? 'New or changed declarations' : '新增或变更的能力声明')
+              : (en ? 'Declared capabilities' : '包内声明的能力');
+            capEl.innerHTML = `<strong>${title}</strong><div class="scan-capability-list">${capLines.map((line) => `<div>${escapeHtml(line)}</div>`).join('')}</div>
+              ${isUpdateWithDiff ? `<div class="finding-meta">${en ? 'Review the listed files for settings not shown here, such as environment values and authentication.' : '如需核对环境变量值和认证设置，请查看列出的配置文件。'}</div>` : ''}`;
           } else {
             capEl.classList.add('hidden');
           }
 
           const conflictEl = document.getElementById('scan-conflict');
-          if (!isUpToDate && prep.hasUnmanagedConflict) {
+          if (prep.hasUnmanagedConflict) {
             conflictEl.classList.remove('hidden');
             document.getElementById('scan-conflict-path').textContent = prep.targetPath;
             document.getElementById('conflict-policy').value = 'abort';
@@ -3155,84 +3216,20 @@
             conflictEl.classList.add('hidden');
           }
 
-          const findingsEl = document.getElementById('scan-findings');
-          const ackRow = document.getElementById('high-risk-ack-row');
-          const ackTextEl = document.getElementById('high-risk-ack-text');
-          const snapRow = document.getElementById('scan-snapshot-row');
-          document.getElementById('scan-snapshot-paths').value = '';
-
-          if (isUpToDate) {
-            findingsEl.classList.add('hidden');
-            findingsEl.innerHTML = '';
-            document.getElementById('high-risk-ack').checked = false;
-            ackRow.classList.add('hidden');
-            ackRow.style.display = 'none';
-            snapRow.classList.add('hidden');
-          } else {
-            findingsEl.classList.remove('hidden');
-            const displayFindings = isUpdateWithDiff ? (uc.riskDiff.newFindings || []) : (report.findings || []);
-            const unchangedCount = isUpdateWithDiff ? (uc.riskDiff.unchangedFindingsCount || 0) : 0;
-
-            if (displayFindings.length === 0) {
-              findingsEl.innerHTML = isUpdateWithDiff && unchangedCount > 0
-                ? `<div class="scan-box ok">${lang === 'en' ? `No new risk notices added in this update (${unchangedCount} unchanged item(s) omitted).` : `✓ 本次更新未新增任何风险提示项（原有 ${unchangedCount} 项与当前版本一致，已自动隐藏）。`}</div>`
-                : `<div class="scan-box ok">${lang === 'en' ? 'No dangerous scripts, credential paths, or suspicious network calls detected.' : '未检出危险脚本、隐私读取或异常外联行为，可放心安装。'}</div>`;
-            } else {
-              const diffBanner = isUpdateWithDiff
-                ? `<div style="font-size:11.5px;color:var(--med);padding:2px 2px 4px;">${lang === 'en' ? `Showing ${displayFindings.length} newly added finding(s) (${unchangedCount} unchanged omitted):` : `以下仅展示本次更新<strong>新增的 ${displayFindings.length} 项</strong>风险提示（其余 ${unchangedCount} 项与本机当前版本一致，已自动隐藏）：`}</div>`
-                : '';
-              // Group repeated detections of the same rule within the same file so the security report stays scannable
-              const groupedMap = new Map();
-              for (const f of displayFindings) {
-                const gKey = `${f.ruleId}|${f.file}`;
-                if (!groupedMap.has(gKey)) {
-                  groupedMap.set(gKey, { ...f, lines: [f.line], count: 1 });
-                } else {
-                  const g = groupedMap.get(gKey);
-                  g.lines.push(f.line);
-                  g.count += 1;
-                }
-              }
-              const groupedFindings = Array.from(groupedMap.values());
-              const visibleFindings = groupedFindings.slice(0, 20);
-              const extraCount = groupedFindings.length - visibleFindings.length;
-              findingsEl.innerHTML =
-                diffBanner +
-                visibleFindings
-                  .map((f) => {
-                    const uniqueLines = [...new Set(f.lines)].slice(0, 6).join('、');
-                    const moreLines = f.count > 6 ? ` 等共 ${f.count} 处` : (f.count > 1 ? `（共 ${f.count} 处）` : '');
-                    return `
-                      <div class="finding-item ${f.severity}">
-                        <strong>${escapeHtml(friendlyRuleLabel(f.ruleId, f.category))}</strong>
-                        <div>${escapeHtml(f.explanation)}</div>
-                        <div style="font-size:11px;color:var(--text-3);word-break:break-all;">${lang === 'en' ? 'File' : '位置'}：${escapeHtml(f.file)}（${lang === 'en' ? 'line' : '第'} ${escapeHtml(uniqueLines)} ${lang === 'en' ? '' : '行'}${escapeHtml(moreLines)}）</div>
-                      </div>
-                    `;
-                  })
-                  .join('') +
-                (extraCount > 0
-                  ? `<div style="font-size:11px;color:var(--text-3);">另有 ${extraCount} 个文件中的同类提示未展开，已全部计入上方风险评级。</div>`
-                  : '');
-            }
-
-            document.getElementById('high-risk-ack').checked = false;
-            ackRow.classList.toggle('hidden', !report.requiresExplicitRiskAck);
-            ackRow.style.display = report.requiresExplicitRiskAck ? 'flex' : 'none';
-            if (isUpdateWithDiff && displayFindings.length === 0) {
-              ackRow.style.color = 'var(--text-2)';
-              ackTextEl.textContent = lang === 'en'
-                ? 'No new high-risk items added in this update; tick to confirm overwriting with the new version.'
-                : `本次更新未新增高风险特征（原有 ${unchangedCount} 项与当前版本一致），勾选确认覆盖更新`;
-            } else {
-              ackRow.style.color = 'var(--high)';
-              ackTextEl.textContent = isUpdateWithDiff
-                ? (lang === 'en' ? 'I have reviewed the newly added risk items above and confirm updating.' : '我已审阅上述新增高风险特征并自行承担更新后果（安装脚本不会自动执行）')
-                : t('highRiskAck');
-            }
-
-            snapRow.classList.toggle('hidden', prep.detectedType !== 'patch');
+          renderScanFindings(report, isUpdateWithDiff ? uc.riskDiff : null);
+          if (prep.hostValidation?.ran && !prep.hostValidation.valid) {
+            const notice = document.createElement('div');
+            notice.className = 'scan-box warn';
+            notice.textContent = en ? 'The host validator reported a plugin format warning.' : '宿主格式预检发现插件格式问题。';
+            document.getElementById('scan-findings').prepend(notice);
           }
+          const ackRow = document.getElementById('high-risk-ack-row');
+          document.getElementById('high-risk-ack').checked = false;
+          ackRow.classList.toggle('hidden', !report.requiresExplicitRiskAck);
+          ackRow.style.display = report.requiresExplicitRiskAck ? 'flex' : 'none';
+          document.getElementById('scan-snapshot-paths').value = '';
+          document.getElementById('scan-snapshot-row').classList.toggle('hidden',
+            prep.detectedType !== 'patch' && !report.findings?.some((finding) => finding.ruleId === 'POLICY_PATCH'));
         } catch (err) {
           if (seq === prepareSeq) {
             setScanModalState({
@@ -3478,25 +3475,20 @@
             batchBtn.disabled = true;
             let doneCount = 0;
             let cursor = 0;
-            let pausedForManual = false;
+            const reviewQueue = [];
             const concurrency = Math.max(1, Math.min(plan.concurrencyLimit, safeQueue.length));
             const worker = async () => {
-              while (cursor < safeQueue.length && !pausedForManual) {
+              while (cursor < safeQueue.length) {
                 const item = safeQueue[cursor++];
                 try {
                   batchBtn.textContent = enMode
                     ? `Updating (${doneCount}/${safeQueue.length})...`
                     : `正在更新 (${doneCount}/${safeQueue.length})...`;
                   const prep = await callAppTool('install_prepare', { source: item.id });
-                  if (prep.scanReport?.requiresExplicitRiskAck || prep.scanReport?.riskLevel === 'high') {
-                    await callAppTool('install_cancel', { jobId: prep.jobId }).catch(() => {});
-                    pausedForManual = true;
-                    showToast(
-                      enMode ? `${item.name} requires manual high-risk review.` : `${item.name} 扫描出高风险特征，已转交人工确认`,
-                      'error'
-                    );
-                    await startInstallPrepare(item.id);
-                    break;
+                  if (prep.scanReport?.requiresExplicitRiskAck || prep.updateComparison?.requiresManualReview) {
+                    await callAppTool('install_cancel', { jobId: prep.jobId });
+                    reviewQueue.push(item);
+                    continue;
                   }
                   await callAppTool('install_commit', { jobId: prep.jobId, acceptRisk: false, conflictPolicy: 'abort' });
                   doneCount += 1;
@@ -3506,9 +3498,12 @@
               }
             };
             await Promise.all(Array.from({ length: concurrency }, () => worker()));
-            showToast(enMode ? `Batch safe update finished: ${doneCount} updated.` : `批量安全更新完成：成功 ${doneCount} 项`);
+            showToast(enMode
+              ? `Updated ${doneCount} · ${reviewQueue.length} require a review`
+              : `已更新 ${doneCount} 项，${reviewQueue.length} 项需要人工确认`);
             await loadInstalled();
             await runUpdatesCheck();
+            if (reviewQueue.length) await startInstallPrepare(reviewQueue[0].id);
           });
         }
       }
@@ -3540,10 +3535,10 @@
               runBtn.textContent = enMode ? `Restoring (${i + 1}/${pendingItems.length})...` : `恢复中 (${i + 1}/${pendingItems.length})...`;
               try {
                 const prep = await callAppTool('install_prepare', { source });
-                if (prep.scanReport?.requiresExplicitRiskAck || prep.scanReport?.riskLevel === 'high' || prep.hasUnmanagedConflict) {
+                if (prep.scanReport?.requiresExplicitRiskAck || prep.updateComparison?.requiresManualReview || prep.hasUnmanagedConflict) {
                   await callAppTool('install_cancel', { jobId: prep.jobId }).catch(() => {});
                   const go = await showConfirm(
-                    enMode ? `${item.id} flagged risk or conflict. Open scan modal to review?` : `恢复项 ${item.id} 检测到风险或目录冲突，是否打开体检弹窗处理？`,
+                    enMode ? `${item.id} requires review before restore. Open security scan?` : `恢复项 ${item.id} 需要人工确认。是否打开体检报告？`,
                     enMode ? 'Backup Restore Security Check' : '备份恢复安全拦截'
                   );
                   if (go) {
@@ -3798,21 +3793,20 @@
           setScanModalState({ loading: false, allowConfirm: false, error: '当前没有可提交的安装任务，请关闭弹窗后重试。' });
           return;
         }
-        let acceptRisk = !activeJob.scanReport.requiresExplicitRiskAck || document.getElementById('high-risk-ack').checked;
-        if (!acceptRisk && activeJob.updateComparison?.status === 'up-to-date') {
+        const acceptRisk = document.getElementById('high-risk-ack').checked;
+        if (!acceptRisk && activeJob.scanReport.requiresExplicitRiskAck) {
+          const msg = lang === 'en' ? 'Please review and check the high-risk confirmation box first.' : '请先查看高风险项并勾选确认框。';
+          setScanModalState({ loading: false, allowConfirm: true, error: msg });
+          return;
+        }
+        if (activeJob.updateComparison?.status === 'up-to-date') {
           const confirmedReinstall = await showConfirm(
             lang === 'en'
-              ? 'This extension is already up to date. Reinstall the identical version anyway?'
-              : '本机已是最新版本，是否仍确认使用相同源码覆盖重装？',
+              ? 'The version or commit identifiers match. Reinstall this package?'
+              : '版本或提交标识一致，是否确认覆盖重装？',
             lang === 'en' ? 'Confirm Reinstall' : '确认覆盖重装'
           );
           if (!confirmedReinstall) return;
-          acceptRisk = true;
-        }
-        if (!acceptRisk) {
-          const msg = lang === 'en' ? 'Please check the high-risk confirmation box first.' : '请先勾选上方高风险确认框，再确认安装。';
-          setScanModalState({ loading: false, allowConfirm: true, error: msg });
-          return;
         }
         const conflictPolicy = activeJob.hasUnmanagedConflict ? document.getElementById('conflict-policy').value : 'abort';
         const cancelBtn = document.getElementById('btn-scan-cancel');
@@ -3830,6 +3824,7 @@
           const res = await callAppTool('install_commit', {
             jobId: activeJob.jobId,
             acceptRisk,
+            acceptUpdateReview: activeJob.updateComparison?.requiresManualReview === true,
             conflictPolicy,
             snapshotPaths
           });

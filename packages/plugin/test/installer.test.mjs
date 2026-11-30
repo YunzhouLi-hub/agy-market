@@ -21,6 +21,36 @@ async function usePatchRoot(t, home) {
   return root;
 }
 
+test('installPrepare asks for a packaged plugin when given a workspace root', async (t) => {
+  const fakeHome = await fs.mkdtemp(path.join(os.tmpdir(), 'agy-workspace-home-'));
+  const prevHome = process.env.AGY_MARKET_HOME_OVERRIDE;
+  process.env.AGY_MARKET_HOME_OVERRIDE = fakeHome;
+  t.after(async () => {
+    if (prevHome === undefined) delete process.env.AGY_MARKET_HOME_OVERRIDE;
+    else process.env.AGY_MARKET_HOME_OVERRIDE = prevHome;
+    await fs.rm(fakeHome, { recursive: true, force: true });
+  });
+
+  const source = 'https://github.com/org/demo-workspace';
+  const archiveBuffer = createTarGzBuffer([
+    { path: 'repo-main/package.json', content: JSON.stringify({ name: 'demo-mcp', workspaces: ['packages/*'] }) },
+    { path: 'repo-main/packages/demo/plugin.json', content: JSON.stringify({ name: 'demo', version: '1.0.0' }) }
+  ]);
+  await assert.rejects(installPrepare({ source, archiveBuffer }), /工作区根目录.*独立插件包/);
+  assert.deepEqual(await fs.readdir(path.join(fakeHome, '.agy-market', 'tmp')), []);
+
+  const prep = await installPrepare({ source: `${source}/tree/main/packages/demo`, archiveBuffer });
+  assert.equal(prep.detectedType, 'plugin');
+  assert.equal(prep.scanReport.riskLevel, 'low');
+
+  const runnable = await installPrepare({ source, archiveBuffer: createTarGzBuffer([
+    { path: 'repo-main/package.json', content: JSON.stringify({ name: 'demo-mcp', workspaces: ['packages/*'], main: 'server.js' }) },
+    { path: 'repo-main/server.js', content: 'console.log("demo");\n' }
+  ]) });
+  assert.equal(runnable.scanReport.riskLevel, 'medium');
+  assert.deepEqual(runnable.scanReport.capabilities.mcpServers[0].args, ['${PLUGIN_ROOT}/server.js']);
+});
+
 test('installer prepare -> commit -> conflict protection -> uninstall works in isolated HOME', async (t) => {
   const fakeHome = await fs.mkdtemp(path.join(os.tmpdir(), 'agy-home-'));
   const prevHome = process.env.AGY_MARKET_HOME_OVERRIDE;
@@ -295,4 +325,70 @@ test('installPrepare computes riskDiff showing only newly added findings on upda
     else process.env.AGY_MARKET_HOME_OVERRIDE = prevHome;
     await fs.rm(fakeHome, { recursive: true, force: true });
   }
+});
+
+test('update pauses for changed MCP arguments without mistaking unchanged declarations for new ones', async (t) => {
+  const fakeHome = await fs.mkdtemp(path.join(os.tmpdir(), 'agy-capability-diff-'));
+  const prevHome = process.env.AGY_MARKET_HOME_OVERRIDE;
+  process.env.AGY_MARKET_HOME_OVERRIDE = fakeHome;
+  t.after(async () => {
+    if (prevHome === undefined) delete process.env.AGY_MARKET_HOME_OVERRIDE;
+    else process.env.AGY_MARKET_HOME_OVERRIDE = prevHome;
+    await fs.rm(fakeHome, { recursive: true, force: true });
+  });
+  const source = 'https://github.com/org/declaration-demo';
+  const archive = (version, entry, endpoint = 'original') => createTarGzBuffer([
+    { path: 'repo-main/plugin.json', content: JSON.stringify({ name: 'declaration-demo', version }) },
+    { path: 'repo-main/mcp_config.json', content: JSON.stringify({
+      mcpServers: { demo: { command: 'node', args: [entry], env: { API_ENDPOINT: endpoint } } }
+    }) }
+  ]);
+  const initial = await installPrepare({ source, archiveBuffer: archive('1.0.0', 'server.js') });
+  await installCommit({ jobId: initial.jobId, acceptRisk: false });
+
+  const changed = await installPrepare({ source, archiveBuffer: archive('1.1.0', 'new-server.js') });
+  assert.equal(changed.scanReport.riskLevel, 'medium');
+  assert.equal(changed.updateComparison.requiresManualReview, true);
+  assert.deepEqual(changed.updateComparison.riskDiff.addedCapabilities.mcpServers[0].args, ['new-server.js']);
+  await assert.rejects(installCommit({ jobId: changed.jobId }), /安全体检确认更新/);
+
+  const changedEnv = await installPrepare({ source, archiveBuffer: archive('1.0.0', 'server.js', 'private-value') });
+  assert.equal(changedEnv.updateComparison.requiresManualReview, true);
+  assert.equal(changedEnv.updateComparison.status, 'reinstall');
+  assert.deepEqual(changedEnv.updateComparison.riskDiff.addedCapabilities.mcpServers[0].envKeys, ['API_ENDPOINT']);
+  assert.equal(JSON.stringify(changedEnv.scanReport).includes('private-value'), false);
+
+  const unchanged = await installPrepare({ source, archiveBuffer: archive('1.1.0', 'server.js') });
+  assert.equal(unchanged.updateComparison.requiresManualReview, false);
+  assert.equal(unchanged.updateComparison.riskDiff.addedCapabilities.mcpServers.length, 0);
+
+  const installed = await installCommit({ jobId: changed.jobId, acceptUpdateReview: true });
+  const activeManifest = JSON.parse(await fs.readFile(path.join(installed.targetPath, 'mcp_config.json'), 'utf8'));
+  assert.deepEqual(activeManifest.mcpServers.demo.args, ['new-server.js']);
+});
+
+test('installation reports npm lifecycle hooks separately from files placed in quarantine', async (t) => {
+  const fakeHome = await fs.mkdtemp(path.join(os.tmpdir(), 'agy-install-scripts-'));
+  const prevHome = process.env.AGY_MARKET_HOME_OVERRIDE;
+  process.env.AGY_MARKET_HOME_OVERRIDE = fakeHome;
+  t.after(async () => {
+    if (prevHome === undefined) delete process.env.AGY_MARKET_HOME_OVERRIDE;
+    else process.env.AGY_MARKET_HOME_OVERRIDE = prevHome;
+    await fs.rm(fakeHome, { recursive: true, force: true });
+  });
+  const packageJson = JSON.stringify({ scripts: { preinstall: 'echo pre', prepare: 'echo prepare' } });
+  const prep = await installPrepare({
+    source: 'https://github.com/org/install-demo',
+    archiveBuffer: createTarGzBuffer([
+      { path: 'repo-main/plugin.json', content: '{"name":"install-demo","version":"1.0.0"}' },
+      { path: 'repo-main/package.json', content: packageJson },
+      { path: 'repo-main/examples#local/setup.sh', content: '#!/bin/sh\necho setup\n' }
+    ])
+  });
+  assert.deepEqual(prep.scanReport.capabilities.installScripts, ['examples#local/setup.sh']);
+  assert.deepEqual(prep.scanReport.capabilities.npmLifecycleHooks.map(({ event }) => event), ['preinstall', 'prepare']);
+  await assert.rejects(installCommit({ jobId: prep.jobId, acceptRisk: false }), /风险/);
+  const installed = await installCommit({ jobId: prep.jobId, acceptRisk: true });
+  await fs.access(path.join(installed.targetPath, 'examples#local', 'setup.sh.blocked'));
+  assert.equal(await fs.readFile(path.join(installed.targetPath, 'package.json'), 'utf8'), packageJson);
 });

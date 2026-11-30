@@ -6,9 +6,9 @@
 
 **In-App Community Extension Marketplace for Google Antigravity**
 
-21,400+ Indexed Extensions, Behavior-Driven Fan Recommendations, Existing Extension Adoption, 9-Rule Static Security & Multi-Mirror Acceleration
+21,400+ Indexed Extensions, Behavior-Driven Fan Recommendations, Existing Extension Adoption, Static Security Review & Multi-Mirror Acceleration
 
-[![Version](https://img.shields.io/badge/Version-v0.1.0-3b82f6?style=flat-square)](packages/plugin/plugin.json)
+[![Version](https://img.shields.io/badge/Version-v0.1.1-3b82f6?style=flat-square)](packages/plugin/plugin.json)
 [![CI](https://github.com/YunzhouLi-hub/agy-market/actions/workflows/ci.yml/badge.svg?style=flat-square)](https://github.com/YunzhouLi-hub/agy-market/actions/workflows/ci.yml)
 [![License](https://img.shields.io/badge/License-MIT-10b981?style=flat-square)](LICENSE)
 [![Catalog](https://img.shields.io/badge/Catalog-21%2C400%2B-0ea5e9?style=flat-square)](packages/registry/sources.json)
@@ -50,7 +50,7 @@
 | **Fixed Docks & Pagination** | Sticky top search/category bar & bottom-pinned pagination dock | Supports `20 / 50 / 100` items per page with independent list scrolling |
 | **Zero-Token Everyday Use** | Search, 4-status filters, security scan, install/uninstall, cloud sync | Only calls model tools when explicitly invoking `/find-plugin` or AI Search |
 | **Installed Adoption** | Discovers pre-existing plugins/skills & brings them under management | Covers `.gemini/config/*` & `.agents/skills` with self-uninstall guard |
-| **9-Rule Static Audit** | Pure-Node `.zip`/`.tar.gz` extraction blocking Zip-Slip & symlinks | Quarantines install scripts (`*.blocked`) with SHA-256 snapshot rollback |
+| **Static Security Review** | Shows declared capabilities, rule evidence, review steps, and scan coverage | Quarantines standalone setup scripts (`*.blocked`) and supports SHA-256 snapshot rollback |
 | **Cross-Ecosystem Bridge** | Aggregates 37+ lists, Cline, Templates, MCP Registry & Open VSX (`21,400+` entries) | Auto-converts Claude Code / Cursor plugins & Gemini CLI extensions cleanly |
 | **Resilient Networking** | Custom proxy / direct / mirror fallback + `50 MiB` LRU asset cache | Exports JSON manifests (Dry-Run diff), Private Gist & WebDAV sync |
 
@@ -72,7 +72,7 @@ Extensions and skills placed on disk manually prior to installing AGY Market can
 
 ## Quick Start
 
-- **Version**: `v0.1.0`
+- **Version**: `v0.1.1`
 - **Runtime**: `Node.js >= 18.18.0` (`20+` recommended, zero runtime `node_modules` dependencies inside the plugin)
 - **Platforms**: `Windows` / `macOS` / `Linux`
 

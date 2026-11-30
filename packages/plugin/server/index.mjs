@@ -199,6 +199,7 @@ export const TOOL_DEFINITIONS = [
       properties: {
         jobId: { type: 'string' },
         acceptRisk: { type: 'boolean' },
+        acceptUpdateReview: { type: 'boolean', description: '用户已在安全体检中确认本次更新变更' },
         conflictPolicy: { type: 'string', enum: ['abort', 'backup-and-overwrite'] },
         snapshotPaths: { type: 'array', items: { type: 'string' } }
       }
@@ -644,7 +645,7 @@ export async function handleRpcMessage(msg) {
         id,
         result: {
           protocolVersion: '2024-11-05',
-          serverInfo: { name: 'agy-market', version: '0.1.0' },
+          serverInfo: { name: 'agy-market', version: '0.1.1' },
           capabilities: { tools: {}, resources: {} }
         }
       };

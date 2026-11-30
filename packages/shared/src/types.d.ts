@@ -64,12 +64,15 @@ export interface CatalogDocument {
 
 export interface ScanFinding {
   ruleId: string;
+  kind: 'capability' | 'indicator' | 'coverage' | 'policy';
   category: string;
   severity: RiskLevel;
   file: string;
   line: number;
-  snippet: string;
+  evidence?: string;
+  evidenceKey?: string;
   explanation: string;
+  action: string;
 }
 
 export interface ScanReport {
@@ -78,11 +81,13 @@ export interface ScanReport {
   sourceFormat: SourceFormat;
   fileCount: number;
   totalBytes: number;
+  coverage: { scannedTextFiles: number; unscannedTextFiles: number; maxTextFileBytes: number };
   capabilities: {
-    hooks: Array<{ event: string; command: string }>;
-    mcpServers: Array<{ name: string; command: string; args: string[] }>;
-    sidecars: Array<{ name: string; command: string; port?: number }>;
+    hooks: Array<{ file: string; event: string; command: string; configurationKey: string }>;
+    mcpServers: Array<{ file: string; name: string; command: string; args: string[]; remote?: true; endpoint?: string; envKeys: string[]; configurationKey: string }>;
+    sidecars: Array<{ file: string; name: string; command: string; port?: number; configurationKey: string }>;
     installScripts: string[];
+    npmLifecycleHooks: Array<{ file: string; event: string; command: string }>;
   };
   findings: ScanFinding[];
   requiresExplicitRiskAck: boolean;

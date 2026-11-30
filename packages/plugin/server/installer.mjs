@@ -2,7 +2,7 @@ import crypto from 'node:crypto';
 import { createReadStream } from 'node:fs';
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { isPortablePathSegment, isRepositorySubdir, parseGitHubUrl, sanitizeDirName } from '../../shared/src/index.mjs';
+import { compareRiskLevel, isPortablePathSegment, isRepositorySubdir, parseGitHubUrl, sanitizeDirName } from '../../shared/src/index.mjs';
 import { buildActivationGuide, listInstalledExtensions, validateWithAgyCli } from './agy-bridge.mjs';
 import { createPatchSnapshot, restorePatchSnapshot } from './backup.mjs';
 import { getCatalog } from './catalog.mjs';
@@ -21,7 +21,7 @@ import { safeExtractArchive } from './tar.mjs';
 import { fetchWhatChanged } from './updater.mjs';
 
 const pendingJobs = new Map();
-const INSTALL_JOB_FORMAT = 2;
+const INSTALL_JOB_FORMAT = 3;
 let activeInstallJob = null;
 let installStateQueue = Promise.resolve();
 
@@ -231,14 +231,17 @@ function computeRiskDiff(scanReport, baselineReport) {
   }
 
   const baselineCounts = new Map();
+  const findingKey = (finding) => JSON.stringify([
+    finding.ruleId, finding.severity, finding.file, finding.evidence, finding.evidenceKey
+  ]);
   for (const bf of baselineReport.findings || []) {
-    const sig = `${bf.ruleId}|${bf.file}|${String(bf.snippet || '').trim()}`;
+    const sig = findingKey(bf);
     baselineCounts.set(sig, (baselineCounts.get(sig) || 0) + 1);
   }
 
   const newFindings = [];
   for (const nf of newFindingsList) {
-    const sig = `${nf.ruleId}|${nf.file}|${String(nf.snippet || '').trim()}`;
+    const sig = findingKey(nf);
     const rem = baselineCounts.get(sig) || 0;
     if (rem > 0) {
       baselineCounts.set(sig, rem - 1);
@@ -247,16 +250,14 @@ function computeRiskDiff(scanReport, baselineReport) {
     }
   }
 
-  const baseMcp = new Set((baselineReport.capabilities?.mcpServers || []).map((m) => m.name));
-  const baseHooks = new Set((baselineReport.capabilities?.hooks || []).map((h) => `${h.event}:${h.command}`));
-  const baseSidecars = new Set((baselineReport.capabilities?.sidecars || []).map((s) => s.name));
-  const baseScripts = new Set(baselineReport.capabilities?.installScripts || []);
-  const addedCapabilities = {
-    mcpServers: (scanReport.capabilities?.mcpServers || []).filter((m) => !baseMcp.has(m.name)),
-    hooks: (scanReport.capabilities?.hooks || []).filter((h) => !baseHooks.has(`${h.event}:${h.command}`)),
-    sidecars: (scanReport.capabilities?.sidecars || []).filter((s) => !baseSidecars.has(s.name)),
-    installScripts: (scanReport.capabilities?.installScripts || []).filter((f) => !baseScripts.has(f))
-  };
+  const addedCapabilities = {};
+  const capabilityKey = (value) => typeof value === 'object' && value.configurationKey
+    ? JSON.stringify([value.file, value.name, value.event, value.configurationKey])
+    : JSON.stringify(value);
+  for (const [kind, current] of Object.entries(scanReport.capabilities)) {
+    const old = new Set((baselineReport.capabilities[kind] || []).map(capabilityKey));
+    addedCapabilities[kind] = current.filter((value) => !old.has(capabilityKey(value)));
+  }
 
   return {
     hasBaseline: true,
@@ -395,11 +396,12 @@ export async function installPrepare({
       console.error(`[agy-market] verified package job=${jobId} commit=${commit.sha} files=${files.size}`);
     }
 
-    const preScan = await scanDirectory(stagingDir, { forcePatchHighRisk });
+    const preScan = await scanDirectory(stagingDir, { forcePatchHighRisk, forInstall: true });
     const conversionReport = await convertIfNeeded(stagingDir, preScan.sourceFormat);
     const scanReport = conversionReport
       ? await scanDirectory(stagingDir, { forcePatchHighRisk })
       : preScan;
+    console.error(`[agy-market] scanned package job=${jobId} type=${scanReport.detectedType} format=${scanReport.sourceFormat} risk=${scanReport.riskLevel} findings=${scanReport.findings.length}`);
 
     const topLevelEntries =
       scanReport.sourceFormat === 'patch-script' && !sourceMeta.subdir
@@ -473,11 +475,13 @@ export async function installPrepare({
       }
     }
 
-    const baselineReport =
-      isAlreadyInstalled && targetExistsOnDisk && updateStatus !== 'up-to-date'
-        ? await scanDirectory(targetPath, { forcePatchHighRisk }).catch(() => null)
-        : null;
+    const baselineReport = targetExistsOnDisk ? await scanDirectory(targetPath, { forcePatchHighRisk }) : null;
     const riskDiff = computeRiskDiff(scanReport, baselineReport);
+    const requiresManualReview = isAlreadyInstalled &&
+      (!baselineReport || compareRiskLevel(scanReport.riskLevel, baselineReport.riskLevel) > 0 ||
+        riskDiff.newFindings.some((finding) => finding.kind === 'coverage') ||
+        Object.values(riskDiff.addedCapabilities).some((entries) => entries.length > 0));
+    if (updateStatus === 'up-to-date' && requiresManualReview) updateStatus = 'reinstall';
 
     const updateComparison = {
       isAlreadyInstalled,
@@ -488,7 +492,8 @@ export async function installPrepare({
       targetCommitSha,
       publishedAt: commit?.date || catalogMatch?.latest?.publishedAt || '',
       whatChanged,
-      riskDiff
+      riskDiff,
+      requiresManualReview
     };
 
     const job = {
@@ -525,6 +530,9 @@ export async function installPrepare({
       scanReport
     };
   } catch (err) {
+    if (err.code === 'AGY_WORKSPACE_ROOT') {
+      console.error(`[agy-market] rejected workspace root job=${jobId} code=${err.code}`);
+    }
     await fs.rm(jobRoot, { recursive: true, force: true }).catch(() => {});
     throw err;
   }
@@ -561,6 +569,7 @@ export function installCommit(args) {
 async function commitPreparedInstall({
   jobId,
   acceptRisk = false,
+  acceptUpdateReview = false,
   conflictPolicy = 'abort', // 'abort' | 'backup-and-overwrite'
   snapshotPaths = []
 }) {
@@ -571,6 +580,9 @@ async function commitPreparedInstall({
 
   if (job.scanReport.requiresExplicitRiskAck && acceptRisk !== true) {
     throw new Error('高风险扩展必须勾选明确风险确认（acceptRisk=true）后方可安装');
+  }
+  if (job.updateComparison?.requiresManualReview && acceptUpdateReview !== true) {
+    throw new Error('风险、扫描覆盖或启动声明有变化，请打开安全体检确认更新');
   }
 
   activeInstallJob = jobId;
@@ -610,7 +622,6 @@ async function commitPreparedInstall({
 
     if (job.blockInstallScripts !== false) {
       for (const rel of job.scanReport?.capabilities?.installScripts || []) {
-        if (String(rel).includes('#')) continue;
         const absScript = path.resolve(stageCommitDir, rel);
         if (!absScript.startsWith(stageCommitDir + path.sep)) {
           throw new Error('待隔离脚本超出安装暂存目录');
@@ -640,7 +651,7 @@ async function commitPreparedInstall({
       ...(scanCaps.hooks?.length ? ['hooks'] : []),
       ...(scanCaps.mcpServers?.length ? ['mcp'] : []),
       ...(scanCaps.sidecars?.length ? ['sidecar'] : []),
-      ...(scanCaps.installScripts?.length ? ['install-script'] : [])
+      ...(scanCaps.installScripts?.length || scanCaps.npmLifecycleHooks?.length ? ['install-script'] : [])
     ];
     state.records[job.sourceMeta.id] = {
       id: job.sourceMeta.id,
@@ -779,19 +790,14 @@ async function adoptExtensions({ ids = null, adoptAll = false } = {}) {
       recordId = item.id;
     }
 
-    let scanReport = { riskLevel: 'low', capabilities: {} };
-    try {
-      scanReport = await scanDirectory(item.targetPath);
-    } catch {
-      // keep fallback risk
-    }
+    const scanReport = await scanDirectory(item.targetPath);
 
     const scanCaps = scanReport.capabilities || {};
     const installedCapabilities = [
       ...(scanCaps.hooks?.length ? ['hooks'] : []),
       ...(scanCaps.mcpServers?.length ? ['mcp'] : []),
       ...(scanCaps.sidecars?.length ? ['sidecar'] : []),
-      ...(scanCaps.installScripts?.length ? ['install-script'] : [])
+      ...(scanCaps.installScripts?.length || scanCaps.npmLifecycleHooks?.length ? ['install-script'] : [])
     ];
 
     state.records[recordId] = {
@@ -808,7 +814,7 @@ async function adoptExtensions({ ids = null, adoptAll = false } = {}) {
         installedCommitSha: ''
       },
       convertedFrom: null,
-      lastScanRisk: scanReport.riskLevel || 'low',
+      lastScanRisk: scanReport.riskLevel,
       installedCapabilities,
       snapshotId: state.records[recordId]?.snapshotId || null,
       adoptedAt: now,
