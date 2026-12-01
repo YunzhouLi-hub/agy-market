@@ -3,7 +3,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { catalogScreenshotUrls, CATEGORIES, isRepositorySubdir, parseGitHubUrl, removeCatalogAliases, sanitizeDirName, validateCatalog } from '../../shared/src/index.mjs';
+import { CATALOG_SCHEMA_VERSION, catalogScreenshotUrls, CATEGORIES, isRepositorySubdir, migrateRankedCatalogTitles, parseGitHubUrl, removeCatalogAliases, sanitizeDirName, validateCatalog } from '../../shared/src/index.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const REGISTRY_DIR = path.resolve(__dirname, '..');
@@ -164,6 +164,43 @@ function buildParsedAwesomeItem({
   };
 }
 
+function markdownTableCells(line) {
+  return line.trim().replace(/^\||\|$/g, '').split(/(?<!\\)\|/).map((cell) => cell.trim());
+}
+
+function readAwesomeTableRow(cells, headers) {
+  const repoPattern = /https:\/\/github\.com\/[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+(?:\/tree\/[^\s|)]+)?/;
+  const repoIndex = cells.findIndex((cell) => {
+    const url = cell.match(repoPattern)?.[0];
+    return url && isRepoUrl(url);
+  });
+  if (repoIndex === -1) return null;
+
+  const url = cells[repoIndex].match(repoPattern)[0];
+  const nameIndex = headers.findIndex((header) => /^(repo(?:sitory)?(?: name)?|name|project|plugin|名称)$/.test(header));
+  const starsIndex = headers.findIndex((header) => /^(?:github )?stars?$|^stargazers$|^星标$/.test(header));
+  const descriptionIndex = headers.findIndex((header) => /^(description|summary|简介|描述)$/.test(header));
+  const nameCell = cells[nameIndex] || cells[repoIndex];
+  const linkText = nameCell.match(/\[([^\]]+)\]\(https:\/\/github\.com\/[^)]+\)/)?.[1];
+  const title = stripMarkdownNoise(linkText ?? (nameCell.includes(url) ? '' : nameCell));
+  let stars = starsIndex < 0 ? 0 : parseHumanCount(stripMarkdownNoise(cells[starsIndex]));
+  let desc = descriptionIndex < 0 ? '' : stripMarkdownNoise(cells[descriptionIndex]);
+
+  // Unlabeled tables conventionally put Stars and the description after the repository.
+  for (let i = repoIndex + 1; i < cells.length && (starsIndex < 0 || descriptionIndex < 0); i += 1) {
+    if (i === nameIndex || i === starsIndex || i === descriptionIndex) continue;
+    if (/^(#|rank|排名|watchers|forks|plugins)$/.test(headers[i] || '')) continue;
+    const plain = stripMarkdownNoise(cells[i]);
+    const count = parseHumanCount(plain);
+    if (count > 0) {
+      if (starsIndex < 0 && !stars) stars = count;
+    } else if (descriptionIndex < 0 && !/^!\[/.test(cells[i]) && plain.length > desc.length) {
+      desc = plain;
+    }
+  }
+  return { url, title, desc, stars };
+}
+
 /**
  * Parses awesome-style Markdown lists, tables, AND HTML <details> blocks:
  * - **[Name](https://github.com/owner/repo)** — Description text
@@ -176,8 +213,10 @@ export function parseAwesomeMarkdown(markdown, defaultCategory = 'workflow', opt
   const lines = rawText.split(/\r?\n/);
   const lockCategory = options.lockCategory === true;
   let currentCategory = defaultCategory;
+  let tableHeaders = [];
 
-  for (const line of lines) {
+  for (const [index, line] of lines.entries()) {
+    if (!line.trimStart().startsWith('|')) tableHeaders = [];
     const heading = line.match(/^#{2,3}\s+(.+)$/)
       || line.match(/<div\s+id=["']([a-z0-9_-]+)["']\s*>/i)
       || line.match(/<(?:h[2-4]|strong)[^>]*>([^<]{2,60})<\/(?:h[2-4]|strong)>/i);
@@ -188,32 +227,20 @@ export function parseAwesomeMarkdown(markdown, defaultCategory = 'workflow', opt
 
     // Table row with GitHub repo link
     if (line.trim().startsWith('|')) {
-      const cols = line.split('|').map((c) => c.trim()).filter(Boolean);
-      if (cols.length >= 2 && !/^:?-+:?$/.test(cols[0])) {
-        const ghMatch = line.match(/https:\/\/github\.com\/[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+(?:\/tree\/[^\s|)]+)?/);
-        if (ghMatch && isRepoUrl(ghMatch[0])) {
-          const linkTitleMatch = cols[0].match(/\[([^\]]+)\]\(https:\/\/github\.com\/[^)]+\)/);
-          const title = stripMarkdownNoise(linkTitleMatch ? linkTitleMatch[1] : cols[0]);
-          let stars = 0;
-          let desc = '';
-          for (let ci = 1; ci < cols.length; ci += 1) {
-            const plain = stripMarkdownNoise(cols[ci]);
-            const countVal = parseHumanCount(plain);
-            if (countVal > 0 && !stars) {
-              stars = countVal;
-              continue;
-            }
-            if (plain && !/^!\[/.test(cols[ci]) && plain.length > desc.length) {
-              desc = plain;
-            }
-          }
-          try {
-            const built = buildParsedAwesomeItem({ url: ghMatch[0], title, desc, stars, currentCategory, options });
-            if (built) items.push(built);
-          } catch {
-            // ignore invalid link
-          }
-        }
+      const cells = markdownTableCells(line);
+      if (cells.length < 2) continue;
+      const separator = markdownTableCells(lines[index + 1] || '');
+      if (separator.length === cells.length && separator.every((cell) => /^:?-+:?$/.test(cell))) {
+        tableHeaders = cells.map((cell) => stripMarkdownNoise(cell).toLowerCase());
+        continue;
+      }
+      const row = readAwesomeTableRow(cells, tableHeaders);
+      if (!row) continue;
+      try {
+        const built = buildParsedAwesomeItem({ ...row, currentCategory, options });
+        if (built) items.push(built);
+      } catch (error) {
+        console.warn('[catalog] Invalid Markdown table repository', row.url, error.message);
       }
       continue;
     }
@@ -1887,7 +1914,7 @@ export async function buildCatalog({
 
   const generatedAt = new Date().toISOString();
   const fullCatalog = {
-    schemaVersion: '1.0.0',
+    schemaVersion: CATALOG_SCHEMA_VERSION,
     generatedAt,
     itemCount: items.length,
     items
@@ -1942,11 +1969,12 @@ export async function applyOverridesToExistingCatalog({
   fetchImpl = fetch
 } = {}) {
   const catalogPath = path.join(outDir, 'catalog.json');
-  const existing = JSON.parse(await fs.readFile(catalogPath, 'utf8'));
+  const { catalog: existing, repaired } = migrateRankedCatalogTitles(JSON.parse(await fs.readFile(catalogPath, 'utf8')));
+  if (repaired) console.info('[catalog] Repaired legacy ranking titles', { repaired });
   const sources = JSON.parse(await fs.readFile(sourcesPath, 'utf8'));
   const overrides = await loadOverrides(overridesDir);
 
-  const byId = new Map((existing.items || []).map((it) => [it.id, it]));
+  const byId = new Map(existing.items.map((it) => [it.id, it]));
   if (refreshDsh) {
     const reviewedEntries = await fetchReviewedDshEntries(sources.dshCompatibility, fetchImpl);
     const reviewedIds = new Set(reviewedEntries.map((entry) => entry.id));
@@ -1975,7 +2003,7 @@ export async function applyOverridesToExistingCatalog({
   });
 
   const fullCatalog = {
-    schemaVersion: '1.0.0',
+    schemaVersion: existing.schemaVersion,
     generatedAt: existing.generatedAt || new Date().toISOString(),
     itemCount: items.length,
     items

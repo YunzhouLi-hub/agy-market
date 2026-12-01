@@ -2,7 +2,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { catalogAliasIds, catalogScreenshotUrls, PLUGIN_DOMAINS, removeCatalogAliases, validateCatalog } from '../../shared/src/index.mjs';
+import { CATALOG_SCHEMA_VERSION, catalogAliasIds, catalogScreenshotUrls, migrateRankedCatalogTitles, PLUGIN_DOMAINS, removeCatalogAliases, validateCatalog } from '../../shared/src/index.mjs';
 import { fetchWithFallback } from './network.mjs';
 import { atomicWriteJson, ensureMarketDirs, loadSettings, readJsonSafe } from './state.mjs';
 
@@ -25,9 +25,11 @@ function catalogHash(catalog) {
   return crypto.createHash('sha256').update(JSON.stringify(catalog)).digest('hex');
 }
 
-function deduplicateCatalog(catalog) {
-  const items = removeCatalogAliases(catalog.items);
-  return items.length === catalog.items.length ? catalog : { ...catalog, items, itemCount: items.length };
+function normalizeCatalog(catalog, source) {
+  const { catalog: migrated, repaired } = migrateRankedCatalogTitles(catalog);
+  const items = removeCatalogAliases(migrated.items);
+  if (repaired) console.error('[agy-market:catalog] Repaired legacy ranking titles', { source, repaired });
+  return items.length !== migrated.items.length ? { ...migrated, items, itemCount: items.length } : migrated;
 }
 
 export const CATALOG_STALE_MS = 6 * 60 * 60 * 1000;
@@ -50,14 +52,14 @@ export async function loadBundledSeedCatalog() {
   for (const candidate of BUNDLED_CANDIDATES) {
     try {
       const raw = await fs.readFile(candidate, 'utf8');
-      bundledSeedCache = deduplicateCatalog(JSON.parse(raw));
+      bundledSeedCache = normalizeCatalog(JSON.parse(raw), 'bundled-seed');
       return bundledSeedCache;
     } catch {
       // try next path
     }
   }
   return {
-    schemaVersion: '1.0.0',
+    schemaVersion: CATALOG_SCHEMA_VERSION,
     generatedAt: new Date().toISOString(),
     itemCount: 0,
     items: []
@@ -76,7 +78,7 @@ export async function getCatalog({ forceRefresh = false, preferLocal = false, fe
   const storedCatalog = meta.catalogUrl === settings.catalogUrl && meta.sha256
     ? await readJsonSafe(p.catalogCacheFile, null)
     : null;
-  const cached = storedCatalog && catalogHash(storedCatalog) === meta.sha256 ? deduplicateCatalog(storedCatalog) : null;
+  const cached = storedCatalog && catalogHash(storedCatalog) === meta.sha256 ? normalizeCatalog(storedCatalog, 'cache') : null;
   if (storedCatalog && !cached) console.error('[agy-market] cached catalog checksum mismatch');
   const bundled = !forceRefresh ? await loadBundledSeedCatalog() : null;
 
@@ -138,7 +140,7 @@ export async function getCatalog({ forceRefresh = false, preferLocal = false, fe
       if (!validation.valid) {
         throw new Error(`Invalid remote catalog: ${validation.errors.join('; ')}`);
       }
-      const data = deduplicateCatalog(received);
+      const data = normalizeCatalog(received, 'remote');
       for (const item of data.items) delete item.localIconPath;
       await atomicWriteJson(p.catalogCacheFile, data);
       const syncedAt = new Date().toISOString();

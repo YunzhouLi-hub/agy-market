@@ -707,6 +707,8 @@ body.aux-sim .aux-nav-bar { display: flex; }
 }
 [data-theme="light"] .mini-select { background-color: #ffffff; }
 [data-theme="dark"] .mini-select option { background: #0a0c0f; color: #ffffff; }
+.mini-select:focus:not(:focus-visible) { outline: none; }
+.mini-select:focus-visible { outline: 2px solid var(--emerald-bright); outline-offset: 2px; }
 .ai-switch {
   display: inline-flex;
   align-items: center;

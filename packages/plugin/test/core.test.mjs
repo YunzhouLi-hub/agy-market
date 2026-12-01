@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -7,6 +8,7 @@ import { convertIfNeeded } from '../server/converter.mjs';
 import { catalogPresentation, classifyCatalogDomain, computeSectionAndDomainCounts, filterCatalogItems, getCatalog, getCatalogRepositoryMetadata, invalidateCatalogMemoryCache } from '../server/catalog.mjs';
 import { handleRpcMessage, TOOL_DEFINITIONS } from '../server/index.mjs';
 import { detectExtensionStructure } from '../server/scanner.mjs';
+import { ensureMarketDirs, loadSettings } from '../server/state.mjs';
 import { removeCatalogAliases } from '../../shared/src/index.mjs';
 import {
   buildCandidateUrls,
@@ -378,6 +380,64 @@ test('online catalog replaces the bundled index and shares concurrent refreshes'
   assert.equal(failed.source, 'cache');
   assert.match(failed.staleWarning, /HTTP 503/);
   assert.equal((await getCatalog({ preferLocal: true })).isStale, true);
+});
+
+test('catalog loading repairs legacy ranking titles while retaining genuine numeric names and Star order', async (t) => {
+  const home = await fs.mkdtemp(path.join(os.tmpdir(), 'agy-ranked-catalog-'));
+  const previousHome = process.env.AGY_MARKET_HOME_OVERRIDE;
+  process.env.AGY_MARKET_HOME_OVERRIDE = home;
+  t.after(async () => {
+    invalidateCatalogMemoryCache();
+    if (previousHome === undefined) delete process.env.AGY_MARKET_HOME_OVERRIDE;
+    else process.env.AGY_MARKET_HOME_OVERRIDE = previousHome;
+    await fs.rm(home, { recursive: true, force: true });
+  });
+
+  const { catalog: bundled } = await getCatalog({ preferLocal: true });
+  const makeItem = (name, title, stars) => ({
+    ...bundled.items[0],
+    id: `example__${name}`,
+    name,
+    category: 'workflow',
+    type: 'plugin',
+    sourceFormat: 'claude-plugin',
+    tags: ['workflow', 'plugin', 'claude-port'],
+    repo: { owner: 'example', name, url: `https://github.com/example/${name}`, subdir: '' },
+    displayName: { 'zh-CN': title, en: title },
+    stats: { stars }
+  });
+  const legacy = makeItem('workflow-kit', '1', 1800);
+  const numeric = makeItem('12', '12', 52);
+  const oldCatalog = { ...bundled, schemaVersion: '1.0.0', itemCount: 2, items: [numeric, legacy] };
+  const { catalogCacheFile, catalogMetaFile } = await ensureMarketDirs();
+  const { catalogUrl } = await loadSettings();
+  const serialized = JSON.stringify(oldCatalog);
+  await fs.writeFile(catalogCacheFile, serialized);
+  await fs.writeFile(catalogMetaFile, JSON.stringify({
+    catalogUrl,
+    syncedAt: new Date().toISOString(),
+    sha256: createHash('sha256').update(serialized).digest('hex')
+  }));
+  invalidateCatalogMemoryCache();
+
+  const assertTitles = (catalog) => {
+    const sorted = filterCatalogItems(catalog.items, { sort: 'stars' });
+    assert.deepEqual(sorted.map((item) => [item.displayName.en, item.stats.stars]), [['workflow-kit', 1800], ['12', 52]]);
+    assert.equal(sorted[0].displayName['zh-CN'], 'workflow-kit');
+  };
+  const cached = await getCatalog({ preferLocal: true });
+  assert.equal(cached.source, 'cache');
+  assertTitles(cached.catalog);
+
+  const remote = await getCatalog({ forceRefresh: true, fetchImpl: async () => Response.json(oldCatalog) });
+  assert.equal(remote.source, 'remote');
+  assertTitles(remote.catalog);
+  assert.equal(remote.catalog.schemaVersion, '1.0.1');
+  assertTitles(JSON.parse(await fs.readFile(catalogCacheFile, 'utf8')));
+
+  const currentCatalog = { ...oldCatalog, schemaVersion: '1.0.1', itemCount: 1, items: [makeItem('game-2048', '2048', 34)] };
+  const current = await getCatalog({ forceRefresh: true, fetchImpl: async () => Response.json(currentCatalog) });
+  assert.equal(current.catalog.items[0].displayName.en, '2048');
 });
 
 test('standalone Node/Python MCP repo is detected and adapted to plugin.json + mcp_config.json', async () => {

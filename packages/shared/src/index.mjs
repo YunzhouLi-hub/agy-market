@@ -60,6 +60,25 @@ const CURRENT_SKILL_REPO = 'sickn33/agentic-awesome-skills';
 const skillRepo = (item) => `${item.repo?.owner}/${item.repo?.name}`.toLowerCase();
 const skillPath = (item) => JSON.stringify([item.repo?.defaultBranch || 'main', item.repo?.subdir]);
 
+export const CATALOG_SCHEMA_VERSION = '1.0.1';
+
+// Version 1.0.0 imports copied the same rank into both title locales.
+export function migrateRankedCatalogTitles(catalog) {
+  if (catalog.schemaVersion !== '1.0.0') return { catalog, repaired: 0 };
+
+  let repaired = 0;
+  const items = catalog.items.map((item) => {
+    const rank = item.displayName?.en;
+    if (item.sourceFormat !== 'claude-plugin' || item.type !== 'plugin' || !item.tags?.includes('claude-port') ||
+        item.repo?.subdir || !item.name || item.name !== item.repo?.name || item.name === rank ||
+        !/^[1-9]\d*$/.test(rank) || item.displayName['zh-CN'] !== rank) return item;
+
+    repaired += 1;
+    return { ...item, displayName: { ...item.displayName, 'zh-CN': item.name, en: item.name } };
+  });
+  return { catalog: { ...catalog, schemaVersion: CATALOG_SCHEMA_VERSION, items }, repaired };
+}
+
 export function removeCatalogAliases(items) {
   const currentPaths = new Set(items
     .filter((item) => item.type === 'skill' && item.repo?.subdir && skillRepo(item) === CURRENT_SKILL_REPO)

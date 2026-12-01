@@ -45,6 +45,22 @@ test('parseAwesomeMarkdown extracts bold and standard repos and maps section cat
   assert.equal(parsed[1].riskHint, 'high');
 });
 
+test('parseAwesomeMarkdown reads repository titles and Stars from ranked tables', () => {
+  const [popular, withoutStars] = parseAwesomeMarkdown([
+    '| # | Repo Name | Description | Stars | Watchers | Plugins |',
+    '|---|-----------|-------------|-------|----------|---------|',
+    '| 1 | [Workflow Kit](https://github.com/example/workflow-kit) | Reusable workflows | 1,800+ | 52 | 3 |',
+    '| 2 | [12](https://github.com/example/12) | | 0 | 17 | 1 |'
+  ].join('\n'));
+
+  assert.deepEqual(popular.displayName, { 'zh-CN': 'Workflow Kit', en: 'Workflow Kit' });
+  assert.equal(popular.stats.stars, 1800);
+  assert.equal(popular.summary.en, 'Reusable workflows');
+  assert.equal(withoutStars.displayName.en, '12');
+  assert.equal(withoutStars.stats.stars, 0);
+  assert.equal(withoutStars.summary.en, '12 community extension');
+});
+
 test('parsePluginMarketJson maps categories and stars cleanly', () => {
   const parsed = parsePluginMarketJson({
     updatedAt: '2026-11-16',
