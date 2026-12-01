@@ -8,7 +8,7 @@
 
 21,400+ 扩展索引、行为推荐扇形区、已有扩展一键纳管、安装前静态体检、快照回滚与多路加速
 
-[![Version](https://img.shields.io/badge/Version-v0.1.10-3b82f6?style=flat-square)](packages/plugin/plugin.json)
+[![Version](https://img.shields.io/badge/Version-v0.1.11-3b82f6?style=flat-square)](packages/plugin/plugin.json)
 [![CI](https://github.com/YunzhouLi-hub/agy-market/actions/workflows/ci.yml/badge.svg?style=flat-square)](https://github.com/YunzhouLi-hub/agy-market/actions/workflows/ci.yml)
 [![License](https://img.shields.io/badge/License-MIT-10b981?style=flat-square)](LICENSE)
 [![Catalog](https://img.shields.io/badge/Catalog-21%2C400%2B-0ea5e9?style=flat-square)](packages/registry/sources.json)
@@ -94,7 +94,7 @@
 
 ### 版本与环境要求
 
-- **当前版本**：`v0.1.10`
+- **当前版本**：`v0.1.11`
 - **Node.js**：`>= 18.18.0`（推荐 `20+`，构建产物**零外部运行依赖**，不含 `node_modules`）
 - **支持平台**：`Windows` / `macOS` / `Linux`
 
@@ -126,7 +126,7 @@ npm run install:local
 ## 配置说明
 
 - **下载线路**：README 与图标可按「设置与备份」中的顺序使用代理和镜像。云端索引通过 HTTPS 直连下载。安装通过 GitHub 直连固定提交并逐文件核对 Git 对象哈希。
-- **社区索引同步**：日常浏览使用离线或缓存索引。投稿合入后和每日定时任务都会独立运行安装核验并更新 `catalog-latest`。目录发布与插件版本发布分别执行，用户可以从「更新与诊断」刷新目录。
+- **社区索引同步**：日常浏览使用离线或缓存索引。投稿合入后和每 6 小时的定时任务都会独立运行安装核验并更新 `catalog-latest`。每批默认最多核验 64 项，同时运行 4 个隔离的核验任务。可在市场页查看收录进度或筛选已核验条目。
 - **功能分类与卡片**：发现插件按界面、用量、模型、会话、记忆、开发、网页、多媒体、文档、集成、远程、安全和工作流分类。卡片展示已知版本、作者提供的截图及兼容性依据，未发布版本的项目显示分支。
 - **DSH Market 兼容扩展**：在相应分区搜索 `dsh-market` 可找到从 [DSH Market](https://dshmarket.com/) 精选的原生插件、可适配插件和独立 Skills。目录定时检查清单与子目录，安装前仍校验 GitHub 提交并生成安全体检报告。
 
@@ -142,7 +142,7 @@ npm run install:local
 
 > Full standalone English documentation: **[README.en.md](./README.en.md)**
 
-**AGY Market** (`v0.1.10`) is an in-app community extension marketplace for **Google Antigravity** built on the SEP-1865 MCP Apps protocol with zero external runtime dependencies.
+**AGY Market** (`v0.1.11`) is an in-app community extension marketplace for **Google Antigravity** built on the SEP-1865 MCP Apps protocol with zero external runtime dependencies.
 
 - **Obsidian Liquid-Glass UI**: Supports full left sidebar (`global`), right auxiliary pane (`aux_pane`), and `/find-plugin` inline chat cards with Dark/Light themes and EN/中文 switching.
 - **Behavior-Driven Fan Recommendations & Sticky Pagination**: Local 0-token recommendation fan with 2s hover-dwell zoom extract, collapsible header, sticky top search/filter bar, and bottom-pinned `20 / 50 / 100` pagination.

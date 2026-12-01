@@ -8,7 +8,7 @@
 
 21,400+ Indexed Extensions, Behavior-Driven Fan Recommendations, Existing Extension Adoption, Static Security Review & Multi-Mirror Acceleration
 
-[![Version](https://img.shields.io/badge/Version-v0.1.10-3b82f6?style=flat-square)](packages/plugin/plugin.json)
+[![Version](https://img.shields.io/badge/Version-v0.1.11-3b82f6?style=flat-square)](packages/plugin/plugin.json)
 [![CI](https://github.com/YunzhouLi-hub/agy-market/actions/workflows/ci.yml/badge.svg?style=flat-square)](https://github.com/YunzhouLi-hub/agy-market/actions/workflows/ci.yml)
 [![License](https://img.shields.io/badge/License-MIT-10b981?style=flat-square)](LICENSE)
 [![Catalog](https://img.shields.io/badge/Catalog-21%2C400%2B-0ea5e9?style=flat-square)](packages/registry/sources.json)
@@ -77,7 +77,7 @@ For a global AGY Market installation, select **Download and install update** in 
 
 ## Quick Start
 
-- **Version**: `v0.1.10`
+- **Version**: `v0.1.11`
 - **Runtime**: `Node.js >= 18.18.0` (`20+` recommended, zero runtime `node_modules` dependencies inside the plugin)
 - **Platforms**: `Windows` / `macOS` / `Linux`
 
@@ -100,7 +100,7 @@ After running `npm run install:local`, reload `agy-market_agy-market` inside Ant
 ## Configuration & Publishing
 
 - **Network routes.** README and icon requests can use the proxies and mirrors configured under **Settings & Backup**. The catalog uses direct HTTPS. Installs download a pinned GitHub commit and verify each file against the Git tree.
-- **Catalog Rebuilds**: Run `npm run build:catalog` (online) or `npm run build:catalog:offline` (offline seed/overrides); GitHub Actions publishes `catalog-latest` daily.
+- **Catalog Rebuilds**: Run `npm run build:catalog` (online) or `npm run build:catalog:offline` (offline seed/overrides). GitHub Actions checks new candidates every six hours and publishes `catalog-latest` separately from the application. Each batch checks up to 64 candidates using four isolated workers by default. Browse the catalog to see intake status or filter for verified installs.
 - **DSH Market Compatibility** — Search for `dsh-market` to find native Antigravity plugins and standalone skills selected from [DSH Market](https://dshmarket.com/). AGY Market installs from the original repository and package directory after verifying the GitHub commit and showing a security report. Native plugin manifests can live at the root or in `.antigravity-plugin/`.
 - **GitHub access and snapshots.** The PAT is sent only to GitHub's API, and the settings page shows whether it is saved. Patch snapshots are limited to Antigravity application directories. For portable installs, set `AGY_MARKET_PATCH_ROOTS` in the MCP server environment to replace the defaults with absolute local directories. Separate paths with semicolons on Windows or colons on macOS and Linux.
 - **License**: Released under the [MIT License](LICENSE).

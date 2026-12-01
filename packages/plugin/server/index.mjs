@@ -5,7 +5,7 @@ import path from 'node:path';
 import readline from 'node:readline';
 import { fileURLToPath } from 'node:url';
 import { probeAgyCli } from './agy-bridge.mjs';
-import { PLUGIN_DOMAINS } from '../../shared/src/index.mjs';
+import { PLUGIN_DOMAINS, verifiedCatalogCommit } from '../../shared/src/index.mjs';
 import {
   applyBackupPreferences,
   createPatchSnapshot,
@@ -20,6 +20,7 @@ import {
   syncBackupToWebDav
 } from './backup.mjs';
 import {
+  catalogIntakePresentation,
   catalogPresentation,
   computeSectionAndDomainCounts,
   fetchReadme,
@@ -122,6 +123,7 @@ export const TOOL_DEFINITIONS = [
         platform: { type: 'string' },
         riskHint: { type: 'string' },
         statusFilter: { type: 'string', enum: ['all', 'installed', 'not-installed', 'updatable'] },
+        verifiedOnly: { type: 'boolean' },
         installedIds: { type: 'array', items: { type: 'string' } },
         updatableIds: { type: 'array', items: { type: 'string' } },
         sort: { type: 'string' },
@@ -545,12 +547,20 @@ export async function handleToolCall(name, args = {}) {
       if (args.metadataId) return getCatalogRepositoryMetadata(args.metadataId);
       const force = Boolean(args.forceRefresh);
       const res = await getCatalog({ forceRefresh: force, preferLocal: !force });
+      const intake = catalogIntakePresentation(res.catalog);
+      if (intake.intakeStatus === 'invalid') {
+        console.error('[agy-market:catalog] Invalid intake summary', { source: res.source, generatedAt: res.catalog.generatedAt });
+      }
+      const verifiedOnly = args.verifiedOnly === true;
       const filtered = filterCatalogItems(res.catalog.items, args);
       const categoryCounts = { all: res.catalog.itemCount };
       for (const item of res.catalog.items) {
         categoryCounts[item.category] = (categoryCounts[item.category] || 0) + 1;
       }
       const { sectionCounts, domainCounts } = computeSectionAndDomainCounts(res.catalog.items);
+      const filteredDomainCounts = verifiedOnly
+        ? computeSectionAndDomainCounts(res.catalog.items.filter(verifiedCatalogCommit)).domainCounts
+        : domainCounts;
       const pageSize = args.pageSize === 0 ? filtered.length || 1 : Math.min(Math.max(Number(args.pageSize) || 20, 1), 200);
       const totalPages = Math.max(1, Math.ceil(filtered.length / pageSize));
       const page = Math.min(Math.max(Number(args.page) || 1, 1), totalPages);
@@ -562,6 +572,8 @@ export async function handleToolCall(name, args = {}) {
         generatedAt: res.catalog.generatedAt,
         isStale: Boolean(res.isStale),
         staleWarning: res.staleWarning,
+        ...intake,
+        verifiedOnly,
         items,
         totalCount: res.catalog.itemCount,
         filteredCount: filtered.length,
@@ -571,7 +583,7 @@ export async function handleToolCall(name, args = {}) {
         categoryCounts,
         sectionCounts,
         pluginDomains: PLUGIN_DOMAINS,
-        domainCounts
+        domainCounts: filteredDomainCounts
       };
     }
     case 'catalog_readme':
@@ -734,7 +746,7 @@ export async function handleRpcMessage(msg) {
         id,
         result: {
           protocolVersion: '2024-11-05',
-          serverInfo: { name: 'agy-market', version: '0.1.9' },
+          serverInfo: { name: 'agy-market', version: '0.1.11' },
           capabilities: { tools: {}, resources: {} }
         }
       };
