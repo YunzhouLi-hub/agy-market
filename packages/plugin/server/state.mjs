@@ -5,6 +5,8 @@ import path from 'node:path';
 import { parseWebDavUrl } from './outbound.mjs';
 
 export const UNINSTALL_STAGING_PREFIX = '.agy-uninstall-';
+export const UPDATE_CHECK_INTERVAL_HOURS = Object.freeze([1, 3, 6, 12, 24]);
+const pendingSettingsWrites = new Map();
 
 export function getHomeDir() {
   return process.env.AGY_MARKET_HOME_OVERRIDE || os.homedir();
@@ -42,6 +44,7 @@ export const DEFAULT_SETTINGS = {
   activeThemeId: '',
   blockInstallScripts: true,
   autoCheckUpdates: false,
+  updateCheckIntervalHours: 6,
   autoInstallMarketUpdates: false,
   routeOrder: ['proxy', 'direct', 'mirror'],
   proxyPrefix: '',
@@ -118,14 +121,21 @@ export function publicSettings({ githubToken, webdavUrl, ...settings }) {
 
 export async function saveSettings(patch) {
   const p = await ensureMarketDirs();
-  const current = await loadSettings();
-  const next = {
-    ...current,
-    ...patch,
-    schemaVersion: '1.0.0'
+  const write = async () => {
+    const current = await readJsonSafe(p.settingsFile, {});
+    const next = { ...DEFAULT_SETTINGS, ...current, ...patch, schemaVersion: '1.0.0' };
+    await atomicWriteJson(p.settingsFile, next);
+    return next;
   };
-  await atomicWriteJson(p.settingsFile, next);
-  return next;
+  const previous = pendingSettingsWrites.get(p.settingsFile);
+  // A failed write is reported to its caller. Later settings changes can still proceed.
+  const pending = previous ? previous.then(write, write) : write();
+  pendingSettingsWrites.set(p.settingsFile, pending);
+  try {
+    return await pending;
+  } finally {
+    if (pendingSettingsWrites.get(p.settingsFile) === pending) pendingSettingsWrites.delete(p.settingsFile);
+  }
 }
 
 export async function loadInstalledState() {

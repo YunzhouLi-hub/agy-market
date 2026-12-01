@@ -320,6 +320,26 @@
             </div>
           </div>
           <div class="cat-pills" id="installed-subfilters"></div>
+          <div class="installed-update-check" aria-labelledby="installed-update-check-title" role="group">
+            <strong id="installed-update-check-title" data-i18n="installedUpdateCheckTitle">更新检查</strong>
+            <div class="installed-update-check-controls">
+              <button type="button" id="installed-auto-updates" class="toggle-switch" role="switch" aria-checked="false" aria-labelledby="installed-auto-updates-label" disabled></button>
+              <span id="installed-auto-updates-label" data-i18n="installedAutoUpdates">自动检查更新</span>
+              <label for="installed-update-interval" data-i18n="installedUpdateInterval">检查周期</label>
+              <select id="installed-update-interval" class="mini-select" disabled>
+                <option value="1" data-i18n="updateInterval1">每 1 小时</option>
+                <option value="3" data-i18n="updateInterval3">每 3 小时</option>
+                <option value="6" data-i18n="updateInterval6" selected>每 6 小时</option>
+                <option value="12" data-i18n="updateInterval12">每 12 小时</option>
+                <option value="24" data-i18n="updateInterval24">每 24 小时</option>
+              </select>
+              <button type="button" id="btn-check-installed-updates" class="btn" data-i18n="installedCheckNow">立即检查</button>
+              <button type="button" id="btn-view-installed-updates" class="btn hidden" data-i18n="installedViewUpdates">查看更新</button>
+            </div>
+            <div class="installed-update-check-note" data-i18n="installedUpdateHint">默认关闭。开启后在市场打开时定期检查，只提醒，安装由你确认。</div>
+            <div id="installed-update-check-status" class="installed-update-check-note" role="status"></div>
+            <div id="installed-update-check-error" class="installed-update-check-error" role="alert" hidden></div>
+          </div>
           <details id="installed-warnings" class="scan-box warn hidden">
             <summary data-i18n="installedWarnings">已安装列表可能不完整</summary>
             <ul id="installed-warning-list"></ul>
@@ -415,8 +435,8 @@
               <button type="button" id="setting-block-scripts" class="toggle-switch on" aria-label="拦截高风险脚本"></button>
             </div>
             <div class="panel-row">
-              <span data-i18n="settingAutoUpdatesLabel">AGY Market 打开时每 6 小时自动检查并提醒</span>
-              <button type="button" id="setting-auto-updates" class="toggle-switch" aria-label="自动检查更新"></button>
+              <span data-i18n="installedAutoUpdates">自动检查更新</span>
+              <button type="button" id="btn-configure-update-check" class="btn" data-i18n="installedConfigureUpdates">前往已安装设置</button>
             </div>
             <div class="panel-row">
               <span id="setting-auto-market-updates-label" data-i18n="settingAutoMarketUpdatesLabel">自动安装 AGY Market 正式版（退出 Antigravity 后生效）</span>
@@ -1006,7 +1026,25 @@
           diagCacheLabel: '本地图标 / 目录缓存占用',
           diagConfigProtectLabel: '系统核心配置保护',
           settingBlockScriptsLabel: '默认禁用高危安装脚本（安全模式，绝不自动运行）',
-          settingAutoUpdatesLabel: 'AGY Market 打开时每 6 小时自动检查并提醒',
+          installedUpdateCheckTitle: '更新检查',
+          installedAutoUpdates: '自动检查更新',
+          installedUpdateInterval: '检查周期',
+          installedCheckNow: '立即检查',
+          installedViewUpdates: '查看更新',
+          installedConfigureUpdates: '前往已安装设置',
+          installedUpdateHint: '默认关闭。开启后在市场打开时定期检查，只提醒，安装由你确认。',
+          installedUpdateChecking: '正在检查已安装扩展…',
+          installedUpdateUnchecked: '本次打开后尚未检查',
+          installedUpdateSummary: '最近检查 {date} · 已检查 {checked} 项 · {updates} 项可更新',
+          installedUpdatePartial: '{failed} 项检查失败',
+          installedUpdateCatalogWarning: '远程目录刷新失败，结果包含本地目录数据。',
+          installedUpdateSettingsFailed: '未能读取或保存检查设置',
+          installedUpdateCheckFailed: '检查更新失败',
+          updateInterval1: '每 1 小时',
+          updateInterval3: '每 3 小时',
+          updateInterval6: '每 6 小时',
+          updateInterval12: '每 12 小时',
+          updateInterval24: '每 24 小时',
           settingAutoMarketUpdatesLabel: '自动安装 AGY Market 正式版（退出 Antigravity 后生效）',
           marketUpdateInstall: '下载并安装更新',
           marketUpdatePreparing: '正在下载并校验官方安装包…',
@@ -1180,7 +1218,25 @@
           diagCacheLabel: 'Asset / Catalog Disk Cache',
           diagConfigProtectLabel: 'Core Host Config Guard',
           settingBlockScriptsLabel: 'Quarantine high-risk install scripts automatically (never auto-run)',
-          settingAutoUpdatesLabel: 'Check and notify every 6 hours while AGY Market is open',
+          installedUpdateCheckTitle: 'Update checks',
+          installedAutoUpdates: 'Check automatically',
+          installedUpdateInterval: 'Check interval',
+          installedCheckNow: 'Check now',
+          installedViewUpdates: 'View updates',
+          installedConfigureUpdates: 'Configure in Installed',
+          installedUpdateHint: 'Off by default. When enabled, checks run while the market is open and notify you. You confirm each installation.',
+          installedUpdateChecking: 'Checking installed extensions…',
+          installedUpdateUnchecked: 'No checks since the market opened',
+          installedUpdateSummary: 'Last checked {date} · {checked} checked · {updates} available',
+          installedUpdatePartial: '{failed} checks failed',
+          installedUpdateCatalogWarning: 'The remote catalog could not be refreshed. Results include local data.',
+          installedUpdateSettingsFailed: 'Could not read or save update settings',
+          installedUpdateCheckFailed: 'Could not check for updates',
+          updateInterval1: 'Every hour',
+          updateInterval3: 'Every 3 hours',
+          updateInterval6: 'Every 6 hours',
+          updateInterval12: 'Every 12 hours',
+          updateInterval24: 'Every 24 hours',
           settingAutoMarketUpdatesLabel: 'Automatically install AGY Market releases after Antigravity exits',
           marketUpdateInstall: 'Download and install update',
           marketUpdatePreparing: 'Downloading and verifying the official package…',
@@ -3256,6 +3312,7 @@
         }
         if (currentPage === 'installed') {
           document.getElementById('rec-zone').classList.add('hidden');
+          renderInstalledUpdateCheck();
           renderInstalledGrid();
         } else if (isCatalogLike) {
           renderPrismDeck();
@@ -3276,7 +3333,10 @@
         renderCatPills();
         renderCurrentView();
         if (page === 'installed') {
-          await loadInstalled();
+          await Promise.all([
+            loadInstalled(),
+            !updateCheckSettingsLoaded && loadSettingsUI().catch(() => null)
+          ]);
           if (currentPage === 'installed') renderInstalledGrid();
         } else if (page === 'updates') {
           document.getElementById('updates-bell-dot').classList.add('hidden');
@@ -4370,7 +4430,16 @@
       }
 
       async function loadSettingsUI() {
-        const s = await callAppTool('settings_get', {});
+        let s;
+        try {
+          s = await callAppTool('settings_get', {});
+          scheduleAutomaticUpdates(s);
+        } catch (error) {
+          updateCheckSettingsError = humanizeError(error);
+          renderInstalledUpdateCheck();
+          console.error('[agy-market:updates] Could not load update check settings', error);
+          throw error;
+        }
         document.getElementById('setting-proxy').value = s.proxyPrefix || '';
         const routeOrderEl = document.getElementById('setting-route-order');
         if (routeOrderEl && Array.isArray(s.routeOrder) && s.routeOrder.length > 0) {
@@ -4383,11 +4452,9 @@
         document.getElementById('webdav-url').value = s.webdavUrl || '';
         document.getElementById('webdav-user').value = s.webdavUser || '';
         document.getElementById('setting-block-scripts').classList.toggle('on', s.blockInstallScripts !== false);
-        document.getElementById('setting-auto-updates').classList.toggle('on', Boolean(s.autoCheckUpdates));
         const marketUpdateToggle = document.getElementById('setting-auto-market-updates');
         marketUpdateToggle.classList.toggle('on', s.autoInstallMarketUpdates === true);
         marketUpdateToggle.setAttribute('aria-pressed', String(s.autoInstallMarketUpdates === true));
-        scheduleAutomaticUpdates(s);
         if (s.activeThemeId !== undefined) activeThemeId = s.activeThemeId || '';
         if (Array.isArray(s.savedIds)) {
           savedIds = new Set(s.savedIds);
@@ -4420,9 +4487,15 @@
       let updateCheckPending = null;
       let batchUpdateRunning = false;
       let skipUpdatePending = false;
-      let automaticUpdateTimer = null;
+      let extensionUpdateTimer = null;
+      let marketUpdateTimer = null;
       let automaticExtensionCheck = false;
       let automaticMarketInstall = false;
+      let updateCheckIntervalHours = 6;
+      let updateCheckSettingsLoaded = false;
+      let updateCheckSettingsSaving = false;
+      let updateCheckSettingsError = '';
+      let updateCheckError = '';
       const notifiedUpdateTargets = new Set();
       const manualReviewTargets = new Set();
 
@@ -4445,27 +4518,111 @@
         }
       }
 
-      function scheduleAutomaticUpdates(settings) {
-        automaticExtensionCheck = settings.autoCheckUpdates === true;
-        automaticMarketInstall = settings.autoInstallMarketUpdates === true;
-        if (!automaticExtensionCheck && !automaticMarketInstall) {
-          clearTimeout(automaticUpdateTimer);
-          automaticUpdateTimer = null;
-          return;
+      function renderInstalledUpdateCheck() {
+        const toggle = document.getElementById('installed-auto-updates');
+        const interval = document.getElementById('installed-update-interval');
+        toggle.classList.toggle('on', automaticExtensionCheck);
+        toggle.setAttribute('aria-checked', String(automaticExtensionCheck));
+        toggle.disabled = !updateCheckSettingsLoaded || updateCheckSettingsSaving;
+        interval.disabled = toggle.disabled;
+        interval.value = String(updateCheckIntervalHours);
+        const checking = updateCheckPending !== null;
+        document.getElementById('btn-check-installed-updates').disabled = checking || batchUpdateRunning || skipUpdatePending;
+        document.getElementById('btn-view-installed-updates').classList.toggle('hidden', checking || !lastUpdateResults?.updates.length);
+        const status = document.getElementById('installed-update-check-status');
+        if (checking) {
+          status.textContent = t('installedUpdateChecking');
+        } else if (lastUpdateResults) {
+          const { checkedAt, checkedCount, updates, failedCount, catalogWarning } = lastUpdateResults;
+          const date = Number.isFinite(Date.parse(checkedAt)) ? new Date(checkedAt).toLocaleString(lang) : '—';
+          const summary = t('installedUpdateSummary').replace('{date}', date)
+            .replace('{checked}', (checkedCount ?? 0).toLocaleString(lang)).replace('{updates}', updates.length.toLocaleString(lang));
+          const partial = failedCount ? t('installedUpdatePartial').replace('{failed}', failedCount.toLocaleString(lang)) : '';
+          status.textContent = [summary, partial, catalogWarning && t('installedUpdateCatalogWarning')].filter(Boolean).join(' · ');
+        } else {
+          status.textContent = t('installedUpdateUnchecked');
         }
-        if (automaticUpdateTimer !== null) return;
-        const tick = () => {
-          automaticUpdateTimer = setTimeout(tick, 6 * 60 * 60 * 1000);
-          if (automaticExtensionCheck && managedIds.size > 0) runUpdatesCheck({ silent: true, notify: true });
-          checkAutomaticMarketUpdate();
-        };
-        automaticUpdateTimer = setTimeout(tick, 30 * 1000);
+        const error = document.getElementById('installed-update-check-error');
+        error.textContent = [
+          updateCheckSettingsError && `${t('installedUpdateSettingsFailed')} · ${updateCheckSettingsError}`,
+          updateCheckError && `${t('installedUpdateCheckFailed')} · ${updateCheckError}`
+        ].filter(Boolean).join(' · ');
+        error.hidden = !error.textContent;
+      }
+
+      async function saveUpdateCheckSettings(patch) {
+        if (!updateCheckSettingsLoaded || updateCheckSettingsSaving) return;
+        updateCheckSettingsSaving = true;
+        updateCheckSettingsError = '';
+        renderInstalledUpdateCheck();
+        try {
+          const settings = await callAppTool('settings_set', patch);
+          if (Object.entries(patch).some(([key, value]) => settings[key] !== value)) {
+            throw new Error(lang === 'en' ? 'The service did not confirm the setting' : '后台未确认设置');
+          }
+          scheduleAutomaticUpdates(settings);
+        } catch (error) {
+          updateCheckSettingsError = humanizeError(error);
+          console.error('[agy-market:updates] Could not save update check settings', error);
+        } finally {
+          updateCheckSettingsSaving = false;
+          renderInstalledUpdateCheck();
+        }
+      }
+
+      function scheduleExtensionUpdateCheck(delay = updateCheckIntervalHours * 60 * 60 * 1000) {
+        clearTimeout(extensionUpdateTimer);
+        extensionUpdateTimer = null;
+        if (!automaticExtensionCheck || updateCheckIntervalHours === null) return;
+        extensionUpdateTimer = setTimeout(() => {
+          extensionUpdateTimer = null;
+          if (!managedIds.size || batchUpdateRunning || skipUpdatePending) {
+            scheduleExtensionUpdateCheck();
+            return;
+          }
+          runUpdatesCheck({ silent: true, notify: true });
+        }, delay);
+      }
+
+      function scheduleAutomaticUpdates(settings) {
+        const interval = settings.updateCheckIntervalHours === undefined ? 6 : settings.updateCheckIntervalHours;
+        const options = document.getElementById('installed-update-interval').options;
+        const validInterval = Number.isInteger(interval) && [...options].some((option) => option.value === String(interval));
+        const nextInterval = validInterval ? interval : null;
+        const wasEnabled = automaticExtensionCheck;
+        const changed = updateCheckIntervalHours !== nextInterval;
+        automaticExtensionCheck = settings.autoCheckUpdates === true;
+        updateCheckIntervalHours = nextInterval;
+        automaticMarketInstall = settings.autoInstallMarketUpdates === true;
+        updateCheckSettingsLoaded = true;
+        updateCheckSettingsError = validInterval ? '' : (lang === 'en' ? 'Select a valid check interval' : '请选择有效的检查周期');
+        if (!validInterval) console.error('[agy-market:updates] Invalid updateCheckIntervalHours in settings');
+        if (wasEnabled !== automaticExtensionCheck || changed) {
+          scheduleExtensionUpdateCheck(automaticExtensionCheck && !wasEnabled ? 30 * 1000 : undefined);
+        }
+        if (!automaticExtensionCheck && !automaticMarketInstall) {
+          clearTimeout(marketUpdateTimer);
+          marketUpdateTimer = null;
+        } else if (marketUpdateTimer === null) {
+          const tick = () => {
+            marketUpdateTimer = setTimeout(tick, 6 * 60 * 60 * 1000);
+            checkAutomaticMarketUpdate();
+          };
+          marketUpdateTimer = setTimeout(tick, 30 * 1000);
+        }
+        renderInstalledUpdateCheck();
       }
 
       function runUpdatesCheck({ silent = false, notify = false } = {}) {
         if (updateCheckPending) return updateCheckPending;
         if (batchUpdateRunning || skipUpdatePending) return Promise.resolve();
-        updateCheckPending = fetchUpdateResults({ silent, notify }).finally(() => { updateCheckPending = null; });
+        updateCheckError = '';
+        updateCheckPending = fetchUpdateResults({ silent, notify }).finally(() => {
+          updateCheckPending = null;
+          scheduleExtensionUpdateCheck();
+          renderInstalledUpdateCheck();
+        });
+        renderInstalledUpdateCheck();
         return updateCheckPending;
       }
 
@@ -4479,10 +4636,12 @@
         if (!silent) status.textContent = enMode ? 'Checking installed extensions…' : '正在检查已安装扩展…';
         try {
           const res = await callAppTool('updates_check', { refreshCatalog: true });
-          renderUpdateResults(res, { notify: notify && automaticUpdateTimer !== null });
+          renderUpdateResults(res, { notify: notify && automaticExtensionCheck });
           lastUpdateResults = res;
+          if (currentPage === 'installed') renderInstalledGrid();
         } catch (error) {
           const message = humanizeError(error);
+          updateCheckError = message;
           status.textContent = enMode ? `Could not check for updates. ${message}` : `检查更新失败。${message}`;
           console.error('[agy-market:updates] Update check failed', error);
         } finally {
@@ -4527,7 +4686,7 @@
         status.textContent = [
           checked,
           res.failedCount ? (enMode ? `${res.failedCount} checks failed.` : `${res.failedCount} 项检查失败。`) : '',
-          res.catalogWarning ? (enMode ? 'The remote catalog could not be refreshed. Results include local data.' : '远程目录刷新失败，结果包含本地目录数据。') : ''
+          res.catalogWarning ? t('installedUpdateCatalogWarning') : ''
         ].filter(Boolean).join(' ');
         const skippedOpen = Boolean(box.querySelector('details')?.open);
         box.innerHTML = `
@@ -4582,6 +4741,7 @@
           batchBtn.addEventListener('click', async () => {
             if (batchUpdateRunning || skipUpdatePending || updateCheckPending) return;
             batchUpdateRunning = true;
+            renderInstalledUpdateCheck();
             batchBtn.disabled = true;
             document.getElementById('btn-check-updates').disabled = true;
             box.querySelectorAll('[data-update-id], [data-skip-update], [data-unskip-update]').forEach((button) => { button.disabled = true; });
@@ -4627,6 +4787,7 @@
               showToast(humanizeError(error), 'error');
             } finally {
               batchUpdateRunning = false;
+              renderInstalledUpdateCheck();
               document.getElementById('btn-check-updates').disabled = false;
               box.querySelectorAll('button').forEach((button) => { button.disabled = false; });
             }
@@ -4643,6 +4804,7 @@
       async function changeSkippedUpdate(button, update, skip) {
         if (batchUpdateRunning || skipUpdatePending || updateCheckPending) return;
         skipUpdatePending = true;
+        renderInstalledUpdateCheck();
         button.disabled = true;
         try {
           const result = await callAppTool('updates_set_skipped', { id: update.id, targetKey: update.targetKey, skip });
@@ -4665,6 +4827,7 @@
           showToast(humanizeError(error), 'error');
         } finally {
           skipUpdatePending = false;
+          renderInstalledUpdateCheck();
           button.disabled = false;
         }
       }
@@ -5105,15 +5268,25 @@
       document.getElementById('btn-check-updates').addEventListener('click', () => {
         runUpdatesCheck();
       });
+      document.getElementById('btn-check-installed-updates').addEventListener('click', () => runUpdatesCheck());
+      document.getElementById('btn-view-installed-updates').addEventListener('click', () => switchPage('updates'));
+      document.getElementById('btn-configure-update-check').addEventListener('click', async () => {
+        await switchPage('installed');
+        if (currentPage === 'installed') document.getElementById('installed-auto-updates').focus();
+      });
+      document.getElementById('installed-auto-updates').addEventListener('click', () => {
+        saveUpdateCheckSettings({ autoCheckUpdates: !automaticExtensionCheck });
+      });
+      document.getElementById('installed-update-interval').addEventListener('change', (event) => {
+        saveUpdateCheckSettings({ updateCheckIntervalHours: Number(event.currentTarget.value) });
+      });
       document.getElementById('btn-check-market-version').addEventListener('click', async () => {
         await loadMarketUpdateStatus();
         startInstallPrepare('https://github.com/YunzhouLi-hub/agy-market');
       });
       document.getElementById('btn-reload-snaps').addEventListener('click', loadSnapshots);
-      ['setting-block-scripts', 'setting-auto-updates'].forEach((id) => {
-        document.getElementById(id).addEventListener('click', (e) => {
-          e.currentTarget.classList.toggle('on');
-        });
+      document.getElementById('setting-block-scripts').addEventListener('click', (e) => {
+        e.currentTarget.classList.toggle('on');
       });
       document.getElementById('setting-auto-market-updates').addEventListener('click', (e) => {
         const selected = e.currentTarget.classList.toggle('on');
@@ -5135,7 +5308,6 @@
             webdavUrl: document.getElementById('webdav-url').value.trim(),
             webdavUser: document.getElementById('webdav-user').value.trim(),
             blockInstallScripts: document.getElementById('setting-block-scripts').classList.contains('on'),
-            autoCheckUpdates: document.getElementById('setting-auto-updates').classList.contains('on'),
             autoInstallMarketUpdates: document.getElementById('setting-auto-market-updates').classList.contains('on')
           });
           showGitHubTokenStatus(saved.hasGitHubToken);
