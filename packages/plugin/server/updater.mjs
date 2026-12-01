@@ -7,8 +7,10 @@ import { isMarketExtension, isUpdateSkipped, OFFICIAL_MARKET_REPOSITORY, updateT
 
 export { OFFICIAL_MARKET_REPOSITORY };
 
-export async function checkOfficialMarketRelease({ fetchImpl } = {}) {
-  const manifest = JSON.parse(await fs.readFile(new URL('../plugin.json', import.meta.url), 'utf8'));
+export async function checkOfficialMarketRelease({
+  fetchImpl, manifestPath = new URL('../plugin.json', import.meta.url), requireAvailable = false
+} = {}) {
+  const manifest = JSON.parse(await fs.readFile(manifestPath, 'utf8'));
   const installedVersion = manifest.version;
   if (typeof installedVersion !== 'string' || !installedVersion.trim()) {
     throw new Error('Installed AGY Market manifest has no version');
@@ -34,6 +36,7 @@ export async function checkOfficialMarketRelease({ fetchImpl } = {}) {
     return { status, installedVersion, latestVersion, releaseUrl: releases + '/tag/v' + latestVersion };
   } catch (error) {
     console.warn('[agy-market:updates] Official release check unavailable:', error.message);
+    if (requireAvailable) throw error;
     return { status: 'unavailable', installedVersion, latestVersion: '', releaseUrl: releases };
   }
 }

@@ -36,6 +36,7 @@ import {
   uninstallItem
 } from './installer.mjs';
 import { connectLocalExtensions, listAntigravityExtensions, scanLocalExtensions } from './local-extensions.mjs';
+import { getMarketUpdateStatus, stageMarketSelfUpdate } from './market-self-update.mjs';
 import {
   clearMarketCaches,
   getNetworkDiagnostics,
@@ -44,7 +45,7 @@ import {
 } from './network.mjs';
 import { parseWebDavUrl } from './outbound.mjs';
 import { cleanupStaleTmpDirs, DEFAULT_SETTINGS, loadSettings, publicSettings, saveSettings } from './state.mjs';
-import { checkUpdates, planBatchUpdates } from './updater.mjs';
+import { checkOfficialMarketRelease, checkUpdates, planBatchUpdates } from './updater.mjs';
 import { setUpdateSkipped } from './update-policy.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -268,6 +269,28 @@ export const TOOL_DEFINITIONS = [
     _meta: { ui: { visibility: ['app'] } }
   },
   {
+    name: 'market_update_check',
+    description: '检查 AGY Market 自身的官方正式版（App-only）',
+    inputSchema: { type: 'object', properties: {} },
+    _meta: { ui: { visibility: ['app'] } }
+  },
+  {
+    name: 'market_update_status',
+    description: '查询 AGY Market 自身更新的安装状态（App-only）',
+    inputSchema: { type: 'object', properties: {} },
+    _meta: { ui: { visibility: ['app'] } }
+  },
+  {
+    name: 'market_update_stage',
+    description: '下载并校验 AGY Market 官方包，服务退出后安装（App-only）',
+    inputSchema: {
+      type: 'object',
+      properties: { expectedVersion: { type: 'string' }, automatic: { type: 'boolean' } },
+      required: ['expectedVersion']
+    },
+    _meta: { ui: { visibility: ['app'] } }
+  },
+  {
     name: 'updates_check',
     description: '检查已装社区扩展的可用更新并返回批量更新计划（App-only）',
     inputSchema: {
@@ -417,6 +440,7 @@ export const TOOL_DEFINITIONS = [
         activeThemeId: { type: 'string' },
         blockInstallScripts: { type: 'boolean' },
         autoCheckUpdates: { type: 'boolean' },
+        autoInstallMarketUpdates: { type: 'boolean' },
         routeOrder: { type: 'array', items: { type: 'string' } },
         githubToken: { type: 'string' },
         gistId: { type: 'string' },
@@ -582,6 +606,12 @@ export async function handleToolCall(name, args = {}) {
       });
     case 'updates_check':
       return checkUpdates({ ids: args.ids || null, includeChangelog: args.includeChangelog === true, refreshCatalog: args.refreshCatalog === true });
+    case 'market_update_check':
+      return checkOfficialMarketRelease();
+    case 'market_update_status':
+      return getMarketUpdateStatus();
+    case 'market_update_stage':
+      return stageMarketSelfUpdate({ expectedVersion: args.expectedVersion, automatic: args.automatic === true });
     case 'updates_set_skipped':
       return setUpdateSkipped(args);
     case 'updates_batch_plan':
@@ -704,7 +734,7 @@ export async function handleRpcMessage(msg) {
         id,
         result: {
           protocolVersion: '2024-11-05',
-          serverInfo: { name: 'agy-market', version: '0.1.8' },
+          serverInfo: { name: 'agy-market', version: '0.1.9' },
           capabilities: { tools: {}, resources: {} }
         }
       };

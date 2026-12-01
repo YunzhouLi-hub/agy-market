@@ -340,6 +340,7 @@ function buildMockBridgeScript(iconMap, sampleItems, sectionCounts, domainCounts
             return { ...settingsState };
           }
           if (name === 'snapshots_list') return { snapshots: snapshotsState.slice() };
+          if (name === 'market_update_status') return { status: 'unsupported' };
           if (name === 'install_prepare') {
             const found = items.find((i) => i.id === args.source) || { id: args.source, name: 'plugin', type: 'plugin', riskHint: 'medium' };
             const inst = installedState.find((i) => i.id === found.id || i.matchedCatalogId === found.id);

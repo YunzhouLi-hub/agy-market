@@ -1,6 +1,6 @@
 {
   "name": "@agy-market/registry",
-  "version": "0.1.8",
+  "version": "0.1.9",
   "type": "module",
   "scripts": {
     "build": "node scripts/build-catalog.mjs",

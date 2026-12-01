@@ -8,7 +8,7 @@
 
 21,400+ Indexed Extensions, Behavior-Driven Fan Recommendations, Existing Extension Adoption, Static Security Review & Multi-Mirror Acceleration
 
-[![Version](https://img.shields.io/badge/Version-v0.1.8-3b82f6?style=flat-square)](packages/plugin/plugin.json)
+[![Version](https://img.shields.io/badge/Version-v0.1.9-3b82f6?style=flat-square)](packages/plugin/plugin.json)
 [![CI](https://github.com/YunzhouLi-hub/agy-market/actions/workflows/ci.yml/badge.svg?style=flat-square)](https://github.com/YunzhouLi-hub/agy-market/actions/workflows/ci.yml)
 [![License](https://img.shields.io/badge/License-MIT-10b981?style=flat-square)](LICENSE)
 [![Catalog](https://img.shields.io/badge/Catalog-21%2C400%2B-0ea5e9?style=flat-square)](packages/registry/sources.json)
@@ -69,13 +69,15 @@ Extensions and skills placed on disk manually prior to installing AGY Market can
 
 In **Updates & Diagnostics**, use **Check AGY Market Version** for the market's own releases. The extension update list supports individual scans, batch updates, and skipping a specific version or commit. After enabling automatic checks in **Settings & Backup**, AGY Market checks about 30 seconds after opening and repeats every 6 hours. Batch updates scan each extension before installation and leave items that need confirmation in the list.
 
+For a global AGY Market installation, select **Download and install update** in the version check dialog. Once the official package passes SHA-256 verification, exit Antigravity, wait a few seconds, and reopen it. **Updates & Diagnostics** shows the installation result. Local backups and the installation log are in the adjacent `.agy-market-self-update` directory. To download stable releases automatically and install them when Antigravity exits, enable **Automatically install AGY Market releases** in **Settings & Backup**. This setting is off by default.
+
 ---
 
 <a id="quick-start"></a>
 
 ## Quick Start
 
-- **Version**: `v0.1.8`
+- **Version**: `v0.1.9`
 - **Runtime**: `Node.js >= 18.18.0` (`20+` recommended, zero runtime `node_modules` dependencies inside the plugin)
 - **Platforms**: `Windows` / `macOS` / `Linux`
 
