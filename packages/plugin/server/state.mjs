@@ -42,6 +42,7 @@ export const DEFAULT_SETTINGS = {
   activeThemeId: '',
   blockInstallScripts: true,
   autoCheckUpdates: false,
+  autoInstallMarketUpdates: false,
   routeOrder: ['proxy', 'direct', 'mirror'],
   proxyPrefix: '',
   mirrors: [

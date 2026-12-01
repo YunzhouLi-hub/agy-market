@@ -311,6 +311,7 @@
             <strong>AGY Market</strong>
             <button type="button" id="btn-check-market-version" class="btn" data-i18n="btnCheckMarketVersion">检查 AGY Market 版本</button>
           </div>
+          <div id="market-update-status" role="status" style="font-size:12px;color:var(--text-2);"></div>
         </div>
         <div class="glass-slab panel-card">
           <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;">
@@ -391,6 +392,10 @@
             <div class="panel-row">
               <span data-i18n="settingAutoUpdatesLabel">AGY Market 打开时每 6 小时自动检查并提醒</span>
               <button type="button" id="setting-auto-updates" class="toggle-switch" aria-label="自动检查更新"></button>
+            </div>
+            <div class="panel-row">
+              <span id="setting-auto-market-updates-label" data-i18n="settingAutoMarketUpdatesLabel">自动安装 AGY Market 正式版（退出 Antigravity 后生效）</span>
+              <button type="button" id="setting-auto-market-updates" class="toggle-switch" aria-labelledby="setting-auto-market-updates-label" aria-pressed="false"></button>
             </div>
             <div style="display:flex;gap:8px;flex-wrap:wrap;padding-top:4px;">
               <button id="btn-save-settings" class="btn btn-emerald" data-i18n="btnSaveSettings">保存设置</button>
@@ -943,6 +948,15 @@
           diagConfigProtectLabel: '系统核心配置保护',
           settingBlockScriptsLabel: '默认禁用高危安装脚本（安全模式，绝不自动运行）',
           settingAutoUpdatesLabel: 'AGY Market 打开时每 6 小时自动检查并提醒',
+          settingAutoMarketUpdatesLabel: '自动安装 AGY Market 正式版（退出 Antigravity 后生效）',
+          marketUpdateInstall: '下载并安装更新',
+          marketUpdatePreparing: '正在下载并校验官方安装包…',
+          marketUpdateQueued: '安装包已校验。请退出 Antigravity，稍候再打开以加载新版。',
+          marketUpdateApplying: '正在替换插件文件…',
+          marketUpdateInstalled: '已安装 AGY Market',
+          marketUpdateFailed: 'AGY Market 更新未完成',
+          marketUpdateAvailable: '发现 AGY Market 正式版',
+          marketUpdateUnsupported: '应用内安装支持 Antigravity 全局目录中的 AGY Market。',
           conflictTitle: '检测到同名手动安装目录冲突',
           conflictAbort: '取消安装（保留原有手动目录）',
           conflictOverwrite: '先备份原目录再覆盖安装',
@@ -1080,6 +1094,15 @@
           diagConfigProtectLabel: 'Core Host Config Guard',
           settingBlockScriptsLabel: 'Quarantine high-risk install scripts automatically (never auto-run)',
           settingAutoUpdatesLabel: 'Check and notify every 6 hours while AGY Market is open',
+          settingAutoMarketUpdatesLabel: 'Automatically install AGY Market releases after Antigravity exits',
+          marketUpdateInstall: 'Download and install update',
+          marketUpdatePreparing: 'Downloading and verifying the official package…',
+          marketUpdateQueued: 'Package verified. Exit Antigravity, wait a few seconds, then reopen it to load the update.',
+          marketUpdateApplying: 'Replacing plugin files…',
+          marketUpdateInstalled: 'Installed AGY Market',
+          marketUpdateFailed: 'AGY Market update did not complete',
+          marketUpdateAvailable: 'AGY Market release available',
+          marketUpdateUnsupported: 'In-app updates support the global Antigravity installation of AGY Market.',
           conflictTitle: 'Existing Unmanaged Directory Conflict',
           conflictAbort: 'Abort (Keep Existing Directory)',
           conflictOverwrite: 'Backup Existing Directory & Overwrite',
@@ -1125,6 +1148,7 @@
         renderCatPills();
         renderCurrentView();
         renderRuntimeStrip();
+        setMarketUpdateState(marketUpdateState);
         if (selectedItem) selectItem(selectedItem, false);
         if (localImportState) renderLocalImport(localImportState);
       }
@@ -3720,6 +3744,65 @@
         }
       }
 
+      let marketUpdateState = { status: 'idle' };
+      let marketUpdateRequest = null;
+      let lastMarketReleaseNotice = '';
+
+      function marketUpdateMessage(state) {
+        switch (state.status) {
+          case 'available': return `${t('marketUpdateAvailable')} v${state.version}`;
+          case 'preparing': return t('marketUpdatePreparing');
+          case 'queued': return t('marketUpdateQueued');
+          case 'applying': return t('marketUpdateApplying');
+          case 'installed': return `${t('marketUpdateInstalled')} v${state.version}`;
+          case 'failed':
+          case 'interrupted': return `${t('marketUpdateFailed')} · ${state.error}`;
+          case 'unsupported': return t('marketUpdateUnsupported');
+          default: return '';
+        }
+      }
+
+      function setMarketUpdateState(state) {
+        marketUpdateState = state;
+        document.getElementById('market-update-status').textContent = marketUpdateMessage(state);
+      }
+
+      async function loadMarketUpdateStatus() {
+        const previous = marketUpdateState;
+        try {
+          const state = await callAppTool('market_update_status');
+          if (marketUpdateState === previous && !marketUpdateRequest &&
+              (state.status !== 'idle' || marketUpdateState.status !== 'available')) {
+            setMarketUpdateState(state);
+          }
+        } catch (error) {
+          console.error('[agy-market:self-update] Could not read status', error);
+          if (marketUpdateState === previous && !marketUpdateRequest) {
+            setMarketUpdateState({ status: 'failed', error: error.message });
+          }
+        }
+      }
+
+      function stageMarketUpdate(version, automatic = false) {
+        if (marketUpdateRequest) return marketUpdateRequest;
+        setMarketUpdateState({ status: 'preparing', version });
+        marketUpdateRequest = (async () => {
+          try {
+            const state = await callAppTool('market_update_stage', { expectedVersion: version, automatic });
+            setMarketUpdateState(state);
+            if (!document.getElementById('scan-modal').open) showToast(marketUpdateMessage(state));
+          } catch (error) {
+            console.error('[agy-market:self-update] Could not prepare release', error);
+            setMarketUpdateState({ status: 'failed', version, error: humanizeError(error) });
+            if (!document.getElementById('scan-modal').open) showToast(marketUpdateMessage(marketUpdateState), 'error');
+          } finally {
+            marketUpdateRequest = null;
+          }
+          return marketUpdateState;
+        })();
+        return marketUpdateRequest;
+      }
+
       function renderOfficialMarketRelease(release) {
         const en = lang === 'en';
         const titles = en
@@ -3735,9 +3818,26 @@
           (en ? 'Installed' : '本机版本') + ' v' + release.installedVersion,
           release.latestVersion ? (en ? 'Latest' : '最新正式版') + ' v' + release.latestVersion : ''
         ].filter(Boolean).join(' · ');
-        card.innerHTML = `<strong>${escapeHtml(titles[release.status])}</strong>
-          <div>${escapeHtml(versionText)}</div>
-          <div>${en ? 'AGY Market updates are provided as standalone ZIP packages on the official release page.' : 'AGY Market 的更新以独立 ZIP 安装包发布。'}</div>`;
+        card.innerHTML = `<strong>${escapeHtml(titles[release.status])}</strong><div>${escapeHtml(versionText)}</div>`;
+        const status = document.createElement('div');
+        status.setAttribute('role', 'status');
+        status.textContent = marketUpdateMessage(marketUpdateState);
+        card.append(status);
+        if (release.status === 'update-available' && marketUpdateState.status !== 'unsupported') {
+          const install = document.createElement('button');
+          install.type = 'button';
+          install.className = 'btn btn-emerald';
+          install.textContent = t('marketUpdateInstall');
+          install.disabled = ['preparing', 'queued', 'applying'].includes(marketUpdateState.status);
+          install.addEventListener('click', async () => {
+            install.disabled = true;
+            status.textContent = t('marketUpdatePreparing');
+            const state = await stageMarketUpdate(release.latestVersion);
+            status.textContent = marketUpdateMessage(state);
+            install.disabled = state.status !== 'failed';
+          });
+          card.append(install);
+        }
         const link = document.createElement('button');
         link.type = 'button';
         link.className = 'btn';
@@ -4090,7 +4190,10 @@
         document.getElementById('webdav-user').value = s.webdavUser || '';
         document.getElementById('setting-block-scripts').classList.toggle('on', s.blockInstallScripts !== false);
         document.getElementById('setting-auto-updates').classList.toggle('on', Boolean(s.autoCheckUpdates));
-        scheduleAutomaticUpdates(s.autoCheckUpdates === true);
+        const marketUpdateToggle = document.getElementById('setting-auto-market-updates');
+        marketUpdateToggle.classList.toggle('on', s.autoInstallMarketUpdates === true);
+        marketUpdateToggle.setAttribute('aria-pressed', String(s.autoInstallMarketUpdates === true));
+        scheduleAutomaticUpdates(s);
         if (s.activeThemeId !== undefined) activeThemeId = s.activeThemeId || '';
         if (Array.isArray(s.savedIds)) {
           savedIds = new Set(s.savedIds);
@@ -4124,11 +4227,34 @@
       let batchUpdateRunning = false;
       let skipUpdatePending = false;
       let automaticUpdateTimer = null;
+      let automaticExtensionCheck = false;
+      let automaticMarketInstall = false;
       const notifiedUpdateTargets = new Set();
       const manualReviewTargets = new Set();
 
-      function scheduleAutomaticUpdates(enabled) {
-        if (!enabled) {
+      async function checkAutomaticMarketUpdate() {
+        try {
+          await loadMarketUpdateStatus();
+          if (marketUpdateState.backupPath && marketUpdateState.status === 'interrupted') return;
+          if (['unsupported', 'preparing', 'queued', 'applying'].includes(marketUpdateState.status)) return;
+          const release = await callAppTool('market_update_check');
+          if (release.status !== 'update-available' || (!automaticMarketInstall && !automaticExtensionCheck)) return;
+          if (automaticMarketInstall) {
+            await stageMarketUpdate(release.latestVersion, true);
+          } else if (lastMarketReleaseNotice !== release.latestVersion) {
+            lastMarketReleaseNotice = release.latestVersion;
+            setMarketUpdateState({ status: 'available', version: release.latestVersion });
+            showToast(marketUpdateMessage(marketUpdateState));
+          }
+        } catch (error) {
+          console.error('[agy-market:self-update] Automatic check failed', error);
+        }
+      }
+
+      function scheduleAutomaticUpdates(settings) {
+        automaticExtensionCheck = settings.autoCheckUpdates === true;
+        automaticMarketInstall = settings.autoInstallMarketUpdates === true;
+        if (!automaticExtensionCheck && !automaticMarketInstall) {
           clearTimeout(automaticUpdateTimer);
           automaticUpdateTimer = null;
           return;
@@ -4136,7 +4262,8 @@
         if (automaticUpdateTimer !== null) return;
         const tick = () => {
           automaticUpdateTimer = setTimeout(tick, 6 * 60 * 60 * 1000);
-          if (managedIds.size > 0) runUpdatesCheck({ silent: true, notify: true });
+          if (automaticExtensionCheck && managedIds.size > 0) runUpdatesCheck({ silent: true, notify: true });
+          checkAutomaticMarketUpdate();
         };
         automaticUpdateTimer = setTimeout(tick, 30 * 1000);
       }
@@ -4762,7 +4889,8 @@
       document.getElementById('btn-check-updates').addEventListener('click', () => {
         runUpdatesCheck();
       });
-      document.getElementById('btn-check-market-version').addEventListener('click', () => {
+      document.getElementById('btn-check-market-version').addEventListener('click', async () => {
+        await loadMarketUpdateStatus();
         startInstallPrepare('https://github.com/YunzhouLi-hub/agy-market');
       });
       document.getElementById('btn-reload-snaps').addEventListener('click', loadSnapshots);
@@ -4770,6 +4898,10 @@
         document.getElementById(id).addEventListener('click', (e) => {
           e.currentTarget.classList.toggle('on');
         });
+      });
+      document.getElementById('setting-auto-market-updates').addEventListener('click', (e) => {
+        const selected = e.currentTarget.classList.toggle('on');
+        e.currentTarget.setAttribute('aria-pressed', String(selected));
       });
       document.getElementById('btn-save-settings').addEventListener('click', async () => {
         try {
@@ -4787,10 +4919,11 @@
             webdavUrl: document.getElementById('webdav-url').value.trim(),
             webdavUser: document.getElementById('webdav-user').value.trim(),
             blockInstallScripts: document.getElementById('setting-block-scripts').classList.contains('on'),
-            autoCheckUpdates: document.getElementById('setting-auto-updates').classList.contains('on')
+            autoCheckUpdates: document.getElementById('setting-auto-updates').classList.contains('on'),
+            autoInstallMarketUpdates: document.getElementById('setting-auto-market-updates').classList.contains('on')
           });
           showGitHubTokenStatus(saved.hasGitHubToken);
-          scheduleAutomaticUpdates(saved.autoCheckUpdates === true);
+          scheduleAutomaticUpdates(saved);
           document.getElementById('webdav-url-status').hidden = !saved.webdavUrlNeedsReview;
           showToast(lang === 'en' ? 'Settings saved locally.' : '设置已安全保存至本机。');
         } catch (err) {
@@ -4939,7 +5072,8 @@
             callAppTool('host_env_info', {}).catch(() => null),
             loadSettingsUI().catch(() => null),
             loadInstalled().catch(() => null),
-            loadCatalog(false, 1, false)
+            loadCatalog(false, 1, false),
+            loadMarketUpdateStatus()
           ]);
           if (env) {
             hostPlatform = env.platform || '';

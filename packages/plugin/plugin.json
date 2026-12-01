@@ -1,7 +1,7 @@
 {
   "name": "agy-market",
   "displayName": "AGY Market（社区插件市场）",
-  "version": "0.1.8",
+  "version": "0.1.9",
   "description": "Google Antigravity 应用内社区插件市场：支持安全体检、多路加速下载、一键安装更新与快照回滚。",
   "author": "YunzhouLi-hub",
   "repository": "https://github.com/YunzhouLi-hub/agy-market",
