@@ -675,6 +675,7 @@
   </dialog>
 
   <div id="catalog-refresh-status" class="visually-hidden" role="status"></div>
+  <div id="catalog-list-status" class="visually-hidden" role="status"></div>
   <div id="toast-stack" class="toast-stack"></div>
 
   <!-- AGY_BRIDGE_BUNDLE -->
@@ -709,6 +710,7 @@
       let currentSubCat = 'all';
       let currentCatalogPage = 1;
       let catalogLoadSeq = 0;
+      let catalogLoadNotice = null;
       let catalogRefresh = null;
       const repositoryMetadata = new Map();
       let currentInstalledGroup = 'plugins';
@@ -936,6 +938,9 @@
           btnRefreshDiag: '刷新状态',
           btnRefreshCatalog: '刷新市场目录',
           catalogRefreshing: '刷新中…',
+          catalogLoading: '正在加载列表…',
+          catalogLoadFailed: '列表加载失败',
+          catalogRetry: '重试',
           catalogRefreshSuccess: '市场目录已刷新',
           catalogRefreshFailed: '刷新市场目录失败',
           btnClearAssets: '重置网络 & 清图标缓存',
@@ -1082,6 +1087,9 @@
           btnRefreshDiag: 'Refresh',
           btnRefreshCatalog: 'Refresh Catalog',
           catalogRefreshing: 'Refreshing…',
+          catalogLoading: 'Loading results…',
+          catalogLoadFailed: 'Could not load results',
+          catalogRetry: 'Retry',
           catalogRefreshSuccess: 'Market catalog refreshed',
           catalogRefreshFailed: 'Catalog refresh failed',
           btnClearAssets: 'Reset Network & Clear Icons',
@@ -1409,8 +1417,8 @@
         });
       }
 
-      function callAppTool(name, args = {}) {
-        return Bridge.callTool(name, args);
+      function callAppTool(name, args = {}, options) {
+        return Bridge.callTool(name, args, options);
       }
 
       // Spotlight border tracking on glass slabs
@@ -1518,7 +1526,7 @@
                   subdir: it.repo?.subdir || '',
                   readmeUrl: it.readmeUrl || '',
                   localIconPath: it.localIconPath || ''
-                });
+                }, { background: true });
                 const dataUri = isImageDataUri(res?.dataUri) ? res.dataUri : '';
                 proxiedIconCache.set(id, dataUri);
                 if (dataUri) applyResolvedIconToDom(id, dataUri);
@@ -1608,7 +1616,8 @@
           .map((c) => {
             const cnt = counts[c.id] ?? (c.id === 'all' ? sectionCounts[currentPage] : 0) ?? 0;
             const label = lang === 'en' ? c.en : c.zh;
-            return `<button class="cat-pill ${currentSubCat === c.id ? 'active' : ''}" data-subcat="${c.id}"><span>${escapeHtml(label)}</span><span class="cat-pill-cnt">${Number(cnt).toLocaleString()}</span></button>`;
+            const active = currentSubCat === c.id;
+            return `<button type="button" class="cat-pill ${active ? 'active' : ''}" data-subcat="${c.id}" aria-pressed="${active}"><span>${escapeHtml(label)}</span><span class="cat-pill-cnt">${Number(cnt).toLocaleString()}</span></button>`;
           })
           .join('');
 
@@ -1617,6 +1626,7 @@
             currentSubCat = btn.getAttribute('data-subcat');
             if (currentSubCat !== 'all') recordBehavior({ domain: currentSubCat, weight: 2 });
             renderCatPills();
+            scrollCatalogTop();
             loadCatalog(false, 1, false);
           });
         });
@@ -1640,7 +1650,7 @@
           sort: 'featured',
           page: 1,
           pageSize: 120
-        })
+        }, { background: true })
           .then((res) => {
             if (Array.isArray(res?.items) && res.items.length > 0) {
               recommendPoolCache = res.items;
@@ -1904,7 +1914,7 @@
         if (repositoryMetadata.size >= 128) repositoryMetadata.delete(repositoryMetadata.keys().next().value);
         const entry = { url: item.repo.url, until: Date.now() + 60_000 };
         repositoryMetadata.set(item.id, entry);
-        callAppTool('catalog_list', { metadataId: item.id }).then(({ metadata }) => {
+        callAppTool('catalog_list', { metadataId: item.id }, { background: true }).then(({ metadata }) => {
           entry.data = metadata;
           if (!metadata?.warning) entry.until = Date.now() + 15 * 60_000;
         }).catch((error) => {
@@ -1968,7 +1978,7 @@
       async function loadCatalogScreenshot(image) {
         const url = image.dataset.catalogImage;
         try {
-          const result = await callAppTool('asset_proxy', { url });
+          const result = await callAppTool('asset_proxy', { url }, { background: true });
           if (!isImageDataUri(result?.dataUri)) throw new Error('Image unavailable');
           image.onerror = () => image.remove();
           image.src = result.dataUri;
@@ -2782,6 +2792,22 @@
 
       function renderCatalogGrid() {
         const grid = document.getElementById('catalog-grid');
+        const notice = catalogLoadNotice?.view === currentPage ? catalogLoadNotice : null;
+        const loading = notice?.status === 'loading';
+        grid.setAttribute('aria-busy', String(loading));
+        document.getElementById('catalog-list-status').textContent = loading ? t('catalogLoading') : '';
+        document.getElementById('right-inspector').classList.toggle('catalog-inspector-hidden', Boolean(notice) || catalogItems.length === 0);
+        if (notice) {
+          document.getElementById('pagination-bar').classList.add('hidden');
+          if (loading) {
+            grid.innerHTML = `<div class="glass-slab" aria-hidden="true" style="grid-column:1/-1;padding:16px;">${escapeHtml(t('catalogLoading'))}</div>`;
+          } else {
+            grid.innerHTML = `<div class="scan-box danger" role="alert" style="grid-column:1/-1;">${escapeHtml(t('catalogLoadFailed'))} · ${escapeHtml(notice.message)}
+              <button type="button" class="btn">${escapeHtml(t('catalogRetry'))}</button></div>`;
+            grid.querySelector('button').addEventListener('click', () => loadCatalog(notice.forceRefresh, notice.page, notice.append));
+          }
+          return;
+        }
         if (catalogItems.length === 0) {
           grid.innerHTML = `<div class="glass-slab" style="grid-column:1/-1;padding:28px;text-align:center;color:var(--text-3);">${lang === 'en' ? 'No matching items found under current filters. Click "+ Sideload" to install from GitHub.' : '当前分区或筛选条件下暂无匹配项，可点击右上角“+ 侧载安装”。'}</div>`;
           document.getElementById('pagination-bar').classList.add('hidden');
@@ -2803,16 +2829,15 @@
       async function loadCatalog(forceRefresh = false, page = 1, append = false) {
         const request = ++catalogLoadSeq;
         const requestedView = currentPage;
+        const requestedCategory = currentSubCat;
+        const isCurrent = () => request === catalogLoadSeq && requestedView === currentPage;
+        const startedAt = performance.now();
         currentCatalogPage = Math.max(1, page);
         const query = document.getElementById('search-input').value.trim();
         const statusFilter = document.getElementById('status-filter').value;
         const riskHint = document.getElementById('risk-filter').value;
         const platform = document.getElementById('platform-filter').value;
         const sort = document.getElementById('sort-select').value;
-
-        if (statusFilter === 'updatable' && installedIds.size > 0 && !lastUpdateResults) {
-          await runUpdatesCheck({ silent: true });
-        }
 
         const args = {
           forceRefresh,
@@ -2827,23 +2852,47 @@
           pageSize: currentPageSize
         };
 
-        if (currentPage === 'saved') {
+        if (requestedView === 'saved') {
           if (savedIds.size === 0) {
+            catalogLoadNotice = null;
             catalogItems = [];
             catalogFilteredTotal = 0;
             catalogTotalPages = 1;
+            currentCatalogPage = 1;
             renderCatalogGrid();
             return;
           }
           args.ids = [...savedIds];
-        } else if (currentPage === 'plugins' || currentPage === 'themes' || currentPage === 'skills-mcp') {
-          args.section = currentPage;
-          args.domain = currentSubCat;
+        } else if (requestedView === 'plugins' || requestedView === 'themes' || requestedView === 'skills-mcp') {
+          args.section = requestedView;
+          args.domain = requestedCategory;
         }
 
-        const res = await callAppTool('catalog_list', args);
-        if (request !== catalogLoadSeq || requestedView !== currentPage) return res;
-        let incoming = res.items || [];
+        catalogLoadNotice = { view: requestedView, status: 'loading' };
+        renderCatalogGrid();
+        let res;
+        try {
+          if (statusFilter === 'updatable' && installedIds.size > 0 && !lastUpdateResults) {
+            await runUpdatesCheck({ silent: true });
+            if (!isCurrent()) return;
+            args.updatableIds = [...updatableIds];
+          }
+          res = await callAppTool('catalog_list', args);
+          if (!Array.isArray(res?.items)) throw new Error('Unexpected catalog response');
+        } catch (err) {
+          console.error('[agy-market:catalog] Catalog list request failed', {
+            view: requestedView, category: requestedCategory, page: args.page,
+            elapsedMs: Math.round(performance.now() - startedAt), error: err
+          });
+          if (isCurrent()) {
+            catalogLoadNotice = { view: requestedView, status: 'failed', message: humanizeError(err), page, append, forceRefresh };
+            renderCatalogGrid();
+          }
+          return null;
+        }
+        if (!isCurrent()) return res;
+        catalogLoadNotice = null;
+        let incoming = res.items;
 
         const missingSectionSupport = !res.sectionCounts;
         if (missingSectionSupport && res.categoryCounts) {
@@ -2965,7 +3014,10 @@
             recommendPoolCache = [];
             featuredPluginsCache = [];
             if (['plugins', 'themes', 'skills-mcp', 'saved'].includes(currentPage)) {
-              await loadCatalog(false, currentCatalogPage);
+              if (await loadCatalog(false, currentCatalogPage) === null) {
+                announcement.textContent = t('catalogLoadFailed');
+                return;
+              }
             } else if (selectedItem) {
               const selection = selectedItem;
               const current = await callAppTool('catalog_list', { ids: [selection.id], pageSize: 1 });
@@ -3063,6 +3115,11 @@
           document.getElementById('right-inspector').classList.remove('installed-inspector-hidden');
         }
 
+        if (!isCatalogLike || currentPage === 'installed') {
+          document.getElementById('catalog-grid').setAttribute('aria-busy', 'false');
+          document.getElementById('catalog-list-status').textContent = '';
+          document.getElementById('right-inspector').classList.remove('catalog-inspector-hidden');
+        }
         if (currentPage === 'installed') {
           document.getElementById('rec-zone').classList.add('hidden');
           renderInstalledGrid();
@@ -3601,7 +3658,7 @@
                 return;
               }
               try {
-                const res = await callAppTool('asset_proxy', { url: src });
+                const res = await callAppTool('asset_proxy', { url: src }, { background: true });
                 if (isImageDataUri(res?.dataUri)) {
                   img.onerror = () => replaceBrokenImg(img);
                   img.src = res.dataUri;
@@ -4692,7 +4749,11 @@
         } catch {
           // fallback
         }
-        await loadCatalog(false, 1, false);
+        const view = currentPage;
+        const pending = loadCatalog(false, 1, false);
+        const request = catalogLoadSeq;
+        const result = await pending;
+        if (!result || request !== catalogLoadSeq || view !== currentPage) return;
         navigator.clipboard?.writeText(cmd).catch(() => {});
         showToast(lang === 'en' ? `Filtered in-store & copied ${cmd} for chat` : `已在商店内精准匹配并复制对话指令：${cmd}`);
       });

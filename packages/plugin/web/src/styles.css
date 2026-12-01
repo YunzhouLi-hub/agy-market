@@ -690,7 +690,8 @@ body.aux-sim .aux-nav-bar { display: flex; }
 .installed-manage-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 #installed-warnings summary { cursor: pointer; }
 #installed-warning-list { margin: 6px 0 0; padding-inline-start: 18px; overflow-wrap: anywhere; }
-.right-inspector.installed-inspector-hidden { visibility: hidden; }
+.right-inspector.installed-inspector-hidden,
+.right-inspector.catalog-inspector-hidden { visibility: hidden; }
 .mini-select {
   appearance: none;
   background: var(--surface-2);

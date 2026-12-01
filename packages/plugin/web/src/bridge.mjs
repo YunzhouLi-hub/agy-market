@@ -92,7 +92,9 @@ let toolInputListener = null;
 // Enforce Antigravity's limit of at most 4 concurrent server tool calls (keep headroom at 3)
 const MAX_CONCURRENT = 3;
 let inFlight = 0;
+let backgroundInFlight = 0;
 const waitQueue = [];
+const backgroundQueue = [];
 
 function applyHostContext(_ctx) {
   // Keep obsidian dark/light glass tokens self-contained so light-host CSS vars
@@ -163,22 +165,36 @@ export async function initBridge({ onToolResult, onToolInput } = {}) {
   return connectPromise;
 }
 
-async function acquireSlot() {
-  if (inFlight < MAX_CONCURRENT) {
-    inFlight += 1;
-    return;
-  }
-  await new Promise((resolve) => waitQueue.push(resolve));
+function reserveSlot(background) {
   inFlight += 1;
+  if (background) backgroundInFlight += 1;
 }
 
-function releaseSlot() {
-  inFlight = Math.max(0, inFlight - 1);
-  const next = waitQueue.shift();
+function canRunBackground() {
+  // Keep one slot for navigation and other user actions even when artwork is slow.
+  return backgroundInFlight < MAX_CONCURRENT - 1;
+}
+
+async function acquireSlot(background) {
+  if (inFlight < MAX_CONCURRENT && (!background || canRunBackground())) {
+    reserveSlot(background);
+    return;
+  }
+  const queue = background ? backgroundQueue : waitQueue;
+  await new Promise((resolve) => queue.push(() => {
+    reserveSlot(background);
+    resolve();
+  }));
+}
+
+function releaseSlot(background) {
+  inFlight -= 1;
+  if (background) backgroundInFlight -= 1;
+  const next = waitQueue.shift() ?? (canRunBackground() ? backgroundQueue.shift() : undefined);
   if (next) next();
 }
 
-export async function callTool(name, args = {}) {
+export async function callTool(name, args = {}, { background = false } = {}) {
   if (window.parent === window) {
     return mockFallback(name);
   }
@@ -187,7 +203,7 @@ export async function callTool(name, args = {}) {
     return mockFallback(name);
   }
 
-  await acquireSlot();
+  await acquireSlot(background);
   try {
     const res = await appInstance.callServerTool({ name, arguments: args });
     if (res?.isError) {
@@ -205,7 +221,7 @@ export async function callTool(name, args = {}) {
     }
     return res || {};
   } finally {
-    releaseSlot();
+    releaseSlot(background);
   }
 }
 
