@@ -4,7 +4,7 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { convertIfNeeded } from '../server/converter.mjs';
-import { filterCatalogItems, getCatalog, invalidateCatalogMemoryCache } from '../server/catalog.mjs';
+import { filterCatalogItems, getCatalog, getCatalogRepositoryMetadata, invalidateCatalogMemoryCache } from '../server/catalog.mjs';
 import { handleRpcMessage, TOOL_DEFINITIONS } from '../server/index.mjs';
 import { detectExtensionStructure } from '../server/scanner.mjs';
 import {
@@ -275,6 +275,66 @@ test('getCatalog prefers bundled seed over older disk cache', async () => {
     else process.env.AGY_MARKET_HOME_OVERRIDE = prevHome;
     await fs.rm(fakeHome, { recursive: true, force: true });
   }
+});
+
+test('online catalog replaces the bundled index and shares concurrent refreshes', async (t) => {
+  const home = await fs.mkdtemp(path.join(os.tmpdir(), 'agy-catalog-refresh-'));
+  const previousHome = process.env.AGY_MARKET_HOME_OVERRIDE;
+  process.env.AGY_MARKET_HOME_OVERRIDE = home;
+  t.after(async () => {
+    invalidateCatalogMemoryCache();
+    if (previousHome === undefined) delete process.env.AGY_MARKET_HOME_OVERRIDE;
+    else process.env.AGY_MARKET_HOME_OVERRIDE = previousHome;
+    await fs.rm(home, { recursive: true, force: true });
+  });
+
+  const bundled = await getCatalog({ preferLocal: true });
+  assert.equal(bundled.source, 'bundled-seed');
+  const example = bundled.catalog.items[0];
+  const root = {
+    ...example, id: 'catalog-refresh-root',
+    repo: { owner: 'example', name: 'catalog-refresh', url: 'https://github.com/example/catalog-refresh', defaultBranch: 'main' },
+    stats: { stars: 4 },
+    latest: { version: '1.0.0' }
+  };
+  const skill = { ...root, id: 'catalog-refresh-skill', repo: { ...root.repo, subdir: 'skills/example' } };
+  const online = { schemaVersion: '1.0.0', generatedAt: '2026-11-29T08:00:00Z', itemCount: 2, items: [root, skill] };
+  let refreshCalls = 0;
+  const fetchImpl = async () => {
+    refreshCalls++;
+    await new Promise((resolve) => setTimeout(resolve, 75));
+    return Response.json(online);
+  };
+  const refreshed = await Promise.all(Array.from({ length: 2 }, () => getCatalog({ forceRefresh: true, fetchImpl })));
+  assert.equal(refreshCalls, 1);
+  assert.ok(refreshed.every((result) => result.source === 'remote' && !result.isStale));
+  invalidateCatalogMemoryCache();
+  assert.equal((await getCatalog({ preferLocal: true })).catalog.items[0].id, root.id);
+
+  const requestedPaths = [];
+  const github = async (url) => {
+    const { origin, pathname } = new URL(url);
+    assert.equal(origin, 'https://api.github.com');
+    requestedPaths.push(pathname);
+    return Response.json(pathname.endsWith('/releases/latest')
+      ? { tag_name: 'v1.1.0' }
+      : { stargazers_count: 53, default_branch: 'main' });
+  };
+  const { metadata } = await getCatalogRepositoryMetadata(root.id, { fetchImpl: github });
+  assert.equal(metadata.stars, 53);
+  assert.equal(metadata.releaseTag, 'v1.1.0');
+  assert.equal((await getCatalogRepositoryMetadata(root.id, { fetchImpl: github })).metadata.stars, 53);
+  assert.equal((await getCatalogRepositoryMetadata(skill.id, { fetchImpl: github })).metadata.releaseTag, null);
+  assert.equal((await getCatalogRepositoryMetadata('missing', { fetchImpl: github })).metadata, null);
+  assert.deepEqual(requestedPaths, [
+    '/repos/example/catalog-refresh', '/repos/example/catalog-refresh/releases/latest', '/repos/example/catalog-refresh'
+  ]);
+  assert.deepEqual((await getCatalog({ preferLocal: true })).catalog.items[0], root);
+
+  const failed = await getCatalog({ forceRefresh: true, fetchImpl: async () => new Response('', { status: 503 }) });
+  assert.equal(failed.source, 'cache');
+  assert.match(failed.staleWarning, /HTTP 503/);
+  assert.equal((await getCatalog({ preferLocal: true })).isStale, true);
 });
 
 test('standalone Node/Python MCP repo is detected and adapted to plugin.json + mcp_config.json', async () => {

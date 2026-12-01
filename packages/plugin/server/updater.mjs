@@ -1,6 +1,6 @@
 import fs from 'node:fs/promises';
 import { compareRiskLevel, parseGitHubUrl } from '../../shared/src/index.mjs';
-import { getCatalog, isCatalogStale } from './catalog.mjs';
+import { getCatalog } from './catalog.mjs';
 import { fetchWithFallback } from './network.mjs';
 import { hasConfirmedAdoptedSource, isAdoptedRecord, loadInstalledState, loadSettings } from './state.mjs';
 import { isMarketExtension, isUpdateSkipped, OFFICIAL_MARKET_REPOSITORY, updateTargetKey } from './update-policy.mjs';
@@ -88,7 +88,7 @@ export async function checkUpdates({ ids = null, includeChangelog = false, refre
   const state = await loadInstalledState();
   const settings = await loadSettings();
   let catalogResult = await getCatalog({ preferLocal: true, fetchImpl });
-  if (refreshCatalog && fetchImpl !== null && isCatalogStale(catalogResult.syncedAt)) {
+  if (refreshCatalog && fetchImpl !== null && (catalogResult.isStale || catalogResult.source === 'bundled-seed')) {
     catalogResult = await getCatalog({ forceRefresh: true, fetchImpl });
   }
   const { catalog } = catalogResult;

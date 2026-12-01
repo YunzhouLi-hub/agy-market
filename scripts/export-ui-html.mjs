@@ -230,7 +230,7 @@ function buildMockBridgeScript(iconMap, sampleItems, sectionCounts, domainCounts
         sendChatMessage: async () => ({ sent: false }),
         callTool: async (name, args = {}) => {
           if (name === 'host_env_info') return { platform: 'windows', nodeVersion: 'v24.15.0', agyCli: { available: true } };
-          if (name === 'catalog_list') return matchCatalog(args);
+          if (name === 'catalog_list') return args.metadataId ? { metadata: null } : matchCatalog(args);
           if (name === 'catalog_readme') {
             return {
               markdown: [

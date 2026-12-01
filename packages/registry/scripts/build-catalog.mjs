@@ -1519,9 +1519,10 @@ async function enrichUniqueRepos(items, token, concurrency = 10, fetchImpl = fet
     const nextReadme = item.repo.subdir
       ? item.readmeUrl
       : `https://raw.githubusercontent.com/${item.repo.owner}/${item.repo.name}/${branch}/README.md`;
-    const nextTag = meta.tag || item.latest.tag || '';
-    const nextVersion = (!item.latest.version || ['main', 'master', 'local'].includes(item.latest.version)) && nextTag
-      ? nextTag.replace(/^v/i, '')
+    const releaseTag = item.repo.subdir ? '' : meta.tag;
+    const nextTag = releaseTag || item.latest.tag || '';
+    const nextVersion = /^v?\d+\.\d+\.\d+(?:[-+][\da-z.+-]+)?$/i.test(releaseTag || '')
+      ? releaseTag.replace(/^v/i, '')
       : item.latest.version;
     return {
       ...item,

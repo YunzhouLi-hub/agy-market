@@ -14,7 +14,10 @@ const BUNDLED_CANDIDATES = [
 
 let memoryCatalog = null;
 let memoryCatalogHome = '';
+let memoryCatalogUrl = '';
 let bundledSeedCache = null;
+const catalogRefreshes = new Map();
+const repositoryMetadataCache = new Map();
 const haystackCache = new WeakMap();
 const OFFICIAL_CATALOG_URL = 'https://github.com/YunzhouLi-hub/agy-market/releases/download/catalog-latest/catalog.json';
 
@@ -27,6 +30,7 @@ export const CATALOG_STALE_MS = 6 * 60 * 60 * 1000;
 export function invalidateCatalogMemoryCache() {
   memoryCatalog = null;
   memoryCatalogHome = '';
+  memoryCatalogUrl = '';
 }
 
 export function isCatalogStale(syncedAt, maxAgeMs = CATALOG_STALE_MS) {
@@ -59,8 +63,8 @@ export async function getCatalog({ forceRefresh = false, preferLocal = false, fe
   const p = await ensureMarketDirs();
   const settings = await loadSettings();
 
-  if (!forceRefresh && memoryCatalog && memoryCatalogHome === p.root) {
-    return memoryCatalog;
+  if (!forceRefresh && memoryCatalog && memoryCatalogHome === p.root && memoryCatalogUrl === settings.catalogUrl) {
+    return { ...memoryCatalog, isStale: Boolean(memoryCatalog.staleWarning) || isCatalogStale(memoryCatalog.syncedAt) };
   }
 
   const meta = await readJsonSafe(p.catalogMetaFile, {});
@@ -88,6 +92,7 @@ export async function getCatalog({ forceRefresh = false, preferLocal = false, fe
       staleWarning: ''
     };
     memoryCatalogHome = p.root;
+    memoryCatalogUrl = settings.catalogUrl;
     return memoryCatalog;
   }
 
@@ -102,10 +107,13 @@ export async function getCatalog({ forceRefresh = false, preferLocal = false, fe
       staleWarning: ''
     };
     memoryCatalogHome = p.root;
+    memoryCatalogUrl = settings.catalogUrl;
     return memoryCatalog;
   }
 
-  if (forceRefresh || !cached) {
+  const refreshKey = JSON.stringify([p.root, settings.catalogUrl]);
+  if (catalogRefreshes.has(refreshKey)) return catalogRefreshes.get(refreshKey);
+  const refresh = (async () => {
     try {
       const headers = {};
       if (meta.etag && !forceRefresh) headers['If-None-Match'] = meta.etag;
@@ -114,7 +122,7 @@ export async function getCatalog({ forceRefresh = false, preferLocal = false, fe
       if (catalogUrl.href === OFFICIAL_CATALOG_URL) redirectOrigins.push('https://release-assets.githubusercontent.com');
       const { data, sourceKey } = await fetchWithFallback(settings.catalogUrl, {
         expect: 'json',
-        timeoutMs: 6000,
+        timeoutMs: 25000,
         headers,
         settings,
         directOnly: true,
@@ -127,8 +135,9 @@ export async function getCatalog({ forceRefresh = false, preferLocal = false, fe
       }
       for (const item of data.items) delete item.localIconPath;
       await atomicWriteJson(p.catalogCacheFile, data);
+      const syncedAt = new Date().toISOString();
       await atomicWriteJson(p.catalogMetaFile, {
-        syncedAt: new Date().toISOString(),
+        syncedAt,
         sourceKey,
         catalogUrl: settings.catalogUrl,
         sha256: catalogHash(data)
@@ -136,10 +145,13 @@ export async function getCatalog({ forceRefresh = false, preferLocal = false, fe
       memoryCatalog = {
         catalog: data,
         source: 'remote',
-        syncedAt: new Date().toISOString(),
+        syncedAt,
+        isStale: false,
         staleWarning: ''
       };
       memoryCatalogHome = p.root;
+      memoryCatalogUrl = settings.catalogUrl;
+      console.error('[agy-market:catalog] Index synced', data.itemCount, data.generatedAt);
       return memoryCatalog;
     } catch (err) {
       console.error(`[agy-market] catalog refresh failed: ${err.message}`);
@@ -148,9 +160,11 @@ export async function getCatalog({ forceRefresh = false, preferLocal = false, fe
           catalog: cached,
           source: 'cache',
           syncedAt: meta.syncedAt || cached.generatedAt,
+          isStale: true,
           staleWarning: `远程索引拉取失败，当前展示本地缓存目录（${err.message}）`
         };
         memoryCatalogHome = p.root;
+        memoryCatalogUrl = settings.catalogUrl;
         return memoryCatalog;
       }
       const bundled = await loadBundledSeedCatalog();
@@ -158,21 +172,66 @@ export async function getCatalog({ forceRefresh = false, preferLocal = false, fe
         catalog: bundled,
         source: 'bundled-seed',
         syncedAt: bundled.generatedAt,
+        isStale: true,
         staleWarning: `远程索引拉取失败，当前展示内置种子目录（${err.message}）`
       };
       memoryCatalogHome = p.root;
+      memoryCatalogUrl = settings.catalogUrl;
       return memoryCatalog;
     }
-  }
+  })().finally(() => catalogRefreshes.delete(refreshKey));
+  catalogRefreshes.set(refreshKey, refresh);
+  return refresh;
+}
 
-  memoryCatalog = {
-    catalog: cached,
-    source: 'cache',
-    syncedAt: meta.syncedAt || cached.generatedAt,
-    staleWarning: ''
-  };
-  memoryCatalogHome = p.root;
-  return memoryCatalog;
+export async function getCatalogRepositoryMetadata(id, { fetchImpl } = {}) {
+  const { catalog } = await getCatalog({ preferLocal: true });
+  const repo = catalog.items.find((item) => item.id === id)?.repo;
+  const match = /^https:\/\/(?:www\.)?github\.com\/([a-z0-9][a-z0-9-]{0,38})\/((?!\.{1,2}\/?$)[a-z0-9_.-]{1,100})\/?$/i.exec(repo?.url || '');
+  if (!match) return { metadata: null };
+  const [, owner, repositoryName] = match;
+  const name = repositoryName.replace(/\.git$/i, '');
+  if (!name || name === '.' || name === '..') return { metadata: null };
+  const api = `https://api.github.com/repos/${owner}/${name}`;
+  const rootPackage = !repo.subdir;
+  const key = api.toLowerCase() + (rootPackage ? '/release' : '');
+  const cached = repositoryMetadataCache.get(key);
+  if (cached?.expiresAt > Date.now()) return { metadata: { ...await cached.request, repoUrl: repo.url } };
+  if (repositoryMetadataCache.size >= 256) repositoryMetadataCache.delete(repositoryMetadataCache.keys().next().value);
+
+  const entry = { expiresAt: Date.now() + 60_000 };
+  entry.request = (async () => {
+    const options = { expect: 'json', directOnly: true, timeoutMs: 6000, maxBytes: 1024 * 1024, fetchImpl };
+    const repository = fetchWithFallback(api, options).then(({ data }) => {
+      if (!Number.isSafeInteger(data?.stargazers_count) || data.stargazers_count < 0) {
+        throw new Error('Invalid GitHub star count');
+      }
+      return { stars: data.stargazers_count, defaultBranch: data.default_branch };
+    });
+    const release = rootPackage
+      ? fetchWithFallback(`${api}/releases/latest`, options).then(({ data }) => {
+          if (typeof data?.tag_name !== 'string' || !data.tag_name.trim() || data.tag_name.length > 128) {
+            throw new Error('Invalid GitHub release tag');
+          }
+          return data.tag_name;
+        }).catch((error) => {
+          if (error.httpStatus === 404) return null;
+          throw error;
+        })
+      : null;
+    const [stats, version] = await Promise.allSettled([repository, release]);
+    const warnings = [stats, version].filter((result) => result.status === 'rejected').map((result) => result.reason.message);
+    if (warnings.length) console.warn('[agy-market:catalog] Repository metadata lookup failed', owner + '/' + name, warnings);
+    else entry.expiresAt = Date.now() + 15 * 60_000;
+    return {
+      stars: stats.status === 'fulfilled' ? stats.value.stars : null,
+      defaultBranch: stats.status === 'fulfilled' ? stats.value.defaultBranch : null,
+      releaseTag: version.status === 'fulfilled' ? version.value : null,
+      warning: warnings.join(' · ')
+    };
+  })();
+  repositoryMetadataCache.set(key, entry);
+  return { metadata: { ...await entry.request, repoUrl: repo.url } };
 }
 
 export function classifyCatalogSection(item) {

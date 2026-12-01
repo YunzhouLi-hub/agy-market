@@ -1238,12 +1238,14 @@ dialog.native-modal::backdrop { background: rgba(0,0,0,0.74); backdrop-filter: b
 .local-import-sheet h2 { margin: 0; font-size: 16px; }
 .local-import-sheet p { margin: 0; font-size: 12px; line-height: 1.55; color: var(--text-2); }
 #local-import-error { white-space: pre-wrap; overflow-wrap: anywhere; }
+#local-import-refresh-error { overflow-wrap: anywhere; }
 #local-import-warnings { margin: 0; padding-inline-start: 26px; max-height: 16vh; overflow: auto; }
 #local-import-warnings li { overflow-wrap: anywhere; }
 .local-import-select-all { display: flex; align-items: center; gap: 8px; font-size: 12px; }
 .local-import-sheet input[type="checkbox"] { margin: 2px 0 0; accent-color: var(--emerald); }
 .local-import-list { display: grid; gap: 7px; max-height: min(42vh, 25rem); overflow: auto; margin: 0; padding: 0 3px; list-style: none; }
 .local-import-item { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: start; gap: 8px; }
+.local-import-result-item { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; gap: 8px; }
 .local-import-item:has(input:enabled) { cursor: pointer; }
 .local-import-item-info { display: grid; gap: 3px; overflow-wrap: anywhere; }
 .local-import-item-info strong { color: var(--text); }

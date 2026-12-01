@@ -327,6 +327,34 @@ test('extended parsers support table star columns, HTML details blocks, official
   assert.equal(tplSkills[0].type, 'skill');
 });
 
+test('online catalog refresh updates a previously collected release and keeps subpackage versions', async (t) => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'agy-catalog-enrichment-'));
+  t.after(() => fs.rm(dir, { recursive: true, force: true }));
+  const sourcesPath = path.join(dir, 'sources.json');
+  const entry = parseAwesomeMarkdown('- [example/extension](https://github.com/example/extension) - Test extension.')[0];
+  assert.ok(entry);
+  const root = {
+    ...entry, iconUrl: 'https://raw.githubusercontent.com/example/extension/main/logo.png',
+    stats: { stars: 10, forks: 1 }, latest: { version: '1.0.0', tag: 'v1.0.0' }
+  };
+  const skill = { ...root, id: root.id + '__skill', type: 'skill', repo: { ...root.repo, subdir: 'skills/subtool' } };
+  await fs.writeFile(sourcesPath, JSON.stringify({ curated: [root, skill] }));
+  const fetchImpl = async (url) => {
+    assert.equal(url, 'https://api.github.com/graphql');
+    return Response.json({ data: { r0: {
+      defaultBranchRef: { name: 'main', target: { oid: 'a'.repeat(40) } },
+      latestRelease: { tagName: 'v2.1.0', publishedAt: '2026-11-30T00:00:00Z' },
+      stargazerCount: 42, forkCount: 3
+    }, rateLimit: { remaining: 1000 } } });
+  };
+  const { fullCatalog } = await buildCatalog({ sourcesPath, overridesDir: dir, outDir: dir, githubToken: 'fixture', fetchImpl });
+  const found = fullCatalog.items.find((item) => item.id === root.id);
+  assert.equal(found.latest.version, '2.1.0');
+  assert.equal(found.latest.tag, 'v2.1.0');
+  assert.equal(found.stats.stars, 42);
+  assert.equal(fullCatalog.items.find((item) => item.id === skill.id).latest.version, '1.0.0');
+});
+
 test('enrichReposViaGraphQL batches repo lookups for commitSha/stars/releases and synthesizeZhSummary enriches English summaries', async () => {
   const queries = [];
   const mockFetch = async (url, opts) => {

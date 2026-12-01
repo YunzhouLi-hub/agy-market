@@ -23,6 +23,7 @@ import {
   fetchReadme,
   filterCatalogItems,
   getCatalog,
+  getCatalogRepositoryMetadata,
   invalidateCatalogMemoryCache
 } from './catalog.mjs';
 import {
@@ -109,6 +110,7 @@ export const TOOL_DEFINITIONS = [
       type: 'object',
       properties: {
         forceRefresh: { type: 'boolean' },
+        metadataId: { type: 'string', maxLength: 250, description: 'Fetch current GitHub Stars and release tag for one catalog item' },
         query: { type: 'string' },
         section: { type: 'string' },
         domain: { type: 'string' },
@@ -513,6 +515,7 @@ export async function handleToolCall(name, args = {}) {
       };
     }
     case 'catalog_list': {
+      if (args.metadataId) return getCatalogRepositoryMetadata(args.metadataId);
       const force = Boolean(args.forceRefresh);
       const res = await getCatalog({ forceRefresh: force, preferLocal: !force });
       const filtered = filterCatalogItems(res.catalog.items, args);
@@ -529,6 +532,7 @@ export async function handleToolCall(name, args = {}) {
       return {
         source: res.source,
         syncedAt: res.syncedAt,
+        generatedAt: res.catalog.generatedAt,
         isStale: Boolean(res.isStale),
         staleWarning: res.staleWarning,
         items,
