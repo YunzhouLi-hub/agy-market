@@ -439,7 +439,7 @@
               <button type="button" id="btn-configure-update-check" class="btn" data-i18n="installedConfigureUpdates">前往已安装设置</button>
             </div>
             <div class="panel-row">
-              <span id="setting-auto-market-updates-label" data-i18n="settingAutoMarketUpdatesLabel">自动安装 AGY Market 正式版（退出 Antigravity 后生效）</span>
+              <span id="setting-auto-market-updates-label" data-i18n="settingAutoMarketUpdatesLabel">自动安装 AGY Market 正式版（下次重载 MCP 服务时生效）</span>
               <button type="button" id="setting-auto-market-updates" class="toggle-switch" aria-labelledby="setting-auto-market-updates-label" aria-pressed="false"></button>
             </div>
             <div style="display:flex;gap:8px;flex-wrap:wrap;padding-top:4px;">
@@ -1045,11 +1045,12 @@
           updateInterval6: '每 6 小时',
           updateInterval12: '每 12 小时',
           updateInterval24: '每 24 小时',
-          settingAutoMarketUpdatesLabel: '自动安装 AGY Market 正式版（退出 Antigravity 后生效）',
+          settingAutoMarketUpdatesLabel: '自动安装 AGY Market 正式版（下次重载 MCP 服务时生效）',
           marketUpdateInstall: '下载并安装更新',
           marketUpdateRetry: '重新下载',
           marketUpdateCheckAgain: '重新检查版本',
           marketUpdateTargetChanged: '新的正式版已发布，请重新检查版本。',
+          marketUpdateTargetRefreshed: '官方版本信息已刷新，请核对当前显示的版本。',
           marketUpdateCancelDownload: '取消下载',
           marketUpdateCancelQueued: '取消待安装更新',
           marketUpdateCancelling: '正在取消更新…',
@@ -1061,7 +1062,7 @@
           marketUpdateVerifying: '下载完成，正在校验并准备安装…',
           marketUpdateProgress: '安装包下载进度',
           marketUpdateDownloaded: '已下载 {size}',
-          marketUpdateQueued: '安装包已校验。请退出 Antigravity，稍候再打开以加载新版。',
+          marketUpdateQueued: '安装包已校验。请在「自定义扩展 → 已安装 → MCP 服务」重启 agy-market_agy-market，再重新打开 AGY Market。',
           marketUpdateApplying: '正在替换插件文件…',
           marketUpdateInstalled: '已安装 AGY Market',
           marketUpdateFailed: 'AGY Market 更新未完成',
@@ -1250,11 +1251,12 @@
           updateInterval6: 'Every 6 hours',
           updateInterval12: 'Every 12 hours',
           updateInterval24: 'Every 24 hours',
-          settingAutoMarketUpdatesLabel: 'Automatically install AGY Market releases after Antigravity exits',
+          settingAutoMarketUpdatesLabel: 'Automatically install AGY Market releases on the next MCP service restart',
           marketUpdateInstall: 'Download and install update',
           marketUpdateRetry: 'Download again',
           marketUpdateCheckAgain: 'Check release again',
           marketUpdateTargetChanged: 'A new official release is available. Check the version again.',
+          marketUpdateTargetRefreshed: 'Official release details have changed. Review the version shown.',
           marketUpdateCancelDownload: 'Cancel download',
           marketUpdateCancelQueued: 'Cancel pending update',
           marketUpdateCancelling: 'Cancelling update…',
@@ -1266,7 +1268,7 @@
           marketUpdateVerifying: 'Download complete. Verifying and preparing the package…',
           marketUpdateProgress: 'Package download progress',
           marketUpdateDownloaded: '{size} downloaded',
-          marketUpdateQueued: 'Package verified. Exit Antigravity, wait a few seconds, then reopen it to load the update.',
+          marketUpdateQueued: 'Package verified. Restart agy-market_agy-market under Customizations → Installed → MCP Servers, then reopen AGY Market.',
           marketUpdateApplying: 'Replacing plugin files…',
           marketUpdateInstalled: 'Installed AGY Market',
           marketUpdateFailed: 'AGY Market update did not complete',
@@ -4025,6 +4027,7 @@
       }
 
       let marketUpdateState = { status: 'idle' };
+      const officialMarketUrl = 'https://github.com/YunzhouLi-hub/agy-market';
       let marketUpdateRequest = null;
       let marketCancelPending = false;
       let marketCancelError = '';
@@ -4042,6 +4045,7 @@
           case 'applying': return t('marketUpdateApplying');
           case 'installed': return `${t('marketUpdateInstalled')} v${state.version}`;
           case 'cancelled': return t('marketUpdateCancelled');
+          case 'release-changed': return t('marketUpdateTargetRefreshed');
           case 'failed':
           case 'interrupted': {
             let error = humanizeError(state.error);
@@ -4075,7 +4079,8 @@
         const status = card.querySelector('[data-market-update-status]');
         if (!status) return;
         const state = marketUpdateState;
-        const message = marketCancelPending ? t('marketUpdateCancelling') : marketUpdateMessage(state);
+        const releaseMatches = state.status !== 'release-changed' || state.release?.latestVersion === card.dataset.marketReleaseVersion;
+        const message = marketCancelPending ? t('marketUpdateCancelling') : releaseMatches ? marketUpdateMessage(state) : '';
         if (status.textContent !== message) status.textContent = message;
         const error = card.querySelector('[data-market-cancel-error]');
         error.textContent = marketCancelError;
@@ -4160,6 +4165,9 @@
 
       function stageMarketUpdate(version, automatic = false) {
         if (marketUpdateRequest) return marketUpdateRequest;
+        const modalSeq = prepareSeq;
+        const sameReleaseModal = () => modalSeq === prepareSeq &&
+          document.querySelector('#scan-modal[open] [data-market-update-status]');
         marketCancelError = '';
         setMarketUpdateState({ status: 'preparing', version });
         marketUpdateRequest = (async () => {
@@ -4167,7 +4175,11 @@
             const state = await callAppTool('market_update_stage', { expectedVersion: version, automatic });
             if (marketUpdateState.status === 'cancelled' && marketUpdateState.jobId === state.jobId) return marketUpdateState;
             setMarketUpdateState(state);
-            if (!document.getElementById('scan-modal').open) showToast(marketUpdateMessage(state));
+            if (state.status === 'release-changed' && sameReleaseModal()) {
+              renderOfficialMarketRelease(state.release);
+            } else if (!document.getElementById('scan-modal').open) {
+              showToast(marketUpdateMessage(state));
+            }
           } catch (error) {
             console.error('[agy-market:self-update] Could not prepare release', error);
             if (!marketCancelPending && marketUpdateState.status !== 'cancelled') {
@@ -4221,9 +4233,10 @@
         document.getElementById('btn-scan-confirm').classList.add('hidden');
         document.getElementById('btn-scan-cancel').textContent = en ? 'Close' : '关闭';
         const card = document.getElementById('scan-version-card');
+        card.dataset.marketReleaseVersion = release.latestVersion || '';
         card.className = 'scan-box ' + (release.status === 'up-to-date' ? 'ok' : 'info');
         const versionText = [
-          (en ? 'Installed' : '本机版本') + ' v' + release.installedVersion,
+          release.installedVersion ? (en ? 'Installed' : '本机版本') + ' v' + release.installedVersion : '',
           release.latestVersion ? (en ? 'Latest' : '最新正式版') + ' v' + release.latestVersion : ''
         ].filter(Boolean).join(' · ');
         card.innerHTML = `<strong>${escapeHtml(titles[release.status])}</strong><div>${escapeHtml(versionText)}</div>
@@ -4242,7 +4255,7 @@
           install.addEventListener('click', () => {
             if (marketUpdateReleaseChanged(marketUpdateState)) {
               setMarketUpdateState({ status: 'idle' });
-              startInstallPrepare('https://github.com/YunzhouLi-hub/agy-market');
+              startInstallPrepare(officialMarketUrl);
             } else {
               stageMarketUpdate(release.latestVersion);
             }
@@ -4309,7 +4322,13 @@
         openModal('scan-modal');
 
         try {
-          const prep = await callAppTool('install_prepare', { source, ...(expectedUpdateTarget ? { expectedUpdateTarget } : {}) });
+          let prep;
+          if (source === officialMarketUrl && !expectedUpdateTarget) {
+            const [officialRelease] = await Promise.all([callAppTool('market_update_check'), loadMarketUpdateStatus()]);
+            prep = { officialRelease };
+          } else {
+            prep = await callAppTool('install_prepare', { source, ...(expectedUpdateTarget ? { expectedUpdateTarget } : {}) });
+          }
           if (seq !== prepareSeq || !document.getElementById('scan-modal').open) {
             if (prep?.jobId) callAppTool('install_cancel', { jobId: prep.jobId }).catch(() => {});
             return;
@@ -5448,10 +5467,7 @@
       document.getElementById('installed-update-interval').addEventListener('change', (event) => {
         saveUpdateCheckSettings({ updateCheckIntervalHours: Number(event.currentTarget.value) });
       });
-      document.getElementById('btn-check-market-version').addEventListener('click', async () => {
-        await loadMarketUpdateStatus();
-        startInstallPrepare('https://github.com/YunzhouLi-hub/agy-market');
-      });
+      document.getElementById('btn-check-market-version').addEventListener('click', () => startInstallPrepare(officialMarketUrl));
       document.getElementById('btn-reload-snaps').addEventListener('click', loadSnapshots);
       document.getElementById('setting-block-scripts').addEventListener('click', (e) => {
         e.currentTarget.classList.toggle('on');

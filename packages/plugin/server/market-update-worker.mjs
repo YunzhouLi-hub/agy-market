@@ -21,6 +21,25 @@ export async function assertMarketUpdateDir(dir) {
   }
 }
 
+export async function getMarketUpdatePaths(runningRoot, configuredPluginsDir, { starting = false } = {}) {
+  if (!sameMarketPath(path.basename(runningRoot), 'agy-market')) return null;
+  const home = path.resolve(configuredPluginsDir, '../../..');
+  // Canonicalize the home prefix for Windows 8.3 aliases. Reject redirects below it.
+  const pluginsDir = path.join(await fs.realpath(home), path.relative(home, configuredPluginsDir));
+  const target = path.join(pluginsDir, 'agy-market');
+  if (starting) {
+    // The entry point may have started just before the previous directory was renamed.
+    if (!sameMarketPath(runningRoot, target) &&
+        !sameMarketPath(runningRoot, path.join(configuredPluginsDir, 'agy-market'))) return null;
+  } else if (!sameMarketPath(await fs.realpath(runningRoot), target)) {
+    return null;
+  }
+  await assertMarketUpdateDir(pluginsDir);
+  if (!starting) await assertMarketUpdateDir(target);
+  const root = path.join(pluginsDir, MARKET_UPDATE_DIR);
+  return { target, root, jobDir: path.join(root, 'pending'), resultFile: path.join(root, 'result.json') };
+}
+
 export async function readMarketUpdateJson(file) {
   try {
     const stat = await fs.lstat(file);
@@ -105,6 +124,52 @@ async function validateJobDir(jobDir) {
     throw new Error('Invalid AGY Market update staging directory');
   }
   await assertMarketUpdateDir(jobDir);
+}
+
+export async function finishMarketUpdateBeforeStart(runningRoot, pluginsDir) {
+  const paths = await getMarketUpdatePaths(runningRoot, pluginsDir, { starting: true });
+  if (!paths) return;
+  const { target, root, jobDir } = paths;
+  try {
+    await assertMarketUpdateDir(root);
+    await validateJobDir(jobDir);
+  } catch (error) {
+    if (error.code === 'ENOENT') return assertMarketUpdateDir(target);
+    throw error;
+  }
+
+  const stateFile = path.join(jobDir, 'state.json');
+  const deadline = Date.now() + 20000;
+  let waiting = false;
+  for (;;) {
+    let state;
+    let worker;
+    try {
+      state = await readMarketUpdateJson(stateFile);
+      if (!['queued', 'applying'].includes(state?.status)) break;
+      worker = await readMarketUpdateJson(marketUpdateWorkerPath(jobDir, state.jobId));
+    } catch (error) {
+      await assertMarketUpdateDir(target);
+      console.error('[agy-market:self-update] Could not read pending update at MCP startup', error);
+      return;
+    }
+    const launching = !!state.jobId && state.ready !== true && marketUpdateProcessAlive(state.ownerPid);
+    if (!marketUpdateProcessAlive(worker?.pid) && !launching) {
+      console.error('[agy-market:self-update] Staged update has no running installer; retry from AGY Market', state.version);
+      break;
+    }
+    if (!waiting) {
+      console.error('[agy-market:self-update] Checking activation before loading MCP service', state.version);
+      const relativeCwd = path.relative(target, process.cwd());
+      if (!path.isAbsolute(relativeCwd) && relativeCwd !== '..' && !relativeCwd.startsWith('..' + path.sep)) {
+        process.chdir(path.dirname(target));
+      }
+      waiting = true;
+    }
+    if (Date.now() >= deadline) throw new Error('AGY Market update did not finish during MCP service startup; see the update log');
+    await delay(100);
+  }
+  await assertMarketUpdateDir(target);
 }
 
 async function moveCurrentInstall(rename, target, backupPath) {

@@ -110,6 +110,9 @@ function mockFallback(name) {
   }
   if (name === 'installed_list') return { items: [] };
   if (name === 'market_update_status') return { status: 'unsupported' };
+  if (name === 'market_update_check') return {
+    status: 'unavailable', releaseUrl: 'https://github.com/YunzhouLi-hub/agy-market/releases'
+  };
   if (name === 'updates_check') return {
     checkedCount: 0, updates: [], skippedUpdates: [],
     batchPlan: { concurrencyLimit: 2, safeIds: [], pausedCount: 0 }
