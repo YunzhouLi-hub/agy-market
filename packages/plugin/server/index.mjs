@@ -37,7 +37,7 @@ import {
   uninstallItem
 } from './installer.mjs';
 import { connectLocalExtensions, listAntigravityExtensions, scanLocalExtensions } from './local-extensions.mjs';
-import { getMarketUpdateStatus, stageMarketSelfUpdate } from './market-self-update.mjs';
+import { cancelMarketSelfUpdate, getMarketUpdateStatus, stageMarketSelfUpdate } from './market-self-update.mjs';
 import {
   clearMarketCaches,
   getNetworkDiagnostics,
@@ -290,6 +290,12 @@ export const TOOL_DEFINITIONS = [
       properties: { expectedVersion: { type: 'string' }, automatic: { type: 'boolean' } },
       required: ['expectedVersion']
     },
+    _meta: { ui: { visibility: ['app'] } }
+  },
+  {
+    name: 'market_update_cancel',
+    description: '取消 AGY Market 自身更新的下载或待重启安装（App-only）',
+    inputSchema: { type: 'object', properties: { jobId: { type: 'string' } }, required: ['jobId'] },
     _meta: { ui: { visibility: ['app'] } }
   },
   {
@@ -625,6 +631,8 @@ export async function handleToolCall(name, args = {}) {
       return getMarketUpdateStatus();
     case 'market_update_stage':
       return stageMarketSelfUpdate({ expectedVersion: args.expectedVersion, automatic: args.automatic === true });
+    case 'market_update_cancel':
+      return cancelMarketSelfUpdate({ jobId: args.jobId });
     case 'updates_set_skipped':
       return setUpdateSkipped(args);
     case 'updates_batch_plan':

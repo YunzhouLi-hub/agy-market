@@ -7,15 +7,15 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
-import { getMarketUpdateStatus, stageMarketSelfUpdate } from '../server/market-self-update.mjs';
-import { applyMarketSelfUpdate } from '../server/market-update-worker.mjs';
+import { cancelMarketSelfUpdate, getMarketUpdateStatus, stageMarketSelfUpdate } from '../server/market-self-update.mjs';
+import { applyMarketSelfUpdate, marketUpdateWorkerPath, readMarketUpdateJson, writeMarketUpdateJson } from '../server/market-update-worker.mjs';
 import { createZipBuffer } from '../server/tar.mjs';
 
 const repo = 'https://github.com/YunzhouLi-hub/agy-market';
 const asset = 'agy-market-v1.2.4.zip';
 const manifest = (version) => JSON.stringify({ name: 'agy-market', version, repository: repo });
 
-async function fixture(t, { corrupt = false } = {}) {
+async function fixture(t, { corrupt = false, archiveResponse = (zip) => new Response(zip) } = {}) {
   const home = await fs.mkdtemp(path.join(os.tmpdir(), 'agy-self-update-'));
   t.after(() => fs.rm(home, { recursive: true, force: true }));
   const pluginsDir = path.join(home, '.gemini', 'config', 'plugins');
@@ -33,21 +33,134 @@ async function fixture(t, { corrupt = false } = {}) {
   };
   const zip = createZipBuffer(Object.entries(files).map(([name, content]) => ({ path: 'agy-market/' + name, content })));
   const digest = corrupt ? '0'.repeat(64) : createHash('sha256').update(zip).digest('hex');
-  const fetchImpl = async (url) => {
+  const fetchImpl = async (url, options) => {
     if (url === 'https://api.github.com/repos/YunzhouLi-hub/agy-market/releases?per_page=20') {
       return Response.json([{ tag_name: 'v1.2.4', draft: false, prerelease: false, assets: [{ name: asset }, { name: 'sha256sums.txt' }] }]);
     }
     if (url === repo + '/releases/download/v1.2.4/sha256sums.txt') return new Response(digest + '  ' + asset + '\n');
-    if (url === repo + '/releases/download/v1.2.4/' + asset) return new Response(zip);
+    if (url === repo + '/releases/download/v1.2.4/' + asset) return archiveResponse(zip, options);
     throw new Error('Unexpected URL: ' + url);
   };
   let jobDir;
-  const options = { runningRoot, pluginsDir, fetchImpl, launchWorker: async (dir) => { jobDir = dir; } };
-  const stage = () => stageMarketSelfUpdate({ expectedVersion: '1.2.4' }, options);
+  const options = { runningRoot, pluginsDir, fetchImpl, async launchWorker(dir, jobId) {
+    jobDir = dir;
+    await writeMarketUpdateJson(marketUpdateWorkerPath(dir, jobId), { pid: process.pid });
+  } };
+  const stage = (overrides) => stageMarketSelfUpdate({ expectedVersion: '1.2.4' }, { ...options, ...overrides });
   const status = () => getMarketUpdateStatus(options);
+  const cancel = (jobId) => cancelMarketSelfUpdate({ jobId }, options);
   const installed = async () => JSON.parse(await fs.readFile(path.join(runningRoot, 'plugin.json'), 'utf8')).version;
-  return { stage, status, installed, runningRoot, pluginsDir, zip, digest, get jobDir() { return jobDir; } };
+  return { stage, status, cancel, installed, runningRoot, pluginsDir, zip, digest, get jobDir() { return jobDir; } };
 }
+
+for (const hasLength of [true, false]) {
+  test(`official update reports live download bytes ${hasLength ? 'with' : 'without'} a known total`, { timeout: 5000 }, async (t) => {
+    let firstRead;
+    let continueDownload;
+    const reading = new Promise((resolve) => { firstRead = resolve; });
+    const remaining = new Promise((resolve) => { continueDownload = resolve; });
+    const update = await fixture(t, { archiveResponse(zip) {
+      return {
+        ok: true, status: 200,
+        headers: new Headers(hasLength ? { 'content-length': String(zip.length) } : {}),
+        body: (async function* () {
+          yield zip.subarray(0, 37);
+          firstRead();
+          await remaining;
+          yield zip.subarray(37);
+        })()
+      };
+    } });
+    const staging = update.stage();
+    try {
+      await Promise.race([reading, staging]);
+      const status = await update.status();
+      assert.equal(status.status, 'preparing');
+      assert.deepEqual(status.progress, {
+        phase: 'downloading', receivedBytes: 37, totalBytes: hasLength ? update.zip.length : null
+      });
+    } finally {
+      continueDownload();
+      assert.equal((await staging).status, 'queued');
+    }
+    assert.equal((await update.status()).progress, undefined);
+  });
+}
+
+test('cancelling a stalled download aborts the transfer and lets the same version be retried', { timeout: 5000 }, async (t) => {
+  let firstRead;
+  const reading = new Promise((resolve) => { firstRead = resolve; });
+  let archiveRequests = 0;
+  const update = await fixture(t, { archiveResponse(zip, { signal }) {
+    if (++archiveRequests > 1) return new Response(zip);
+    return new Response(new ReadableStream({
+      start(controller) {
+        controller.enqueue(zip.subarray(0, 37));
+        signal.addEventListener('abort', () => controller.error(signal.reason), { once: true });
+        firstRead(signal);
+      }
+    }));
+  } });
+  const staging = update.stage();
+  const signal = await Promise.race([reading, staging]);
+  const { jobId, canCancel } = await update.status();
+  assert.equal(canCancel, true);
+  assert.equal((await update.cancel(jobId)).status, 'cancelled');
+  assert.equal(signal.aborted, true);
+  assert.equal((await staging).status, 'cancelled');
+  assert.equal(await update.installed(), '1.2.3');
+  assert.equal((await update.status()).status, 'cancelled');
+  const retried = await update.stage();
+  assert.equal(retried.status, 'queued');
+  assert.notEqual(retried.jobId, jobId);
+  await assert.rejects(() => update.cancel(jobId), /changed/i);
+});
+
+test('cancelling a verified update makes its detached worker discard the package before shutdown', { timeout: 12000 }, async (t) => {
+  const update = await fixture(t);
+  const queued = await update.stage({ launchWorker: undefined });
+  assert.equal(queued.status, 'queued');
+  assert.equal((await update.status()).canCancel, true);
+  assert.equal((await update.cancel(queued.jobId)).status, 'cancelled');
+  assert.equal((await update.status()).status, 'cancelled');
+  assert.equal(await update.installed(), '1.2.3');
+  assert.equal((await update.stage()).status, 'queued');
+});
+
+test('retry waits for handoff to finish and recovers a stranded verified update', { timeout: 5000 }, async (t) => {
+  const update = await fixture(t);
+  let workerRecorded;
+  let finishHandoff;
+  let jobDir;
+  const recorded = new Promise((resolve) => { workerRecorded = resolve; });
+  const handoff = new Promise((resolve) => { finishHandoff = resolve; });
+  const staging = update.stage({ async launchWorker(dir, jobId) {
+    jobDir = dir;
+    await writeMarketUpdateJson(marketUpdateWorkerPath(dir, jobId), { pid: 0 });
+    workerRecorded();
+    await handoff;
+  } });
+  try {
+    await Promise.race([recorded, staging]);
+    const state = await update.status();
+    assert.equal(state.status, 'queued');
+    assert.equal(state.canCancel, false);
+    assert.equal((await update.stage()).jobId, state.jobId);
+    const stateFile = path.join(jobDir, 'state.json');
+    const workerFile = marketUpdateWorkerPath(jobDir, state.jobId);
+    await writeMarketUpdateJson(workerFile, { pid: process.pid });
+    await writeMarketUpdateJson(stateFile, { ...await readMarketUpdateJson(stateFile), ownerPid: 0 });
+    assert.equal((await update.status()).status, 'queued');
+    assert.equal((await update.stage()).jobId, state.jobId);
+    await writeMarketUpdateJson(workerFile, { pid: 0 });
+  } finally {
+    finishHandoff();
+    await staging;
+  }
+  assert.equal((await update.status()).status, 'interrupted');
+  assert.notEqual((await update.stage()).jobId, (await staging).jobId);
+  assert.equal(await update.installed(), '1.2.3');
+});
 
 test('official update stages the verified ZIP and activates it with a backup after shutdown', async (t) => {
   const update = await fixture(t);

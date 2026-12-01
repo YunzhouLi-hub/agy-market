@@ -133,7 +133,9 @@ export async function fetchWithFallback(
     directOnly = false,
     redirectOrigins = [],
     maxBytes = RESPONSE_MAX_BYTES[expect],
-    fetchImpl = globalThis.fetch
+    fetchImpl = globalThis.fetch,
+    onProgress,
+    signal
   } = {}
 ) {
   let target;
@@ -165,6 +167,7 @@ export async function fetchWithFallback(
   const errors = [];
 
   for (const candidate of candidates) {
+    signal?.throwIfAborted();
     const breakerKey = candidate.key === 'direct' ? `direct@${target.host}` : candidate.key;
     const useCircuitBreaker = !requireDirect && !skipCircuitBreaker;
     const route = candidate.key.split(':', 1)[0];
@@ -174,12 +177,13 @@ export async function fetchWithFallback(
     }
 
     const controller = new AbortController();
+    const requestSignal = signal ? AbortSignal.any([signal, controller.signal]) : controller.signal;
     const timer = setTimeout(() => controller.abort(new Error('Request timed out')), timeoutMs);
     let res;
     try {
       res = await fetchPublicResponse(candidate.url, {
         headers: requestHeaders,
-        signal: controller.signal,
+        signal: requestSignal,
         fetchImpl,
         redirectOrigins: allowedRedirects
       });
@@ -192,7 +196,8 @@ export async function fetchWithFallback(
         throw httpErr;
       }
       const contentType = res.headers?.get?.('content-type') || '';
-      const buf = await readResponseBuffer(res, maxBytes);
+      const buf = await readResponseBuffer(res, maxBytes, onProgress);
+      requestSignal.throwIfAborted();
 
       if (expect === 'json') {
         if (looksLikeHtmlErrorPage(buf, contentType)) {
@@ -223,7 +228,9 @@ export async function fetchWithFallback(
 
       recordSuccess(breakerKey);
       return { data: buf, buffer: buf, sourceKey: candidate.key, contentType };
-    } catch (err) {
+    } catch (error) {
+      signal?.throwIfAborted();
+      const err = controller.signal.aborted ? controller.signal.reason : error;
       if (err.code === 'UNSAFE_OUTBOUND_URL') {
         console.warn(`[agy-market:network] ${route}: ${err.message}`);
         if (requireDirect || candidate.key === 'direct') throw err;

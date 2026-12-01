@@ -8,7 +8,7 @@ import { isMarketExtension, isUpdateSkipped, OFFICIAL_MARKET_REPOSITORY, updateT
 export { OFFICIAL_MARKET_REPOSITORY };
 
 export async function checkOfficialMarketRelease({
-  fetchImpl, manifestPath = new URL('../plugin.json', import.meta.url), requireAvailable = false
+  fetchImpl, signal, manifestPath = new URL('../plugin.json', import.meta.url), requireAvailable = false
 } = {}) {
   const manifest = JSON.parse(await fs.readFile(manifestPath, 'utf8'));
   const installedVersion = manifest.version;
@@ -18,7 +18,7 @@ export async function checkOfficialMarketRelease({
   const releases = 'https://github.com/' + OFFICIAL_MARKET_REPOSITORY + '/releases';
   try {
     const { data } = await fetchWithFallback('https://api.github.com/repos/' + OFFICIAL_MARKET_REPOSITORY + '/releases?per_page=20', {
-      expect: 'json', directOnly: true, timeoutMs: 8000, maxBytes: 1024 * 1024, fetchImpl
+      expect: 'json', directOnly: true, timeoutMs: 8000, maxBytes: 1024 * 1024, fetchImpl, signal
     });
     if (!Array.isArray(data)) throw new Error('Unexpected AGY Market release metadata');
     const compareVersions = new Intl.Collator('en', { numeric: true }).compare;
@@ -35,6 +35,7 @@ export async function checkOfficialMarketRelease({
     const status = order < 0 ? 'update-available' : order > 0 ? 'ahead' : 'up-to-date';
     return { status, installedVersion, latestVersion, releaseUrl: releases + '/tag/v' + latestVersion };
   } catch (error) {
+    signal?.throwIfAborted();
     console.warn('[agy-market:updates] Official release check unavailable:', error.message);
     if (requireAvailable) throw error;
     return { status: 'unavailable', installedVersion, latestVersion: '', releaseUrl: releases };

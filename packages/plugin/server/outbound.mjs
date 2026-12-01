@@ -156,16 +156,24 @@ export async function fetchPublicResponse(input, { headers, signal, fetchImpl, r
   }
 }
 
-export async function readResponseBuffer(response, maxBytes) {
+export async function readResponseBuffer(response, maxBytes, onProgress) {
   const declaredLength = response.headers?.get?.('content-length');
   const oversized = () => Object.assign(new Error(`Response exceeds maximum size (${maxBytes} bytes)`), {
     code: 'RESPONSE_TOO_LARGE'
   });
-  if (/^\d+$/.test(declaredLength || '') && Number(declaredLength) > maxBytes) throw oversized();
+  const length = /^\d+$/.test(declaredLength || '') ? Number(declaredLength) : null;
+  if (length > maxBytes) throw oversized();
+  const encoding = response.headers?.get?.('content-encoding');
+  const totalBytes = length > 0 && (!encoding || encoding.toLowerCase() === 'identity') ? length : null;
+  const report = (receivedBytes) => onProgress?.({
+    receivedBytes, totalBytes: receivedBytes <= totalBytes ? totalBytes : null
+  });
+  report(0);
   if (!response.body) {
     if (!response.arrayBuffer) return Buffer.alloc(0);
     const buffer = Buffer.from(await response.arrayBuffer());
     if (buffer.length > maxBytes) throw oversized();
+    report(buffer.length);
     return buffer;
   }
 
@@ -176,6 +184,7 @@ export async function readResponseBuffer(response, maxBytes) {
     size += buffer.length;
     if (size > maxBytes) throw oversized();
     chunks.push(buffer);
+    report(size);
   }
   return Buffer.concat(chunks, size);
 }
