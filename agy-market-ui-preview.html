@@ -131,6 +131,17 @@ body.has-modal {
 button, input, select, textarea { font: inherit; color: inherit; }
 svg { display: block; flex-shrink: 0; }
 .hidden { display: none !important; }
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
+}
 
 /* Masked Liquid-Glass Slab Utility */
 .glass-slab {
@@ -1098,6 +1109,14 @@ body.aux-sim .aux-nav-bar { display: flex; }
 .ext-name { font-size: 14px; font-weight: 650; letter-spacing: -0.02em; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .card-meta { display: flex; align-items: center; gap: 7px; font-size: 11px; color: var(--text-3); font-family: var(--font-mono); flex-wrap: wrap; }
 .card-desc { margin: 0; font-size: 12px; color: var(--text-2); line-height: 1.55; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.card-version { color: var(--text); }
+.card-compatibility { margin: 0; font-size: 11px; color: var(--text-2); }
+.catalog-screenshots { display: flex; gap: 6px; overflow-x: auto; }
+.catalog-screenshots:empty { display: none; }
+.catalog-screenshots img { flex: 0 0 min(220px, 85%); min-width: 0; height: 105px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface-2); object-fit: contain; }
+.catalog-screenshots img:not([src]) { color: transparent; }
+#detail-screenshots:empty { display: none; }
+#detail-screenshots img { height: 170px; flex-basis: min(320px, 90%); }
 .card-foot { margin-top: auto; padding-top: 9px; border-top: 1px solid var(--border); display: flex; align-items: center; justify-content: space-between; gap: 6px; }
 .tag-pills { display: flex; align-items: center; gap: 5px; flex-wrap: wrap; }
 .pill-tag { display: inline-flex; align-items: center; gap: 5px; font-size: 10px; font-weight: 500; line-height: 1.2; white-space: nowrap; padding: 3px 9px; border-radius: var(--r-pill); background: var(--surface-2); border: 1px solid var(--border); color: var(--text-2); }
@@ -1177,6 +1196,15 @@ body.aux-sim .aux-nav-bar { display: flex; }
 }
 .btn:hover:not(:disabled) { border-color: rgba(255,255,255,0.34); background: rgba(255,255,255,0.16); }
 .btn:disabled { opacity: 0.45; cursor: not-allowed; }
+.catalog-refresh-btn:disabled {
+  opacity: 1;
+  cursor: wait;
+  color: var(--emerald-bright);
+  border-color: currentColor;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .catalog-refresh-btn:disabled svg { animation: agy-spin 0.75s linear infinite; }
+}
 [data-theme="light"] .btn { background: #fff; border-color: rgba(15,23,42,0.14); color: #0f172a; box-shadow: 0 1px 2px rgba(15,23,42,0.05); }
 [data-theme="light"] .btn:hover:not(:disabled) { background: #0f172a; border-color: #0f172a; color: #fff; }
 .btn-emerald {
@@ -1639,7 +1667,7 @@ dialog.native-modal::backdrop { background: rgba(0,0,0,0.74); backdrop-filter: b
           <div class="search-cluster">
             <label class="omnibox">
               <span data-icon="Search" style="color:var(--text-3);"></span>
-              <input id="search-input" type="search" data-i18n-placeholder="searchPlaceholder" placeholder="搜索 21,000+ 插件、作者或粘贴 GitHub 链接..." />
+              <input id="search-input" type="search" data-i18n-placeholder="searchPlaceholder" placeholder="搜索扩展、作者或粘贴 GitHub 链接…" />
               <button type="button" id="btn-search-clear" class="search-icon-btn hidden" title="清空搜索">
                 <span data-icon="X"></span>
               </button>
@@ -1701,8 +1729,9 @@ dialog.native-modal::backdrop { background: rgba(0,0,0,0.74); backdrop-filter: b
               <option value="stars" data-i18n="sortStars">按 Star</option>
               <option value="recent" data-i18n="sortRecent">最近更新</option>
             </select>
-            <button id="btn-refresh" class="icon-btn" style="height:27px;padding:0 9px;font-size:11.5px;" title="从云端同步最新扩展列表">
-              <span data-icon="RefreshCw"></span>
+            <button type="button" id="btn-refresh" class="icon-btn catalog-refresh-btn" style="height:27px;padding:0 9px;font-size:11.5px;">
+              <span data-icon="RefreshCw" aria-hidden="true"></span>
+              <span data-i18n="btnRefreshCatalog">刷新市场目录</span>
             </button>
           </div>
         </div>
@@ -1819,7 +1848,10 @@ dialog.native-modal::backdrop { background: rgba(0,0,0,0.74); backdrop-filter: b
             <strong data-i18n="diagTitle">本机服务、网络熔断与缓存诊断</strong>
             <div style="display:flex;gap:6px;flex-wrap:wrap;">
               <button type="button" id="btn-refresh-diag" class="btn" style="padding:3px 10px;" data-i18n="btnRefreshDiag">刷新状态</button>
-              <button type="button" id="btn-refresh-catalog" class="btn" style="padding:3px 10px;" data-i18n="btnRefreshCatalog">刷新市场目录</button>
+              <button type="button" id="btn-refresh-catalog" class="btn catalog-refresh-btn" style="padding:3px 10px;">
+                <span data-icon="RefreshCw" aria-hidden="true"></span>
+                <span data-i18n="btnRefreshCatalog">刷新市场目录</span>
+              </button>
               <button type="button" id="btn-clear-asset-cache" class="btn" style="padding:3px 10px;" data-i18n="btnClearAssets">重置网络 &amp; 清图标缓存</button>
               <button type="button" id="btn-clear-all-cache" class="btn" style="padding:3px 10px;" data-i18n="btnClearAllCache">清全量缓存并重建</button>
             </div>
@@ -2024,6 +2056,8 @@ dialog.native-modal::backdrop { background: rgba(0,0,0,0.74); backdrop-filter: b
         <span id="detail-badge" class="pill-tag"></span>
       </div>
       <p id="detail-summary" style="margin:0;font-size:12px;color:var(--text-2);"></p>
+      <p id="detail-compatibility" class="card-compatibility"></p>
+      <div id="detail-screenshots"></div>
       <div style="display:flex;flex-wrap:wrap;align-items:center;gap:8px;">
         <button id="btn-detail-open-url" class="btn" data-i18n="btnOpenGithub">打开 GitHub</button>
         <button id="btn-detail-copy-url" class="btn" data-i18n="btnCopyUrl">复制 GitHub URL</button>
@@ -2156,13 +2190,14 @@ dialog.native-modal::backdrop { background: rgba(0,0,0,0.74); backdrop-filter: b
     </div>
   </dialog>
 
+  <div id="catalog-refresh-status" class="visually-hidden" role="status"></div>
   <div id="toast-stack" class="toast-stack"></div>
 
   <script id="preview-mock-bridge">
 
     window.__PREVIEW_ICONS__ = {"Activity":[["path",{"d":"M22 12h-2.48a2 2 0 0 0-1.93 1.46l-2.35 8.36a.25.25 0 0 1-.48 0L9.24 2.18a.25.25 0 0 0-.48 0l-2.35 8.36A2 2 0 0 1 4.49 12H2"}]],"ArrowRight":[["path",{"d":"M5 12h14"}],["path",{"d":"m12 5 7 7-7 7"}]],"Bell":[["path",{"d":"M10.268 21a2 2 0 0 0 3.464 0"}],["path",{"d":"M3.262 15.326A1 1 0 0 0 4 17h16a1 1 0 0 0 .74-1.673C19.41 13.956 18 12.499 18 8A6 6 0 0 0 6 8c0 4.499-1.411 5.956-2.738 7.326"}]],"Check":[["path",{"d":"M20 6 9 17l-5-5"}]],"ChevronLeft":[["path",{"d":"m15 18-6-6 6-6"}]],"ChevronRight":[["path",{"d":"m9 18 6-6-6-6"}]],"Copy":[["rect",{"width":"14","height":"14","x":"8","y":"8","rx":"2","ry":"2"}],["path",{"d":"M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"}]],"CornerDownLeft":[["path",{"d":"M20 4v7a4 4 0 0 1-4 4H4"}],["path",{"d":"m9 10-5 5 5 5"}]],"Cpu":[["path",{"d":"M12 20v2"}],["path",{"d":"M12 2v2"}],["path",{"d":"M17 20v2"}],["path",{"d":"M17 2v2"}],["path",{"d":"M2 12h2"}],["path",{"d":"M2 17h2"}],["path",{"d":"M2 7h2"}],["path",{"d":"M20 12h2"}],["path",{"d":"M20 17h2"}],["path",{"d":"M20 7h2"}],["path",{"d":"M7 20v2"}],["path",{"d":"M7 2v2"}],["rect",{"x":"4","y":"4","width":"16","height":"16","rx":"2"}],["rect",{"x":"8","y":"8","width":"8","height":"8","rx":"1"}]],"Download":[["path",{"d":"M12 15V3"}],["path",{"d":"M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"}],["path",{"d":"m7 10 5 5 5-5"}]],"ExternalLink":[["path",{"d":"M15 3h6v6"}],["path",{"d":"M10 14 21 3"}],["path",{"d":"M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"}]],"FolderGit2":[["path",{"d":"M18 19a5 5 0 0 1-5-5v8"}],["path",{"d":"M9 20H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H20a2 2 0 0 1 2 2v5"}],["circle",{"cx":"13","cy":"12","r":"2"}],["circle",{"cx":"20","cy":"19","r":"2"}]],"Globe":[["circle",{"cx":"12","cy":"12","r":"10"}],["path",{"d":"M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20"}],["path",{"d":"M2 12h20"}]],"Layers":[["path",{"d":"M12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83z"}],["path",{"d":"M2 12a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9A1 1 0 0 0 22 12"}],["path",{"d":"M2 17a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9A1 1 0 0 0 22 17"}]],"Package":[["path",{"d":"M11 21.73a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73z"}],["path",{"d":"M12 22V12"}],["polyline",{"points":"3.29 7 12 12 20.71 7"}],["path",{"d":"m7.5 4.27 9 5.15"}]],"PackageCheck":[["path",{"d":"M12 22V12"}],["path",{"d":"m16 17 2 2 4-4"}],["path",{"d":"M21 11.127V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.729l7 4a2 2 0 0 0 2 .001l1.32-.753"}],["path",{"d":"M3.29 7 12 12l8.71-5"}],["path",{"d":"m7.5 4.27 8.997 5.148"}]],"Palette":[["path",{"d":"M12 22a1 1 0 0 1 0-20 10 9 0 0 1 10 9 5 5 0 0 1-5 5h-2.25a1.75 1.75 0 0 0-1.4 2.8l.3.4a1.75 1.75 0 0 1-1.4 2.8z"}],["circle",{"cx":"13.5","cy":"6.5","r":".5","fill":"currentColor"}],["circle",{"cx":"17.5","cy":"10.5","r":".5","fill":"currentColor"}],["circle",{"cx":"6.5","cy":"12.5","r":".5","fill":"currentColor"}],["circle",{"cx":"8.5","cy":"7.5","r":".5","fill":"currentColor"}]],"RefreshCw":[["path",{"d":"M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"}],["path",{"d":"M21 3v5h-5"}],["path",{"d":"M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"}],["path",{"d":"M8 16H3v5"}]],"RotateCcw":[["path",{"d":"M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"}],["path",{"d":"M3 3v5h5"}]],"Search":[["path",{"d":"m21 21-4.34-4.34"}],["circle",{"cx":"11","cy":"11","r":"8"}]],"Settings":[["path",{"d":"M9.671 4.136a2.34 2.34 0 0 1 4.659 0 2.34 2.34 0 0 0 3.319 1.915 2.34 2.34 0 0 1 2.33 4.033 2.34 2.34 0 0 0 0 3.831 2.34 2.34 0 0 1-2.33 4.033 2.34 2.34 0 0 0-3.319 1.915 2.34 2.34 0 0 1-4.659 0 2.34 2.34 0 0 0-3.32-1.915 2.34 2.34 0 0 1-2.33-4.033 2.34 2.34 0 0 0 0-3.831A2.34 2.34 0 0 1 6.35 6.051a2.34 2.34 0 0 0 3.319-1.915"}],["circle",{"cx":"12","cy":"12","r":"3"}]],"Shield":[["path",{"d":"M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"}]],"ShieldAlert":[["path",{"d":"M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"}],["path",{"d":"M12 8v4"}],["path",{"d":"M12 16h.01"}]],"ShieldCheck":[["path",{"d":"M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"}],["path",{"d":"m9 12 2 2 4-4"}]],"Sparkles":[["path",{"d":"M11.017 2.814a1 1 0 0 1 1.966 0l1.051 5.558a2 2 0 0 0 1.594 1.594l5.558 1.051a1 1 0 0 1 0 1.966l-5.558 1.051a2 2 0 0 0-1.594 1.594l-1.051 5.558a1 1 0 0 1-1.966 0l-1.051-5.558a2 2 0 0 0-1.594-1.594l-5.558-1.051a1 1 0 0 1 0-1.966l5.558-1.051a2 2 0 0 0 1.594-1.594z"}],["path",{"d":"M20 2v4"}],["path",{"d":"M22 4h-4"}],["circle",{"cx":"4","cy":"20","r":"2"}]],"Star":[["path",{"d":"M11.525 2.295a.53.53 0 0 1 .95 0l2.31 4.679a2.123 2.123 0 0 0 1.595 1.16l5.166.756a.53.53 0 0 1 .294.904l-3.736 3.638a2.123 2.123 0 0 0-.611 1.878l.882 5.14a.53.53 0 0 1-.771.56l-4.618-2.428a2.122 2.122 0 0 0-1.973 0L6.396 21.01a.53.53 0 0 1-.77-.56l.881-5.139a2.122 2.122 0 0 0-.611-1.879L2.16 9.795a.53.53 0 0 1 .294-.906l5.165-.755a2.122 2.122 0 0 0 1.597-1.16z"}]],"Store":[["path",{"d":"M15 21v-5a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v5"}],["path",{"d":"M17.774 10.31a1.12 1.12 0 0 0-1.549 0 2.5 2.5 0 0 1-3.451 0 1.12 1.12 0 0 0-1.548 0 2.5 2.5 0 0 1-3.452 0 1.12 1.12 0 0 0-1.549 0 2.5 2.5 0 0 1-3.77-3.248l2.889-4.184A2 2 0 0 1 7 2h10a2 2 0 0 1 1.653.873l2.895 4.192a2.5 2.5 0 0 1-3.774 3.244"}],["path",{"d":"M4 10.95V19a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8.05"}]],"Terminal":[["path",{"d":"M12 19h8"}],["path",{"d":"m4 17 6-6-6-6"}]],"Trash2":[["path",{"d":"M10 11v6"}],["path",{"d":"M14 11v6"}],["path",{"d":"M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"}],["path",{"d":"M3 6h18"}],["path",{"d":"M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"}]],"Upload":[["path",{"d":"M12 3v12"}],["path",{"d":"m17 8-5-5-5 5"}],["path",{"d":"M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"}]],"X":[["path",{"d":"M18 6 6 18"}],["path",{"d":"m6 6 12 12"}]]};
-    window.__PREVIEW_SEC_COUNTS__ = {"all":21458,"plugins":4608,"themes":753,"skills-mcp":16097};
-    window.__PREVIEW_DOM_COUNTS__ = {"plugins":{"all":4608,"ui":910,"usage":347,"workflow":2844,"account":221,"security":286},"skills-mcp":{"all":16097,"mcp":6154,"skill":9943},"themes":{"all":753,"theme":725,"patch":28}};
+    window.__PREVIEW_SEC_COUNTS__ = {"all":18272,"plugins":4603,"themes":744,"skills-mcp":12925};
+    window.__PREVIEW_DOM_COUNTS__ = {"plugins":{"all":4603,"ui":76,"usage":414,"account":135,"conversation":315,"memory":403,"development":841,"web":114,"media":390,"documents":58,"integration":234,"remote":61,"security":401,"workflow":1161},"skills-mcp":{"all":12925,"mcp":6154,"skill":6771},"themes":{"all":744,"theme":725,"patch":19}};
     window.__PREVIEW_CATALOG_ITEMS__ = [
   {
     "id": "arthurcavallari__antigravity-hangar",
@@ -2213,7 +2248,10 @@ dialog.native-modal::backdrop { background: rgba(0,0,0,0.74); backdrop-filter: b
       "sidecar"
     ],
     "status": "active",
-    "featuredWeight": 110
+    "featuredWeight": 110,
+    "screenshots": [],
+    "catalogDomain": "ui",
+    "catalogAliases": []
   },
   {
     "id": "ink-q__agy-fast",
@@ -2237,7 +2275,7 @@ dialog.native-modal::backdrop { background: rgba(0,0,0,0.74); backdrop-filter: b
       "url": "https://github.com/INK-Q/agy-fast"
     },
     "latest": {
-      "version": "main",
+      "version": "0.3.3",
       "tag": "",
       "commitSha": "",
       "publishedAt": "2026-11-20T00:00:00Z"
@@ -2264,7 +2302,13 @@ dialog.native-modal::backdrop { background: rgba(0,0,0,0.74); backdrop-filter: b
       "mcp"
     ],
     "status": "active",
-    "featuredWeight": 108
+    "featuredWeight": 108,
+    "compatibility": "native-manifest",
+    "screenshots": [
+      "https://raw.githubusercontent.com/INK-Q/agy-fast/ad06f327e53e21314026be2bea49dd24ffa962a3/assets/demo-before-after.gif"
+    ],
+    "catalogDomain": "usage",
+    "catalogAliases": []
   },
   {
     "id": "burnerous__antigravity-sidecar-studio",
@@ -2288,7 +2332,7 @@ dialog.native-modal::backdrop { background: rgba(0,0,0,0.74); backdrop-filter: b
       "url": "https://github.com/burnerous/antigravity-sidecar-studio"
     },
     "latest": {
-      "version": "main",
+      "version": "1.5.5",
       "tag": "",
       "commitSha": "",
       "publishedAt": "2026-11-20T00:00:00Z"
@@ -2316,7 +2360,14 @@ dialog.native-modal::backdrop { background: rgba(0,0,0,0.74); backdrop-filter: b
       "sidecar"
     ],
     "status": "active",
-    "featuredWeight": 102
+    "featuredWeight": 102,
+    "compatibility": "native-manifest",
+    "screenshots": [
+      "https://raw.githubusercontent.com/burnerous/antigravity-sidecar-studio/e285a73fed23a0807b567fa501e19260bf92189d/docs/images/preview-workbench.png",
+      "https://raw.githubusercontent.com/burnerous/antigravity-sidecar-studio/e285a73fed23a0807b567fa501e19260bf92189d/docs/images/preview-video.png"
+    ],
+    "catalogDomain": "ui",
+    "catalogAliases": []
   },
   {
     "id": "yuhuan-dev__antigravity-usage-monitor",
@@ -2367,7 +2418,14 @@ dialog.native-modal::backdrop { background: rgba(0,0,0,0.74); backdrop-filter: b
       "sidecar"
     ],
     "status": "active",
-    "featuredWeight": 98
+    "featuredWeight": 98,
+    "screenshots": [
+      "https://raw.githubusercontent.com/yuhuan-dev/antigravity-usage-monitor/main/assets/preview.png",
+      "https://raw.githubusercontent.com/yuhuan-dev/antigravity-usage-monitor/main/assets/ide-preview.png",
+      "https://raw.githubusercontent.com/yuhuan-dev/antigravity-usage-monitor/main/assets/cli-preview.png"
+    ],
+    "catalogDomain": "usage",
+    "catalogAliases": []
   },
   {
     "id": "whitebr1ck__agy-powertools",
@@ -2419,7 +2477,13 @@ dialog.native-modal::backdrop { background: rgba(0,0,0,0.74); backdrop-filter: b
       "plugin"
     ],
     "status": "active",
-    "featuredWeight": 97
+    "featuredWeight": 97,
+    "screenshots": [
+      "https://raw.githubusercontent.com/WhiteBr1ck/agy-powertools/main/docs/images/card-border-beam.webp",
+      "https://raw.githubusercontent.com/WhiteBr1ck/agy-powertools/main/docs/images/card-sidebar-beam.webp"
+    ],
+    "catalogDomain": "usage",
+    "catalogAliases": []
   },
   {
     "id": "google-deepmind__robotics-antigravity-plugin",
@@ -2470,7 +2534,10 @@ dialog.native-modal::backdrop { background: rgba(0,0,0,0.74); backdrop-filter: b
       "skill"
     ],
     "status": "active",
-    "featuredWeight": 93
+    "featuredWeight": 93,
+    "screenshots": [],
+    "catalogDomain": "workflow",
+    "catalogAliases": []
   },
   {
     "id": "n2ns__antigravity-panel",
@@ -2521,7 +2588,14 @@ dialog.native-modal::backdrop { background: rgba(0,0,0,0.74); backdrop-filter: b
       "sidecar"
     ],
     "status": "active",
-    "featuredWeight": 92
+    "featuredWeight": 92,
+    "screenshots": [
+      "https://raw.githubusercontent.com/n2ns/antigravity-panel/main/assets/preview-window.png",
+      "https://raw.githubusercontent.com/n2ns/antigravity-panel/main/assets/preview1.png",
+      "https://raw.githubusercontent.com/n2ns/antigravity-panel/main/assets/preview2.png"
+    ],
+    "catalogDomain": "usage",
+    "catalogAliases": []
   },
   {
     "id": "lumidarin__agy-capsule",
@@ -2572,7 +2646,10 @@ dialog.native-modal::backdrop { background: rgba(0,0,0,0.74); backdrop-filter: b
       "sidecar"
     ],
     "status": "active",
-    "featuredWeight": 89
+    "featuredWeight": 89,
+    "screenshots": [],
+    "catalogDomain": "ui",
+    "catalogAliases": []
   },
   {
     "id": "affaan-m__everything-claude-code",
@@ -2624,7 +2701,10 @@ dialog.native-modal::backdrop { background: rgba(0,0,0,0.74); backdrop-filter: b
       "hooks"
     ],
     "status": "active",
-    "featuredWeight": 86
+    "featuredWeight": 86,
+    "screenshots": [],
+    "catalogDomain": "security",
+    "catalogAliases": []
   },
   {
     "id": "aklkbqx__agy-swap",
@@ -2675,7 +2755,10 @@ dialog.native-modal::backdrop { background: rgba(0,0,0,0.74); backdrop-filter: b
       "mcp"
     ],
     "status": "active",
-    "featuredWeight": 82
+    "featuredWeight": 82,
+    "screenshots": [],
+    "catalogDomain": "usage",
+    "catalogAliases": []
   },
   {
     "id": "llysh-hannari__antigravity-codex-claude-effort-slider",
@@ -2726,7 +2809,12 @@ dialog.native-modal::backdrop { background: rgba(0,0,0,0.74); backdrop-filter: b
       "plugin"
     ],
     "status": "active",
-    "featuredWeight": 78
+    "featuredWeight": 78,
+    "screenshots": [
+      "https://raw.githubusercontent.com/LLYSH-HANNARI/antigravity-Codex-Claude-effort-slider/main/assets/Gemini.png"
+    ],
+    "catalogDomain": "workflow",
+    "catalogAliases": []
   },
   {
     "id": "withastro__astro",
@@ -2775,7 +2863,10 @@ dialog.native-modal::backdrop { background: rgba(0,0,0,0.74); backdrop-filter: b
     "riskHint": "low",
     "capabilities": [],
     "status": "active",
-    "featuredWeight": 74
+    "featuredWeight": 74,
+    "screenshots": [],
+    "catalogDomain": "development",
+    "catalogAliases": []
   },
   {
     "id": "kilo-org__kilocode",
@@ -2824,7 +2915,10 @@ dialog.native-modal::backdrop { background: rgba(0,0,0,0.74); backdrop-filter: b
     "riskHint": "low",
     "capabilities": [],
     "status": "active",
-    "featuredWeight": 74
+    "featuredWeight": 74,
+    "screenshots": [],
+    "catalogDomain": "development",
+    "catalogAliases": []
   },
   {
     "id": "roocodeinc__roo-code",
@@ -2873,7 +2967,10 @@ dialog.native-modal::backdrop { background: rgba(0,0,0,0.74); backdrop-filter: b
     "riskHint": "low",
     "capabilities": [],
     "status": "archived",
-    "featuredWeight": 74
+    "featuredWeight": 74,
+    "screenshots": [],
+    "catalogDomain": "workflow",
+    "catalogAliases": []
   },
   {
     "id": "rust-lang__rust-analyzer",
@@ -2922,7 +3019,10 @@ dialog.native-modal::backdrop { background: rgba(0,0,0,0.74); backdrop-filter: b
     "riskHint": "low",
     "capabilities": [],
     "status": "active",
-    "featuredWeight": 74
+    "featuredWeight": 74,
+    "screenshots": [],
+    "catalogDomain": "development",
+    "catalogAliases": []
   },
   {
     "id": "graphql__graphiql",
@@ -2971,7 +3071,12 @@ dialog.native-modal::backdrop { background: rgba(0,0,0,0.74); backdrop-filter: b
     "riskHint": "low",
     "capabilities": [],
     "status": "active",
-    "featuredWeight": 74
+    "featuredWeight": 74,
+    "screenshots": [
+      "https://raw.githubusercontent.com/graphql/graphiql/main/packages/graphiql/resources/graphiql.png"
+    ],
+    "catalogDomain": "development",
+    "catalogAliases": []
   },
   {
     "id": "vscodevim__vim",
@@ -3020,7 +3125,10 @@ dialog.native-modal::backdrop { background: rgba(0,0,0,0.74); backdrop-filter: b
     "riskHint": "low",
     "capabilities": [],
     "status": "active",
-    "featuredWeight": 74
+    "featuredWeight": 74,
+    "screenshots": [],
+    "catalogDomain": "workflow",
+    "catalogAliases": []
   },
   {
     "id": "james-yu__latex-workshop",
@@ -3069,7 +3177,10 @@ dialog.native-modal::backdrop { background: rgba(0,0,0,0.74); backdrop-filter: b
     "riskHint": "low",
     "capabilities": [],
     "status": "active",
-    "featuredWeight": 74
+    "featuredWeight": 74,
+    "screenshots": [],
+    "catalogDomain": "development",
+    "catalogAliases": []
   },
   {
     "id": "moonshotai__kimi-code",
@@ -3118,7 +3229,12 @@ dialog.native-modal::backdrop { background: rgba(0,0,0,0.74); backdrop-filter: b
     "riskHint": "low",
     "capabilities": [],
     "status": "active",
-    "featuredWeight": 74
+    "featuredWeight": 74,
+    "screenshots": [
+      "https://raw.githubusercontent.com/MoonshotAI/kimi-code/main/docs/media/intro.gif"
+    ],
+    "catalogDomain": "workflow",
+    "catalogAliases": []
   },
   {
     "id": "pyrefly-org__pyrefly",
@@ -3167,7 +3283,10 @@ dialog.native-modal::backdrop { background: rgba(0,0,0,0.74); backdrop-filter: b
     "riskHint": "low",
     "capabilities": [],
     "status": "active",
-    "featuredWeight": 74
+    "featuredWeight": 74,
+    "screenshots": [],
+    "catalogDomain": "development",
+    "catalogAliases": []
   },
   {
     "id": "prettier__prettier-vscode",
@@ -3216,7 +3335,10 @@ dialog.native-modal::backdrop { background: rgba(0,0,0,0.74); backdrop-filter: b
     "riskHint": "low",
     "capabilities": [],
     "status": "active",
-    "featuredWeight": 74
+    "featuredWeight": 74,
+    "screenshots": [],
+    "catalogDomain": "development",
+    "catalogAliases": []
   },
   {
     "id": "luals__lua-language-server",
@@ -3265,7 +3387,10 @@ dialog.native-modal::backdrop { background: rgba(0,0,0,0.74); backdrop-filter: b
     "riskHint": "low",
     "capabilities": [],
     "status": "active",
-    "featuredWeight": 74
+    "featuredWeight": 74,
+    "screenshots": [],
+    "catalogDomain": "development",
+    "catalogAliases": []
   },
   {
     "id": "golang__vscode-go",
@@ -3314,7 +3439,10 @@ dialog.native-modal::backdrop { background: rgba(0,0,0,0.74); backdrop-filter: b
     "riskHint": "low",
     "capabilities": [],
     "status": "active",
-    "featuredWeight": 74
+    "featuredWeight": 74,
+    "screenshots": [],
+    "catalogDomain": "development",
+    "catalogAliases": []
   },
   {
     "id": "thunderclient__thunder-client-support",
@@ -3363,7 +3491,10 @@ dialog.native-modal::backdrop { background: rgba(0,0,0,0.74); backdrop-filter: b
     "riskHint": "low",
     "capabilities": [],
     "status": "active",
-    "featuredWeight": 74
+    "featuredWeight": 74,
+    "screenshots": [],
+    "catalogDomain": "integration",
+    "catalogAliases": []
   },
   {
     "id": "tailwindlabs__tailwindcss-intellisense",
@@ -3412,7 +3543,10 @@ dialog.native-modal::backdrop { background: rgba(0,0,0,0.74); backdrop-filter: b
     "riskHint": "low",
     "capabilities": [],
     "status": "active",
-    "featuredWeight": 74
+    "featuredWeight": 74,
+    "screenshots": [],
+    "catalogDomain": "development",
+    "catalogAliases": []
   },
   {
     "id": "yzhang-gh__vscode-markdown",
@@ -3461,7 +3595,10 @@ dialog.native-modal::backdrop { background: rgba(0,0,0,0.74); backdrop-filter: b
     "riskHint": "low",
     "capabilities": [],
     "status": "active",
-    "featuredWeight": 74
+    "featuredWeight": 74,
+    "screenshots": [],
+    "catalogDomain": "documents",
+    "catalogAliases": []
   },
   {
     "id": "dotnet__vscode-csharp",
@@ -3510,7 +3647,10 @@ dialog.native-modal::backdrop { background: rgba(0,0,0,0.74); backdrop-filter: b
     "riskHint": "low",
     "capabilities": [],
     "status": "active",
-    "featuredWeight": 74
+    "featuredWeight": 74,
+    "screenshots": [],
+    "catalogDomain": "development",
+    "catalogAliases": []
   },
   {
     "id": "cweijan__vscode-database-client",
@@ -3559,7 +3699,10 @@ dialog.native-modal::backdrop { background: rgba(0,0,0,0.74); backdrop-filter: b
     "riskHint": "low",
     "capabilities": [],
     "status": "active",
-    "featuredWeight": 74
+    "featuredWeight": 74,
+    "screenshots": [],
+    "catalogDomain": "development",
+    "catalogAliases": []
   },
   {
     "id": "microsoft__vscode-pull-request-github",
@@ -3608,7 +3751,13 @@ dialog.native-modal::backdrop { background: rgba(0,0,0,0.74); backdrop-filter: b
     "riskHint": "low",
     "capabilities": [],
     "status": "active",
-    "featuredWeight": 74
+    "featuredWeight": 74,
+    "screenshots": [
+      "https://raw.githubusercontent.com/Microsoft/vscode-pull-request-github/main/.readme/demo.gif",
+      "https://raw.githubusercontent.com/Microsoft/vscode-pull-request-github/main/.readme/issueDemo.gif"
+    ],
+    "catalogDomain": "development",
+    "catalogAliases": []
   },
   {
     "id": "tamasfe__taplo",
@@ -3657,7 +3806,10 @@ dialog.native-modal::backdrop { background: rgba(0,0,0,0.74); backdrop-filter: b
     "riskHint": "low",
     "capabilities": [],
     "status": "active",
-    "featuredWeight": 74
+    "featuredWeight": 74,
+    "screenshots": [],
+    "catalogDomain": "development",
+    "catalogAliases": []
   },
   {
     "id": "redhat-developer__vscode-java",
@@ -3706,7 +3858,10 @@ dialog.native-modal::backdrop { background: rgba(0,0,0,0.74); backdrop-filter: b
     "riskHint": "low",
     "capabilities": [],
     "status": "active",
-    "featuredWeight": 74
+    "featuredWeight": 74,
+    "screenshots": [],
+    "catalogDomain": "development",
+    "catalogAliases": []
   },
   {
     "id": "shopify__ruby-lsp",
@@ -3755,7 +3910,10 @@ dialog.native-modal::backdrop { background: rgba(0,0,0,0.74); backdrop-filter: b
     "riskHint": "low",
     "capabilities": [],
     "status": "active",
-    "featuredWeight": 74
+    "featuredWeight": 74,
+    "screenshots": [],
+    "catalogDomain": "workflow",
+    "catalogAliases": []
   },
   {
     "id": "yiheng8023__antigravity-chinese",
@@ -3807,7 +3965,10 @@ dialog.native-modal::backdrop { background: rgba(0,0,0,0.74); backdrop-filter: b
       "install-script"
     ],
     "status": "active",
-    "featuredWeight": 88
+    "featuredWeight": 88,
+    "catalogDomain": "patch",
+    "catalogAliases": [],
+    "screenshots": []
   },
   {
     "id": "catppuccin__vscode",
@@ -3856,7 +4017,12 @@ dialog.native-modal::backdrop { background: rgba(0,0,0,0.74); backdrop-filter: b
     "riskHint": "low",
     "capabilities": [],
     "status": "active",
-    "featuredWeight": 84
+    "featuredWeight": 84,
+    "screenshots": [
+      "https://raw.githubusercontent.com/catppuccin/vscode/main/assets/preview.webp"
+    ],
+    "catalogDomain": "theme",
+    "catalogAliases": []
   },
   {
     "id": "primer__github-vscode-theme",
@@ -3906,7 +4072,10 @@ dialog.native-modal::backdrop { background: rgba(0,0,0,0.74); backdrop-filter: b
     "riskHint": "low",
     "capabilities": [],
     "status": "active",
-    "featuredWeight": 83
+    "featuredWeight": 83,
+    "screenshots": [],
+    "catalogDomain": "theme",
+    "catalogAliases": []
   },
   {
     "id": "enkia__tokyo-night-vscode-theme",
@@ -3955,7 +4124,14 @@ dialog.native-modal::backdrop { background: rgba(0,0,0,0.74); backdrop-filter: b
     "riskHint": "low",
     "capabilities": [],
     "status": "active",
-    "featuredWeight": 82
+    "featuredWeight": 82,
+    "screenshots": [
+      "https://raw.githubusercontent.com/enkia/tokyo-night-vscode-theme/master/static/ss_tokyo_night.png",
+      "https://raw.githubusercontent.com/enkia/tokyo-night-vscode-theme/master/static/ss_tokyo_night_storm.png",
+      "https://raw.githubusercontent.com/enkia/tokyo-night-vscode-theme/master/static/ss_tokyo_night_light.png"
+    ],
+    "catalogDomain": "theme",
+    "catalogAliases": []
   },
   {
     "id": "microsoft__vscode-cpptools",
@@ -4003,7 +4179,10 @@ dialog.native-modal::backdrop { background: rgba(0,0,0,0.74); backdrop-filter: b
     "riskHint": "low",
     "capabilities": [],
     "status": "active",
-    "featuredWeight": 74
+    "featuredWeight": 74,
+    "screenshots": [],
+    "catalogDomain": "theme",
+    "catalogAliases": []
   },
   {
     "id": "vscode-icons__vscode-icons",
@@ -4051,7 +4230,12 @@ dialog.native-modal::backdrop { background: rgba(0,0,0,0.74); backdrop-filter: b
     "riskHint": "low",
     "capabilities": [],
     "status": "active",
-    "featuredWeight": 74
+    "featuredWeight": 74,
+    "screenshots": [
+      "https://raw.githubusercontent.com/vscode-icons/vscode-icons/master/images/screenshot.gif"
+    ],
+    "catalogDomain": "theme",
+    "catalogAliases": []
   },
   {
     "id": "material-extensions__vscode-material-icon-theme",
@@ -4099,7 +4283,10 @@ dialog.native-modal::backdrop { background: rgba(0,0,0,0.74); backdrop-filter: b
     "riskHint": "low",
     "capabilities": [],
     "status": "active",
-    "featuredWeight": 74
+    "featuredWeight": 74,
+    "screenshots": [],
+    "catalogDomain": "theme",
+    "catalogAliases": []
   },
   {
     "id": "binaryify__onedark-pro",
@@ -4147,7 +4334,14 @@ dialog.native-modal::backdrop { background: rgba(0,0,0,0.74); backdrop-filter: b
     "riskHint": "low",
     "capabilities": [],
     "status": "active",
-    "featuredWeight": 74
+    "featuredWeight": 74,
+    "screenshots": [
+      "https://raw.githubusercontent.com/Binaryify/OneDark-Pro/master/screenshots/editordarker.png",
+      "https://raw.githubusercontent.com/Binaryify/OneDark-Pro/master/screenshots/editornightflat.png",
+      "https://raw.githubusercontent.com/Binaryify/OneDark-Pro/master/screenshots/retro.png"
+    ],
+    "catalogDomain": "theme",
+    "catalogAliases": []
   },
   {
     "id": "yuexps__antigravity-hans",
@@ -4195,7 +4389,10 @@ dialog.native-modal::backdrop { background: rgba(0,0,0,0.74); backdrop-filter: b
     "riskHint": "high",
     "capabilities": [],
     "status": "active",
-    "featuredWeight": 70
+    "featuredWeight": 70,
+    "catalogDomain": "patch",
+    "catalogAliases": [],
+    "screenshots": []
   },
   {
     "id": "anarcadia__chuanban-antigravity-theme-patch",
@@ -4243,7 +4440,10 @@ dialog.native-modal::backdrop { background: rgba(0,0,0,0.74); backdrop-filter: b
     "riskHint": "high",
     "capabilities": [],
     "status": "active",
-    "featuredWeight": 70
+    "featuredWeight": 70,
+    "catalogDomain": "theme",
+    "catalogAliases": [],
+    "screenshots": []
   },
   {
     "id": "wycocoyu__agy-project-sidebar",
@@ -4291,7 +4491,10 @@ dialog.native-modal::backdrop { background: rgba(0,0,0,0.74); backdrop-filter: b
     "riskHint": "high",
     "capabilities": [],
     "status": "active",
-    "featuredWeight": 70
+    "featuredWeight": 70,
+    "catalogDomain": "patch",
+    "catalogAliases": [],
+    "screenshots": []
   },
   {
     "id": "catppuccin__vscode-icons",
@@ -4339,7 +4542,10 @@ dialog.native-modal::backdrop { background: rgba(0,0,0,0.74); backdrop-filter: b
     "riskHint": "low",
     "capabilities": [],
     "status": "active",
-    "featuredWeight": 68
+    "featuredWeight": 68,
+    "screenshots": [],
+    "catalogDomain": "theme",
+    "catalogAliases": []
   },
   {
     "id": "dracula__visual-studio-code",
@@ -4387,7 +4593,12 @@ dialog.native-modal::backdrop { background: rgba(0,0,0,0.74); backdrop-filter: b
     "riskHint": "low",
     "capabilities": [],
     "status": "active",
-    "featuredWeight": 68
+    "featuredWeight": 68,
+    "screenshots": [
+      "https://raw.githubusercontent.com/dracula/visual-studio-code/master/screenshot.png"
+    ],
+    "catalogDomain": "theme",
+    "catalogAliases": []
   },
   {
     "id": "illixion__vscode-vibrancy-continued",
@@ -4435,7 +4646,13 @@ dialog.native-modal::backdrop { background: rgba(0,0,0,0.74); backdrop-filter: b
     "riskHint": "low",
     "capabilities": [],
     "status": "active",
-    "featuredWeight": 68
+    "featuredWeight": 68,
+    "screenshots": [
+      "https://raw.githubusercontent.com/illixion/vscode-vibrancy-continued/main/images/screenshot.png",
+      "https://raw.githubusercontent.com/illixion/vscode-vibrancy-continued/main/images/warn.png"
+    ],
+    "catalogDomain": "theme",
+    "catalogAliases": []
   },
   {
     "id": "beardedbear__bearded-theme",
@@ -4483,7 +4700,10 @@ dialog.native-modal::backdrop { background: rgba(0,0,0,0.74); backdrop-filter: b
     "riskHint": "low",
     "capabilities": [],
     "status": "active",
-    "featuredWeight": 68
+    "featuredWeight": 68,
+    "screenshots": [],
+    "catalogDomain": "theme",
+    "catalogAliases": []
   },
   {
     "id": "ayu-theme__vscode-ayu",
@@ -4531,7 +4751,10 @@ dialog.native-modal::backdrop { background: rgba(0,0,0,0.74); backdrop-filter: b
     "riskHint": "low",
     "capabilities": [],
     "status": "active",
-    "featuredWeight": 68
+    "featuredWeight": 68,
+    "screenshots": [],
+    "catalogDomain": "theme",
+    "catalogAliases": []
   },
   {
     "id": "modelcontextprotocol__servers",
@@ -4581,7 +4804,10 @@ dialog.native-modal::backdrop { background: rgba(0,0,0,0.74); backdrop-filter: b
       "mcp"
     ],
     "status": "active",
-    "featuredWeight": 58
+    "featuredWeight": 58,
+    "catalogDomain": "mcp",
+    "catalogAliases": [],
+    "screenshots": []
   },
   {
     "id": "modelcontextprotocol__inspector",
@@ -4636,7 +4862,10 @@ dialog.native-modal::backdrop { background: rgba(0,0,0,0.74); backdrop-filter: b
       "mcp"
     ],
     "status": "active",
-    "featuredWeight": 58
+    "featuredWeight": 58,
+    "catalogDomain": "mcp",
+    "catalogAliases": [],
+    "screenshots": []
   },
   {
     "id": "modelcontextprotocol__registry",
@@ -4687,7 +4916,10 @@ dialog.native-modal::backdrop { background: rgba(0,0,0,0.74); backdrop-filter: b
       "mcp"
     ],
     "status": "active",
-    "featuredWeight": 58
+    "featuredWeight": 58,
+    "catalogDomain": "mcp",
+    "catalogAliases": [],
+    "screenshots": []
   },
   {
     "id": "modelcontextprotocol__ext-apps",
@@ -4742,7 +4974,10 @@ dialog.native-modal::backdrop { background: rgba(0,0,0,0.74); backdrop-filter: b
       "mcp"
     ],
     "status": "active",
-    "featuredWeight": 58
+    "featuredWeight": 58,
+    "catalogDomain": "mcp",
+    "catalogAliases": [],
+    "screenshots": []
   },
   {
     "id": "modelcontextprotocol__mcpb",
@@ -4792,7 +5027,10 @@ dialog.native-modal::backdrop { background: rgba(0,0,0,0.74); backdrop-filter: b
       "mcp"
     ],
     "status": "active",
-    "featuredWeight": 58
+    "featuredWeight": 58,
+    "catalogDomain": "mcp",
+    "catalogAliases": [],
+    "screenshots": []
   },
   {
     "id": "modelcontextprotocol__quickstart-resources",
@@ -4842,7 +5080,10 @@ dialog.native-modal::backdrop { background: rgba(0,0,0,0.74); backdrop-filter: b
       "mcp"
     ],
     "status": "active",
-    "featuredWeight": 58
+    "featuredWeight": 58,
+    "catalogDomain": "mcp",
+    "catalogAliases": [],
+    "screenshots": []
   },
   {
     "id": "modelcontextprotocol__use-mcp",
@@ -4892,7 +5133,10 @@ dialog.native-modal::backdrop { background: rgba(0,0,0,0.74); backdrop-filter: b
       "mcp"
     ],
     "status": "archived",
-    "featuredWeight": 58
+    "featuredWeight": 58,
+    "catalogDomain": "mcp",
+    "catalogAliases": [],
+    "screenshots": []
   },
   {
     "id": "modelcontextprotocol__ext-skills",
@@ -4942,7 +5186,10 @@ dialog.native-modal::backdrop { background: rgba(0,0,0,0.74); backdrop-filter: b
       "mcp"
     ],
     "status": "active",
-    "featuredWeight": 58
+    "featuredWeight": 58,
+    "catalogDomain": "mcp",
+    "catalogAliases": [],
+    "screenshots": []
   },
   {
     "id": "modelcontextprotocol__create-python-server",
@@ -4992,7 +5239,10 @@ dialog.native-modal::backdrop { background: rgba(0,0,0,0.74); backdrop-filter: b
       "mcp"
     ],
     "status": "archived",
-    "featuredWeight": 58
+    "featuredWeight": 58,
+    "catalogDomain": "mcp",
+    "catalogAliases": [],
+    "screenshots": []
   },
   {
     "id": "modelcontextprotocol__docs",
@@ -5042,7 +5292,10 @@ dialog.native-modal::backdrop { background: rgba(0,0,0,0.74); backdrop-filter: b
       "mcp"
     ],
     "status": "archived",
-    "featuredWeight": 58
+    "featuredWeight": 58,
+    "catalogDomain": "mcp",
+    "catalogAliases": [],
+    "screenshots": []
   },
   {
     "id": "modelcontextprotocol__servers-archived",
@@ -5092,7 +5345,10 @@ dialog.native-modal::backdrop { background: rgba(0,0,0,0.74); backdrop-filter: b
       "mcp"
     ],
     "status": "archived",
-    "featuredWeight": 58
+    "featuredWeight": 58,
+    "catalogDomain": "mcp",
+    "catalogAliases": [],
+    "screenshots": []
   },
   {
     "id": "modelcontextprotocol__ext-auth",
@@ -5142,7 +5398,10 @@ dialog.native-modal::backdrop { background: rgba(0,0,0,0.74); backdrop-filter: b
       "mcp"
     ],
     "status": "active",
-    "featuredWeight": 58
+    "featuredWeight": 58,
+    "catalogDomain": "mcp",
+    "catalogAliases": [],
+    "screenshots": []
   },
   {
     "id": "roundpilot__superpowers-antigravity",
@@ -5194,7 +5453,10 @@ dialog.native-modal::backdrop { background: rgba(0,0,0,0.74); backdrop-filter: b
       "hooks"
     ],
     "status": "active",
-    "featuredWeight": 90
+    "featuredWeight": 90,
+    "screenshots": [],
+    "catalogDomain": "skill",
+    "catalogAliases": []
   },
   {
     "id": "shubzkothekar__antigravity-acp",
@@ -5242,7 +5504,10 @@ dialog.native-modal::backdrop { background: rgba(0,0,0,0.74); backdrop-filter: b
     "riskHint": "medium",
     "capabilities": [],
     "status": "active",
-    "featuredWeight": 70
+    "featuredWeight": 70,
+    "screenshots": [],
+    "catalogDomain": "skill",
+    "catalogAliases": []
   },
   {
     "id": "anthropics__skills__academy-guide",
@@ -5292,7 +5557,10 @@ dialog.native-modal::backdrop { background: rgba(0,0,0,0.74); backdrop-filter: b
       "skill"
     ],
     "status": "active",
-    "featuredWeight": 62
+    "featuredWeight": 62,
+    "catalogDomain": "skill",
+    "catalogAliases": [],
+    "screenshots": []
   },
   {
     "id": "anthropics__skills__algorithmic-art",
@@ -5342,7 +5610,12 @@ dialog.native-modal::backdrop { background: rgba(0,0,0,0.74); backdrop-filter: b
       "skill"
     ],
     "status": "active",
-    "featuredWeight": 62
+    "featuredWeight": 62,
+    "catalogAliases": [
+      "anthropics__skills__skills-algorithmic-art"
+    ],
+    "catalogDomain": "skill",
+    "screenshots": []
   },
   {
     "id": "anthropics__skills__brand-guidelines",
@@ -5392,7 +5665,12 @@ dialog.native-modal::backdrop { background: rgba(0,0,0,0.74); backdrop-filter: b
       "skill"
     ],
     "status": "active",
-    "featuredWeight": 62
+    "featuredWeight": 62,
+    "catalogAliases": [
+      "anthropics__skills__skills-brand-guidelines"
+    ],
+    "catalogDomain": "skill",
+    "screenshots": []
   },
   {
     "id": "anthropics__skills__canvas-design",
@@ -5442,7 +5720,12 @@ dialog.native-modal::backdrop { background: rgba(0,0,0,0.74); backdrop-filter: b
       "skill"
     ],
     "status": "active",
-    "featuredWeight": 62
+    "featuredWeight": 62,
+    "catalogAliases": [
+      "anthropics__skills__skills-canvas-design"
+    ],
+    "catalogDomain": "skill",
+    "screenshots": []
   },
   {
     "id": "anthropics__skills__claude-api",
@@ -5492,7 +5775,10 @@ dialog.native-modal::backdrop { background: rgba(0,0,0,0.74); backdrop-filter: b
       "skill"
     ],
     "status": "active",
-    "featuredWeight": 62
+    "featuredWeight": 62,
+    "catalogDomain": "skill",
+    "catalogAliases": [],
+    "screenshots": []
   },
   {
     "id": "anthropics__skills__discernment-nudge",
@@ -5542,7 +5828,10 @@ dialog.native-modal::backdrop { background: rgba(0,0,0,0.74); backdrop-filter: b
       "skill"
     ],
     "status": "active",
-    "featuredWeight": 62
+    "featuredWeight": 62,
+    "catalogDomain": "skill",
+    "catalogAliases": [],
+    "screenshots": []
   },
   {
     "id": "anthropics__skills__doc-coauthoring",
@@ -5592,7 +5881,10 @@ dialog.native-modal::backdrop { background: rgba(0,0,0,0.74); backdrop-filter: b
       "skill"
     ],
     "status": "active",
-    "featuredWeight": 62
+    "featuredWeight": 62,
+    "catalogDomain": "skill",
+    "catalogAliases": [],
+    "screenshots": []
   },
   {
     "id": "anthropics__skills__docx",
@@ -5642,7 +5934,12 @@ dialog.native-modal::backdrop { background: rgba(0,0,0,0.74); backdrop-filter: b
       "skill"
     ],
     "status": "active",
-    "featuredWeight": 62
+    "featuredWeight": 62,
+    "catalogAliases": [
+      "anthropics__skills__skills-docx"
+    ],
+    "catalogDomain": "skill",
+    "screenshots": []
   },
   {
     "id": "anthropics__skills__frontend-design",
@@ -5692,7 +5989,12 @@ dialog.native-modal::backdrop { background: rgba(0,0,0,0.74); backdrop-filter: b
       "skill"
     ],
     "status": "active",
-    "featuredWeight": 62
+    "featuredWeight": 62,
+    "catalogAliases": [
+      "anthropics__skills__skills-frontend-design"
+    ],
+    "catalogDomain": "skill",
+    "screenshots": []
   },
   {
     "id": "anthropics__skills__internal-comms",
@@ -5742,7 +6044,12 @@ dialog.native-modal::backdrop { background: rgba(0,0,0,0.74); backdrop-filter: b
       "skill"
     ],
     "status": "active",
-    "featuredWeight": 62
+    "featuredWeight": 62,
+    "catalogAliases": [
+      "anthropics__skills__skills-internal-comms"
+    ],
+    "catalogDomain": "skill",
+    "screenshots": []
   },
   {
     "id": "anthropics__skills__mcp-builder",
@@ -5792,7 +6099,12 @@ dialog.native-modal::backdrop { background: rgba(0,0,0,0.74); backdrop-filter: b
       "skill"
     ],
     "status": "active",
-    "featuredWeight": 62
+    "featuredWeight": 62,
+    "catalogAliases": [
+      "anthropics__skills__skills-mcp-builder"
+    ],
+    "catalogDomain": "skill",
+    "screenshots": []
   },
   {
     "id": "anthropics__skills__pdf",
@@ -5842,7 +6154,12 @@ dialog.native-modal::backdrop { background: rgba(0,0,0,0.74); backdrop-filter: b
       "skill"
     ],
     "status": "active",
-    "featuredWeight": 62
+    "featuredWeight": 62,
+    "catalogAliases": [
+      "anthropics__skills__skills-pdf"
+    ],
+    "catalogDomain": "skill",
+    "screenshots": []
   },
   {
     "id": "anthropics__skills__pptx",
@@ -5892,7 +6209,12 @@ dialog.native-modal::backdrop { background: rgba(0,0,0,0.74); backdrop-filter: b
       "skill"
     ],
     "status": "active",
-    "featuredWeight": 62
+    "featuredWeight": 62,
+    "catalogAliases": [
+      "anthropics__skills__skills-pptx"
+    ],
+    "catalogDomain": "skill",
+    "screenshots": []
   },
   {
     "id": "anthropics__skills__skill-creator",
@@ -5942,7 +6264,12 @@ dialog.native-modal::backdrop { background: rgba(0,0,0,0.74); backdrop-filter: b
       "skill"
     ],
     "status": "active",
-    "featuredWeight": 62
+    "featuredWeight": 62,
+    "catalogAliases": [
+      "anthropics__skills__skills-skill-creator"
+    ],
+    "catalogDomain": "skill",
+    "screenshots": []
   },
   {
     "id": "anthropics__skills__slack-gif-creator",
@@ -5992,7 +6319,12 @@ dialog.native-modal::backdrop { background: rgba(0,0,0,0.74); backdrop-filter: b
       "skill"
     ],
     "status": "active",
-    "featuredWeight": 62
+    "featuredWeight": 62,
+    "catalogAliases": [
+      "anthropics__skills__skills-slack-gif-creator"
+    ],
+    "catalogDomain": "skill",
+    "screenshots": []
   },
   {
     "id": "anthropics__skills__theme-factory",
@@ -6042,7 +6374,10 @@ dialog.native-modal::backdrop { background: rgba(0,0,0,0.74); backdrop-filter: b
       "skill"
     ],
     "status": "active",
-    "featuredWeight": 62
+    "featuredWeight": 62,
+    "catalogDomain": "skill",
+    "catalogAliases": [],
+    "screenshots": []
   },
   {
     "id": "anthropics__skills__web-artifacts-builder",
@@ -6092,7 +6427,12 @@ dialog.native-modal::backdrop { background: rgba(0,0,0,0.74); backdrop-filter: b
       "skill"
     ],
     "status": "active",
-    "featuredWeight": 62
+    "featuredWeight": 62,
+    "catalogAliases": [
+      "anthropics__skills__skills-web-artifacts-builder"
+    ],
+    "catalogDomain": "skill",
+    "screenshots": []
   },
   {
     "id": "anthropics__skills__webapp-testing",
@@ -6142,7 +6482,12 @@ dialog.native-modal::backdrop { background: rgba(0,0,0,0.74); backdrop-filter: b
       "skill"
     ],
     "status": "active",
-    "featuredWeight": 62
+    "featuredWeight": 62,
+    "catalogAliases": [
+      "anthropics__skills__skills-webapp-testing"
+    ],
+    "catalogDomain": "skill",
+    "screenshots": []
   }
 ];
 
@@ -6292,6 +6637,7 @@ dialog.native-modal::backdrop { background: rgba(0,0,0,0.74); backdrop-filter: b
           pageSize,
           totalPages,
           sectionCounts,
+          pluginDomains: [{"id":"all","zh":"全部插件","en":"All Plugins"},{"id":"ui","zh":"界面与侧栏","en":"UI & Sidecar"},{"id":"usage","zh":"用量与性能","en":"Usage & Performance"},{"id":"account","zh":"模型与账号","en":"Models & Accounts"},{"id":"conversation","zh":"会话与消息","en":"Sessions & Messages"},{"id":"memory","zh":"记忆与知识库","en":"Memory & Knowledge"},{"id":"development","zh":"开发与代码","en":"Development & Code"},{"id":"web","zh":"浏览器与搜索","en":"Browser & Search"},{"id":"media","zh":"设计与多媒体","en":"Design & Multimedia"},{"id":"documents","zh":"文档与生产力","en":"Documents & Productivity"},{"id":"integration","zh":"通知与集成","en":"Notifications & Integrations"},{"id":"remote","zh":"远程与移动端","en":"Remote & Mobile"},{"id":"security","zh":"安全与权限","en":"Security & Permissions"},{"id":"workflow","zh":"工作流与自动化","en":"Workflow & Automation"}],
           domainCounts,
           source: 'preview-seed',
           syncedAt: new Date().toISOString(),
@@ -6308,6 +6654,21 @@ dialog.native-modal::backdrop { background: rgba(0,0,0,0.74); backdrop-filter: b
         callTool: async (name, args = {}) => {
           if (name === 'host_env_info') return { platform: 'windows', nodeVersion: 'v24.15.0', agyCli: { available: true } };
           if (name === 'catalog_list') return args.metadataId ? { metadata: null } : matchCatalog(args);
+          if (name === 'asset_proxy' && window.__PREVIEW_CATALOG_ITEMS__.some((item) => item.screenshots?.includes(args.url))) {
+            const response = await fetch(args.url, { signal: AbortSignal.timeout(8000) });
+            if (!response.ok) throw new Error('Screenshot HTTP ' + response.status);
+            const blob = await response.blob();
+            if (blob.size > 5 * 1024 * 1024 || !['image/png', 'image/jpeg', 'image/webp', 'image/gif', 'image/avif'].includes(blob.type)) {
+              throw new Error('Unsupported preview screenshot');
+            }
+            const dataUri = await new Promise((resolve, reject) => {
+              const reader = new FileReader();
+              reader.onload = () => resolve(reader.result);
+              reader.onerror = () => reject(reader.error);
+              reader.readAsDataURL(blob);
+            });
+            return { dataUri };
+          }
           if (name === 'catalog_readme') {
             return {
               markdown: [
@@ -6483,7 +6844,7 @@ dialog.native-modal::backdrop { background: rgba(0,0,0,0.74); backdrop-filter: b
       const SUN_SVG = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2m-7.07-17.07 1.41 1.41m11.32 11.32 1.41 1.41M2 12h2M20 12h2m-15.66 5.66-1.41 1.41m12.73-12.73-1.41 1.41"/></svg>';
       const MOON_SVG = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg>';
 
-      const PLUGIN_CATS = [
+      let pluginCategories = [
         { id: 'all', zh: '全部插件', en: 'All Plugins' },
         { id: 'ui', zh: 'UI 增强', en: 'UI & Sidecar' },
         { id: 'usage', zh: '用量与监控', en: 'Monitor & Quota' },
@@ -6638,7 +6999,7 @@ dialog.native-modal::backdrop { background: rgba(0,0,0,0.74); backdrop-filter: b
           kpiThemes: '主题与补丁',
           inlineTitle: '/find-plugin 推荐结果',
           btnOpenFullStore: '打开完整商店',
-          searchPlaceholder: '搜索 21,000+ 插件、作者或粘贴 GitHub 链接...',
+          searchPlaceholder: '搜索扩展、作者或粘贴 GitHub 链接…',
           installedSearchPlaceholder: '搜索当前分组...',
           installedPlugins: '插件',
           installedWarnings: '已安装列表可能不完整',
@@ -6734,6 +7095,9 @@ dialog.native-modal::backdrop { background: rgba(0,0,0,0.74); backdrop-filter: b
           diagTitle: '本机服务、网络熔断与缓存诊断',
           btnRefreshDiag: '刷新状态',
           btnRefreshCatalog: '刷新市场目录',
+          catalogRefreshing: '刷新中…',
+          catalogRefreshSuccess: '市场目录已刷新',
+          catalogRefreshFailed: '刷新市场目录失败',
           btnClearAssets: '重置网络 & 清图标缓存',
           btnClearAllCache: '清全量缓存并重建',
           diagBackendLabel: '扩展市场后台服务',
@@ -6772,7 +7136,7 @@ dialog.native-modal::backdrop { background: rgba(0,0,0,0.74); backdrop-filter: b
           kpiThemes: 'Themes & Patches',
           inlineTitle: '/find-plugin Suggestions',
           btnOpenFullStore: 'Open Full Market',
-          searchPlaceholder: 'Search 21,000+ items or paste GitHub URL...',
+          searchPlaceholder: 'Search extensions, authors, or paste a GitHub URL…',
           installedSearchPlaceholder: 'Search this group...',
           installedPlugins: 'Plugins',
           installedWarnings: 'The installed list may be incomplete',
@@ -6868,6 +7232,9 @@ dialog.native-modal::backdrop { background: rgba(0,0,0,0.74); backdrop-filter: b
           diagTitle: 'Host Service, Network Circuit & Cache Diagnostics',
           btnRefreshDiag: 'Refresh',
           btnRefreshCatalog: 'Refresh Catalog',
+          catalogRefreshing: 'Refreshing…',
+          catalogRefreshSuccess: 'Market catalog refreshed',
+          catalogRefreshFailed: 'Catalog refresh failed',
           btnClearAssets: 'Reset Network & Clear Icons',
           btnClearAllCache: 'Clear All & Rebuild',
           diagBackendLabel: 'Market MCP Server',
@@ -7204,6 +7571,7 @@ dialog.native-modal::backdrop { background: rgba(0,0,0,0.74); backdrop-filter: b
       }
 
       function classifyDomain(item) {
+        if (item.catalogDomain) return item.catalogDomain;
         const sec = classifySection(item);
         if (sec === 'skills-mcp') return item.type === 'mcp' ? 'mcp' : 'skill';
         if (sec === 'themes') {
@@ -7223,7 +7591,7 @@ dialog.native-modal::backdrop { background: rgba(0,0,0,0.74); backdrop-filter: b
       function domainLabel(item) {
         const sec = classifySection(item);
         const dom = classifyDomain(item);
-        const list = sec === 'skills-mcp' ? SKILL_CATS : sec === 'themes' ? THEME_CATS : PLUGIN_CATS;
+        const list = sec === 'skills-mcp' ? SKILL_CATS : sec === 'themes' ? THEME_CATS : pluginCategories;
         const found = list.find((x) => x.id === dom);
         return found ? (lang === 'en' ? found.en : found.zh) : (lang === 'en' ? 'Extension' : '扩展');
       }
@@ -7363,7 +7731,7 @@ dialog.native-modal::backdrop { background: rgba(0,0,0,0.74); backdrop-filter: b
         let defs = [];
         let counts = {};
         if (currentPage === 'plugins') {
-          defs = PLUGIN_CATS;
+          defs = pluginCategories;
           counts = domainCounts.plugins || {};
         } else if (currentPage === 'skills-mcp') {
           defs = SKILL_CATS;
@@ -7377,6 +7745,7 @@ dialog.native-modal::backdrop { background: rgba(0,0,0,0.74); backdrop-filter: b
         }
 
         wrap.innerHTML = defs
+          .filter((c) => c.id === 'all' || c.id === currentSubCat || counts[c.id] > 0)
           .map((c) => {
             const cnt = counts[c.id] ?? (c.id === 'all' ? sectionCounts[currentPage] : 0) ?? 0;
             const label = lang === 'en' ? c.en : c.zh;
@@ -7685,7 +8054,69 @@ dialog.native-modal::backdrop { background: rgba(0,0,0,0.74); backdrop-filter: b
         }).finally(() => {
           if (selectedItem?.id === item.id) renderRepositoryMetadata(document.getElementById('insp-repo-meta'), selectedItem);
           if (activeDetailItem?.id === item.id) renderRepositoryMetadata(document.getElementById('detail-meta'), activeDetailItem, true);
+          document.querySelectorAll(`[data-card-version="${CSS.escape(item.id)}"]`).forEach((element) => {
+            element.textContent = cardVersion(item);
+          });
         });
+      }
+
+      function cardVersion(item) {
+        const metadata = repositoryMetadata.get(item.id)?.data;
+        const liveTag = metadata?.repoUrl === item.repo?.url && metadata?.defaultBranch === item.repo?.defaultBranch && !item.repo?.subdir
+          ? metadata?.releaseTag : '';
+        const version = liveTag || item.latest?.version;
+        const branch = item.repo?.defaultBranch;
+        if (version && version !== branch && !['main', 'master', 'local'].includes(version)) {
+          return /^\d+\./.test(version) ? 'v' + version : version;
+        }
+        if (branch) return `${lang === 'en' ? 'Branch' : '分支'} ${branch}`;
+        return lang === 'en' ? 'Version unspecified' : '未声明版本';
+      }
+
+      function cardCompatibility(item) {
+        const en = lang === 'en';
+        const requirement = item.compatibilityRequirement?.[lang];
+        if (item.compatibility === 'native-manifest') {
+          const label = en ? 'Antigravity plugin manifest verified' : '已核对 Antigravity 插件清单';
+          return requirement ? `${label} · ${requirement}` : label;
+        }
+        if (item.compatibility === 'standalone-skill') {
+          return en ? 'Standalone SKILL.md verified' : '已核对独立 SKILL.md';
+        }
+        if (item.compatibility === 'mcp-config') {
+          return en ? 'MCP configuration verified' : '已核对独立 MCP 配置';
+        }
+        if (['claude-plugin', 'gemini-extension'].includes(item.sourceFormat)) {
+          return en ? 'Requires conversion and a pre-install scan' : '需要跨平台适配与安装前扫描';
+        }
+        return en ? 'Antigravity compatibility checked at install' : '安装前检查 Antigravity 适配性';
+      }
+
+      function catalogScreenshots(item) {
+        if (!item.screenshots?.length) return '';
+        const label = lang === 'en' ? 'Extension screenshot' : '扩展截图';
+        return `<div class="catalog-screenshots">${item.screenshots.slice(0, 3).map((url, index) =>
+          `<img data-catalog-image="${escapeHtml(url)}" alt="${label} ${index + 1}" />`).join('')}</div>`;
+      }
+
+      const screenshotObserver = new IntersectionObserver((entries, observer) => {
+        for (const { target, isIntersecting } of entries) {
+          if (!target.isConnected || isIntersecting) observer.unobserve(target);
+          if (target.isConnected && isIntersecting) loadCatalogScreenshot(target);
+        }
+      }, { rootMargin: '160px' });
+
+      async function loadCatalogScreenshot(image) {
+        const url = image.dataset.catalogImage;
+        try {
+          const result = await callAppTool('asset_proxy', { url });
+          if (!isImageDataUri(result?.dataUri)) throw new Error('Image unavailable');
+          image.onerror = () => image.remove();
+          image.src = result.dataUri;
+        } catch (error) {
+          console.warn('[agy-market:catalog] Screenshot unavailable', url, error.message);
+          image.remove();
+        }
       }
 
       function selectItem(item, fromUser = false) {
@@ -7700,10 +8131,10 @@ dialog.native-modal::backdrop { background: rgba(0,0,0,0.74); backdrop-filter: b
         const desc = cleanText(item.summary?.[lang] || item.summary?.['zh-CN'] || item.summary?.en || '');
         const risk = item.riskHint || 'medium';
         const riskLabel = risk === 'low' ? t('riskLow') : risk === 'high' ? t('riskHigh') : t('riskMed');
-        const isInst = installedIds.has(item.id);
+        const isInst = itemInSet(item, installedIds);
         const installedItem = currentPage === 'installed' && installedItems.find((entry) => entry.id === inspectedInstalledId);
-        const isLinked = installedItem ? installedItem.linked : linkedIds.has(item.id);
-        const isSaved = savedIds.has(item.id);
+        const isLinked = installedItem ? installedItem.linked : itemInSet(item, linkedIds);
+        const isSaved = itemInSet(item, savedIds);
         const owner = item.repo?.owner || 'community';
         const ownerInit = owner.replace(/[^a-zA-Z0-9\u4e00-\u9fa5]/g, '').slice(0, 1).toUpperCase() || 'A';
         const sec = classifySection(item);
@@ -7750,7 +8181,10 @@ dialog.native-modal::backdrop { background: rgba(0,0,0,0.74); backdrop-filter: b
         const saveBtn = document.getElementById('btn-insp-save');
         saveBtn.textContent = isSaved ? (enMode ? '★ Saved' : '★ 已收藏') : (enMode ? '☆ Save' : '☆ 收藏');
         saveBtn.onclick = async () => {
-          if (savedIds.has(item.id)) savedIds.delete(item.id);
+          if (itemInSet(item, savedIds)) {
+            savedIds.delete(item.id);
+            for (const id of item.catalogAliases || []) savedIds.delete(id);
+          }
           else {
             savedIds.add(item.id);
             recordBehavior({ item, weight: 3 });
@@ -7778,7 +8212,7 @@ dialog.native-modal::backdrop { background: rgba(0,0,0,0.74); backdrop-filter: b
         } else {
           instBtn.textContent = isInst ? (enMode ? '✓ Update / Reinstall' : '✓ 更新 / 重装') : (enMode ? '✓ Scan & Install' : '✓ 扫描安装');
           instBtn.className = isInst ? 'btn' : 'btn btn-emerald';
-          instBtn.onclick = () => startInstallPrepare(item.id);
+          instBtn.onclick = () => startInstallPrepare(catalogInstallId(item));
         }
 
         document.getElementById('btn-insp-more').onclick = () => {
@@ -7796,25 +8230,25 @@ dialog.native-modal::backdrop { background: rgba(0,0,0,0.74); backdrop-filter: b
       }
 
       function cardHtml(item) {
-        const isInstalled = installedIds.has(item.id);
+        const isInstalled = itemInSet(item, installedIds);
         const title = cleanText(item.displayName?.[lang] || item.displayName?.['zh-CN'] || item.name);
         const desc = cleanText(item.summary?.[lang] || item.summary?.['zh-CN'] || item.summary?.en || '');
         const risk = item.riskHint || 'medium';
         const riskLabel = risk === 'low' ? t('riskLow') : risk === 'high' ? t('riskHigh') : t('riskMed');
         const stars = item.stats?.stars ?? item.stars ?? 0;
         const isSel = selectedItem?.id === item.id;
-        const isConverted = item.sourceFormat === 'claude-plugin' || item.sourceFormat === 'gemini-extension';
         const isIncompatibleOs = Boolean(
           hostPlatform && Array.isArray(item.platforms) && item.platforms.length > 0 && !item.platforms.includes(hostPlatform)
         );
         const enMode = lang === 'en';
         const isActiveTheme = currentPage === 'themes' && isInstalled && activeThemeId === item.id;
-        const isUpdatable = isInstalled && updatableIds.has(item.id);
-        const actionBtn = linkedIds.has(item.id)
+        const isUpdatable = isInstalled && itemInSet(item, updatableIds);
+        const sourceId = catalogInstallId(item);
+        const actionBtn = linkedIds.has(sourceId)
           ? `<span class="pill-tag">✓ ${t('localImportConnected')}</span>`
           : currentPage === 'themes' && isInstalled
           ? `<button class="btn ${isActiveTheme ? 'btn-installed' : ''}" data-apply-theme="${escapeHtml(item.id)}">${isActiveTheme ? (enMode ? '✓ Active' : '✓ 使用中') : (enMode ? 'Apply' : '一键应用')}</button>`
-          : `<button class="btn ${isUpdatable ? 'btn-emerald' : isInstalled ? 'btn-installed' : ''}" data-install="${escapeHtml(item.id)}">${isUpdatable ? (enMode ? '↑ Update' : '↑ 更新') : isInstalled ? (enMode ? '✓ Installed' : '✓ 已安装') : (enMode ? 'Install' : '扫描安装')}</button>`;
+          : `<button class="btn ${isUpdatable ? 'btn-emerald' : isInstalled ? 'btn-installed' : ''}" data-install="${escapeHtml(sourceId)}">${isUpdatable ? (enMode ? '↑ Update' : '↑ 更新') : isInstalled ? (enMode ? '✓ Installed' : '✓ 已安装') : (enMode ? 'Install' : '扫描安装')}</button>`;
 
         return `
           <article class="glass-slab ext-card ${isSel ? 'selected' : ''}" data-card-id="${escapeHtml(item.id)}">
@@ -7829,15 +8263,18 @@ dialog.native-modal::backdrop { background: rgba(0,0,0,0.74); backdrop-filter: b
               <span>@${escapeHtml(item.repo?.owner || 'community')}</span>
               <span>·</span>
               <span>${escapeHtml(friendlyTypeLabel(item.type))}</span>
+              <span>·</span>
+              <span class="card-version" data-card-version="${escapeHtml(item.id)}">${escapeHtml(cardVersion(item))}</span>
               ${stars > 0 ? `<span>·</span><span style="color:var(--text);">★ ${formatStars(stars)}</span>` : ''}
             </div>
             <p class="card-desc">${escapeHtml(desc)}</p>
+            ${catalogScreenshots(item)}
+            <p class="card-compatibility">${escapeHtml(cardCompatibility(item))}</p>
             <div class="card-foot">
               <div class="tag-pills">
                 <span class="pill-tag"><span class="dot-ind dot-${risk}"></span>${escapeHtml(riskLabel)}</span>
                 <span class="pill-tag">${escapeHtml(domainLabel(item))}</span>
                 ${isIncompatibleOs ? `<span class="pill-tag"><span class="dot-ind dot-medium"></span>${enMode ? 'Only' : '仅支持'} ${escapeHtml(item.platforms.join('/'))}</span>` : ''}
-                ${isConverted ? `<span class="pill-tag info">${enMode ? 'Auto-Adapted' : '自动适配'}</span>` : ''}
                 ${item.repo?.subdir ? `<span class="pill-tag">${enMode ? 'Sub-Package' : '专项子包'}</span>` : ''}
               </div>
               <button class="btn" style="padding:2px 8px;font-size:10.5px;" data-detail="${escapeHtml(item.id)}">${enMode ? 'Details →' : '详情 →'}</button>
@@ -7846,7 +8283,17 @@ dialog.native-modal::backdrop { background: rgba(0,0,0,0.74); backdrop-filter: b
         `;
       }
 
+      function catalogInstallId(item) {
+        if (installedIds.has(item.id)) return item.id;
+        return item.catalogAliases?.find((id) => installedIds.has(id)) || item.id;
+      }
+
+      function itemInSet(item, ids) {
+        return ids.has(item.id) || (item.catalogAliases || []).some((id) => ids.has(id));
+      }
+
       function bindCardActions(container) {
+        container.querySelectorAll('img[data-catalog-image]').forEach((img) => screenshotObserver.observe(img));
         container.querySelectorAll('[data-card-id]').forEach((card) => {
           card.addEventListener('click', (e) => {
             if (e.target.closest('button')) return;
@@ -8560,6 +9007,7 @@ dialog.native-modal::backdrop { background: rgba(0,0,0,0.74); backdrop-filter: b
         } else {
           if (res.sectionCounts) sectionCounts = res.sectionCounts;
           if (res.domainCounts) domainCounts = res.domainCounts;
+          if (Array.isArray(res.pluginDomains)) pluginCategories = res.pluginDomains;
         }
 
         catalogItems = append ? [...catalogItems, ...incoming] : incoming;
@@ -8619,14 +9067,26 @@ dialog.native-modal::backdrop { background: rgba(0,0,0,0.74); backdrop-filter: b
         }
       }
 
-      function refreshMarketCatalog() {
+      function setCatalogRefreshPending(pending) {
+        const labelKey = pending ? 'catalogRefreshing' : 'btnRefreshCatalog';
+        for (const button of document.querySelectorAll('.catalog-refresh-btn')) {
+          button.disabled = pending;
+          const label = button.querySelector('[data-i18n]');
+          label.dataset.i18n = labelKey;
+          label.textContent = t(labelKey);
+        }
+      }
+
+      function refreshMarketCatalog({ announceSuccess = false } = {}) {
         if (catalogRefresh) return catalogRefresh;
-        const button = document.getElementById('btn-refresh-catalog');
+        const startedAt = performance.now();
+        const announcement = document.getElementById('catalog-refresh-status');
         const status = document.getElementById('diag-catalog-src');
-        button.disabled = true;
+        setCatalogRefreshPending(true);
         status.setAttribute('aria-busy', 'true');
-        status.textContent = lang === 'en' ? 'Refreshing catalog…' : '正在刷新市场目录…';
+        announcement.textContent = t('catalogRefreshing');
         dismissedStale = false;
+        console.info('[agy-market:catalog] Catalog refresh started');
 
         catalogRefresh = (async () => {
           try {
@@ -8634,7 +9094,15 @@ dialog.native-modal::backdrop { background: rgba(0,0,0,0.74); backdrop-filter: b
             renderCatalogSyncStatus(res);
             document.getElementById('stale-banner-text').textContent = res.staleWarning || '';
             document.getElementById('stale-banner').classList.toggle('hidden', !res.staleWarning || dismissedStale);
-            if (res.staleWarning) return;
+            if (res.staleWarning) {
+              console.warn('[agy-market:catalog] Catalog refresh returned stale data', {
+                source: res.source,
+                warning: res.staleWarning,
+                elapsedMs: Math.round(performance.now() - startedAt)
+              });
+              announcement.textContent = t('catalogRefreshFailed');
+              return;
+            }
             recommendPoolCache = [];
             featuredPluginsCache = [];
             if (['plugins', 'themes', 'skills-mcp', 'saved'].includes(currentPage)) {
@@ -8644,15 +9112,25 @@ dialog.native-modal::backdrop { background: rgba(0,0,0,0.74); backdrop-filter: b
               const current = await callAppTool('catalog_list', { ids: [selection.id], pageSize: 1 });
               if (selectedItem === selection && current.items?.[0]?.id === selection.id) selectItem(current.items[0], false);
             }
+            console.info('[agy-market:catalog] Catalog refresh completed', {
+              source: res.source,
+              elapsedMs: Math.round(performance.now() - startedAt)
+            });
+            announcement.textContent = announceSuccess ? t('catalogRefreshSuccess') : '';
+            if (announceSuccess) showToast(announcement.textContent);
           } catch (error) {
-            console.error('[agy-market:catalog] Catalog refresh failed', error);
-            const message = (lang === 'en' ? 'Catalog refresh failed. ' : '刷新市场目录失败。') + error.message;
+            console.error('[agy-market:catalog] Catalog refresh failed', {
+              error,
+              elapsedMs: Math.round(performance.now() - startedAt)
+            });
+            announcement.textContent = t('catalogRefreshFailed');
+            const message = `${announcement.textContent} · ${error.message}`;
             status.textContent = message;
             status.title = error.message;
             document.getElementById('stale-banner-text').textContent = message;
             document.getElementById('stale-banner').classList.toggle('hidden', dismissedStale);
           } finally {
-            button.disabled = false;
+            setCatalogRefreshPending(false);
             status.setAttribute('aria-busy', 'false');
             catalogRefresh = null;
           }
@@ -9282,7 +9760,8 @@ dialog.native-modal::backdrop { background: rgba(0,0,0,0.74); backdrop-filter: b
       async function openDetailModal(item, updateAction = null) {
         if (!item) return;
         activeDetailItem = item;
-        activeDetailInstallSource = updateAction ? updateAction.source : linkedIds.has(item.id) ? '' : item.id;
+        const installId = catalogInstallId(item);
+        activeDetailInstallSource = updateAction ? updateAction.source : linkedIds.has(installId) ? '' : installId;
         const installButton = document.getElementById('btn-detail-install');
         installButton.classList.toggle('hidden', !activeDetailInstallSource);
         installButton.textContent = updateAction?.label || t('btnScanInstall');
@@ -9302,9 +9781,13 @@ dialog.native-modal::backdrop { background: rgba(0,0,0,0.74); backdrop-filter: b
         badge.innerHTML = `<span class="dot-ind dot-${risk}"></span>${escapeHtml(risk === 'low' ? t('riskLow') : risk === 'high' ? t('riskHigh') : t('riskMed'))}`;
         document.getElementById('detail-summary').textContent =
           cleanText(item.summary?.[lang] || item.summary?.['zh-CN'] || '');
+        document.getElementById('detail-compatibility').textContent = cardCompatibility(item);
+        const screenshots = document.getElementById('detail-screenshots');
+        screenshots.innerHTML = catalogScreenshots(item);
         const readmeEl = document.getElementById('detail-readme');
         readmeEl.textContent = lang === 'en' ? 'Loading README via mirrors...' : '正在通过多路镜像加载 README...';
         openModal('detail-modal');
+        screenshots.querySelectorAll('img[data-catalog-image]').forEach(loadCatalogScreenshot);
 
         try {
           const res = await callAppTool('catalog_readme', { readmeUrl: item.readmeUrl });
@@ -10263,7 +10746,7 @@ dialog.native-modal::backdrop { background: rgba(0,0,0,0.74); backdrop-filter: b
         })
       );
 
-      document.getElementById('btn-refresh').addEventListener('click', refreshMarketCatalog);
+      document.getElementById('btn-refresh').addEventListener('click', () => refreshMarketCatalog({ announceSuccess: true }));
 
       document.getElementById('btn-rec-collapse').addEventListener('click', () => {
         recCollapsed = !recCollapsed;
@@ -10425,7 +10908,7 @@ dialog.native-modal::backdrop { background: rgba(0,0,0,0.74); backdrop-filter: b
       document.getElementById('btn-activation-ok').addEventListener('click', () => closeModal('activation-modal'));
 
       document.getElementById('btn-refresh-diag').addEventListener('click', () => loadDiagnostics());
-      document.getElementById('btn-refresh-catalog').addEventListener('click', refreshMarketCatalog);
+      document.getElementById('btn-refresh-catalog').addEventListener('click', () => refreshMarketCatalog({ announceSuccess: true }));
       document.getElementById('btn-clear-asset-cache').addEventListener('click', async () => {
         await callAppTool('cache_clear', { assets: true, catalog: false });
         proxiedIconCache.clear();
@@ -10437,7 +10920,7 @@ dialog.native-modal::backdrop { background: rgba(0,0,0,0.74); backdrop-filter: b
         proxiedIconCache.clear();
         recommendPoolCache = [];
         showToast(lang === 'en' ? 'All caches cleared, syncing fresh catalog...' : '已清空全量缓存，正在重新拉取云端最新目录...');
-        await refreshMarketCatalog();
+        await refreshMarketCatalog({ announceSuccess: true });
         await loadDiagnostics();
       });
 

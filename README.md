@@ -125,7 +125,10 @@ npm run install:local
 
 - **下载线路**：README 与图标可按「设置与备份」中的顺序使用代理和镜像。云端索引通过 HTTPS 直连下载。安装通过 GitHub 直连固定提交并逐文件核对 Git 对象哈希。
 - **社区索引同步**：日常浏览默认秒开本机离线/缓存索引；运行 `npm run build:catalog`（联网）或 `npm run build:catalog:offline`（离线）可手动重建本地目录索引，GitHub Actions 每日定时更新 `catalog-latest`。
-- **DSH Market 兼容扩展**：搜索 `dsh-market` 可找到从 [DSH Market](https://dshmarket.com/) 精选的 Antigravity 原生插件与独立 Skills。目录记录对应的原始仓库和子目录。安装前会校验 GitHub 提交并生成安全体检报告。Antigravity 原生插件支持根目录或 `.antigravity-plugin/` 下的 `plugin.json`。
+- **功能分类与卡片**：发现插件按界面、用量、模型、会话、记忆、开发、网页、多媒体、文档、集成、远程、安全和工作流分类。卡片展示已知版本、作者提供的截图及兼容性依据，未发布版本的项目显示分支。
+- **DSH Market 兼容扩展**：在相应分区搜索 `dsh-market` 可找到从 [DSH Market](https://dshmarket.com/) 精选的原生插件、可适配插件和独立 Skills。目录定时检查清单与子目录，安装前仍校验 GitHub 提交并生成安全体检报告。
+
+维护 DSH 来源时，把已核对的仓库、分支、清单路径和介绍录入 `packages/registry/sources.json` 的 `dshCompatibility`。日常目录构建会重新核对该清单。需要在现有目录上重建去重结果及已审条目时，运行 `node packages/registry/scripts/build-catalog.mjs --apply-overrides --refresh-dsh`。
 - **凭据与快照**：GitHub PAT 仅发送到 GitHub 官方 API，设置页面只显示保存状态。补丁快照限于 Antigravity 应用目录。便携版可在启动 MCP 服务时设置 `AGY_MARKET_PATCH_ROOTS`，以本机绝对目录替换默认列表。多个目录在 Windows 用分号分隔，在 macOS 或 Linux 用冒号分隔。
 - **体检与还原**：体检列出未扫描的随包依赖等覆盖限制，此类安装或更新需单独确认。补丁完成后可记录改后哈希，普通还原只覆盖当前哈希与该记录一致的文件。
 - **WebDAV 备份**：填写最终的 HTTPS 文件地址，将用户名和密码填入各自的字段。每次请求限时 15 秒，上传和下载的备份上限为 4 MiB。服务器返回重定向时，需要改填最终地址。

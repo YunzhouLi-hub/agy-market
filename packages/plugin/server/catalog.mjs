@@ -2,7 +2,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { validateCatalog } from '../../shared/src/index.mjs';
+import { catalogAliasIds, catalogScreenshotUrls, PLUGIN_DOMAINS, removeCatalogAliases, validateCatalog } from '../../shared/src/index.mjs';
 import { fetchWithFallback } from './network.mjs';
 import { atomicWriteJson, ensureMarketDirs, loadSettings, readJsonSafe } from './state.mjs';
 
@@ -25,6 +25,11 @@ function catalogHash(catalog) {
   return crypto.createHash('sha256').update(JSON.stringify(catalog)).digest('hex');
 }
 
+function deduplicateCatalog(catalog) {
+  const items = removeCatalogAliases(catalog.items);
+  return items.length === catalog.items.length ? catalog : { ...catalog, items, itemCount: items.length };
+}
+
 export const CATALOG_STALE_MS = 6 * 60 * 60 * 1000;
 
 export function invalidateCatalogMemoryCache() {
@@ -45,7 +50,7 @@ export async function loadBundledSeedCatalog() {
   for (const candidate of BUNDLED_CANDIDATES) {
     try {
       const raw = await fs.readFile(candidate, 'utf8');
-      bundledSeedCache = JSON.parse(raw);
+      bundledSeedCache = deduplicateCatalog(JSON.parse(raw));
       return bundledSeedCache;
     } catch {
       // try next path
@@ -71,7 +76,7 @@ export async function getCatalog({ forceRefresh = false, preferLocal = false, fe
   const storedCatalog = meta.catalogUrl === settings.catalogUrl && meta.sha256
     ? await readJsonSafe(p.catalogCacheFile, null)
     : null;
-  const cached = storedCatalog && catalogHash(storedCatalog) === meta.sha256 ? storedCatalog : null;
+  const cached = storedCatalog && catalogHash(storedCatalog) === meta.sha256 ? deduplicateCatalog(storedCatalog) : null;
   if (storedCatalog && !cached) console.error('[agy-market] cached catalog checksum mismatch');
   const bundled = !forceRefresh ? await loadBundledSeedCatalog() : null;
 
@@ -120,7 +125,7 @@ export async function getCatalog({ forceRefresh = false, preferLocal = false, fe
       const catalogUrl = new URL(settings.catalogUrl);
       const redirectOrigins = [catalogUrl.origin];
       if (catalogUrl.href === OFFICIAL_CATALOG_URL) redirectOrigins.push('https://release-assets.githubusercontent.com');
-      const { data, sourceKey } = await fetchWithFallback(settings.catalogUrl, {
+      const { data: received, sourceKey } = await fetchWithFallback(settings.catalogUrl, {
         expect: 'json',
         timeoutMs: 25000,
         headers,
@@ -129,10 +134,11 @@ export async function getCatalog({ forceRefresh = false, preferLocal = false, fe
         redirectOrigins,
         fetchImpl
       });
-      const validation = validateCatalog(data);
+      const validation = validateCatalog(received);
       if (!validation.valid) {
         throw new Error(`Invalid remote catalog: ${validation.errors.join('; ')}`);
       }
+      const data = deduplicateCatalog(received);
       for (const item of data.items) delete item.localIconPath;
       await atomicWriteJson(p.catalogCacheFile, data);
       const syncedAt = new Date().toISOString();
@@ -186,14 +192,15 @@ export async function getCatalog({ forceRefresh = false, preferLocal = false, fe
 
 export async function getCatalogRepositoryMetadata(id, { fetchImpl } = {}) {
   const { catalog } = await getCatalog({ preferLocal: true });
-  const repo = catalog.items.find((item) => item.id === id)?.repo;
+  const item = catalog.items.find((item) => item.id === id);
+  const repo = item?.repo;
   const match = /^https:\/\/(?:www\.)?github\.com\/([a-z0-9][a-z0-9-]{0,38})\/((?!\.{1,2}\/?$)[a-z0-9_.-]{1,100})\/?$/i.exec(repo?.url || '');
   if (!match) return { metadata: null };
   const [, owner, repositoryName] = match;
   const name = repositoryName.replace(/\.git$/i, '');
   if (!name || name === '.' || name === '..') return { metadata: null };
   const api = `https://api.github.com/repos/${owner}/${name}`;
-  const rootPackage = !repo.subdir;
+  const rootPackage = !repo.subdir && item.type !== 'skill' && item.compatibility !== 'convertible-manifest';
   const key = api.toLowerCase() + (rootPackage ? '/release' : '');
   const cached = repositoryMetadataCache.get(key);
   if (cached?.expiresAt > Date.now()) return { metadata: { ...await cached.request, repoUrl: repo.url } };
@@ -268,18 +275,44 @@ export function classifyCatalogDomain(item) {
     }
     return 'patch';
   }
-  const txt = `${item.id || ''} ${item.name || ''} ${item.summary?.['zh-CN'] || ''} ${item.category || ''} ${item.type || ''}`.toLowerCase();
-  if (txt.includes('safety') || txt.includes('security') || txt.includes('audit') || txt.includes('guard')) return 'security';
-  if (item.category === 'account-env' || txt.includes('account') || txt.includes('quota-switch') || txt.includes('proxy') || txt.includes('env')) return 'account';
-  if (item.type === 'sidecar' || txt.includes('sidebar') || txt.includes('hangar') || txt.includes('studio') || txt.includes('card') || txt.includes('ui') || txt.includes('hud')) return 'ui';
-  if (item.category === 'monitor' || txt.includes('usage') || txt.includes('quota') || txt.includes('token') || txt.includes('perf') || txt.includes('capsule') || txt.includes('monitor')) return 'usage';
-  return 'workflow';
+  if (PLUGIN_DOMAINS.some((domain) => domain.id !== 'all' && domain.id === item.discoveryDomain)) return item.discoveryDomain;
+  if (item.type === 'sidecar') return 'ui';
+  const identity = [item.name, ...(item.tags || []), item.displayName?.en, item.displayName?.['zh-CN']].join(' ').replace(/_/g, ' ').toLowerCase();
+  const description = [item.summary?.en, item.summary?.['zh-CN']].join(' ').toLowerCase();
+  return PLUGIN_DOMAIN_RULES.find(([, expression]) => expression.test(identity))?.[0]
+    || (item.category === 'account-env' ? 'account' : item.category === 'monitor' ? 'usage' : '')
+    || PLUGIN_DOMAIN_RULES.find(([, expression]) => expression.test(description))?.[0] || 'workflow';
+}
+
+const PLUGIN_DOMAIN_RULES = [
+  ['security', /\b(?:security|safety|audit|guard|sandbox|permissions?|secrets?)\b|安全|权限审查|密钥检测/],
+  ['memory', /\b(?:memory|knowledge[ -]base|rag|obsidian|vector[ -]store|embeddings?)\b|知识库|长期记忆|向量库/],
+  ['conversation', /\b(?:chat|conversation|sessions?|messages?|transcript|history)\b|会话|聊天|对话记录/],
+  ['usage', /\b(?:quota|usage|telemetry|monitor|billing|performance|accelerator|token[ -](?:counter|usage))\b|用量|计费|额度|监控|遥测|加速/],
+  ['account', /\b(?:oauth|providers?|accounts?|model[ -](?:switch|router)|proxy)\b|模型接入|模型切换|账号/],
+  ['remote', /\b(?:ssh|wsl|remote[ -](?:dev|workspace|desktop)|mobile|android|ios)\b|远程工作区|移动端|远程桌面/],
+  ['web', /\b(?:browser|web[ -]search|scrap(?:e|ing|er)|playwright|puppeteer|crawl(?:er|ing)?)\b|网页搜索|浏览器|爬虫/],
+  ['media', /\b(?:image|video|audio|design|diagram|figma|multimodal|speech|vision)\b|设计|绘图|音频|视频|多模态/],
+  ['documents', /\b(?:docs?|documentation|pdf|markdown|slides?|spreadsheet|office|excel|powerpoint)\b|文档|表格|演示文稿/],
+  ['integration', /\b(?:notifications?|webhooks?|slack|discord|dingtalk|feishu|telegram|integration)\b|通知|钉钉|飞书|集成/],
+  ['development', /\b(?:git|github|debug(?:ger|ging)?|tests?|linter|refactor|coding|code[ -]review|database|sql|docker|terminal)\b|代码|开发|调试|测试|数据库/],
+  ['ui', /\b(?:ui|sidebar|hangar|dashboard|hud|statusline|widget)\b|侧栏|界面|仪表盘|状态栏/]
+];
+
+export function catalogPresentation(item) {
+  return {
+    catalogDomain: classifyCatalogDomain(item),
+    catalogAliases: catalogAliasIds(item),
+    screenshots: catalogScreenshotUrls(item),
+    compatibility: item.compatibility,
+    compatibilityRequirement: item.compatibilityRequirement
+  };
 }
 
 export function computeSectionAndDomainCounts(items) {
   const sectionCounts = { all: items.length, plugins: 0, themes: 0, 'skills-mcp': 0 };
   const domainCounts = {
-    plugins: { all: 0, ui: 0, usage: 0, workflow: 0, account: 0, security: 0 },
+    plugins: Object.fromEntries(PLUGIN_DOMAINS.map(({ id }) => [id, 0])),
     'skills-mcp': { all: 0, mcp: 0, skill: 0 },
     themes: { all: 0, theme: 0, patch: 0 }
   };
@@ -317,10 +350,12 @@ export function filterCatalogItems(
   const instSet = Array.isArray(installedIds) ? new Set(installedIds) : null;
   const updSet = Array.isArray(updatableIds) ? new Set(updatableIds) : null;
   const filtered = items.filter((item) => {
-    if (idSet && !idSet.has(item.id)) return false;
-    if (statusFilter === 'installed' && instSet && !instSet.has(item.id)) return false;
-    if (statusFilter === 'not-installed' && instSet && instSet.has(item.id)) return false;
-    if (statusFilter === 'updatable' && (!updSet || !updSet.has(item.id))) return false;
+    const aliases = catalogAliasIds(item);
+    if (idSet && !idSet.has(item.id) && !aliases.some((id) => idSet.has(id))) return false;
+    const installed = instSet?.has(item.id) || aliases.some((id) => instSet?.has(id));
+    if (statusFilter === 'installed' && instSet && !installed) return false;
+    if (statusFilter === 'not-installed' && installed) return false;
+    if (statusFilter === 'updatable' && !updSet?.has(item.id) && !aliases.some((id) => updSet?.has(id))) return false;
     if (section && section !== 'all' && classifyCatalogSection(item) !== section) return false;
     if (domain && domain !== 'all' && classifyCatalogDomain(item) !== domain) return false;
     if (category && category !== 'all' && item.category !== category) return false;

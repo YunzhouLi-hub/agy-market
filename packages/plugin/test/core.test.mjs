@@ -4,9 +4,10 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { convertIfNeeded } from '../server/converter.mjs';
-import { filterCatalogItems, getCatalog, getCatalogRepositoryMetadata, invalidateCatalogMemoryCache } from '../server/catalog.mjs';
+import { catalogPresentation, classifyCatalogDomain, computeSectionAndDomainCounts, filterCatalogItems, getCatalog, getCatalogRepositoryMetadata, invalidateCatalogMemoryCache } from '../server/catalog.mjs';
 import { handleRpcMessage, TOOL_DEFINITIONS } from '../server/index.mjs';
 import { detectExtensionStructure } from '../server/scanner.mjs';
+import { removeCatalogAliases } from '../../shared/src/index.mjs';
 import {
   buildCandidateUrls,
   extractIconUrlFromReadme,
@@ -239,6 +240,48 @@ test('extractIconUrlFromReadme skips badges/sponsor QR and resolves real repo lo
     else process.env.AGY_MARKET_HOME_OVERRIDE = prevHome;
     await fs.rm(fakeHome, { recursive: true, force: true });
   }
+});
+
+test('catalog deduplicates canonical repository paths and still resolves saved aliases', () => {
+  const path = 'skills/example';
+  const old = {
+    id: 'sickn33__antigravity-awesome-skills__example',
+    type: 'skill', sourceFormat: 'skill-md',
+    repo: { owner: 'sickn33', name: 'antigravity-awesome-skills', url: 'https://github.com/sickn33/antigravity-awesome-skills', subdir: path }
+  };
+  const current = {
+    ...old, id: 'sickn33__agentic-awesome-skills__example',
+    repo: { ...old.repo, name: 'agentic-awesome-skills', url: 'https://github.com/sickn33/agentic-awesome-skills' }
+  };
+  const samePath = { ...current, id: 'other-index__example' };
+  const differentSubdir = { ...current, id: 'other-index__variant', repo: { ...current.repo, subdir: 'skills/variant' } };
+  const differentBranch = { ...current, id: 'other-index__alternate', repo: { ...current.repo, defaultBranch: 'next' } };
+  const rows = removeCatalogAliases([old, current, samePath, differentSubdir, differentBranch]);
+  assert.deepEqual(rows.map((item) => item.id), [current.id, differentSubdir.id, differentBranch.id]);
+  for (const previous of [old.id, samePath.id]) {
+    assert.deepEqual(filterCatalogItems(rows, { ids: [previous] }).map((item) => item.id), [current.id]);
+  }
+});
+
+test('catalog gives card and filter the same category and only accepts repository screenshots', () => {
+  const item = { id: 'acme__session-notes', name: 'session notes', type: 'plugin',
+    sourceFormat: 'antigravity', category: 'workflow',
+    repo: { owner: 'acme', name: 'session-notes' },
+    screenshots: [
+      'https://raw.githubusercontent.com/acme/session-notes/main/screenshots/one.png',
+      'https://raw.githubusercontent.com/other/repo/main/screenshots/one.png',
+      'https://github.com/user-attachments/assets/12345678-1234-1234-1234-123456789012',
+      'https://raw.githubusercontent.com.example.org/acme/session-notes/main/one.png',
+      'https://raw.githubusercontent.com/acme/session-notes/main/unsafe.svg'
+    ]
+  };
+  const tools = { ...item, id: 'acme__build', name: 'build and test', screenshots: [] };
+  assert.equal(classifyCatalogDomain(tools), 'development');
+  assert.equal(computeSectionAndDomainCounts([item, tools]).domainCounts.plugins.conversation, 1);
+  assert.deepEqual(filterCatalogItems([item, tools], { section: 'plugins', domain: 'conversation' }), [item]);
+  const presentation = catalogPresentation(item);
+  assert.equal(presentation.catalogDomain, 'conversation');
+  assert.deepEqual(presentation.screenshots, [item.screenshots[0], item.screenshots[2]]);
 });
 
 test('getCatalog prefers bundled seed over older disk cache', async () => {

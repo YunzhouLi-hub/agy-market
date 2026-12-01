@@ -146,7 +146,7 @@
           <div class="search-cluster">
             <label class="omnibox">
               <span data-icon="Search" style="color:var(--text-3);"></span>
-              <input id="search-input" type="search" data-i18n-placeholder="searchPlaceholder" placeholder="搜索 21,000+ 插件、作者或粘贴 GitHub 链接..." />
+              <input id="search-input" type="search" data-i18n-placeholder="searchPlaceholder" placeholder="搜索扩展、作者或粘贴 GitHub 链接…" />
               <button type="button" id="btn-search-clear" class="search-icon-btn hidden" title="清空搜索">
                 <span data-icon="X"></span>
               </button>
@@ -535,6 +535,8 @@
         <span id="detail-badge" class="pill-tag"></span>
       </div>
       <p id="detail-summary" style="margin:0;font-size:12px;color:var(--text-2);"></p>
+      <p id="detail-compatibility" class="card-compatibility"></p>
+      <div id="detail-screenshots"></div>
       <div style="display:flex;flex-wrap:wrap;align-items:center;gap:8px;">
         <button id="btn-detail-open-url" class="btn" data-i18n="btnOpenGithub">打开 GitHub</button>
         <button id="btn-detail-copy-url" class="btn" data-i18n="btnCopyUrl">复制 GitHub URL</button>
@@ -677,7 +679,7 @@
       const SUN_SVG = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2m-7.07-17.07 1.41 1.41m11.32 11.32 1.41 1.41M2 12h2M20 12h2m-15.66 5.66-1.41 1.41m12.73-12.73-1.41 1.41"/></svg>';
       const MOON_SVG = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg>';
 
-      const PLUGIN_CATS = [
+      let pluginCategories = [
         { id: 'all', zh: '全部插件', en: 'All Plugins' },
         { id: 'ui', zh: 'UI 增强', en: 'UI & Sidecar' },
         { id: 'usage', zh: '用量与监控', en: 'Monitor & Quota' },
@@ -832,7 +834,7 @@
           kpiThemes: '主题与补丁',
           inlineTitle: '/find-plugin 推荐结果',
           btnOpenFullStore: '打开完整商店',
-          searchPlaceholder: '搜索 21,000+ 插件、作者或粘贴 GitHub 链接...',
+          searchPlaceholder: '搜索扩展、作者或粘贴 GitHub 链接…',
           installedSearchPlaceholder: '搜索当前分组...',
           installedPlugins: '插件',
           installedWarnings: '已安装列表可能不完整',
@@ -969,7 +971,7 @@
           kpiThemes: 'Themes & Patches',
           inlineTitle: '/find-plugin Suggestions',
           btnOpenFullStore: 'Open Full Market',
-          searchPlaceholder: 'Search 21,000+ items or paste GitHub URL...',
+          searchPlaceholder: 'Search extensions, authors, or paste a GitHub URL…',
           installedSearchPlaceholder: 'Search this group...',
           installedPlugins: 'Plugins',
           installedWarnings: 'The installed list may be incomplete',
@@ -1404,6 +1406,7 @@
       }
 
       function classifyDomain(item) {
+        if (item.catalogDomain) return item.catalogDomain;
         const sec = classifySection(item);
         if (sec === 'skills-mcp') return item.type === 'mcp' ? 'mcp' : 'skill';
         if (sec === 'themes') {
@@ -1423,7 +1426,7 @@
       function domainLabel(item) {
         const sec = classifySection(item);
         const dom = classifyDomain(item);
-        const list = sec === 'skills-mcp' ? SKILL_CATS : sec === 'themes' ? THEME_CATS : PLUGIN_CATS;
+        const list = sec === 'skills-mcp' ? SKILL_CATS : sec === 'themes' ? THEME_CATS : pluginCategories;
         const found = list.find((x) => x.id === dom);
         return found ? (lang === 'en' ? found.en : found.zh) : (lang === 'en' ? 'Extension' : '扩展');
       }
@@ -1563,7 +1566,7 @@
         let defs = [];
         let counts = {};
         if (currentPage === 'plugins') {
-          defs = PLUGIN_CATS;
+          defs = pluginCategories;
           counts = domainCounts.plugins || {};
         } else if (currentPage === 'skills-mcp') {
           defs = SKILL_CATS;
@@ -1577,6 +1580,7 @@
         }
 
         wrap.innerHTML = defs
+          .filter((c) => c.id === 'all' || c.id === currentSubCat || counts[c.id] > 0)
           .map((c) => {
             const cnt = counts[c.id] ?? (c.id === 'all' ? sectionCounts[currentPage] : 0) ?? 0;
             const label = lang === 'en' ? c.en : c.zh;
@@ -1885,7 +1889,69 @@
         }).finally(() => {
           if (selectedItem?.id === item.id) renderRepositoryMetadata(document.getElementById('insp-repo-meta'), selectedItem);
           if (activeDetailItem?.id === item.id) renderRepositoryMetadata(document.getElementById('detail-meta'), activeDetailItem, true);
+          document.querySelectorAll(`[data-card-version="${CSS.escape(item.id)}"]`).forEach((element) => {
+            element.textContent = cardVersion(item);
+          });
         });
+      }
+
+      function cardVersion(item) {
+        const metadata = repositoryMetadata.get(item.id)?.data;
+        const liveTag = metadata?.repoUrl === item.repo?.url && metadata?.defaultBranch === item.repo?.defaultBranch && !item.repo?.subdir
+          ? metadata?.releaseTag : '';
+        const version = liveTag || item.latest?.version;
+        const branch = item.repo?.defaultBranch;
+        if (version && version !== branch && !['main', 'master', 'local'].includes(version)) {
+          return /^\d+\./.test(version) ? 'v' + version : version;
+        }
+        if (branch) return `${lang === 'en' ? 'Branch' : '分支'} ${branch}`;
+        return lang === 'en' ? 'Version unspecified' : '未声明版本';
+      }
+
+      function cardCompatibility(item) {
+        const en = lang === 'en';
+        const requirement = item.compatibilityRequirement?.[lang];
+        if (item.compatibility === 'native-manifest') {
+          const label = en ? 'Antigravity plugin manifest verified' : '已核对 Antigravity 插件清单';
+          return requirement ? `${label} · ${requirement}` : label;
+        }
+        if (item.compatibility === 'standalone-skill') {
+          return en ? 'Standalone SKILL.md verified' : '已核对独立 SKILL.md';
+        }
+        if (item.compatibility === 'mcp-config') {
+          return en ? 'MCP configuration verified' : '已核对独立 MCP 配置';
+        }
+        if (['claude-plugin', 'gemini-extension'].includes(item.sourceFormat)) {
+          return en ? 'Requires conversion and a pre-install scan' : '需要跨平台适配与安装前扫描';
+        }
+        return en ? 'Antigravity compatibility checked at install' : '安装前检查 Antigravity 适配性';
+      }
+
+      function catalogScreenshots(item) {
+        if (!item.screenshots?.length) return '';
+        const label = lang === 'en' ? 'Extension screenshot' : '扩展截图';
+        return `<div class="catalog-screenshots">${item.screenshots.slice(0, 3).map((url, index) =>
+          `<img data-catalog-image="${escapeHtml(url)}" alt="${label} ${index + 1}" />`).join('')}</div>`;
+      }
+
+      const screenshotObserver = new IntersectionObserver((entries, observer) => {
+        for (const { target, isIntersecting } of entries) {
+          if (!target.isConnected || isIntersecting) observer.unobserve(target);
+          if (target.isConnected && isIntersecting) loadCatalogScreenshot(target);
+        }
+      }, { rootMargin: '160px' });
+
+      async function loadCatalogScreenshot(image) {
+        const url = image.dataset.catalogImage;
+        try {
+          const result = await callAppTool('asset_proxy', { url });
+          if (!isImageDataUri(result?.dataUri)) throw new Error('Image unavailable');
+          image.onerror = () => image.remove();
+          image.src = result.dataUri;
+        } catch (error) {
+          console.warn('[agy-market:catalog] Screenshot unavailable', url, error.message);
+          image.remove();
+        }
       }
 
       function selectItem(item, fromUser = false) {
@@ -1900,10 +1966,10 @@
         const desc = cleanText(item.summary?.[lang] || item.summary?.['zh-CN'] || item.summary?.en || '');
         const risk = item.riskHint || 'medium';
         const riskLabel = risk === 'low' ? t('riskLow') : risk === 'high' ? t('riskHigh') : t('riskMed');
-        const isInst = installedIds.has(item.id);
+        const isInst = itemInSet(item, installedIds);
         const installedItem = currentPage === 'installed' && installedItems.find((entry) => entry.id === inspectedInstalledId);
-        const isLinked = installedItem ? installedItem.linked : linkedIds.has(item.id);
-        const isSaved = savedIds.has(item.id);
+        const isLinked = installedItem ? installedItem.linked : itemInSet(item, linkedIds);
+        const isSaved = itemInSet(item, savedIds);
         const owner = item.repo?.owner || 'community';
         const ownerInit = owner.replace(/[^a-zA-Z0-9\u4e00-\u9fa5]/g, '').slice(0, 1).toUpperCase() || 'A';
         const sec = classifySection(item);
@@ -1950,7 +2016,10 @@
         const saveBtn = document.getElementById('btn-insp-save');
         saveBtn.textContent = isSaved ? (enMode ? '★ Saved' : '★ 已收藏') : (enMode ? '☆ Save' : '☆ 收藏');
         saveBtn.onclick = async () => {
-          if (savedIds.has(item.id)) savedIds.delete(item.id);
+          if (itemInSet(item, savedIds)) {
+            savedIds.delete(item.id);
+            for (const id of item.catalogAliases || []) savedIds.delete(id);
+          }
           else {
             savedIds.add(item.id);
             recordBehavior({ item, weight: 3 });
@@ -1978,7 +2047,7 @@
         } else {
           instBtn.textContent = isInst ? (enMode ? '✓ Update / Reinstall' : '✓ 更新 / 重装') : (enMode ? '✓ Scan & Install' : '✓ 扫描安装');
           instBtn.className = isInst ? 'btn' : 'btn btn-emerald';
-          instBtn.onclick = () => startInstallPrepare(item.id);
+          instBtn.onclick = () => startInstallPrepare(catalogInstallId(item));
         }
 
         document.getElementById('btn-insp-more').onclick = () => {
@@ -1996,25 +2065,25 @@
       }
 
       function cardHtml(item) {
-        const isInstalled = installedIds.has(item.id);
+        const isInstalled = itemInSet(item, installedIds);
         const title = cleanText(item.displayName?.[lang] || item.displayName?.['zh-CN'] || item.name);
         const desc = cleanText(item.summary?.[lang] || item.summary?.['zh-CN'] || item.summary?.en || '');
         const risk = item.riskHint || 'medium';
         const riskLabel = risk === 'low' ? t('riskLow') : risk === 'high' ? t('riskHigh') : t('riskMed');
         const stars = item.stats?.stars ?? item.stars ?? 0;
         const isSel = selectedItem?.id === item.id;
-        const isConverted = item.sourceFormat === 'claude-plugin' || item.sourceFormat === 'gemini-extension';
         const isIncompatibleOs = Boolean(
           hostPlatform && Array.isArray(item.platforms) && item.platforms.length > 0 && !item.platforms.includes(hostPlatform)
         );
         const enMode = lang === 'en';
         const isActiveTheme = currentPage === 'themes' && isInstalled && activeThemeId === item.id;
-        const isUpdatable = isInstalled && updatableIds.has(item.id);
-        const actionBtn = linkedIds.has(item.id)
+        const isUpdatable = isInstalled && itemInSet(item, updatableIds);
+        const sourceId = catalogInstallId(item);
+        const actionBtn = linkedIds.has(sourceId)
           ? `<span class="pill-tag">✓ ${t('localImportConnected')}</span>`
           : currentPage === 'themes' && isInstalled
           ? `<button class="btn ${isActiveTheme ? 'btn-installed' : ''}" data-apply-theme="${escapeHtml(item.id)}">${isActiveTheme ? (enMode ? '✓ Active' : '✓ 使用中') : (enMode ? 'Apply' : '一键应用')}</button>`
-          : `<button class="btn ${isUpdatable ? 'btn-emerald' : isInstalled ? 'btn-installed' : ''}" data-install="${escapeHtml(item.id)}">${isUpdatable ? (enMode ? '↑ Update' : '↑ 更新') : isInstalled ? (enMode ? '✓ Installed' : '✓ 已安装') : (enMode ? 'Install' : '扫描安装')}</button>`;
+          : `<button class="btn ${isUpdatable ? 'btn-emerald' : isInstalled ? 'btn-installed' : ''}" data-install="${escapeHtml(sourceId)}">${isUpdatable ? (enMode ? '↑ Update' : '↑ 更新') : isInstalled ? (enMode ? '✓ Installed' : '✓ 已安装') : (enMode ? 'Install' : '扫描安装')}</button>`;
 
         return `
           <article class="glass-slab ext-card ${isSel ? 'selected' : ''}" data-card-id="${escapeHtml(item.id)}">
@@ -2029,15 +2098,18 @@
               <span>@${escapeHtml(item.repo?.owner || 'community')}</span>
               <span>·</span>
               <span>${escapeHtml(friendlyTypeLabel(item.type))}</span>
+              <span>·</span>
+              <span class="card-version" data-card-version="${escapeHtml(item.id)}">${escapeHtml(cardVersion(item))}</span>
               ${stars > 0 ? `<span>·</span><span style="color:var(--text);">★ ${formatStars(stars)}</span>` : ''}
             </div>
             <p class="card-desc">${escapeHtml(desc)}</p>
+            ${catalogScreenshots(item)}
+            <p class="card-compatibility">${escapeHtml(cardCompatibility(item))}</p>
             <div class="card-foot">
               <div class="tag-pills">
                 <span class="pill-tag"><span class="dot-ind dot-${risk}"></span>${escapeHtml(riskLabel)}</span>
                 <span class="pill-tag">${escapeHtml(domainLabel(item))}</span>
                 ${isIncompatibleOs ? `<span class="pill-tag"><span class="dot-ind dot-medium"></span>${enMode ? 'Only' : '仅支持'} ${escapeHtml(item.platforms.join('/'))}</span>` : ''}
-                ${isConverted ? `<span class="pill-tag info">${enMode ? 'Auto-Adapted' : '自动适配'}</span>` : ''}
                 ${item.repo?.subdir ? `<span class="pill-tag">${enMode ? 'Sub-Package' : '专项子包'}</span>` : ''}
               </div>
               <button class="btn" style="padding:2px 8px;font-size:10.5px;" data-detail="${escapeHtml(item.id)}">${enMode ? 'Details →' : '详情 →'}</button>
@@ -2046,7 +2118,17 @@
         `;
       }
 
+      function catalogInstallId(item) {
+        if (installedIds.has(item.id)) return item.id;
+        return item.catalogAliases?.find((id) => installedIds.has(id)) || item.id;
+      }
+
+      function itemInSet(item, ids) {
+        return ids.has(item.id) || (item.catalogAliases || []).some((id) => ids.has(id));
+      }
+
       function bindCardActions(container) {
+        container.querySelectorAll('img[data-catalog-image]').forEach((img) => screenshotObserver.observe(img));
         container.querySelectorAll('[data-card-id]').forEach((card) => {
           card.addEventListener('click', (e) => {
             if (e.target.closest('button')) return;
@@ -2760,6 +2842,7 @@
         } else {
           if (res.sectionCounts) sectionCounts = res.sectionCounts;
           if (res.domainCounts) domainCounts = res.domainCounts;
+          if (Array.isArray(res.pluginDomains)) pluginCategories = res.pluginDomains;
         }
 
         catalogItems = append ? [...catalogItems, ...incoming] : incoming;
@@ -3512,7 +3595,8 @@
       async function openDetailModal(item, updateAction = null) {
         if (!item) return;
         activeDetailItem = item;
-        activeDetailInstallSource = updateAction ? updateAction.source : linkedIds.has(item.id) ? '' : item.id;
+        const installId = catalogInstallId(item);
+        activeDetailInstallSource = updateAction ? updateAction.source : linkedIds.has(installId) ? '' : installId;
         const installButton = document.getElementById('btn-detail-install');
         installButton.classList.toggle('hidden', !activeDetailInstallSource);
         installButton.textContent = updateAction?.label || t('btnScanInstall');
@@ -3532,9 +3616,13 @@
         badge.innerHTML = `<span class="dot-ind dot-${risk}"></span>${escapeHtml(risk === 'low' ? t('riskLow') : risk === 'high' ? t('riskHigh') : t('riskMed'))}`;
         document.getElementById('detail-summary').textContent =
           cleanText(item.summary?.[lang] || item.summary?.['zh-CN'] || '');
+        document.getElementById('detail-compatibility').textContent = cardCompatibility(item);
+        const screenshots = document.getElementById('detail-screenshots');
+        screenshots.innerHTML = catalogScreenshots(item);
         const readmeEl = document.getElementById('detail-readme');
         readmeEl.textContent = lang === 'en' ? 'Loading README via mirrors...' : '正在通过多路镜像加载 README...';
         openModal('detail-modal');
+        screenshots.querySelectorAll('img[data-catalog-image]').forEach(loadCatalogScreenshot);
 
         try {
           const res = await callAppTool('catalog_readme', { readmeUrl: item.readmeUrl });

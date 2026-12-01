@@ -20,6 +20,83 @@ export const RISK_LEVELS = ['low', 'medium', 'high'];
 export const PLATFORMS = ['windows', 'macos', 'linux'];
 export const ITEM_STATUSES = ['active', 'deprecated', 'archived'];
 
+export const PLUGIN_DOMAINS = [
+  { id: 'all', zh: '全部插件', en: 'All Plugins' },
+  { id: 'ui', zh: '界面与侧栏', en: 'UI & Sidecar' },
+  { id: 'usage', zh: '用量与性能', en: 'Usage & Performance' },
+  { id: 'account', zh: '模型与账号', en: 'Models & Accounts' },
+  { id: 'conversation', zh: '会话与消息', en: 'Sessions & Messages' },
+  { id: 'memory', zh: '记忆与知识库', en: 'Memory & Knowledge' },
+  { id: 'development', zh: '开发与代码', en: 'Development & Code' },
+  { id: 'web', zh: '浏览器与搜索', en: 'Browser & Search' },
+  { id: 'media', zh: '设计与多媒体', en: 'Design & Multimedia' },
+  { id: 'documents', zh: '文档与生产力', en: 'Documents & Productivity' },
+  { id: 'integration', zh: '通知与集成', en: 'Notifications & Integrations' },
+  { id: 'remote', zh: '远程与移动端', en: 'Remote & Mobile' },
+  { id: 'security', zh: '安全与权限', en: 'Security & Permissions' },
+  { id: 'workflow', zh: '工作流与自动化', en: 'Workflow & Automation' }
+];
+
+export function catalogScreenshotUrls(item) {
+  if (!Array.isArray(item.screenshots)) return [];
+  const repoPath = `/${item.repo?.owner}/${item.repo?.name}/`.toLowerCase();
+  const urls = new Set();
+  for (const value of item.screenshots) {
+    if (typeof value !== 'string' || value.length > 1024 || !value.startsWith('https://')) continue;
+    let url;
+    try { url = new URL(value); } catch { continue; }
+    if (url.username || url.password || url.port) continue;
+    const rawImage = url.hostname === 'raw.githubusercontent.com' && url.pathname.toLowerCase().startsWith(repoPath)
+      && /\.(?:png|jpe?g|webp|gif|avif)$/i.test(url.pathname);
+    const attachment = url.hostname === 'github.com' && /^\/user-attachments\/assets\/[\da-f-]{36}$/i.test(url.pathname);
+    if (rawImage || attachment) urls.add(url.href);
+    if (urls.size === 3) break;
+  }
+  return [...urls];
+}
+
+const LEGACY_SKILL_REPO = 'sickn33/antigravity-awesome-skills';
+const CURRENT_SKILL_REPO = 'sickn33/agentic-awesome-skills';
+const skillRepo = (item) => `${item.repo?.owner}/${item.repo?.name}`.toLowerCase();
+const skillPath = (item) => JSON.stringify([item.repo?.defaultBranch || 'main', item.repo?.subdir]);
+
+export function removeCatalogAliases(items) {
+  const currentPaths = new Set(items
+    .filter((item) => item.type === 'skill' && item.repo?.subdir && skillRepo(item) === CURRENT_SKILL_REPO)
+    .map(skillPath));
+  const unique = new Map();
+  for (const item of items) {
+    if (item.type === 'skill' && skillRepo(item) === LEGACY_SKILL_REPO && currentPaths.has(skillPath(item))) continue;
+    const repoUrl = item.repo?.url?.replace(/\/$/, '').replace(/\.git$/i, '').toLowerCase();
+    const identity = /^https:\/\/github\.com\/[\w.-]+\/[\w.-]+$/.test(repoUrl || '')
+      ? JSON.stringify([repoUrl, item.repo.defaultBranch || 'main', item.repo.subdir || '', item.type, item.sourceFormat])
+      : item.id;
+    const existing = unique.get(identity);
+    if (!existing) {
+      unique.set(identity, item);
+      continue;
+    }
+    const [keep, duplicate] = (item.featuredWeight || 0) > (existing.featuredWeight || 0) ? [item, existing] : [existing, item];
+    unique.set(identity, {
+      ...keep,
+      catalogAliases: [...new Set([...catalogAliasIds(keep), duplicate.id, ...catalogAliasIds(duplicate)])]
+        .filter((id) => id !== keep.id)
+    });
+  }
+  return [...unique.values()];
+}
+
+export function catalogAliasIds(item) {
+  const aliases = Array.isArray(item.catalogAliases)
+    ? item.catalogAliases.filter((id) => typeof id === 'string' && /^[\w.-]{1,250}$/.test(id)).slice(0, 20)
+    : [];
+  const prefix = 'sickn33__agentic-awesome-skills__';
+  if (item.type === 'skill' && skillRepo(item) === CURRENT_SKILL_REPO && item.id.startsWith(prefix)) {
+    aliases.push('sickn33__antigravity-awesome-skills__' + item.id.slice(prefix.length));
+  }
+  return [...new Set(aliases)].filter((id) => id !== item.id);
+}
+
 export function sanitizeDirName(input) {
   const cleaned = String(input || '')
     .trim()

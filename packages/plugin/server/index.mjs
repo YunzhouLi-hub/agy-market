@@ -5,6 +5,7 @@ import path from 'node:path';
 import readline from 'node:readline';
 import { fileURLToPath } from 'node:url';
 import { probeAgyCli } from './agy-bridge.mjs';
+import { PLUGIN_DOMAINS } from '../../shared/src/index.mjs';
 import {
   applyBackupPreferences,
   createPatchSnapshot,
@@ -19,6 +20,7 @@ import {
   syncBackupToWebDav
 } from './backup.mjs';
 import {
+  catalogPresentation,
   computeSectionAndDomainCounts,
   fetchReadme,
   filterCatalogItems,
@@ -493,6 +495,7 @@ export async function handleToolCall(name, args = {}) {
           category: item.category,
           type: item.type,
           sourceFormat: item.sourceFormat,
+          ...catalogPresentation(item),
           riskHint: item.riskHint,
           platforms: item.platforms || ['windows', 'macos', 'linux'],
           iconUrl: item.iconUrl || '',
@@ -528,7 +531,7 @@ export async function handleToolCall(name, args = {}) {
       const totalPages = Math.max(1, Math.ceil(filtered.length / pageSize));
       const page = Math.min(Math.max(Number(args.page) || 1, 1), totalPages);
       const start = (page - 1) * pageSize;
-      const items = filtered.slice(start, start + pageSize);
+      const items = filtered.slice(start, start + pageSize).map((item) => ({ ...item, ...catalogPresentation(item) }));
       return {
         source: res.source,
         syncedAt: res.syncedAt,
@@ -543,6 +546,7 @@ export async function handleToolCall(name, args = {}) {
         totalPages,
         categoryCounts,
         sectionCounts,
+        pluginDomains: PLUGIN_DOMAINS,
         domainCounts
       };
     }

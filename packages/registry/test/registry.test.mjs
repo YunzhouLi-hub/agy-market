@@ -6,6 +6,8 @@ import path from 'node:path';
 import {
   applyOverridesToExistingCatalog,
   buildCatalog,
+  extractCatalogScreenshots,
+  fetchReviewedDshEntries,
   parseAwesomeMarkdown,
   parseClaudeCodeTemplatesJson,
   parseClaudeMarketplaceJson,
@@ -325,6 +327,35 @@ test('extended parsers support table star columns, HTML details blocks, official
   assert.equal(tplSkills.length, 1);
   assert.equal(tplSkills[0].repo.subdir, 'cli-tool/components/skills/ai-maestro/agent-management');
   assert.equal(tplSkills[0].type, 'skill');
+});
+
+test('DSH ingestion checks the reviewed source and keeps the declared subpackage version', async () => {
+  const repo = 'Acme/widgets';
+  const entry = {
+    repo, branch: 'main', subdir: 'skills/writing', manifest: 'SKILL.md', includeScreenshots: true,
+    displayName: { 'zh-CN': '写作', en: 'Writing' }, summary: { 'zh-CN': '辅助写作', en: 'Help with writing.' }
+  };
+  const indexUrl = 'https://awesome-dsh-plugin.com/plugins.json';
+  const root = 'https://raw.githubusercontent.com/Acme/widgets/main/skills/writing/';
+  const images = [root + 'screenshots/preview.png', 'https://example.org/preview.png'];
+  const dsh = { plugins: [
+    { url: 'https://github.com/Acme/widgets', stars: 17, version: '9.9.9', screenshots: images },
+    { url: 'https://github.com/Acme/dsh-only', stars: 100 }
+  ] };
+  const fetchImpl = async (url) => {
+    if (url === indexUrl) return Response.json(dsh);
+    if (url === root + 'SKILL.md') return new Response('---\nname: writing\nversion: 1.2.3\ndescription: Help with writing.\n---\n');
+    return new Response('', { status: 404 });
+  };
+  const [item] = await fetchReviewedDshEntries([entry], fetchImpl);
+  assert.equal(item.compatibility, 'standalone-skill');
+  assert.equal(item.repo.subdir, entry.subdir);
+  assert.equal(item.latest.version, '1.2.3');
+  assert.deepEqual(item.screenshots, [images[0]]);
+  assert.deepEqual(extractCatalogScreenshots(
+    '![Screenshot](screenshots/preview.png) ![Logo](logo.png) ![Preview](https://example.org/preview.png)', item, root
+  ), [images[0]]);
+  await assert.rejects(fetchReviewedDshEntries([{ ...entry, repo: 'Acme/dsh-only' }], fetchImpl), /compatibility check failed.*HTTP 404/);
 });
 
 test('online catalog refresh updates a previously collected release and keeps subpackage versions', async (t) => {
