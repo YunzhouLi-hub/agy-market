@@ -4,7 +4,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { compareRiskLevel, isPortablePathSegment, isRepositorySubdir, parseGitHubUrl, sanitizeDirName } from '../../shared/src/index.mjs';
 import { buildActivationGuide, listInstalledExtensions, validateWithAgyCli } from './agy-bridge.mjs';
-import { createPatchSnapshot, restorePatchSnapshot } from './backup.mjs';
+import { restorePatchSnapshot, stagePatchSnapshot } from './backup.mjs';
 import { getCatalog } from './catalog.mjs';
 import { convertIfNeeded } from './converter.mjs';
 import { readPackageTree, resolvePackageCommit, tryDownloadPackageFiles, verifyPackageFiles } from './github-package.mjs';
@@ -652,10 +652,11 @@ async function commitPreparedInstall({
 
   activeInstallJob = jobId;
   const stageCommitDir = path.join(job.jobRoot, 'commit-stage');
-  let consumeJob = false;
+  let cleanupPath = '';
   let stateCommitted = false;
   let targetReplaced = false;
   let backupExistingPath = '';
+  let stagedSnapshot = null;
   const quarantinedScripts = [];
 
   function requireConflictApproval(hasUnmanagedConflict) {
@@ -669,16 +670,8 @@ async function commitPreparedInstall({
     const preflightOwner = installedOwner(await loadInstalledState(), job.sourceMeta, job.targetPath);
     const preflightExists = await targetDirectoryExists(job.targetPath);
     requireConflictApproval(!preflightOwner && preflightExists);
-    let createdSnapshotId = null;
-    if (Array.isArray(snapshotPaths) && snapshotPaths.length > 0) {
-      const cleanPaths = snapshotPaths.map((p) => String(p || '').trim()).filter(Boolean);
-      if (cleanPaths.length > 0) {
-        const snap = await createPatchSnapshot(job.sourceMeta.id, cleanPaths);
-        createdSnapshotId = snap.snapshotId;
-      }
-    }
 
-    consumeJob = true;
+    cleanupPath = job.jobRoot;
     await fs.rm(stageCommitDir, { recursive: true, force: true });
     await copyDirRecursive(job.stagingDir, stageCommitDir);
     if (await packageDigest(stageCommitDir) !== job.stagingDigest) {
@@ -696,6 +689,15 @@ async function commitPreparedInstall({
       }
     }
 
+    const cleanPaths = Array.isArray(snapshotPaths) ? snapshotPaths.map((p) => String(p || '').trim()).filter(Boolean) : [];
+    if (cleanPaths.length > 0) {
+      try {
+        stagedSnapshot = await stagePatchSnapshot(job.sourceMeta.id, cleanPaths);
+      } catch (error) {
+        cleanupPath = stageCommitDir;
+        throw error;
+      }
+    }
     const state = await loadInstalledState();
     const owner = installedOwner(state, job.sourceMeta, job.targetPath);
     const targetExists = await targetDirectoryExists(job.targetPath);
@@ -712,8 +714,31 @@ async function commitPreparedInstall({
     await fs.mkdir(path.dirname(job.targetPath), { recursive: true });
     if (targetExists) {
       const backupPath = `${job.targetPath}.bak-${Date.now()}`;
-      await renameWithRetry(job.targetPath, backupPath);
+      try {
+        await renameWithRetry(job.targetPath, backupPath);
+      } catch (error) {
+        if (!['EPERM', 'EACCES', 'EBUSY'].includes(error.code)) throw error;
+        // The old directory was never moved. Retain the scan and rebuild only the commit staging on retry.
+        cleanupPath = stageCommitDir;
+        console.error('[agy-market] update directory backup blocked', { jobId, targetPath: job.targetPath, code: error.code });
+        throw Object.assign(new Error(
+          'AGY_INSTALL_TARGET_BUSY: 无法将旧扩展目录移至备份。请停止占用文件的扩展或后台进程，或检查目录权限后重试。已保留本次体检结果。',
+          { cause: error }
+        ), { code: 'AGY_INSTALL_TARGET_BUSY' });
+      }
       backupExistingPath = backupPath;
+    }
+
+    let createdSnapshotId = null;
+    if (stagedSnapshot) {
+      try {
+        const snap = await stagedSnapshot.publish();
+        createdSnapshotId = snap.snapshotId;
+        stagedSnapshot = null;
+      } catch (error) {
+        cleanupPath = stageCommitDir;
+        throw error;
+      }
     }
 
     await moveStagedPackage(stageCommitDir, job.targetPath);
@@ -784,15 +809,21 @@ async function commitPreparedInstall({
         if (targetReplaced) await removeWithRetry(job.targetPath);
         if (backupExistingPath) await renameWithRetry(backupExistingPath, job.targetPath);
       } catch (rollbackError) {
+        cleanupPath = job.jobRoot;
         throw new AggregateError([err, rollbackError], '安装失败且回滚未完成');
       }
     }
     throw err;
   } finally {
-    if (consumeJob) {
-      pendingJobs.delete(jobId);
-      await fs.rm(job.jobRoot, { recursive: true, force: true }).catch((err) => {
-        console.error('[agy-market] install job cleanup failed', jobId, err.code);
+    if (stagedSnapshot) {
+      await stagedSnapshot.discard().catch((error) => {
+        console.error('[agy-market] uncommitted snapshot cleanup failed', { jobId, code: error.code });
+      });
+    }
+    if (cleanupPath) {
+      if (cleanupPath === job.jobRoot) pendingJobs.delete(jobId);
+      await fs.rm(cleanupPath, { recursive: true, force: true }).catch((err) => {
+        console.error('[agy-market] install staging cleanup failed', { jobId, cleanupPath, code: err.code });
       });
     }
     activeInstallJob = null;

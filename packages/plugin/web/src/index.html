@@ -1176,11 +1176,25 @@
         return english[ruleId] || category || 'Security notice';
       }
 
-      function humanizeError(errOrMsg) {
+      function isInstallTargetBusy(errOrMsg) {
+        return errOrMsg?.code === 'AGY_INSTALL_TARGET_BUSY' ||
+          String(errOrMsg?.message || errOrMsg || '').includes('AGY_INSTALL_TARGET_BUSY');
+      }
+
+      function humanizeError(errOrMsg, retryInstall = false) {
         const raw = String(errOrMsg?.message || errOrMsg || '').trim();
         const enMode = lang === 'en';
         if (!raw) return enMode ? 'Something went wrong. Please try again.' : '操作未能完成，请稍后重试。';
         const low = raw.toLowerCase();
+        if (isInstallTargetBusy(errOrMsg)) {
+          const detail = enMode
+            ? 'Could not move the existing extension to its backup folder. Stop the extension or its background process, or check folder permissions, then retry.'
+            : '无法将旧扩展目录移至备份。请停止占用文件的扩展或后台进程，或检查目录权限后重试。';
+          if (!retryInstall) return detail;
+          return detail + (enMode
+            ? ' Your scan is still available. Click Retry Install.'
+            : '本次体检结果已保留，可点击「重试安装」。');
+        }
         if (low.includes('all network sources failed') || low.includes('etimedout') || low.includes('abort') || low.includes('fetch failed')) {
           const traceLines = raw.split(/\r?\n/).slice(1, 4).map((s) => s.trim()).filter(Boolean).join('；');
           const baseMsg = enMode
@@ -1235,6 +1249,15 @@
           .replace(/https?:\/\/[^\s)]+/g, (u) => u.slice(0, 48) + (u.length > 48 ? '...' : ''))
           .replace(/\b(Error:|ENOENT|EPERM|EBUSY|EACCES|EXDEV|ETIMEDOUT):?\s*/gi, '')
           .trim();
+      }
+
+      async function discardBlockedBatchInstall(jobId, error) {
+        if (!jobId || !isInstallTargetBusy(error)) return;
+        try {
+          await callAppTool('install_cancel', { jobId });
+        } catch (cancelError) {
+          console.error('[agy-market] blocked batch install cleanup failed', jobId, cancelError);
+        }
       }
 
       function syncBodyModalState() {
@@ -3326,7 +3349,7 @@
 
       let prepareSeq = 0;
 
-      function setScanModalState({ loading = false, loadingText = '', error = '', allowConfirm = true } = {}) {
+      function setScanModalState({ loading = false, loadingText = '', error = '', allowConfirm = true, retry = false } = {}) {
         const loadEl = document.getElementById('scan-loading');
         loadEl.classList.toggle('hidden', !loading);
         if (loadingText) document.getElementById('scan-loading-text').textContent = loadingText;
@@ -3339,7 +3362,7 @@
           ? (lang === 'en' ? 'Installing...' : '正在落盘安装...')
           : loading
             ? (lang === 'en' ? 'Scanning...' : '扫描中...')
-            : t('btnConfirmInstall');
+            : retry ? (lang === 'en' ? 'Retry Install' : '重试安装') : t('btnConfirmInstall');
       }
 
       function renderScanFindings(report, diff) {
@@ -3895,11 +3918,12 @@
             const worker = async () => {
               while (cursor < safeQueue.length) {
                 const item = safeQueue[cursor++];
+                let prep;
                 try {
                   batchBtn.textContent = enMode
                     ? `Updating (${doneCount}/${safeQueue.length})...`
                     : `正在更新 (${doneCount}/${safeQueue.length})...`;
-                  const prep = await callAppTool('install_prepare', { source: item.id });
+                  prep = await callAppTool('install_prepare', { source: item.id });
                   if (prep.officialRelease) {
                     if (prep.officialRelease.status !== 'up-to-date') reviewQueue.push(item);
                     continue;
@@ -3912,6 +3936,7 @@
                   await callAppTool('install_commit', { jobId: prep.jobId, acceptRisk: false, conflictPolicy: 'abort' });
                   doneCount += 1;
                 } catch (err) {
+                  await discardBlockedBatchInstall(prep?.jobId, err);
                   showToast(`${item.name} ${enMode ? 'update failed' : '更新失败'}：${humanizeError(err)}`, 'error');
                 }
               }
@@ -3954,8 +3979,9 @@
               const item = pendingItems[i];
               const source = item.repoUrl || item.id;
               runBtn.textContent = enMode ? `Restoring (${i + 1}/${pendingItems.length})...` : `恢复中 (${i + 1}/${pendingItems.length})...`;
+              let prep;
               try {
-                const prep = await callAppTool('install_prepare', { source });
+                prep = await callAppTool('install_prepare', { source });
                 if (prep.officialRelease?.status === 'up-to-date') {
                   skipped += 1;
                   continue;
@@ -3977,6 +4003,7 @@
                 await callAppTool('install_commit', { jobId: prep.jobId, acceptRisk: false, conflictPolicy: 'abort' });
                 ok += 1;
               } catch (err) {
+                await discardBlockedBatchInstall(prep?.jobId, err);
                 showToast(`${enMode ? 'Restore failed' : '恢复失败'} ${item.id}：${humanizeError(err)}`, 'error');
               }
             }
@@ -4305,10 +4332,12 @@
           renderCurrentView();
           if (selectedItem) selectItem(selectedItem, false);
         } catch (err) {
+          const retry = isInstallTargetBusy(err);
           setScanModalState({
             loading: false,
             allowConfirm: true,
-            error: `${lang === 'en' ? 'Installation failed' : '安装未能完成'}：${humanizeError(err)}`
+            retry,
+            error: `${lang === 'en' ? 'Installation failed' : '安装未能完成'}：${humanizeError(err, retry)}`
           });
         } finally {
           cancelBtn.disabled = false;
