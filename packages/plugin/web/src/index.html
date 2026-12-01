@@ -208,8 +208,9 @@
               <option value="stars" data-i18n="sortStars">按 Star</option>
               <option value="recent" data-i18n="sortRecent">最近更新</option>
             </select>
-            <button id="btn-refresh" class="icon-btn" style="height:27px;padding:0 9px;font-size:11.5px;" title="从云端同步最新扩展列表">
-              <span data-icon="RefreshCw"></span>
+            <button type="button" id="btn-refresh" class="icon-btn catalog-refresh-btn" style="height:27px;padding:0 9px;font-size:11.5px;">
+              <span data-icon="RefreshCw" aria-hidden="true"></span>
+              <span data-i18n="btnRefreshCatalog">刷新市场目录</span>
             </button>
           </div>
         </div>
@@ -326,7 +327,10 @@
             <strong data-i18n="diagTitle">本机服务、网络熔断与缓存诊断</strong>
             <div style="display:flex;gap:6px;flex-wrap:wrap;">
               <button type="button" id="btn-refresh-diag" class="btn" style="padding:3px 10px;" data-i18n="btnRefreshDiag">刷新状态</button>
-              <button type="button" id="btn-refresh-catalog" class="btn" style="padding:3px 10px;" data-i18n="btnRefreshCatalog">刷新市场目录</button>
+              <button type="button" id="btn-refresh-catalog" class="btn catalog-refresh-btn" style="padding:3px 10px;">
+                <span data-icon="RefreshCw" aria-hidden="true"></span>
+                <span data-i18n="btnRefreshCatalog">刷新市场目录</span>
+              </button>
               <button type="button" id="btn-clear-asset-cache" class="btn" style="padding:3px 10px;" data-i18n="btnClearAssets">重置网络 &amp; 清图标缓存</button>
               <button type="button" id="btn-clear-all-cache" class="btn" style="padding:3px 10px;" data-i18n="btnClearAllCache">清全量缓存并重建</button>
             </div>
@@ -663,6 +667,7 @@
     </div>
   </dialog>
 
+  <div id="catalog-refresh-status" class="visually-hidden" role="status"></div>
   <div id="toast-stack" class="toast-stack"></div>
 
   <!-- AGY_BRIDGE_BUNDLE -->
@@ -923,6 +928,9 @@
           diagTitle: '本机服务、网络熔断与缓存诊断',
           btnRefreshDiag: '刷新状态',
           btnRefreshCatalog: '刷新市场目录',
+          catalogRefreshing: '刷新中…',
+          catalogRefreshSuccess: '市场目录已刷新',
+          catalogRefreshFailed: '刷新市场目录失败',
           btnClearAssets: '重置网络 & 清图标缓存',
           btnClearAllCache: '清全量缓存并重建',
           diagBackendLabel: '扩展市场后台服务',
@@ -1057,6 +1065,9 @@
           diagTitle: 'Host Service, Network Circuit & Cache Diagnostics',
           btnRefreshDiag: 'Refresh',
           btnRefreshCatalog: 'Refresh Catalog',
+          catalogRefreshing: 'Refreshing…',
+          catalogRefreshSuccess: 'Market catalog refreshed',
+          catalogRefreshFailed: 'Catalog refresh failed',
           btnClearAssets: 'Reset Network & Clear Icons',
           btnClearAllCache: 'Clear All & Rebuild',
           diagBackendLabel: 'Market MCP Server',
@@ -2808,14 +2819,26 @@
         }
       }
 
-      function refreshMarketCatalog() {
+      function setCatalogRefreshPending(pending) {
+        const labelKey = pending ? 'catalogRefreshing' : 'btnRefreshCatalog';
+        for (const button of document.querySelectorAll('.catalog-refresh-btn')) {
+          button.disabled = pending;
+          const label = button.querySelector('[data-i18n]');
+          label.dataset.i18n = labelKey;
+          label.textContent = t(labelKey);
+        }
+      }
+
+      function refreshMarketCatalog({ announceSuccess = false } = {}) {
         if (catalogRefresh) return catalogRefresh;
-        const button = document.getElementById('btn-refresh-catalog');
+        const startedAt = performance.now();
+        const announcement = document.getElementById('catalog-refresh-status');
         const status = document.getElementById('diag-catalog-src');
-        button.disabled = true;
+        setCatalogRefreshPending(true);
         status.setAttribute('aria-busy', 'true');
-        status.textContent = lang === 'en' ? 'Refreshing catalog…' : '正在刷新市场目录…';
+        announcement.textContent = t('catalogRefreshing');
         dismissedStale = false;
+        console.info('[agy-market:catalog] Catalog refresh started');
 
         catalogRefresh = (async () => {
           try {
@@ -2823,7 +2846,15 @@
             renderCatalogSyncStatus(res);
             document.getElementById('stale-banner-text').textContent = res.staleWarning || '';
             document.getElementById('stale-banner').classList.toggle('hidden', !res.staleWarning || dismissedStale);
-            if (res.staleWarning) return;
+            if (res.staleWarning) {
+              console.warn('[agy-market:catalog] Catalog refresh returned stale data', {
+                source: res.source,
+                warning: res.staleWarning,
+                elapsedMs: Math.round(performance.now() - startedAt)
+              });
+              announcement.textContent = t('catalogRefreshFailed');
+              return;
+            }
             recommendPoolCache = [];
             featuredPluginsCache = [];
             if (['plugins', 'themes', 'skills-mcp', 'saved'].includes(currentPage)) {
@@ -2833,15 +2864,25 @@
               const current = await callAppTool('catalog_list', { ids: [selection.id], pageSize: 1 });
               if (selectedItem === selection && current.items?.[0]?.id === selection.id) selectItem(current.items[0], false);
             }
+            console.info('[agy-market:catalog] Catalog refresh completed', {
+              source: res.source,
+              elapsedMs: Math.round(performance.now() - startedAt)
+            });
+            announcement.textContent = announceSuccess ? t('catalogRefreshSuccess') : '';
+            if (announceSuccess) showToast(announcement.textContent);
           } catch (error) {
-            console.error('[agy-market:catalog] Catalog refresh failed', error);
-            const message = (lang === 'en' ? 'Catalog refresh failed. ' : '刷新市场目录失败。') + error.message;
+            console.error('[agy-market:catalog] Catalog refresh failed', {
+              error,
+              elapsedMs: Math.round(performance.now() - startedAt)
+            });
+            announcement.textContent = t('catalogRefreshFailed');
+            const message = `${announcement.textContent} · ${error.message}`;
             status.textContent = message;
             status.title = error.message;
             document.getElementById('stale-banner-text').textContent = message;
             document.getElementById('stale-banner').classList.toggle('hidden', dismissedStale);
           } finally {
-            button.disabled = false;
+            setCatalogRefreshPending(false);
             status.setAttribute('aria-busy', 'false');
             catalogRefresh = null;
           }
@@ -4452,7 +4493,7 @@
         })
       );
 
-      document.getElementById('btn-refresh').addEventListener('click', refreshMarketCatalog);
+      document.getElementById('btn-refresh').addEventListener('click', () => refreshMarketCatalog({ announceSuccess: true }));
 
       document.getElementById('btn-rec-collapse').addEventListener('click', () => {
         recCollapsed = !recCollapsed;
@@ -4614,7 +4655,7 @@
       document.getElementById('btn-activation-ok').addEventListener('click', () => closeModal('activation-modal'));
 
       document.getElementById('btn-refresh-diag').addEventListener('click', () => loadDiagnostics());
-      document.getElementById('btn-refresh-catalog').addEventListener('click', refreshMarketCatalog);
+      document.getElementById('btn-refresh-catalog').addEventListener('click', () => refreshMarketCatalog({ announceSuccess: true }));
       document.getElementById('btn-clear-asset-cache').addEventListener('click', async () => {
         await callAppTool('cache_clear', { assets: true, catalog: false });
         proxiedIconCache.clear();
@@ -4626,7 +4667,7 @@
         proxiedIconCache.clear();
         recommendPoolCache = [];
         showToast(lang === 'en' ? 'All caches cleared, syncing fresh catalog...' : '已清空全量缓存，正在重新拉取云端最新目录...');
-        await refreshMarketCatalog();
+        await refreshMarketCatalog({ announceSuccess: true });
         await loadDiagnostics();
       });
 
