@@ -2,7 +2,7 @@ import crypto from 'node:crypto';
 import { createReadStream } from 'node:fs';
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { compareRiskLevel, isPortablePathSegment, isRepositorySubdir, parseGitHubUrl, sanitizeDirName } from '../../shared/src/index.mjs';
+import { compareRiskLevel, isPortablePathSegment, isRepositorySubdir, parseGitHubUrl, sanitizeDirName, verifiedCatalogCommit } from '../../shared/src/index.mjs';
 import { buildActivationGuide, listInstalledExtensions, validateWithAgyCli } from './agy-bridge.mjs';
 import { restorePatchSnapshot, stagePatchSnapshot } from './backup.mjs';
 import { getCatalog } from './catalog.mjs';
@@ -316,7 +316,8 @@ export async function installPrepare({
   source, // catalog item ID or GitHub URL
   expectedUpdateTarget = '',
   archiveBuffer = null, // optional pre-fetched buffer for tests/offline
-  fetchImpl
+  fetchImpl,
+  validateHostCli = true
 }) {
   if (expectedUpdateTarget !== '' && (typeof expectedUpdateTarget !== 'string' || !/^[a-f0-9]{64}$/.test(expectedUpdateTarget))) {
     throw new Error('更新目标无效，请重新检查更新');
@@ -331,6 +332,7 @@ export async function installPrepare({
     let sourceMeta;
     let forcePatchHighRisk = false;
     let useDefaultBranch = false;
+    let verifiedCommit = '';
 
     const { catalog } = await getCatalog({ preferLocal: true, fetchImpl });
     const catalogMatch = catalog.items.find((i) => i.id === source);
@@ -381,6 +383,10 @@ export async function installPrepare({
         commitSha: ''
       };
       forcePatchHighRisk = catalogMatch.type === 'patch' || catalogMatch.category === 'theme-patch';
+      if (catalogMatch.verifiedInstall !== undefined) {
+        verifiedCommit = verifiedCatalogCommit(catalogMatch);
+        if (!verifiedCommit) throw new Error('目录条目的安装核验记录无效');
+      }
     } else {
       const parsed = parseGitHubUrl(source);
       const input = String(source).trim();
@@ -420,8 +426,12 @@ export async function installPrepare({
     let files = null;
     let downloadedViaFastSubdir = false;
     if (!archiveBuffer) {
-      commit = await resolvePackageCommit(sourceMeta, { token: settings.githubToken, fetchImpl, useDefaultBranch });
-      sourceMeta.branch = commit.branch;
+      commit = await resolvePackageCommit(
+        verifiedCommit ? { ...sourceMeta, branch: verifiedCommit } : sourceMeta,
+        { token: settings.githubToken, fetchImpl, useDefaultBranch }
+      );
+      if (verifiedCommit && commit.sha !== verifiedCommit) throw new Error('安装来源与目录核验的提交不一致');
+      if (!verifiedCommit) sourceMeta.branch = commit.branch;
       sourceMeta.commitSha = commit.sha;
       files = await readPackageTree(commit, sourceMeta.subdir);
       downloadedViaFastSubdir = await tryDownloadPackageFiles(sourceMeta, commit, files, stagingDir, fetchImpl);
@@ -472,7 +482,7 @@ export async function installPrepare({
     scanReport.blockInstallScripts = blockInstallScripts;
 
     const hostValidation =
-      scanReport.detectedType === 'plugin'
+      validateHostCli && scanReport.detectedType === 'plugin'
         ? await validateWithAgyCli(stagingDir)
         : { ran: false, valid: null, output: '' };
 

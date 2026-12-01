@@ -8,7 +8,7 @@
 
 21,400+ 扩展索引、行为推荐扇形区、已有扩展一键纳管、安装前静态体检、快照回滚与多路加速
 
-[![Version](https://img.shields.io/badge/Version-v0.1.9-3b82f6?style=flat-square)](packages/plugin/plugin.json)
+[![Version](https://img.shields.io/badge/Version-v0.1.10-3b82f6?style=flat-square)](packages/plugin/plugin.json)
 [![CI](https://github.com/YunzhouLi-hub/agy-market/actions/workflows/ci.yml/badge.svg?style=flat-square)](https://github.com/YunzhouLi-hub/agy-market/actions/workflows/ci.yml)
 [![License](https://img.shields.io/badge/License-MIT-10b981?style=flat-square)](LICENSE)
 [![Catalog](https://img.shields.io/badge/Catalog-21%2C400%2B-0ea5e9?style=flat-square)](packages/registry/sources.json)
@@ -94,7 +94,7 @@
 
 ### 版本与环境要求
 
-- **当前版本**：`v0.1.9`
+- **当前版本**：`v0.1.10`
 - **Node.js**：`>= 18.18.0`（推荐 `20+`，构建产物**零外部运行依赖**，不含 `node_modules`）
 - **支持平台**：`Windows` / `macOS` / `Linux`
 
@@ -126,7 +126,7 @@ npm run install:local
 ## 配置说明
 
 - **下载线路**：README 与图标可按「设置与备份」中的顺序使用代理和镜像。云端索引通过 HTTPS 直连下载。安装通过 GitHub 直连固定提交并逐文件核对 Git 对象哈希。
-- **社区索引同步**：日常浏览默认秒开本机离线/缓存索引；运行 `npm run build:catalog`（联网）或 `npm run build:catalog:offline`（离线）可手动重建本地目录索引，GitHub Actions 每日定时更新 `catalog-latest`。
+- **社区索引同步**：日常浏览使用离线或缓存索引。投稿合入后和每日定时任务都会独立运行安装核验并更新 `catalog-latest`。目录发布与插件版本发布分别执行，用户可以从「更新与诊断」刷新目录。
 - **功能分类与卡片**：发现插件按界面、用量、模型、会话、记忆、开发、网页、多媒体、文档、集成、远程、安全和工作流分类。卡片展示已知版本、作者提供的截图及兼容性依据，未发布版本的项目显示分支。
 - **DSH Market 兼容扩展**：在相应分区搜索 `dsh-market` 可找到从 [DSH Market](https://dshmarket.com/) 精选的原生插件、可适配插件和独立 Skills。目录定时检查清单与子目录，安装前仍校验 GitHub 提交并生成安全体检报告。
 
@@ -134,7 +134,7 @@ npm run install:local
 - **凭据与快照**：GitHub PAT 仅发送到 GitHub 官方 API，设置页面只显示保存状态。补丁快照限于 Antigravity 应用目录。便携版可在启动 MCP 服务时设置 `AGY_MARKET_PATCH_ROOTS`，以本机绝对目录替换默认列表。多个目录在 Windows 用分号分隔，在 macOS 或 Linux 用冒号分隔。
 - **体检与还原**：体检列出未扫描的随包依赖等覆盖限制，此类安装或更新需单独确认。补丁完成后可记录改后哈希，普通还原只覆盖当前哈希与该记录一致的文件。
 - **WebDAV 备份**：填写最终的 HTTPS 文件地址，将用户名和密码填入各自的字段。每次请求限时 15 秒，上传和下载的备份上限为 4 MiB。服务器返回重定向时，需要改填最终地址。
-- **插件投稿**：欢迎通过 [Submit Plugin Issue 模板](./.github/ISSUE_TEMPLATE/submit-plugin.yml) 提交新插件，本地可使用 `npm run validate:submission -- path/to/submission.json` 校验格式。
+- **插件投稿**：通过 [社区投稿目录](./packages/registry/submissions/README.md) 添加一个 JSON 文件并提交 PR。CI 核验固定 GitHub 提交并在临时目录试装。自动发现也走同一安装流程，验证通过后才加入公开目录。
 
 ---
 
@@ -142,7 +142,7 @@ npm run install:local
 
 > Full standalone English documentation: **[README.en.md](./README.en.md)**
 
-**AGY Market** (`v0.1.9`) is an in-app community extension marketplace for **Google Antigravity** built on the SEP-1865 MCP Apps protocol with zero external runtime dependencies.
+**AGY Market** (`v0.1.10`) is an in-app community extension marketplace for **Google Antigravity** built on the SEP-1865 MCP Apps protocol with zero external runtime dependencies.
 
 - **Obsidian Liquid-Glass UI**: Supports full left sidebar (`global`), right auxiliary pane (`aux_pane`), and `/find-plugin` inline chat cards with Dark/Light themes and EN/中文 switching.
 - **Behavior-Driven Fan Recommendations & Sticky Pagination**: Local 0-token recommendation fan with 2s hover-dwell zoom extract, collapsible header, sticky top search/filter bar, and bottom-pinned `20 / 50 / 100` pagination.
