@@ -107,7 +107,10 @@ function mockFallback(name) {
     };
   }
   if (name === 'installed_list') return { items: [] };
-  if (name === 'updates_check') return { checkedCount: 0, updates: [] };
+  if (name === 'updates_check') return {
+    checkedCount: 0, updates: [], skippedUpdates: [],
+    batchPlan: { concurrencyLimit: 2, safeIds: [], pausedCount: 0 }
+  };
   if (name === 'snapshots_list') return { snapshots: [] };
   if (name === 'host_env_info') {
     return { platform: 'browser', nodeVersion: 'preview', agyCli: { available: false } };
@@ -135,7 +138,7 @@ export async function initBridge({ onToolResult, onToolInput } = {}) {
 
   if (!connectPromise) {
     connectPromise = (async () => {
-      const app = new App({ name: 'AGY Market', version: '0.1.6' }, {});
+      const app = new App({ name: 'AGY Market', version: '0.1.7' }, {});
       appInstance = app;
 
       // Register handlers BEFORE connect() so initial tool input/result is never missed

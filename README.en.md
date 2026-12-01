@@ -8,7 +8,7 @@
 
 21,400+ Indexed Extensions, Behavior-Driven Fan Recommendations, Existing Extension Adoption, Static Security Review & Multi-Mirror Acceleration
 
-[![Version](https://img.shields.io/badge/Version-v0.1.6-3b82f6?style=flat-square)](packages/plugin/plugin.json)
+[![Version](https://img.shields.io/badge/Version-v0.1.7-3b82f6?style=flat-square)](packages/plugin/plugin.json)
 [![CI](https://github.com/YunzhouLi-hub/agy-market/actions/workflows/ci.yml/badge.svg?style=flat-square)](https://github.com/YunzhouLi-hub/agy-market/actions/workflows/ci.yml)
 [![License](https://img.shields.io/badge/License-MIT-10b981?style=flat-square)](LICENSE)
 [![Catalog](https://img.shields.io/badge/Catalog-21%2C400%2B-0ea5e9?style=flat-square)](packages/registry/sources.json)
@@ -67,13 +67,15 @@ Extensions and skills placed on disk manually prior to installing AGY Market can
 3. **Unified Management**: Adopted items support details, backup export, and uninstall. Use **Confirm source** to verify the repository, branch, and subdirectory before enabling updates. Records adopted by earlier versions also require confirmation.
 4. **Connect Extensions from Other Local Agents**: The Installed view starts with Antigravity global extensions. Select **Scan Local Extensions**, review the results, and connect compatible selections. Skills and native plugins use Antigravity discovery manifests to reuse their source folders. Standalone MCP servers add only a connection definition. Conflicting, incompatible, and credential-bearing entries show why they need follow-up.
 
+In **Updates & Diagnostics**, use **Check AGY Market Version** for the market's own releases. The extension update list supports individual scans, batch updates, and skipping a specific version or commit. After enabling automatic checks in **Settings & Backup**, AGY Market checks about 30 seconds after opening and repeats every 6 hours. Batch updates scan each extension before installation and leave items that need confirmation in the list.
+
 ---
 
 <a id="quick-start"></a>
 
 ## Quick Start
 
-- **Version**: `v0.1.6`
+- **Version**: `v0.1.7`
 - **Runtime**: `Node.js >= 18.18.0` (`20+` recommended, zero runtime `node_modules` dependencies inside the plugin)
 - **Platforms**: `Windows` / `macOS` / `Linux`
 

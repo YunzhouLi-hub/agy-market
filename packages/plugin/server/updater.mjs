@@ -1,10 +1,11 @@
 import fs from 'node:fs/promises';
-import { compareRiskLevel } from '../../shared/src/index.mjs';
-import { getCatalog } from './catalog.mjs';
+import { compareRiskLevel, parseGitHubUrl } from '../../shared/src/index.mjs';
+import { getCatalog, isCatalogStale } from './catalog.mjs';
 import { fetchWithFallback } from './network.mjs';
 import { hasConfirmedAdoptedSource, isAdoptedRecord, loadInstalledState, loadSettings } from './state.mjs';
+import { isMarketExtension, isUpdateSkipped, OFFICIAL_MARKET_REPOSITORY, updateTargetKey } from './update-policy.mjs';
 
-export const OFFICIAL_MARKET_REPOSITORY = 'YunzhouLi-hub/agy-market';
+export { OFFICIAL_MARKET_REPOSITORY };
 
 export async function checkOfficialMarketRelease({ fetchImpl } = {}) {
   const manifest = JSON.parse(await fs.readFile(new URL('../plugin.json', import.meta.url), 'utf8'));
@@ -83,111 +84,123 @@ export async function fetchWhatChanged(owner, repo, { branch = 'main', token = '
   return { source: 'none', title: '', summary: '' };
 }
 
-export async function checkUpdates({ ids = null, includeChangelog = false, fetchImpl } = {}) {
+export async function checkUpdates({ ids = null, includeChangelog = false, refreshCatalog = false, fetchImpl } = {}) {
   const state = await loadInstalledState();
   const settings = await loadSettings();
-  const { catalog } = await getCatalog({ forceRefresh: false, preferLocal: true, fetchImpl });
+  let catalogResult = await getCatalog({ preferLocal: true, fetchImpl });
+  if (refreshCatalog && fetchImpl !== null && isCatalogStale(catalogResult.syncedAt)) {
+    catalogResult = await getCatalog({ forceRefresh: true, fetchImpl });
+  }
+  const { catalog } = catalogResult;
   const catalogMap = new Map(catalog.items.map((item) => [item.id, item]));
 
   const records = Object.values(state.records || {}).filter(
-    (r) => (!ids || ids.includes(r.id)) && (!isAdoptedRecord(r) || hasConfirmedAdoptedSource(r))
+    (r) => !isMarketExtension(r) && (!ids || ids.includes(r.id)) && (!isAdoptedRecord(r) || hasConfirmedAdoptedSource(r))
   );
 
-  const updates = [];
-  for (const rec of records) {
-    const adopted = isAdoptedRecord(rec);
-    const catalogItem = catalogMap.get(adopted ? rec.source.catalogId : rec.id);
-    const remote = !adopted || (catalogItem?.repo?.url?.toLowerCase() === rec.source.repoUrl.toLowerCase() &&
-        (catalogItem.repo.subdir || '') === rec.source.subdir &&
-        (catalogItem.repo.defaultBranch || 'main') === rec.source.branch) ? catalogItem : null;
-    if (remote) {
-      const latestSha = remote.latest?.commitSha || '';
-      const latestVersion = remote.latest?.version || '';
-      const currentSha = rec.source?.installedCommitSha || '';
-      const currentVersion = rec.source?.installedVersion || '';
-      const isAdoptedGeneric = ['local', 'main', 'master', ''].includes(currentVersion);
-      const hasSemanticRemoteVer = Boolean(latestVersion && !['main', 'master', 'local'].includes(latestVersion));
-      const hasUpdate = Boolean(
-        (latestSha && currentSha && latestSha !== currentSha) ||
-          (!isAdoptedGeneric && latestVersion && latestVersion !== currentVersion) ||
-          (rec.adoptedAt && !currentSha && hasSemanticRemoteVer)
-      );
-      if (hasUpdate) {
-        const whatChanged = includeChangelog
-          ? await fetchWhatChanged(remote.repo.owner, remote.repo.name, {
-              branch: remote.repo.defaultBranch || 'main',
-              token: settings.githubToken,
-              fetchImpl
-            })
-          : { source: 'deferred', title: '', summary: '' };
+  const updates = new Array(records.length);
+  let failedCount = 0;
+  const fullSha = /^[a-f0-9]{40}$/;
+  const releaseVersion = /^v?\d+\.\d+\.\d+(?:[-+][\da-z.+-]+)?$/i;
+  const deadline = Date.now() + 16000;
+  const branchRequests = new Map();
+  let rateLimited = false;
+  let nextRecord = 0;
+  const headers = settings.githubToken ? { Authorization: `Bearer ${settings.githubToken}` } : {};
 
-        const prevRisk = rec.lastScanRisk || 'low';
-        const nextRisk = remote.riskHint || 'medium';
-        const prevCaps = Array.isArray(rec.installedCapabilities) ? rec.installedCapabilities : null;
-        const nextCaps = Array.isArray(remote.capabilities) ? remote.capabilities : [];
-        const addedCapabilities = prevCaps ? nextCaps.filter((c) => !prevCaps.includes(c)) : [];
-        const elevatedByCap = addedCapabilities.some((c) => ['hooks', 'mcp', 'sidecar', 'install-script', 'patch'].includes(c));
-        updates.push({
-          id: rec.id,
-          name: remote.displayName?.['zh-CN'] || remote.name,
-          currentVersion: rec.source?.installedVersion || currentSha.slice(0, 7),
-          latestVersion: latestVersion || latestSha.slice(0, 7),
-          riskEscalated: compareRiskLevel(nextRisk, prevRisk) > 0 || elevatedByCap,
-          previousRisk: prevRisk,
-          latestRiskHint: nextRisk,
-          riskDelta: `${prevRisk} -> ${nextRisk}`,
-          latestCapabilities: nextCaps,
-          addedCapabilities,
-          whatChanged,
-          repoUrl: remote.repo.url,
-          source: 'catalog'
-        });
-      }
-      continue;
+  function branchHead(repo, branch) {
+    const url = `${githubRepoApi(repo.owner, repo.name)}/commits/${encodeURIComponent(branch)}`;
+    if (!branchRequests.has(url)) {
+      const timeoutMs = Math.min(8000, deadline - Date.now());
+      if (timeoutMs <= 0 || rateLimited) throw new Error('GitHub update check reached its time or rate limit');
+      branchRequests.set(url, fetchWithFallback(url, {
+        expect: 'json', timeoutMs, directOnly: true, maxBytes: 1024 * 1024, headers, fetchImpl
+      }).then(({ data }) => {
+        if (!fullSha.test(data?.sha || '')) throw new Error('GitHub did not return a full commit SHA');
+        return data;
+      }).catch((error) => {
+        if ([403, 429].includes(error.httpStatus)) rateLimited = true;
+        throw error;
+      }));
     }
-
-    // Sideloaded repo: query GitHub commits API only if URL present
-    const repoUrl = rec.source?.repoUrl || '';
-    const m = repoUrl.match(/github\.com\/([^/]+)\/([^/]+)/);
-    if (m && fetchImpl !== null) {
-      const [, owner, repo] = m;
-      const headers = {};
-      if (settings.githubToken) headers.Authorization = `Bearer ${settings.githubToken}`;
-      try {
-        const { data } = await fetchWithFallback(
-          `${githubRepoApi(owner, repo)}/commits/${encodeURIComponent(rec.source.branch || 'main')}`,
-          { expect: 'json', timeoutMs: 8000, directOnly: true, maxBytes: 4 * 1024 * 1024, headers, fetchImpl }
-        );
-        if (data?.sha && rec.source?.installedCommitSha && data.sha !== rec.source.installedCommitSha) {
-          updates.push({
-            id: rec.id,
-            name: rec.installDirName,
-            currentVersion: rec.source.installedCommitSha.slice(0, 7),
-            latestVersion: data.sha.slice(0, 7),
-            whatChanged: {
-              source: 'commits',
-              title: '最新提交',
-              summary: data.commit?.message || ''
-            },
-            riskEscalated: false,
-            previousRisk: rec.lastScanRisk || 'low',
-            latestRiskHint: rec.lastScanRisk || 'low',
-            repoUrl,
-            source: 'github-api'
-          });
-        }
-      } catch (error) {
-        console.warn(`[agy-market:updates] Sideload version lookup failed: ${error.message}`);
-      }
-    }
+    return branchRequests.get(url);
   }
 
-  const { concurrencyLimit, safeQueue, pausedForReview } = planBatchUpdates(updates);
+  async function checkRecord(rec) {
+    const adopted = isAdoptedRecord(rec);
+    const catalogItem = catalogMap.get(adopted ? rec.source.catalogId : rec.id);
+    const sameSource = catalogItem && (!rec.source?.repoUrl || (
+      catalogItem.repo.url.toLowerCase() === rec.source.repoUrl.toLowerCase() &&
+      (catalogItem.repo.subdir || '') === (rec.source.subdir || '') &&
+      (catalogItem.repo.defaultBranch || 'main') === (rec.source.branch || 'main')
+    ));
+    const remote = sameSource ? catalogItem : null;
+    const repoUrl = rec.source?.repoUrl || remote?.repo.url || '';
+    const branch = rec.source?.branch || remote?.repo.defaultBranch || 'main';
+    const subdir = rec.source?.subdir ?? remote?.repo.subdir ?? '';
+    const currentSha = rec.source?.installedCommitSha || '';
+    const currentVersion = rec.source?.installedVersion || '';
+    const catalogSha = remote?.latest?.commitSha || '';
+    const catalogVersion = remote?.latest?.version || '';
+    const versionSuggestsUpdate = releaseVersion.test(catalogVersion) && (releaseVersion.test(currentVersion)
+      ? catalogVersion.replace(/^v/i, '') !== currentVersion.replace(/^v/i, '')
+      : Boolean(rec.adoptedAt && !currentSha));
+    const live = fetchImpl !== null && repoUrl && (fullSha.test(currentSha) || versionSuggestsUpdate)
+      ? await branchHead(parseGitHubUrl(repoUrl), branch) : null;
+    const latestSha = live?.sha || catalogSha;
+    const latestVersion = !live || latestSha === catalogSha ? catalogVersion : '';
+    const hasUpdate = fullSha.test(latestSha) && fullSha.test(currentSha)
+      ? latestSha !== currentSha
+      : versionSuggestsUpdate;
+    if (!hasUpdate) return null;
+
+    const prevRisk = rec.lastScanRisk || 'low';
+    const nextRisk = remote?.riskHint || prevRisk;
+    const nextCaps = Array.isArray(remote?.capabilities) ? remote.capabilities : [];
+    const prevCaps = Array.isArray(rec.installedCapabilities) ? rec.installedCapabilities : null;
+    const addedCapabilities = prevCaps ? nextCaps.filter((capability) => !prevCaps.includes(capability)) : [];
+    const elevatedByCap = addedCapabilities.some((capability) => ['hooks', 'mcp', 'sidecar', 'install-script', 'patch'].includes(capability));
+    const whatChanged = live
+      ? { source: 'commits', title: '最新提交', summary: String(live.commit?.message || '').slice(0, 1200) }
+      : includeChangelog && remote
+        ? await fetchWhatChanged(remote.repo.owner, remote.repo.name, { branch, token: settings.githubToken, fetchImpl })
+        : { source: 'deferred', title: '', summary: '' };
+    return {
+      id: rec.id, name: remote?.displayName?.['zh-CN'] || remote?.name || rec.installDirName,
+      currentVersion: currentVersion || currentSha.slice(0, 7),
+      latestVersion: releaseVersion.test(latestVersion) ? latestVersion : latestSha.slice(0, 7),
+      targetKey: updateTargetKey({ repoUrl, branch, subdir }, latestSha, latestVersion),
+      riskEscalated: compareRiskLevel(nextRisk, prevRisk) > 0 || elevatedByCap,
+      previousRisk: prevRisk, latestRiskHint: nextRisk, riskDelta: `${prevRisk} -> ${nextRisk}`,
+      latestCapabilities: nextCaps, addedCapabilities, whatChanged, repoUrl,
+      source: live ? 'github-api' : 'catalog'
+    };
+  }
+
+  await Promise.all(Array.from({ length: Math.min(4, records.length) }, async () => {
+    while (nextRecord < records.length) {
+      const index = nextRecord++;
+      try {
+        updates[index] = await checkRecord(records[index]);
+      } catch (error) {
+        failedCount += 1;
+        if (failedCount <= 4) console.warn('[agy-market:updates] Version lookup failed', records[index].id, error.message);
+      }
+    }
+  }));
+  if (failedCount > 4) console.warn('[agy-market:updates] Failed version lookups:', failedCount);
+  const found = updates.filter(Boolean);
+  const skipped = await Promise.all(found.map((item) => isUpdateSkipped(item.id, item.targetKey)));
+  const available = found.filter((_, index) => !skipped[index]);
+  const { concurrencyLimit, safeQueue, pausedForReview } = planBatchUpdates(available);
   return {
     checkedAt: new Date().toISOString(),
     checkedCount: records.length,
-    updateCount: updates.length,
-    updates,
+    failedCount,
+    catalogWarning: catalogResult.staleWarning || '',
+    updateCount: available.length,
+    updates: available,
+    skippedUpdates: found.filter((_, index) => skipped[index]),
     batchPlan: {
       concurrencyLimit,
       safeIds: safeQueue.map((item) => item.id),

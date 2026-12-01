@@ -8,7 +8,7 @@
 
 21,400+ 扩展索引、行为推荐扇形区、已有扩展一键纳管、安装前静态体检、快照回滚与多路加速
 
-[![Version](https://img.shields.io/badge/Version-v0.1.6-3b82f6?style=flat-square)](packages/plugin/plugin.json)
+[![Version](https://img.shields.io/badge/Version-v0.1.7-3b82f6?style=flat-square)](packages/plugin/plugin.json)
 [![CI](https://github.com/YunzhouLi-hub/agy-market/actions/workflows/ci.yml/badge.svg?style=flat-square)](https://github.com/YunzhouLi-hub/agy-market/actions/workflows/ci.yml)
 [![License](https://img.shields.io/badge/License-MIT-10b981?style=flat-square)](LICENSE)
 [![Catalog](https://img.shields.io/badge/Catalog-21%2C400%2B-0ea5e9?style=flat-square)](packages/registry/sources.json)
@@ -82,6 +82,8 @@
 3. **统一生命周期**：纳管扩展可以查看详情、导出备份及卸载。在扩展卡片点击 **「确认来源」**，核对仓库、分支和子目录后开启更新。旧版纳管记录也需确认一次。
 4. **接入其他本机 Agent 的扩展**：默认列表显示 Antigravity 全局扩展。点击 **「扫描本机扩展」**，勾选兼容项后点 **「接入所选」**。Skill 和原生插件用 Antigravity 的全局发现清单引用原目录，独立 MCP 只新增连接定义。重名、格式不兼容或含凭据的条目会提示处理原因。
 
+在 **「更新与诊断」** 中，使用 **「检查 AGY Market 版本」** 查询市场本身的正式版。扩展更新支持逐项扫描、批量更新和跳过指定版本或提交。启用 **「设置与备份」** 中的自动检查后，市场打开约 30 秒时首次检查，此后每 6 小时检查并提醒。批量更新逐项执行安装前体检，需人工确认的扩展保留在列表中。
+
 ---
 
 <a id="安装与使用"></a>
@@ -90,7 +92,7 @@
 
 ### 版本与环境要求
 
-- **当前版本**：`v0.1.6`
+- **当前版本**：`v0.1.7`
 - **Node.js**：`>= 18.18.0`（推荐 `20+`，构建产物**零外部运行依赖**，不含 `node_modules`）
 - **支持平台**：`Windows` / `macOS` / `Linux`
 
@@ -135,7 +137,7 @@ npm run install:local
 
 > Full standalone English documentation: **[README.en.md](./README.en.md)**
 
-**AGY Market** (`v0.1.6`) is an in-app community extension marketplace for **Google Antigravity** built on the SEP-1865 MCP Apps protocol with zero external runtime dependencies.
+**AGY Market** (`v0.1.7`) is an in-app community extension marketplace for **Google Antigravity** built on the SEP-1865 MCP Apps protocol with zero external runtime dependencies.
 
 - **Obsidian Liquid-Glass UI**: Supports full left sidebar (`global`), right auxiliary pane (`aux_pane`), and `/find-plugin` inline chat cards with Dark/Light themes and EN/中文 switching.
 - **Behavior-Driven Fan Recommendations & Sticky Pagination**: Local 0-token recommendation fan with 2s hover-dwell zoom extract, collapsible header, sticky top search/filter bar, and bottom-pinned `20 / 50 / 100` pagination.

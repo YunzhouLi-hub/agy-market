@@ -5,8 +5,10 @@ import path from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { listInstalledExtensions } from './agy-bridge.mjs';
 import { discoverExternalExtensions, parsePortableSkillHeader } from './local-extension-sources.mjs';
+import { ANTIGRAVITY_PLUGIN_MANIFESTS } from './plugin-manifest.mjs';
 import { scanDirectory } from './scanner.mjs';
 import { atomicWriteJson, getHomeDir } from './state.mjs';
+import { isMarketExtension } from './update-policy.mjs';
 
 const HOST_FILES = { skill: 'skills.json', plugin: 'plugins.json', mcp: 'mcp_config.json' };
 const MAX_CONFIG_BYTES = 4 * 1024 * 1024;
@@ -121,7 +123,7 @@ async function localReferenceStat(target, budget) {
 }
 
 const markersFor = (type) => type === 'skill' ? ['SKILL.md']
-  : ['plugin.json', '.antigravity-plugin/plugin.json', '.gemini-plugin/plugin.json'];
+  : [...ANTIGRAVITY_PLUGIN_MANIFESTS, '.gemini-plugin/plugin.json'];
 
 async function referencedPackage(root, type, budget) {
   const stat = await localReferenceStat(root, budget);
@@ -144,7 +146,11 @@ async function referencedPackage(root, type, budget) {
       return header ? { path: root, name: header.name } : null;
     }
     const { data } = await readConfig(file, 'metadata');
-    return { path: root, name: typeof data.name === 'string' ? data.name : path.basename(root) };
+    return {
+      path: root,
+      name: typeof data.name === 'string' ? data.name : path.basename(root),
+      detectedRepoUrl: typeof data.repository === 'string' ? data.repository : data.repository?.url
+    };
   }
   return null;
 }
@@ -399,12 +405,13 @@ function referenceListItem(type, name, targetPath) {
 
 export async function listAntigravityExtensions() {
   const [installed, host] = await Promise.all([listInstalledExtensions({ includeSharedSkills: false }), getHostConfigs(getHomeDir())]);
-  const items = nativeOnly(installed);
-  const paths = new Set(items.filter((item) => item.existsOnDisk).map((item) => pathKey(item.targetPath)));
+  const native = nativeOnly(installed);
+  const paths = new Set(native.filter((item) => item.existsOnDisk).map((item) => pathKey(item.targetPath)));
+  const items = native.filter((item) => !item.isSelfHost);
   for (const type of ['skill', 'plugin']) {
     for (const entry of host.targets[type].packages) {
       const key = pathKey(entry.path);
-      if (paths.has(key)) continue;
+      if (paths.has(key) || (type === 'plugin' && isMarketExtension(entry))) continue;
       paths.add(key);
       items.push(referenceListItem(type, entry.name, entry.path));
     }
