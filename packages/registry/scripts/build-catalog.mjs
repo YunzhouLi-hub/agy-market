@@ -3,7 +3,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { CATEGORIES, parseGitHubUrl, sanitizeDirName, validateCatalog } from '../../shared/src/index.mjs';
+import { CATALOG_SCHEMA_VERSION, catalogScreenshotUrls, CATEGORIES, isRepositorySubdir, migrateRankedCatalogTitles, parseGitHubUrl, removeCatalogAliases, sanitizeDirName, validateCatalog } from '../../shared/src/index.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const REGISTRY_DIR = path.resolve(__dirname, '..');
@@ -164,6 +164,43 @@ function buildParsedAwesomeItem({
   };
 }
 
+function markdownTableCells(line) {
+  return line.trim().replace(/^\||\|$/g, '').split(/(?<!\\)\|/).map((cell) => cell.trim());
+}
+
+function readAwesomeTableRow(cells, headers) {
+  const repoPattern = /https:\/\/github\.com\/[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+(?:\/tree\/[^\s|)]+)?/;
+  const repoIndex = cells.findIndex((cell) => {
+    const url = cell.match(repoPattern)?.[0];
+    return url && isRepoUrl(url);
+  });
+  if (repoIndex === -1) return null;
+
+  const url = cells[repoIndex].match(repoPattern)[0];
+  const nameIndex = headers.findIndex((header) => /^(repo(?:sitory)?(?: name)?|name|project|plugin|名称)$/.test(header));
+  const starsIndex = headers.findIndex((header) => /^(?:github )?stars?$|^stargazers$|^星标$/.test(header));
+  const descriptionIndex = headers.findIndex((header) => /^(description|summary|简介|描述)$/.test(header));
+  const nameCell = cells[nameIndex] || cells[repoIndex];
+  const linkText = nameCell.match(/\[([^\]]+)\]\(https:\/\/github\.com\/[^)]+\)/)?.[1];
+  const title = stripMarkdownNoise(linkText ?? (nameCell.includes(url) ? '' : nameCell));
+  let stars = starsIndex < 0 ? 0 : parseHumanCount(stripMarkdownNoise(cells[starsIndex]));
+  let desc = descriptionIndex < 0 ? '' : stripMarkdownNoise(cells[descriptionIndex]);
+
+  // Unlabeled tables conventionally put Stars and the description after the repository.
+  for (let i = repoIndex + 1; i < cells.length && (starsIndex < 0 || descriptionIndex < 0); i += 1) {
+    if (i === nameIndex || i === starsIndex || i === descriptionIndex) continue;
+    if (/^(#|rank|排名|watchers|forks|plugins)$/.test(headers[i] || '')) continue;
+    const plain = stripMarkdownNoise(cells[i]);
+    const count = parseHumanCount(plain);
+    if (count > 0) {
+      if (starsIndex < 0 && !stars) stars = count;
+    } else if (descriptionIndex < 0 && !/^!\[/.test(cells[i]) && plain.length > desc.length) {
+      desc = plain;
+    }
+  }
+  return { url, title, desc, stars };
+}
+
 /**
  * Parses awesome-style Markdown lists, tables, AND HTML <details> blocks:
  * - **[Name](https://github.com/owner/repo)** — Description text
@@ -176,8 +213,10 @@ export function parseAwesomeMarkdown(markdown, defaultCategory = 'workflow', opt
   const lines = rawText.split(/\r?\n/);
   const lockCategory = options.lockCategory === true;
   let currentCategory = defaultCategory;
+  let tableHeaders = [];
 
-  for (const line of lines) {
+  for (const [index, line] of lines.entries()) {
+    if (!line.trimStart().startsWith('|')) tableHeaders = [];
     const heading = line.match(/^#{2,3}\s+(.+)$/)
       || line.match(/<div\s+id=["']([a-z0-9_-]+)["']\s*>/i)
       || line.match(/<(?:h[2-4]|strong)[^>]*>([^<]{2,60})<\/(?:h[2-4]|strong)>/i);
@@ -188,32 +227,20 @@ export function parseAwesomeMarkdown(markdown, defaultCategory = 'workflow', opt
 
     // Table row with GitHub repo link
     if (line.trim().startsWith('|')) {
-      const cols = line.split('|').map((c) => c.trim()).filter(Boolean);
-      if (cols.length >= 2 && !/^:?-+:?$/.test(cols[0])) {
-        const ghMatch = line.match(/https:\/\/github\.com\/[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+(?:\/tree\/[^\s|)]+)?/);
-        if (ghMatch && isRepoUrl(ghMatch[0])) {
-          const linkTitleMatch = cols[0].match(/\[([^\]]+)\]\(https:\/\/github\.com\/[^)]+\)/);
-          const title = stripMarkdownNoise(linkTitleMatch ? linkTitleMatch[1] : cols[0]);
-          let stars = 0;
-          let desc = '';
-          for (let ci = 1; ci < cols.length; ci += 1) {
-            const plain = stripMarkdownNoise(cols[ci]);
-            const countVal = parseHumanCount(plain);
-            if (countVal > 0 && !stars) {
-              stars = countVal;
-              continue;
-            }
-            if (plain && !/^!\[/.test(cols[ci]) && plain.length > desc.length) {
-              desc = plain;
-            }
-          }
-          try {
-            const built = buildParsedAwesomeItem({ url: ghMatch[0], title, desc, stars, currentCategory, options });
-            if (built) items.push(built);
-          } catch {
-            // ignore invalid link
-          }
-        }
+      const cells = markdownTableCells(line);
+      if (cells.length < 2) continue;
+      const separator = markdownTableCells(lines[index + 1] || '');
+      if (separator.length === cells.length && separator.every((cell) => /^:?-+:?$/.test(cell))) {
+        tableHeaders = cells.map((cell) => stripMarkdownNoise(cell).toLowerCase());
+        continue;
+      }
+      const row = readAwesomeTableRow(cells, tableHeaders);
+      if (!row) continue;
+      try {
+        const built = buildParsedAwesomeItem({ ...row, currentCategory, options });
+        if (built) items.push(built);
+      } catch (error) {
+        console.warn('[catalog] Invalid Markdown table repository', row.url, error.message);
       }
       continue;
     }
@@ -615,6 +642,75 @@ export function parseSkillMarkdownFrontmatter(markdown = '') {
     description: getField('description'),
     category: getField('category')
   };
+}
+
+export async function fetchReviewedDshEntries(reviewed, fetchImpl = fetch) {
+  if (!reviewed?.length) return [];
+  const options = { signal: AbortSignal.timeout(25000) };
+  const response = await fetchImpl('https://awesome-dsh-plugin.com/plugins.json', options);
+  if (!response.ok) throw new Error(`DSH catalog read failed (HTTP ${response.status})`);
+  const { plugins } = await response.json();
+  if (!Array.isArray(plugins)) throw new Error('DSH catalog did not return a plugin list');
+  const byRepo = new Map(plugins.map((item) => [String(item.url).replace(/\/$/, '').toLowerCase(), item]));
+  const results = [];
+  for (const entry of reviewed) {
+    const { repo, branch, subdir = '', manifest } = entry;
+    if (!/^[\da-z][\da-z-]*\/[\da-z][\da-z_.-]*$/i.test(repo) || !/^[\da-z][\da-z_.-]*$/i.test(branch) || !isRepositorySubdir(subdir)) {
+      throw new Error(`Invalid reviewed DSH repository path: ${repo}`);
+    }
+    const kind = {
+      'SKILL.md': { type: 'skill', sourceFormat: 'skill-md', compatibility: 'standalone-skill' },
+      '.claude-plugin/plugin.json': { type: 'plugin', sourceFormat: 'claude-plugin', compatibility: 'convertible-manifest' },
+      '.antigravity-plugin/plugin.json': { type: 'plugin', sourceFormat: 'antigravity', compatibility: 'native-manifest' },
+      'plugin.json': { type: 'plugin', sourceFormat: 'antigravity', compatibility: 'native-manifest' }
+    }[manifest];
+    if (!kind || !Object.hasOwn(kind, 'type')) throw new Error(`Unsupported reviewed DSH manifest: ${manifest}`);
+    const repoUrl = `https://github.com/${repo}`;
+    const source = byRepo.get(repoUrl.toLowerCase());
+    if (!source) throw new Error(`Reviewed DSH repository is no longer listed: ${repo}`);
+    const rawRoot = `https://raw.githubusercontent.com/${repo}/${encodeURIComponent(branch)}/${subdir ? subdir.split('/').map(encodeURIComponent).join('/') + '/' : ''}`;
+    const proof = await fetchImpl(rawRoot + manifest, { signal: AbortSignal.timeout(8000) });
+    if (!proof.ok) throw new Error(`DSH compatibility check failed for ${repo} (${manifest}, HTTP ${proof.status})`);
+    const text = await proof.text();
+    const skill = kind.type === 'skill';
+    const declared = skill ? parseSkillMarkdownFrontmatter(text) : JSON.parse(text);
+    if (typeof declared?.name !== 'string' || !declared.name.trim() || (skill && !declared.description)) {
+      throw new Error(`DSH compatibility marker is invalid for ${repo}/${manifest}`);
+    }
+    if (manifest === 'plugin.json') {
+      const readme = await fetchImpl(rawRoot + 'README.md', { signal: AbortSignal.timeout(8000) });
+      if (!readme.ok || !/\.gemini\/config\/plugins|\.antigravity-plugin|agy plugin (?:install|enable)/i.test(await readme.text())) {
+        throw new Error(`Root manifest does not document Antigravity installation for ${repo}`);
+      }
+    }
+    const [owner, repoName] = repo.split('/');
+    const name = sanitizeDirName(declared.name);
+    const version = skill
+      ? text.match(/^---\r?\n([\s\S]*?)\r?\n---/)?.[1]?.match(/^version:\s*["']?([\da-z.+-]+)["']?\s*$/im)?.[1]
+      : declared.version;
+    const item = {
+      id: `${owner.toLowerCase()}__${sanitizeDirName(repoName)}${subdir ? '__' + sanitizeDirName(subdir.split('/').at(-1)) : ''}`,
+      name,
+      ...kind,
+      displayName: entry.displayName,
+      summary: entry.summary,
+      compatibilityRequirement: entry.compatibilityRequirement,
+      category: skill ? 'skills-mcp' : 'workflow',
+      discoveryDomain: entry.domain,
+      repo: { owner, name: repoName, url: repoUrl, defaultBranch: branch, ...(subdir ? { subdir } : {}) },
+      latest: { version: typeof version === 'string' && version.trim() ? version.trim() : branch, tag: '', commitSha: '' },
+      platforms: entry.platforms || ['windows', 'macos', 'linux'],
+      tags: ['dsh-market', ...(entry.tags || [])],
+      screenshots: entry.includeScreenshots ? source.screenshots : [],
+      readmeUrl: rawRoot + (skill ? 'SKILL.md' : 'README.md'),
+      stats: { stars: Number.isSafeInteger(source.stars) ? source.stars : 0, forks: 0 },
+      riskHint: entry.riskHint || 'medium', status: 'active', featuredWeight: 57
+    };
+    item.screenshots = catalogScreenshotUrls(item);
+    results.push(item);
+  }
+  console.log(`[registry] DSH compatibility markers verified: ${results.length}`);
+  return results;
 }
 
 /**
@@ -1515,13 +1611,16 @@ async function enrichUniqueRepos(items, token, concurrency = 10, fetchImpl = fet
     const key = `${item.repo.owner}/${item.repo.name}`;
     const meta = repoMetaCache.get(key);
     if (!meta) return item;
-    const branch = meta.defaultBranch || item.repo.defaultBranch || 'main';
+    const reviewed = item.tags?.includes('dsh-market') && item.compatibility;
+    const branch = (reviewed ? item.repo.defaultBranch : meta.defaultBranch) || item.repo.defaultBranch || 'main';
+    const matchingBranch = !meta.defaultBranch || branch === meta.defaultBranch;
     const nextReadme = item.repo.subdir
       ? item.readmeUrl
       : `https://raw.githubusercontent.com/${item.repo.owner}/${item.repo.name}/${branch}/README.md`;
-    const nextTag = meta.tag || item.latest.tag || '';
-    const nextVersion = (!item.latest.version || ['main', 'master', 'local'].includes(item.latest.version)) && nextTag
-      ? nextTag.replace(/^v/i, '')
+    const releaseTag = item.repo.subdir || reviewed ? '' : meta.tag;
+    const nextTag = releaseTag || item.latest.tag || '';
+    const nextVersion = /^v?\d+\.\d+\.\d+(?:[-+][\da-z.+-]+)?$/i.test(releaseTag || '')
+      ? releaseTag.replace(/^v/i, '')
       : item.latest.version;
     return {
       ...item,
@@ -1535,7 +1634,7 @@ async function enrichUniqueRepos(items, token, concurrency = 10, fetchImpl = fet
         ...item.latest,
         version: nextVersion,
         tag: nextTag,
-        commitSha: meta.commitSha || item.latest.commitSha || '',
+        commitSha: (matchingBranch ? meta.commitSha : '') || item.latest.commitSha || '',
         publishedAt: meta.publishedAt || item.latest.publishedAt
       },
       repo: { ...item.repo, defaultBranch: branch },
@@ -1623,6 +1722,60 @@ async function enrichRepoIconsFromRaw(items, limit = 120, fetchImpl = fetch) {
     const found = iconByRepoKey.get(key);
     return found ? { ...item, iconUrl: found } : item;
   });
+}
+
+export function extractCatalogScreenshots(markdown, item, rawRoot) {
+  const candidates = [];
+  for (const match of markdown.slice(0, 150_000).matchAll(/!\[([^\]]*)\]\(([^)\s]+)(?:\s+["'][^"']*["'])?\)|<img\b([^>]*)>/gi)) {
+    const src = match[2] || match[3]?.match(/\bsrc\s*=\s*["']([^"']+)["']/i)?.[1];
+    const alt = match[1] || match[3]?.match(/\balt\s*=\s*["']([^"']*)["']/i)?.[1] || '';
+    if (!src || !/screenshot|preview|screen[ _-]?shot|demo|截图|预览|演示/i.test(`${src} ${alt}`)
+        || /shields\.io|badge|logo|avatar|qrcode|sponsor/i.test(src)) continue;
+    try {
+      candidates.push(new URL(src, rawRoot).href);
+    } catch {
+      continue;
+    }
+  }
+  return catalogScreenshotUrls({ ...item, screenshots: candidates });
+}
+
+async function enrichFeaturedPresentation(items, fetchImpl) {
+  const candidates = items
+    .filter((item) => item.featuredWeight >= 65 && (item.type === 'plugin' || item.type === 'sidecar'))
+    .sort((a, b) => b.featuredWeight - a.featuredWeight || (b.stats?.stars || 0) - (a.stats?.stars || 0))
+    .slice(0, 120);
+  const presentation = new Map();
+  for (let i = 0; i < candidates.length; i += 6) {
+    await Promise.all(candidates.slice(i, i + 6).map(async (item) => {
+      const { owner, name, defaultBranch = 'main', subdir = '' } = item.repo;
+      if (!/^[\da-z_.-]+$/i.test(owner) || !/^[\da-z_.-]+$/i.test(name) || !isRepositorySubdir(subdir)) return;
+      const rawRoot = `https://raw.githubusercontent.com/${owner}/${name}/${encodeURIComponent(defaultBranch)}/${subdir ? subdir.split('/').map(encodeURIComponent).join('/') + '/' : ''}`;
+      const data = {};
+      const read = async (name) => {
+        const response = await fetchImpl(rawRoot + name, { signal: AbortSignal.timeout(8000) });
+        if (response.status === 404) return '';
+        if (!response.ok) throw new Error(`${name} HTTP ${response.status}`);
+        return response.text();
+      };
+      try {
+        if (item.compatibility === 'native-manifest') {
+          const text = await read('.antigravity-plugin/plugin.json') || await read('plugin.json');
+          if (text) {
+            const { version } = JSON.parse(text);
+            if (typeof version === 'string' && /^\d+(?:\.\d+){1,3}(?:[-+][\da-z.+-]+)?$/i.test(version)) {
+              data.latest = { ...item.latest, version };
+            }
+          }
+        }
+        if (!catalogScreenshotUrls(item).length) data.screenshots = extractCatalogScreenshots(await read('README.md'), item, rawRoot);
+      } catch (error) {
+        console.warn(`[registry] Card metadata unavailable for ${item.id}: ${error.message}`);
+      }
+      presentation.set(item.id, data);
+    }));
+  }
+  return items.map((item) => presentation.has(item.id) ? { ...item, ...presentation.get(item.id) } : item);
 }
 
 export async function buildCatalog({
@@ -1724,6 +1877,7 @@ export async function buildCatalog({
     addItems(regItems, false);
     addItems(ovsxItems, false);
     addItems(topicItems, false);
+    addItems(await fetchReviewedDshEntries(sources.dshCompatibility, fetchImpl), true);
   }
 
   for (const rawRepo of extraTopicRepos) {
@@ -1740,7 +1894,7 @@ export async function buildCatalog({
     deduped.set(rawItem.id, existing ? deepMergeOverride(existing, rawItem) : { ...rawItem });
   }
 
-  let items = Array.from(deduped.values());
+  let items = removeCatalogAliases(Array.from(deduped.values()));
   if (!offline) {
     items = await enrichUniqueRepos(items, githubToken, 10, fetchImpl);
     items = await enrichRepoIconsFromRaw(items, 120, fetchImpl);
@@ -1750,6 +1904,7 @@ export async function buildCatalog({
     const merged = overrides.has(item.id) ? deepMergeOverride(item, overrides.get(item.id)) : item;
     return { ...merged, summary: synthesizeZhSummary(merged) };
   });
+  if (!offline) items = await enrichFeaturedPresentation(items, fetchImpl);
 
   items.sort((a, b) => {
     const weightDiff = (b.featuredWeight || 0) - (a.featuredWeight || 0);
@@ -1759,7 +1914,7 @@ export async function buildCatalog({
 
   const generatedAt = new Date().toISOString();
   const fullCatalog = {
-    schemaVersion: '1.0.0',
+    schemaVersion: CATALOG_SCHEMA_VERSION,
     generatedAt,
     itemCount: items.length,
     items
@@ -1809,23 +1964,38 @@ export async function buildCatalog({
 export async function applyOverridesToExistingCatalog({
   sourcesPath = SOURCES_PATH,
   overridesDir = OVERRIDES_DIR,
-  outDir = DATA_DIR
+  outDir = DATA_DIR,
+  refreshDsh = false,
+  fetchImpl = fetch
 } = {}) {
   const catalogPath = path.join(outDir, 'catalog.json');
-  const existing = JSON.parse(await fs.readFile(catalogPath, 'utf8'));
+  const { catalog: existing, repaired } = migrateRankedCatalogTitles(JSON.parse(await fs.readFile(catalogPath, 'utf8')));
+  if (repaired) console.info('[catalog] Repaired legacy ranking titles', { repaired });
   const sources = JSON.parse(await fs.readFile(sourcesPath, 'utf8'));
   const overrides = await loadOverrides(overridesDir);
 
-  const byId = new Map((existing.items || []).map((it) => [it.id, it]));
+  const byId = new Map(existing.items.map((it) => [it.id, it]));
+  if (refreshDsh) {
+    const reviewedEntries = await fetchReviewedDshEntries(sources.dshCompatibility, fetchImpl);
+    const reviewedIds = new Set(reviewedEntries.map((entry) => entry.id));
+    for (const item of byId.values()) {
+      if (item.tags?.includes('dsh-market') && item.compatibility && !reviewedIds.has(item.id)) byId.delete(item.id);
+    }
+    for (const entry of reviewedEntries) {
+      const previous = byId.get(entry.id);
+      byId.set(entry.id, previous ? deepMergeOverride(previous, entry) : entry);
+    }
+  }
   for (const rawItem of sources.curated || []) {
     const cur = byId.get(rawItem.id);
     byId.set(rawItem.id, cur ? deepMergeOverride(cur, rawItem) : { ...rawItem });
   }
 
-  let items = Array.from(byId.values()).map((item) => {
+  let items = removeCatalogAliases(Array.from(byId.values())).map((item) => {
     const merged = overrides.has(item.id) ? deepMergeOverride(item, overrides.get(item.id)) : item;
     return { ...merged, summary: synthesizeZhSummary(merged) };
   });
+  if (refreshDsh) items = await enrichFeaturedPresentation(items, fetchImpl);
   items.sort((a, b) => {
     const weightDiff = (b.featuredWeight || 0) - (a.featuredWeight || 0);
     if (weightDiff !== 0) return weightDiff;
@@ -1833,7 +2003,7 @@ export async function applyOverridesToExistingCatalog({
   });
 
   const fullCatalog = {
-    schemaVersion: '1.0.0',
+    schemaVersion: existing.schemaVersion,
     generatedAt: existing.generatedAt || new Date().toISOString(),
     itemCount: items.length,
     items
@@ -1875,7 +2045,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   const offline = process.argv.includes('--offline');
   const includeTopics = process.argv.includes('--topics');
   const task = applyOverrides
-    ? applyOverridesToExistingCatalog()
+    ? applyOverridesToExistingCatalog({ refreshDsh: process.argv.includes('--refresh-dsh') })
     : buildCatalog({ offline, includeTopics });
   task
     .then(({ fullCatalog }) => {

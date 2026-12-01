@@ -1,5 +1,9 @@
 {
   "id": "ink-q__agy-fast",
+  "compatibility": "native-manifest",
+  "screenshots": [
+    "https://raw.githubusercontent.com/INK-Q/agy-fast/ad06f327e53e21314026be2bea49dd24ffa962a3/assets/demo-before-after.gif"
+  ],
   "displayName": {
     "zh-CN": "AGY Fast · 非侵入式 MCP 加速插件",
     "en": "AGY Fast MCP Accelerator"

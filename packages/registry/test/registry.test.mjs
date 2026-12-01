@@ -6,6 +6,8 @@ import path from 'node:path';
 import {
   applyOverridesToExistingCatalog,
   buildCatalog,
+  extractCatalogScreenshots,
+  fetchReviewedDshEntries,
   parseAwesomeMarkdown,
   parseClaudeCodeTemplatesJson,
   parseClaudeMarketplaceJson,
@@ -41,6 +43,22 @@ test('parseAwesomeMarkdown extracts bold and standard repos and maps section cat
   assert.equal(parsed[1].category, 'theme-patch');
   assert.equal(parsed[1].type, 'patch');
   assert.equal(parsed[1].riskHint, 'high');
+});
+
+test('parseAwesomeMarkdown reads repository titles and Stars from ranked tables', () => {
+  const [popular, withoutStars] = parseAwesomeMarkdown([
+    '| # | Repo Name | Description | Stars | Watchers | Plugins |',
+    '|---|-----------|-------------|-------|----------|---------|',
+    '| 1 | [Workflow Kit](https://github.com/example/workflow-kit) | Reusable workflows | 1,800+ | 52 | 3 |',
+    '| 2 | [12](https://github.com/example/12) | | 0 | 17 | 1 |'
+  ].join('\n'));
+
+  assert.deepEqual(popular.displayName, { 'zh-CN': 'Workflow Kit', en: 'Workflow Kit' });
+  assert.equal(popular.stats.stars, 1800);
+  assert.equal(popular.summary.en, 'Reusable workflows');
+  assert.equal(withoutStars.displayName.en, '12');
+  assert.equal(withoutStars.stats.stars, 0);
+  assert.equal(withoutStars.summary.en, '12 community extension');
 });
 
 test('parsePluginMarketJson maps categories and stars cleanly', () => {
@@ -325,6 +343,63 @@ test('extended parsers support table star columns, HTML details blocks, official
   assert.equal(tplSkills.length, 1);
   assert.equal(tplSkills[0].repo.subdir, 'cli-tool/components/skills/ai-maestro/agent-management');
   assert.equal(tplSkills[0].type, 'skill');
+});
+
+test('DSH ingestion checks the reviewed source and keeps the declared subpackage version', async () => {
+  const repo = 'Acme/widgets';
+  const entry = {
+    repo, branch: 'main', subdir: 'skills/writing', manifest: 'SKILL.md', includeScreenshots: true,
+    displayName: { 'zh-CN': '写作', en: 'Writing' }, summary: { 'zh-CN': '辅助写作', en: 'Help with writing.' }
+  };
+  const indexUrl = 'https://awesome-dsh-plugin.com/plugins.json';
+  const root = 'https://raw.githubusercontent.com/Acme/widgets/main/skills/writing/';
+  const images = [root + 'screenshots/preview.png', 'https://example.org/preview.png'];
+  const dsh = { plugins: [
+    { url: 'https://github.com/Acme/widgets', stars: 17, version: '9.9.9', screenshots: images },
+    { url: 'https://github.com/Acme/dsh-only', stars: 100 }
+  ] };
+  const fetchImpl = async (url) => {
+    if (url === indexUrl) return Response.json(dsh);
+    if (url === root + 'SKILL.md') return new Response('---\nname: writing\nversion: 1.2.3\ndescription: Help with writing.\n---\n');
+    return new Response('', { status: 404 });
+  };
+  const [item] = await fetchReviewedDshEntries([entry], fetchImpl);
+  assert.equal(item.compatibility, 'standalone-skill');
+  assert.equal(item.repo.subdir, entry.subdir);
+  assert.equal(item.latest.version, '1.2.3');
+  assert.deepEqual(item.screenshots, [images[0]]);
+  assert.deepEqual(extractCatalogScreenshots(
+    '![Screenshot](screenshots/preview.png) ![Logo](logo.png) ![Preview](https://example.org/preview.png)', item, root
+  ), [images[0]]);
+  await assert.rejects(fetchReviewedDshEntries([{ ...entry, repo: 'Acme/dsh-only' }], fetchImpl), /compatibility check failed.*HTTP 404/);
+});
+
+test('online catalog refresh updates a previously collected release and keeps subpackage versions', async (t) => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'agy-catalog-enrichment-'));
+  t.after(() => fs.rm(dir, { recursive: true, force: true }));
+  const sourcesPath = path.join(dir, 'sources.json');
+  const entry = parseAwesomeMarkdown('- [example/extension](https://github.com/example/extension) - Test extension.')[0];
+  assert.ok(entry);
+  const root = {
+    ...entry, iconUrl: 'https://raw.githubusercontent.com/example/extension/main/logo.png',
+    stats: { stars: 10, forks: 1 }, latest: { version: '1.0.0', tag: 'v1.0.0' }
+  };
+  const skill = { ...root, id: root.id + '__skill', type: 'skill', repo: { ...root.repo, subdir: 'skills/subtool' } };
+  await fs.writeFile(sourcesPath, JSON.stringify({ curated: [root, skill] }));
+  const fetchImpl = async (url) => {
+    assert.equal(url, 'https://api.github.com/graphql');
+    return Response.json({ data: { r0: {
+      defaultBranchRef: { name: 'main', target: { oid: 'a'.repeat(40) } },
+      latestRelease: { tagName: 'v2.1.0', publishedAt: '2026-11-30T00:00:00Z' },
+      stargazerCount: 42, forkCount: 3
+    }, rateLimit: { remaining: 1000 } } });
+  };
+  const { fullCatalog } = await buildCatalog({ sourcesPath, overridesDir: dir, outDir: dir, githubToken: 'fixture', fetchImpl });
+  const found = fullCatalog.items.find((item) => item.id === root.id);
+  assert.equal(found.latest.version, '2.1.0');
+  assert.equal(found.latest.tag, 'v2.1.0');
+  assert.equal(found.stats.stars, 42);
+  assert.equal(fullCatalog.items.find((item) => item.id === skill.id).latest.version, '1.0.0');
 });
 
 test('enrichReposViaGraphQL batches repo lookups for commitSha/stars/releases and synthesizeZhSummary enriches English summaries', async () => {

@@ -146,7 +146,7 @@
           <div class="search-cluster">
             <label class="omnibox">
               <span data-icon="Search" style="color:var(--text-3);"></span>
-              <input id="search-input" type="search" data-i18n-placeholder="searchPlaceholder" placeholder="搜索 21,000+ 插件、作者或粘贴 GitHub 链接..." />
+              <input id="search-input" type="search" data-i18n-placeholder="searchPlaceholder" placeholder="搜索扩展、作者或粘贴 GitHub 链接…" />
               <button type="button" id="btn-search-clear" class="search-icon-btn hidden" title="清空搜索">
                 <span data-icon="X"></span>
               </button>
@@ -208,8 +208,9 @@
               <option value="stars" data-i18n="sortStars">按 Star</option>
               <option value="recent" data-i18n="sortRecent">最近更新</option>
             </select>
-            <button id="btn-refresh" class="icon-btn" style="height:27px;padding:0 9px;font-size:11.5px;" title="从云端同步最新扩展列表">
-              <span data-icon="RefreshCw"></span>
+            <button type="button" id="btn-refresh" class="icon-btn catalog-refresh-btn" style="height:27px;padding:0 9px;font-size:11.5px;">
+              <span data-icon="RefreshCw" aria-hidden="true"></span>
+              <span data-i18n="btnRefreshCatalog">刷新市场目录</span>
             </button>
           </div>
         </div>
@@ -326,6 +327,10 @@
             <strong data-i18n="diagTitle">本机服务、网络熔断与缓存诊断</strong>
             <div style="display:flex;gap:6px;flex-wrap:wrap;">
               <button type="button" id="btn-refresh-diag" class="btn" style="padding:3px 10px;" data-i18n="btnRefreshDiag">刷新状态</button>
+              <button type="button" id="btn-refresh-catalog" class="btn catalog-refresh-btn" style="padding:3px 10px;">
+                <span data-icon="RefreshCw" aria-hidden="true"></span>
+                <span data-i18n="btnRefreshCatalog">刷新市场目录</span>
+              </button>
               <button type="button" id="btn-clear-asset-cache" class="btn" style="padding:3px 10px;" data-i18n="btnClearAssets">重置网络 &amp; 清图标缓存</button>
               <button type="button" id="btn-clear-all-cache" class="btn" style="padding:3px 10px;" data-i18n="btnClearAllCache">清全量缓存并重建</button>
             </div>
@@ -336,7 +341,7 @@
           </div>
           <div class="panel-row">
             <span data-i18n="diagCatalogLabel">目录来源与更新时间</span>
-            <span id="diag-catalog-src" style="font-size:11.5px;color:var(--text-2);">-</span>
+            <span id="diag-catalog-src" role="status" style="font-size:11.5px;color:var(--text-2);">-</span>
           </div>
           <div class="panel-row">
             <span data-i18n="diagCliLabel">本机 agy CLI 探测</span>
@@ -530,6 +535,8 @@
         <span id="detail-badge" class="pill-tag"></span>
       </div>
       <p id="detail-summary" style="margin:0;font-size:12px;color:var(--text-2);"></p>
+      <p id="detail-compatibility" class="card-compatibility"></p>
+      <div id="detail-screenshots"></div>
       <div style="display:flex;flex-wrap:wrap;align-items:center;gap:8px;">
         <button id="btn-detail-open-url" class="btn" data-i18n="btnOpenGithub">打开 GitHub</button>
         <button id="btn-detail-copy-url" class="btn" data-i18n="btnCopyUrl">复制 GitHub URL</button>
@@ -610,6 +617,18 @@
     </section>
   </dialog>
 
+  <dialog id="local-import-result-modal" class="native-modal" aria-labelledby="local-import-result-title" aria-describedby="local-import-result-summary">
+    <section class="glass-slab modal-sheet local-import-sheet">
+      <h2 id="local-import-result-title"></h2>
+      <p id="local-import-result-summary"></p>
+      <div id="local-import-refresh-error" role="alert" class="scan-box danger hidden"></div>
+      <ul id="local-import-result-list" class="local-import-list" tabindex="0"></ul>
+      <div class="local-import-actions">
+        <button type="button" id="btn-local-import-result-ok" class="btn btn-emerald" data-i18n="localImportResultOk" autofocus>确定</button>
+      </div>
+    </section>
+  </dialog>
+
   <!-- Sideload Modal -->
   <dialog id="sideload-modal" class="native-modal">
     <div class="glass-slab modal-sheet narrow">
@@ -650,6 +669,7 @@
     </div>
   </dialog>
 
+  <div id="catalog-refresh-status" class="visually-hidden" role="status"></div>
   <div id="toast-stack" class="toast-stack"></div>
 
   <!-- AGY_BRIDGE_BUNDLE -->
@@ -659,7 +679,7 @@
       const SUN_SVG = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2m-7.07-17.07 1.41 1.41m11.32 11.32 1.41 1.41M2 12h2M20 12h2m-15.66 5.66-1.41 1.41m12.73-12.73-1.41 1.41"/></svg>';
       const MOON_SVG = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg>';
 
-      const PLUGIN_CATS = [
+      let pluginCategories = [
         { id: 'all', zh: '全部插件', en: 'All Plugins' },
         { id: 'ui', zh: 'UI 增强', en: 'UI & Sidecar' },
         { id: 'usage', zh: '用量与监控', en: 'Monitor & Quota' },
@@ -683,6 +703,9 @@
       let currentPage = 'plugins'; // plugins | themes | skills-mcp | installed | saved | updates | settings
       let currentSubCat = 'all';
       let currentCatalogPage = 1;
+      let catalogLoadSeq = 0;
+      let catalogRefresh = null;
+      const repositoryMetadata = new Map();
       let currentInstalledGroup = 'plugins';
       let inspectedInstalledId = null;
       const installedViews = {
@@ -811,7 +834,7 @@
           kpiThemes: '主题与补丁',
           inlineTitle: '/find-plugin 推荐结果',
           btnOpenFullStore: '打开完整商店',
-          searchPlaceholder: '搜索 21,000+ 插件、作者或粘贴 GitHub 链接...',
+          searchPlaceholder: '搜索扩展、作者或粘贴 GitHub 链接…',
           installedSearchPlaceholder: '搜索当前分组...',
           installedPlugins: '插件',
           installedWarnings: '已安装列表可能不完整',
@@ -828,6 +851,9 @@
           localImportScanError: '扫描失败',
           localImportConnectError: '接入失败',
           localImportReloadError: '刷新已安装列表失败',
+          localImportAllConnected: '所选扩展均已接入',
+          localImportResultTitle: '接入结果',
+          localImportResultOk: '确定',
           localImportAvailable: '可接入',
           localImportConnected: '已接入',
           localImportManual: '需要手动处理',
@@ -903,6 +929,10 @@
           snapshotsEmpty: '暂无补丁快照记录。',
           diagTitle: '本机服务、网络熔断与缓存诊断',
           btnRefreshDiag: '刷新状态',
+          btnRefreshCatalog: '刷新市场目录',
+          catalogRefreshing: '刷新中…',
+          catalogRefreshSuccess: '市场目录已刷新',
+          catalogRefreshFailed: '刷新市场目录失败',
           btnClearAssets: '重置网络 & 清图标缓存',
           btnClearAllCache: '清全量缓存并重建',
           diagBackendLabel: '扩展市场后台服务',
@@ -941,7 +971,7 @@
           kpiThemes: 'Themes & Patches',
           inlineTitle: '/find-plugin Suggestions',
           btnOpenFullStore: 'Open Full Market',
-          searchPlaceholder: 'Search 21,000+ items or paste GitHub URL...',
+          searchPlaceholder: 'Search extensions, authors, or paste a GitHub URL…',
           installedSearchPlaceholder: 'Search this group...',
           installedPlugins: 'Plugins',
           installedWarnings: 'The installed list may be incomplete',
@@ -958,6 +988,9 @@
           localImportScanError: 'Scan failed',
           localImportConnectError: 'Connection failed',
           localImportReloadError: 'Could not refresh installed extensions',
+          localImportAllConnected: 'All selected extensions connected',
+          localImportResultTitle: 'Connection Results',
+          localImportResultOk: 'OK',
           localImportAvailable: 'Available',
           localImportConnected: 'Connected',
           localImportManual: 'Manual setup required',
@@ -1033,6 +1066,10 @@
           snapshotsEmpty: 'No patch snapshots recorded yet.',
           diagTitle: 'Host Service, Network Circuit & Cache Diagnostics',
           btnRefreshDiag: 'Refresh',
+          btnRefreshCatalog: 'Refresh Catalog',
+          catalogRefreshing: 'Refreshing…',
+          catalogRefreshSuccess: 'Market catalog refreshed',
+          catalogRefreshFailed: 'Catalog refresh failed',
           btnClearAssets: 'Reset Network & Clear Icons',
           btnClearAllCache: 'Clear All & Rebuild',
           diagBackendLabel: 'Market MCP Server',
@@ -1294,7 +1331,7 @@
         dlg.addEventListener('close', syncBodyModalState);
         dlg.addEventListener('click', (e) => {
           if (dlg.id === 'local-import-modal' && localImportState?.busy === 'connect') return;
-          if (e.target === dlg) closeModal(dlg.id);
+          if (e.target === dlg && dlg.id !== 'local-import-result-modal') closeModal(dlg.id);
         });
       });
 
@@ -1369,6 +1406,7 @@
       }
 
       function classifyDomain(item) {
+        if (item.catalogDomain) return item.catalogDomain;
         const sec = classifySection(item);
         if (sec === 'skills-mcp') return item.type === 'mcp' ? 'mcp' : 'skill';
         if (sec === 'themes') {
@@ -1388,7 +1426,7 @@
       function domainLabel(item) {
         const sec = classifySection(item);
         const dom = classifyDomain(item);
-        const list = sec === 'skills-mcp' ? SKILL_CATS : sec === 'themes' ? THEME_CATS : PLUGIN_CATS;
+        const list = sec === 'skills-mcp' ? SKILL_CATS : sec === 'themes' ? THEME_CATS : pluginCategories;
         const found = list.find((x) => x.id === dom);
         return found ? (lang === 'en' ? found.en : found.zh) : (lang === 'en' ? 'Extension' : '扩展');
       }
@@ -1528,7 +1566,7 @@
         let defs = [];
         let counts = {};
         if (currentPage === 'plugins') {
-          defs = PLUGIN_CATS;
+          defs = pluginCategories;
           counts = domainCounts.plugins || {};
         } else if (currentPage === 'skills-mcp') {
           defs = SKILL_CATS;
@@ -1542,6 +1580,7 @@
         }
 
         wrap.innerHTML = defs
+          .filter((c) => c.id === 'all' || c.id === currentSubCat || counts[c.id] > 0)
           .map((c) => {
             const cnt = counts[c.id] ?? (c.id === 'all' ? sectionCounts[currentPage] : 0) ?? 0;
             const label = lang === 'en' ? c.en : c.zh;
@@ -1810,6 +1849,111 @@
         hydrateVisibleIcons(recs.map((c) => c.item)).catch(() => {});
       }
 
+      function renderRepositoryMetadata(element, item, showRepo = false) {
+        if (!element) return;
+        const live = repositoryMetadata.get(item.id)?.data;
+        const metadata = live?.repoUrl === item.repo?.url ? live : null;
+        const releaseTag = metadata?.releaseTag && !item.repo?.subdir && metadata.defaultBranch === item.repo?.defaultBranch
+          ? metadata.releaseTag : null;
+        const version = releaseTag || item.latest?.version || item.repo?.defaultBranch || '—';
+        const stars = metadata?.stars ?? item.stats?.stars ?? 0;
+        const repo = showRepo ? `${item.repo?.url || ''}${item.repo?.subdir ? `/${item.repo.subdir}` : ''} · ` : '';
+        element.textContent = `${repo}${/^\d+\./.test(version) ? 'v' : ''}${version} · ★ ${showRepo ? stars : formatStars(stars)}`;
+        const warning = metadata?.warning;
+        if (warning) {
+          element.textContent += lang === 'en' ? ' · GitHub sync incomplete' : ' · GitHub 同步未完成';
+          element.title = warning;
+        } else {
+          const source = releaseTag
+            ? (lang === 'en' ? 'Latest GitHub release' : 'GitHub 最新正式发布')
+            : metadata && metadata.stars !== null
+              ? (lang === 'en' ? 'GitHub repository metadata' : 'GitHub 仓库信息')
+              : (lang === 'en' ? 'Catalog snapshot' : '市场目录快照');
+          element.title = `${source} · ★ ${stars.toLocaleString(lang)}`;
+        }
+      }
+
+      function refreshRepositoryMetadata(item) {
+        if (!item.id || !item.repo?.url || hostPlatform === 'browser' || !/^https:\/\/(?:www\.)?github\.com\//i.test(item.repo.url)) return;
+        const existing = repositoryMetadata.get(item.id);
+        if (existing?.url === item.repo.url && existing.until > Date.now()) return;
+        if (repositoryMetadata.size >= 128) repositoryMetadata.delete(repositoryMetadata.keys().next().value);
+        const entry = { url: item.repo.url, until: Date.now() + 60_000 };
+        repositoryMetadata.set(item.id, entry);
+        callAppTool('catalog_list', { metadataId: item.id }).then(({ metadata }) => {
+          entry.data = metadata;
+          if (!metadata?.warning) entry.until = Date.now() + 15 * 60_000;
+        }).catch((error) => {
+          console.error('[agy-market:catalog] GitHub metadata lookup failed', item.id, error);
+          entry.data = { repoUrl: item.repo.url, warning: error.message };
+        }).finally(() => {
+          if (selectedItem?.id === item.id) renderRepositoryMetadata(document.getElementById('insp-repo-meta'), selectedItem);
+          if (activeDetailItem?.id === item.id) renderRepositoryMetadata(document.getElementById('detail-meta'), activeDetailItem, true);
+          document.querySelectorAll(`[data-card-version="${CSS.escape(item.id)}"]`).forEach((element) => {
+            element.textContent = cardVersion(item);
+          });
+        });
+      }
+
+      function cardVersion(item) {
+        const metadata = repositoryMetadata.get(item.id)?.data;
+        const liveTag = metadata?.repoUrl === item.repo?.url && metadata?.defaultBranch === item.repo?.defaultBranch && !item.repo?.subdir
+          ? metadata?.releaseTag : '';
+        const version = liveTag || item.latest?.version;
+        const branch = item.repo?.defaultBranch;
+        if (version && version !== branch && !['main', 'master', 'local'].includes(version)) {
+          return /^\d+\./.test(version) ? 'v' + version : version;
+        }
+        if (branch) return `${lang === 'en' ? 'Branch' : '分支'} ${branch}`;
+        return lang === 'en' ? 'Version unspecified' : '未声明版本';
+      }
+
+      function cardCompatibility(item) {
+        const en = lang === 'en';
+        const requirement = item.compatibilityRequirement?.[lang];
+        if (item.compatibility === 'native-manifest') {
+          const label = en ? 'Antigravity plugin manifest verified' : '已核对 Antigravity 插件清单';
+          return requirement ? `${label} · ${requirement}` : label;
+        }
+        if (item.compatibility === 'standalone-skill') {
+          return en ? 'Standalone SKILL.md verified' : '已核对独立 SKILL.md';
+        }
+        if (item.compatibility === 'mcp-config') {
+          return en ? 'MCP configuration verified' : '已核对独立 MCP 配置';
+        }
+        if (['claude-plugin', 'gemini-extension'].includes(item.sourceFormat)) {
+          return en ? 'Requires conversion and a pre-install scan' : '需要跨平台适配与安装前扫描';
+        }
+        return en ? 'Antigravity compatibility checked at install' : '安装前检查 Antigravity 适配性';
+      }
+
+      function catalogScreenshots(item) {
+        if (!item.screenshots?.length) return '';
+        const label = lang === 'en' ? 'Extension screenshot' : '扩展截图';
+        return `<div class="catalog-screenshots">${item.screenshots.slice(0, 3).map((url, index) =>
+          `<img data-catalog-image="${escapeHtml(url)}" alt="${label} ${index + 1}" />`).join('')}</div>`;
+      }
+
+      const screenshotObserver = new IntersectionObserver((entries, observer) => {
+        for (const { target, isIntersecting } of entries) {
+          if (!target.isConnected || isIntersecting) observer.unobserve(target);
+          if (target.isConnected && isIntersecting) loadCatalogScreenshot(target);
+        }
+      }, { rootMargin: '160px' });
+
+      async function loadCatalogScreenshot(image) {
+        const url = image.dataset.catalogImage;
+        try {
+          const result = await callAppTool('asset_proxy', { url });
+          if (!isImageDataUri(result?.dataUri)) throw new Error('Image unavailable');
+          image.onerror = () => image.remove();
+          image.src = result.dataUri;
+        } catch (error) {
+          console.warn('[agy-market:catalog] Screenshot unavailable', url, error.message);
+          image.remove();
+        }
+      }
+
       function selectItem(item, fromUser = false) {
         if (!item) return;
         selectedItem = item;
@@ -1822,10 +1966,10 @@
         const desc = cleanText(item.summary?.[lang] || item.summary?.['zh-CN'] || item.summary?.en || '');
         const risk = item.riskHint || 'medium';
         const riskLabel = risk === 'low' ? t('riskLow') : risk === 'high' ? t('riskHigh') : t('riskMed');
-        const isInst = installedIds.has(item.id);
+        const isInst = itemInSet(item, installedIds);
         const installedItem = currentPage === 'installed' && installedItems.find((entry) => entry.id === inspectedInstalledId);
-        const isLinked = installedItem ? installedItem.linked : linkedIds.has(item.id);
-        const isSaved = savedIds.has(item.id);
+        const isLinked = installedItem ? installedItem.linked : itemInSet(item, linkedIds);
+        const isSaved = itemInSet(item, savedIds);
         const owner = item.repo?.owner || 'community';
         const ownerInit = owner.replace(/[^a-zA-Z0-9\u4e00-\u9fa5]/g, '').slice(0, 1).toUpperCase() || 'A';
         const sec = classifySection(item);
@@ -1850,9 +1994,11 @@
           <div class="insp-kv-row"><span class="insp-k">${enMode ? 'Author' : '开发者'}</span><span class="insp-v"><span class="mini-av">${escapeHtml(ownerInit)}</span>${escapeHtml(owner)}</span></div>
           <div class="insp-kv-row"><span class="insp-k">${enMode ? 'Section' : '所属分区'}</span><span class="insp-v">${escapeHtml(secLabel)}</span></div>
           <div class="insp-kv-row"><span class="insp-k">${enMode ? 'Category' : '功能分类'}</span><span class="insp-v"><span class="pill-tag">${escapeHtml(domainLabel(item))}</span></span></div>
-          <div class="insp-kv-row"><span class="insp-k">${enMode ? 'Version / Stars' : '版本 / Star'}</span><span class="insp-v" style="font-family:var(--font-mono);">v${escapeHtml(item.latest?.version || 'main')} · ★ ${formatStars(item.stats?.stars || 0)}</span></div>
+          <div class="insp-kv-row"><span class="insp-k">${enMode ? 'Version / Stars' : '版本 / Star'}</span><span id="insp-repo-meta" class="insp-v" style="font-family:var(--font-mono);"></span></div>
           <div class="insp-kv-row"><span class="insp-k">${enMode ? 'Status' : '当前状态'}</span><span class="insp-v"><span class="dot-ind ${isInst ? 'dot-low' : 'dot-medium'}"></span>${isLinked ? t('localImportConnected') : isInst ? (enMode ? 'Installed' : '已落盘安装') : (enMode ? 'Not Installed' : '未安装')}</span></div>
         `;
+        renderRepositoryMetadata(document.getElementById('insp-repo-meta'), item);
+        refreshRepositoryMetadata(item);
 
         const adv = document.getElementById('insp-advice');
         adv.innerHTML = risk === 'high'
@@ -1870,7 +2016,10 @@
         const saveBtn = document.getElementById('btn-insp-save');
         saveBtn.textContent = isSaved ? (enMode ? '★ Saved' : '★ 已收藏') : (enMode ? '☆ Save' : '☆ 收藏');
         saveBtn.onclick = async () => {
-          if (savedIds.has(item.id)) savedIds.delete(item.id);
+          if (itemInSet(item, savedIds)) {
+            savedIds.delete(item.id);
+            for (const id of item.catalogAliases || []) savedIds.delete(id);
+          }
           else {
             savedIds.add(item.id);
             recordBehavior({ item, weight: 3 });
@@ -1898,7 +2047,7 @@
         } else {
           instBtn.textContent = isInst ? (enMode ? '✓ Update / Reinstall' : '✓ 更新 / 重装') : (enMode ? '✓ Scan & Install' : '✓ 扫描安装');
           instBtn.className = isInst ? 'btn' : 'btn btn-emerald';
-          instBtn.onclick = () => startInstallPrepare(item.id);
+          instBtn.onclick = () => startInstallPrepare(catalogInstallId(item));
         }
 
         document.getElementById('btn-insp-more').onclick = () => {
@@ -1916,25 +2065,25 @@
       }
 
       function cardHtml(item) {
-        const isInstalled = installedIds.has(item.id);
+        const isInstalled = itemInSet(item, installedIds);
         const title = cleanText(item.displayName?.[lang] || item.displayName?.['zh-CN'] || item.name);
         const desc = cleanText(item.summary?.[lang] || item.summary?.['zh-CN'] || item.summary?.en || '');
         const risk = item.riskHint || 'medium';
         const riskLabel = risk === 'low' ? t('riskLow') : risk === 'high' ? t('riskHigh') : t('riskMed');
         const stars = item.stats?.stars ?? item.stars ?? 0;
         const isSel = selectedItem?.id === item.id;
-        const isConverted = item.sourceFormat === 'claude-plugin' || item.sourceFormat === 'gemini-extension';
         const isIncompatibleOs = Boolean(
           hostPlatform && Array.isArray(item.platforms) && item.platforms.length > 0 && !item.platforms.includes(hostPlatform)
         );
         const enMode = lang === 'en';
         const isActiveTheme = currentPage === 'themes' && isInstalled && activeThemeId === item.id;
-        const isUpdatable = isInstalled && updatableIds.has(item.id);
-        const actionBtn = linkedIds.has(item.id)
+        const isUpdatable = isInstalled && itemInSet(item, updatableIds);
+        const sourceId = catalogInstallId(item);
+        const actionBtn = linkedIds.has(sourceId)
           ? `<span class="pill-tag">✓ ${t('localImportConnected')}</span>`
           : currentPage === 'themes' && isInstalled
           ? `<button class="btn ${isActiveTheme ? 'btn-installed' : ''}" data-apply-theme="${escapeHtml(item.id)}">${isActiveTheme ? (enMode ? '✓ Active' : '✓ 使用中') : (enMode ? 'Apply' : '一键应用')}</button>`
-          : `<button class="btn ${isUpdatable ? 'btn-emerald' : isInstalled ? 'btn-installed' : ''}" data-install="${escapeHtml(item.id)}">${isUpdatable ? (enMode ? '↑ Update' : '↑ 更新') : isInstalled ? (enMode ? '✓ Installed' : '✓ 已安装') : (enMode ? 'Install' : '扫描安装')}</button>`;
+          : `<button class="btn ${isUpdatable ? 'btn-emerald' : isInstalled ? 'btn-installed' : ''}" data-install="${escapeHtml(sourceId)}">${isUpdatable ? (enMode ? '↑ Update' : '↑ 更新') : isInstalled ? (enMode ? '✓ Installed' : '✓ 已安装') : (enMode ? 'Install' : '扫描安装')}</button>`;
 
         return `
           <article class="glass-slab ext-card ${isSel ? 'selected' : ''}" data-card-id="${escapeHtml(item.id)}">
@@ -1949,15 +2098,18 @@
               <span>@${escapeHtml(item.repo?.owner || 'community')}</span>
               <span>·</span>
               <span>${escapeHtml(friendlyTypeLabel(item.type))}</span>
+              <span>·</span>
+              <span class="card-version" data-card-version="${escapeHtml(item.id)}">${escapeHtml(cardVersion(item))}</span>
               ${stars > 0 ? `<span>·</span><span style="color:var(--text);">★ ${formatStars(stars)}</span>` : ''}
             </div>
             <p class="card-desc">${escapeHtml(desc)}</p>
+            ${catalogScreenshots(item)}
+            <p class="card-compatibility">${escapeHtml(cardCompatibility(item))}</p>
             <div class="card-foot">
               <div class="tag-pills">
                 <span class="pill-tag"><span class="dot-ind dot-${risk}"></span>${escapeHtml(riskLabel)}</span>
                 <span class="pill-tag">${escapeHtml(domainLabel(item))}</span>
                 ${isIncompatibleOs ? `<span class="pill-tag"><span class="dot-ind dot-medium"></span>${enMode ? 'Only' : '仅支持'} ${escapeHtml(item.platforms.join('/'))}</span>` : ''}
-                ${isConverted ? `<span class="pill-tag info">${enMode ? 'Auto-Adapted' : '自动适配'}</span>` : ''}
                 ${item.repo?.subdir ? `<span class="pill-tag">${enMode ? 'Sub-Package' : '专项子包'}</span>` : ''}
               </div>
               <button class="btn" style="padding:2px 8px;font-size:10.5px;" data-detail="${escapeHtml(item.id)}">${enMode ? 'Details →' : '详情 →'}</button>
@@ -1966,7 +2118,17 @@
         `;
       }
 
+      function catalogInstallId(item) {
+        if (installedIds.has(item.id)) return item.id;
+        return item.catalogAliases?.find((id) => installedIds.has(id)) || item.id;
+      }
+
+      function itemInSet(item, ids) {
+        return ids.has(item.id) || (item.catalogAliases || []).some((id) => ids.has(id));
+      }
+
       function bindCardActions(container) {
+        container.querySelectorAll('img[data-catalog-image]').forEach((img) => screenshotObserver.observe(img));
         container.querySelectorAll('[data-card-id]').forEach((card) => {
           card.addEventListener('click', (e) => {
             if (e.target.closest('button')) return;
@@ -2081,7 +2243,7 @@
       }
 
       function canConnectLocalItem(state, item) {
-        return !state.error && !state.outcomes.has(item.id) && item.status === 'available'
+        return !state.error && item.status === 'available'
           && (item.mode === 'reference' || item.mode === 'configuration');
       }
 
@@ -2102,20 +2264,16 @@
       function renderLocalImport(state) {
         const dialog = document.getElementById('local-import-modal');
         if (state !== localImportState || !dialog.open) return;
-        const en = lang === 'en';
         const statuses = {
           available: t('localImportAvailable'), connected: t('localImportConnected'),
-          manual: t('localImportManual'), conflict: t('localImportConflict'),
-          skipped: t('localImportSkipped'), error: t('localImportFailed')
+          manual: t('localImportManual'), conflict: t('localImportConflict')
         };
         const modes = { reference: t('localImportReference'), configuration: t('localImportConfiguration') };
         const status = document.getElementById('local-import-status');
         let statusText = '';
         if (state.busy === 'scan') statusText = t('localImportScanning');
         else if (state.busy === 'connect') statusText = t('localImportConnecting');
-        else if (state.connectedCount !== null) {
-          statusText = en ? `Connected this time: ${state.connectedCount}` : `本次接入 ${state.connectedCount} 项`;
-        } else if (!state.error && !state.items.length) statusText = t('localImportEmpty');
+        else if (!state.error && !state.items.length) statusText = t('localImportEmpty');
         status.textContent = statusText;
         status.classList.toggle('hidden', !statusText);
 
@@ -2129,10 +2287,9 @@
 
         const list = document.getElementById('local-import-list');
         list.innerHTML = state.items.map((item) => {
-          const outcome = state.outcomes.get(item.id);
-          const statusKey = outcome?.status || item.status;
+          const statusKey = item.status;
           const mode = modes[item.mode];
-          const details = [item.warning, outcome?.reason || item.reason].filter(Boolean);
+          const details = [item.warning, item.reason].filter(Boolean);
           const detailLines = [...new Set(details)].map((detail) => `<span class="local-import-note">${escapeHtml(detail)}</span>`).join('');
           return `<li><label class="scan-box local-import-item">
             <input type="checkbox" data-local-import-id="${escapeHtml(item.id)}" ${state.selected.has(item.id) ? 'checked' : ''} ${state.busy || !canConnectLocalItem(state, item) ? 'disabled' : ''} />
@@ -2147,14 +2304,13 @@
         }).join('');
         list.classList.toggle('hidden', state.items.length === 0);
         document.getElementById('btn-local-import-close').disabled = state.busy === 'connect';
-        document.getElementById('btn-local-import-rescan').classList.toggle('hidden', Boolean(state.busy || (!state.error && state.connectedCount === null)));
+        document.getElementById('btn-local-import-rescan').classList.toggle('hidden', Boolean(state.busy || !state.error));
         updateLocalImportControls(state);
       }
 
       async function scanLocalExtensions() {
         const state = {
-          items: [], warnings: [], selected: new Set(), outcomes: new Map(),
-          connectedCount: null, busy: 'scan', error: ''
+          items: [], warnings: [], selected: new Set(), busy: 'scan', error: ''
         };
         localImportState = state;
         openModal('local-import-modal');
@@ -2176,27 +2332,67 @@
         }
       }
 
+      function showLocalImportResult(items, outcomes) {
+        const connected = outcomes.filter((outcome) => outcome.status === 'connected');
+        const remaining = outcomes.filter((outcome) => outcome.status !== 'connected');
+        document.getElementById('local-import-result-title').textContent =
+          t(remaining.length ? 'localImportResultTitle' : 'localImportAllConnected');
+        document.getElementById('local-import-result-summary').textContent = lang === 'en'
+          ? `Connected ${connected.length} of ${outcomes.length} selected extensions.`
+          : `已接入 ${connected.length} 项扩展，共选择 ${outcomes.length} 项。`;
+        const refreshError = document.getElementById('local-import-refresh-error');
+        refreshError.textContent = '';
+        refreshError.classList.add('hidden');
+
+        const list = document.getElementById('local-import-result-list');
+        list.setAttribute('aria-label', t('localImportResultTitle'));
+        list.innerHTML = [...connected, ...remaining].map((outcome) => {
+          const item = items.get(outcome.id);
+          const status = outcome.status;
+          const statusLabel = t(status === 'connected' ? 'localImportConnected' :
+            status === 'skipped' ? 'localImportSkipped' : 'localImportFailed');
+          const type = item.type === 'mcp' ? 'MCP' : friendlyTypeLabel(item.type);
+          return `<li class="scan-box local-import-result-item">
+            <span class="local-import-item-info">
+              <strong>${escapeHtml(item.name)}</strong>
+              <span class="local-import-item-meta">${escapeHtml([item.provider, type].filter(Boolean).join(' · '))}</span>
+              ${outcome.reason ? `<span class="local-import-note">${escapeHtml(outcome.reason)}</span>` : ''}
+            </span>
+            <span class="pill-tag local-import-item-status" data-status="${status}">${escapeHtml(statusLabel)}</span>
+          </li>`;
+        }).join('');
+        openModal('local-import-result-modal');
+        list.scrollTop = 0;
+      }
+
       async function connectLocalExtensions() {
         const state = localImportState;
         if (!state || state.busy) return;
-        const ids = state.items.filter((item) => state.selected.has(item.id) && canConnectLocalItem(state, item)).map((item) => item.id);
-        if (!ids.length) return;
+        const selected = new Map(state.items
+          .filter((item) => state.selected.has(item.id) && canConnectLocalItem(state, item))
+          .map((item) => [item.id, item]));
+        if (!selected.size) return;
         state.busy = 'connect';
         renderLocalImport(state);
+        let outcomes;
         try {
-          const result = await callAppTool('connect_local_extensions', { ids, confirmed: true });
-          if (!Array.isArray(result?.items) || !Number.isInteger(result.connectedCount)) throw new Error(t('localImportInvalidResponse'));
-          const resultIds = new Set(result.items.map((item) => item.id));
-          if (result.items.length !== ids.length || resultIds.size !== ids.length || ids.some((id) => !resultIds.has(id))) {
+          const result = await callAppTool('connect_local_extensions', { ids: [...selected.keys()], confirmed: true });
+          if (!Array.isArray(result?.items) || result.items.length !== selected.size ||
+              new Set(result.items.map((item) => item?.id)).size !== selected.size ||
+              result.items.some((item) => !selected.has(item?.id) || !['connected', 'skipped', 'error'].includes(item.status)) ||
+              result.connectedCount !== result.items.filter((item) => item.status === 'connected').length) {
             throw new Error(t('localImportInvalidResponse'));
           }
-          state.connectedCount = result.connectedCount;
-          for (const item of result.items) state.outcomes.set(item.id, item);
+          outcomes = result.items;
         } catch (err) {
           console.error('connect_local_extensions failed', err);
           state.error = `${t('localImportConnectError')} — ${err.message}`;
         }
         state.selected.clear();
+        if (outcomes) {
+          closeModal('local-import-modal');
+          showLocalImportResult(selected, outcomes);
+        }
         try {
           await loadInstalled();
           renderCurrentView();
@@ -2204,7 +2400,15 @@
         } catch (err) {
           console.error('installed_list failed after connecting local extensions', err);
           const refreshError = `${t('localImportReloadError')} — ${err.message}`;
-          state.error = [state.error, refreshError].filter(Boolean).join('\n');
+          if (!outcomes) {
+            state.error = [state.error, refreshError].filter(Boolean).join('\n');
+          } else if (localImportState === state && document.getElementById('local-import-result-modal').open) {
+            const alert = document.getElementById('local-import-refresh-error');
+            alert.textContent = refreshError;
+            alert.classList.remove('hidden');
+          } else {
+            showToast(refreshError, 'error');
+          }
         } finally {
           state.busy = null;
           renderLocalImport(state);
@@ -2573,6 +2777,8 @@
       }
 
       async function loadCatalog(forceRefresh = false, page = 1, append = false) {
+        const request = ++catalogLoadSeq;
+        const requestedView = currentPage;
         currentCatalogPage = Math.max(1, page);
         const query = document.getElementById('search-input').value.trim();
         const statusFilter = document.getElementById('status-filter').value;
@@ -2612,6 +2818,7 @@
         }
 
         const res = await callAppTool('catalog_list', args);
+        if (request !== catalogLoadSeq || requestedView !== currentPage) return res;
         let incoming = res.items || [];
 
         const missingSectionSupport = !res.sectionCounts;
@@ -2635,6 +2842,7 @@
         } else {
           if (res.sectionCounts) sectionCounts = res.sectionCounts;
           if (res.domainCounts) domainCounts = res.domainCounts;
+          if (Array.isArray(res.pluginDomains)) pluginCategories = res.pluginDomains;
         }
 
         catalogItems = append ? [...catalogItems, ...incoming] : incoming;
@@ -2655,16 +2863,15 @@
           });
         }
 
-        document.getElementById('diag-catalog-src').textContent =
-          `${friendlySourceLabel(res.source)} · ${res.syncedAt ? res.syncedAt.slice(0, 19).replace('T', ' ') : '-'}`;
+        renderCatalogSyncStatus(res);
 
         const banner = document.getElementById('stale-banner');
         if (missingSectionSupport) {
           document.getElementById('stale-banner-text').textContent =
             '检测到后台扩展服务仍为旧版本，请在 Antigravity 的扩展服务设置中刷新一次 AGY Market，即可启用新版功能。';
           banner.classList.remove('hidden');
-        } else if (forceRefresh && res.staleWarning && !dismissedStale) {
-          document.getElementById('stale-banner-text').textContent = humanizeError(res.staleWarning);
+        } else if (res.staleWarning && !dismissedStale) {
+          document.getElementById('stale-banner-text').textContent = res.staleWarning;
           banner.classList.remove('hidden');
         } else {
           banner.classList.add('hidden');
@@ -2675,11 +2882,95 @@
         renderPrismDeck();
         renderCatalogGrid();
 
-        if (!selectedItem || (catalogItems.length > 0 && !append && !catalogItems.some((x) => x.id === selectedItem.id))) {
+        const updatedSelection = selectedItem && catalogItems.find((item) => item.id === selectedItem.id);
+        if (updatedSelection) {
+          selectItem(updatedSelection, false);
+        } else if (!selectedItem || (catalogItems.length > 0 && !append)) {
           const preferredFirst = catalogItems.find((x) => x.id === 'ink-q__agy-fast') || catalogItems[0];
           if (preferredFirst) selectItem(preferredFirst, false);
         }
         return res;
+      }
+
+      function renderCatalogSyncStatus(res) {
+        const status = document.getElementById('diag-catalog-src');
+        const dataTime = Date.parse(res.generatedAt || res.syncedAt);
+        status.textContent = `${friendlySourceLabel(res.source)} · ${Number.isFinite(dataTime) ? new Date(dataTime).toLocaleString(lang) : '—'}`;
+        status.title = res.staleWarning || (res.syncedAt || '');
+        if (res.staleWarning) {
+          status.textContent += lang === 'en' ? ' · Remote sync failed' : ' · 云端同步失败';
+        }
+      }
+
+      function setCatalogRefreshPending(pending) {
+        const labelKey = pending ? 'catalogRefreshing' : 'btnRefreshCatalog';
+        for (const button of document.querySelectorAll('.catalog-refresh-btn')) {
+          button.disabled = pending;
+          const label = button.querySelector('[data-i18n]');
+          label.dataset.i18n = labelKey;
+          label.textContent = t(labelKey);
+        }
+      }
+
+      function refreshMarketCatalog({ announceSuccess = false } = {}) {
+        if (catalogRefresh) return catalogRefresh;
+        const startedAt = performance.now();
+        const announcement = document.getElementById('catalog-refresh-status');
+        const status = document.getElementById('diag-catalog-src');
+        setCatalogRefreshPending(true);
+        status.setAttribute('aria-busy', 'true');
+        announcement.textContent = t('catalogRefreshing');
+        dismissedStale = false;
+        console.info('[agy-market:catalog] Catalog refresh started');
+
+        catalogRefresh = (async () => {
+          try {
+            const res = await callAppTool('catalog_list', { forceRefresh: true, page: 1, pageSize: 1 });
+            renderCatalogSyncStatus(res);
+            document.getElementById('stale-banner-text').textContent = res.staleWarning || '';
+            document.getElementById('stale-banner').classList.toggle('hidden', !res.staleWarning || dismissedStale);
+            if (res.staleWarning) {
+              console.warn('[agy-market:catalog] Catalog refresh returned stale data', {
+                source: res.source,
+                warning: res.staleWarning,
+                elapsedMs: Math.round(performance.now() - startedAt)
+              });
+              announcement.textContent = t('catalogRefreshFailed');
+              return;
+            }
+            recommendPoolCache = [];
+            featuredPluginsCache = [];
+            if (['plugins', 'themes', 'skills-mcp', 'saved'].includes(currentPage)) {
+              await loadCatalog(false, currentCatalogPage);
+            } else if (selectedItem) {
+              const selection = selectedItem;
+              const current = await callAppTool('catalog_list', { ids: [selection.id], pageSize: 1 });
+              if (selectedItem === selection && current.items?.[0]?.id === selection.id) selectItem(current.items[0], false);
+            }
+            console.info('[agy-market:catalog] Catalog refresh completed', {
+              source: res.source,
+              elapsedMs: Math.round(performance.now() - startedAt)
+            });
+            announcement.textContent = announceSuccess ? t('catalogRefreshSuccess') : '';
+            if (announceSuccess) showToast(announcement.textContent);
+          } catch (error) {
+            console.error('[agy-market:catalog] Catalog refresh failed', {
+              error,
+              elapsedMs: Math.round(performance.now() - startedAt)
+            });
+            announcement.textContent = t('catalogRefreshFailed');
+            const message = `${announcement.textContent} · ${error.message}`;
+            status.textContent = message;
+            status.title = error.message;
+            document.getElementById('stale-banner-text').textContent = message;
+            document.getElementById('stale-banner').classList.toggle('hidden', dismissedStale);
+          } finally {
+            setCatalogRefreshPending(false);
+            status.setAttribute('aria-busy', 'false');
+            catalogRefresh = null;
+          }
+        })();
+        return catalogRefresh;
       }
 
       async function loadInstalled() {
@@ -3304,7 +3595,8 @@
       async function openDetailModal(item, updateAction = null) {
         if (!item) return;
         activeDetailItem = item;
-        activeDetailInstallSource = updateAction ? updateAction.source : linkedIds.has(item.id) ? '' : item.id;
+        const installId = catalogInstallId(item);
+        activeDetailInstallSource = updateAction ? updateAction.source : linkedIds.has(installId) ? '' : installId;
         const installButton = document.getElementById('btn-detail-install');
         installButton.classList.toggle('hidden', !activeDetailInstallSource);
         installButton.textContent = updateAction?.label || t('btnScanInstall');
@@ -3317,16 +3609,20 @@
           detailIconEl.innerHTML = fallbackIconSvg(item);
         }
         hydrateVisibleIcons([item]).catch(() => {});
-        document.getElementById('detail-meta').textContent =
-          `${item.repo?.url || ''}${item.repo?.subdir ? `/${item.repo.subdir}` : ''} · v${item.latest?.version || 'main'} · ★ ${item.stats?.stars || 0}`;
+        renderRepositoryMetadata(document.getElementById('detail-meta'), item, true);
+        refreshRepositoryMetadata(item);
         const risk = item.riskHint || 'medium';
         const badge = document.getElementById('detail-badge');
         badge.innerHTML = `<span class="dot-ind dot-${risk}"></span>${escapeHtml(risk === 'low' ? t('riskLow') : risk === 'high' ? t('riskHigh') : t('riskMed'))}`;
         document.getElementById('detail-summary').textContent =
           cleanText(item.summary?.[lang] || item.summary?.['zh-CN'] || '');
+        document.getElementById('detail-compatibility').textContent = cardCompatibility(item);
+        const screenshots = document.getElementById('detail-screenshots');
+        screenshots.innerHTML = catalogScreenshots(item);
         const readmeEl = document.getElementById('detail-readme');
         readmeEl.textContent = lang === 'en' ? 'Loading README via mirrors...' : '正在通过多路镜像加载 README...';
         openModal('detail-modal');
+        screenshots.querySelectorAll('img[data-catalog-image]').forEach(loadCatalogScreenshot);
 
         try {
           const res = await callAppTool('catalog_readme', { readmeUrl: item.readmeUrl });
@@ -3823,7 +4119,6 @@
       }
 
       let lastDryRunManifest = null;
-      let didBgCatalogRefresh = false;
       let lastUpdateResults = null;
       let updateCheckPending = null;
       let batchUpdateRunning = false;
@@ -4123,6 +4418,8 @@
       document.getElementById('local-import-modal').addEventListener('cancel', (event) => {
         if (localImportState?.busy === 'connect') event.preventDefault();
       });
+      document.getElementById('btn-local-import-result-ok').addEventListener('click', () => closeModal('local-import-result-modal'));
+      document.getElementById('local-import-result-modal').addEventListener('cancel', (event) => event.preventDefault());
       document.getElementById('local-import-list').addEventListener('change', (event) => {
         const input = event.target;
         if (!input.matches('[data-local-import-id]') || input.disabled || localImportState.busy) return;
@@ -4284,7 +4581,7 @@
         })
       );
 
-      document.getElementById('btn-refresh').addEventListener('click', () => loadCatalog(true, 1, false));
+      document.getElementById('btn-refresh').addEventListener('click', () => refreshMarketCatalog({ announceSuccess: true }));
 
       document.getElementById('btn-rec-collapse').addEventListener('click', () => {
         recCollapsed = !recCollapsed;
@@ -4446,6 +4743,7 @@
       document.getElementById('btn-activation-ok').addEventListener('click', () => closeModal('activation-modal'));
 
       document.getElementById('btn-refresh-diag').addEventListener('click', () => loadDiagnostics());
+      document.getElementById('btn-refresh-catalog').addEventListener('click', () => refreshMarketCatalog({ announceSuccess: true }));
       document.getElementById('btn-clear-asset-cache').addEventListener('click', async () => {
         await callAppTool('cache_clear', { assets: true, catalog: false });
         proxiedIconCache.clear();
@@ -4457,7 +4755,7 @@
         proxiedIconCache.clear();
         recommendPoolCache = [];
         showToast(lang === 'en' ? 'All caches cleared, syncing fresh catalog...' : '已清空全量缓存，正在重新拉取云端最新目录...');
-        await loadCatalog(true, 1, false);
+        await refreshMarketCatalog({ announceSuccess: true });
         await loadDiagnostics();
       });
 
@@ -4654,15 +4952,9 @@
           renderCurrentView();
           if (selectedItem) selectItem(selectedItem, false);
           loadDiagnostics().catch(() => {});
-          if (!didBgCatalogRefresh && initialCatalog?.isStale && initialCatalog.source !== 'preview-seed') {
-            didBgCatalogRefresh = true;
-            callAppTool('catalog_list', { forceRefresh: true, page: 1, pageSize: 1 })
-              .then((bg) => {
-                if (bg?.source === 'remote' && !document.getElementById('search-input').value.trim() && ['plugins', 'themes', 'skills-mcp'].includes(currentPage)) {
-                  loadCatalog(false, currentCatalogPage, false).catch(() => {});
-                }
-              })
-              .catch(() => {});
+          if (hostPlatform !== 'browser' && initialCatalog?.source !== 'preview-seed') {
+            if (initialCatalog?.source === 'bundled-seed' || initialCatalog?.isStale) refreshMarketCatalog();
+            setInterval(refreshMarketCatalog, 6 * 60 * 60 * 1000);
           }
         })
         .catch((err) => {

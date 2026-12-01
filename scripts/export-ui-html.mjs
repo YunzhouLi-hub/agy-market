@@ -3,11 +3,13 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { pathToFileURL, fileURLToPath } from 'node:url';
 import {
+  catalogPresentation,
   classifyCatalogDomain,
   classifyCatalogSection,
   computeSectionAndDomainCounts,
   filterCatalogItems
 } from '../packages/plugin/server/catalog.mjs';
+import { PLUGIN_DOMAINS } from '../packages/shared/src/index.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = path.resolve(__dirname, '..');
@@ -59,7 +61,7 @@ function pickDiverseSampleItems(allItems) {
 
 function buildMockBridgeScript(iconMap, sampleItems, sectionCounts, domainCounts) {
   const safeIcons = JSON.stringify(iconMap).replace(/<\/script>/gi, '<\\/script>');
-  const safeSample = JSON.stringify(sampleItems, null, 2).replace(/<\/script>/gi, '<\\/script>');
+  const safeSample = JSON.stringify(sampleItems.map((item) => ({ ...item, ...catalogPresentation(item) })), null, 2).replace(/<\/script>/gi, '<\\/script>');
   const safeSecCounts = JSON.stringify(sectionCounts).replace(/<\/script>/gi, '<\\/script>');
   const safeDomCounts = JSON.stringify(domainCounts).replace(/<\/script>/gi, '<\\/script>');
 
@@ -215,6 +217,7 @@ function buildMockBridgeScript(iconMap, sampleItems, sectionCounts, domainCounts
           pageSize,
           totalPages,
           sectionCounts,
+          pluginDomains: ${JSON.stringify(PLUGIN_DOMAINS)},
           domainCounts,
           source: 'preview-seed',
           syncedAt: new Date().toISOString(),
@@ -230,7 +233,22 @@ function buildMockBridgeScript(iconMap, sampleItems, sectionCounts, domainCounts
         sendChatMessage: async () => ({ sent: false }),
         callTool: async (name, args = {}) => {
           if (name === 'host_env_info') return { platform: 'windows', nodeVersion: 'v24.15.0', agyCli: { available: true } };
-          if (name === 'catalog_list') return matchCatalog(args);
+          if (name === 'catalog_list') return args.metadataId ? { metadata: null } : matchCatalog(args);
+          if (name === 'asset_proxy' && window.__PREVIEW_CATALOG_ITEMS__.some((item) => item.screenshots?.includes(args.url))) {
+            const response = await fetch(args.url, { signal: AbortSignal.timeout(8000) });
+            if (!response.ok) throw new Error('Screenshot HTTP ' + response.status);
+            const blob = await response.blob();
+            if (blob.size > 5 * 1024 * 1024 || !['image/png', 'image/jpeg', 'image/webp', 'image/gif', 'image/avif'].includes(blob.type)) {
+              throw new Error('Unsupported preview screenshot');
+            }
+            const dataUri = await new Promise((resolve, reject) => {
+              const reader = new FileReader();
+              reader.onload = () => resolve(reader.result);
+              reader.onerror = () => reject(reader.error);
+              reader.readAsDataURL(blob);
+            });
+            return { dataUri };
+          }
           if (name === 'catalog_readme') {
             return {
               markdown: [

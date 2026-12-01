@@ -1,6 +1,62 @@
 {
   "schemaVersion": "1.0.0",
   "registryRepo": "YunzhouLi-hub/agy-market",
+  "dshCompatibility": [
+    {
+      "repo": "tonytanglab/deepseek-harness-relay-mcp",
+      "branch": "main",
+      "manifest": ".antigravity-plugin/plugin.json",
+      "domain": "integration",
+      "displayName": { "zh-CN": "Harness Relay MCP", "en": "Harness Relay MCP" },
+      "summary": { "zh-CN": "通过本地 MCP Relay 从 Antigravity 委派任务给 DeepSeek Harness，并查看任务进度。使用前需配置本地 Relay。", "en": "Delegate tasks to DeepSeek Harness from Antigravity and monitor their progress through a local MCP Relay." },
+      "compatibilityRequirement": { "zh-CN": "需要运行 DeepSeek Harness 和本地 Relay", "en": "Requires a running DeepSeek Harness host and local Relay" },
+      "tags": ["mcp", "integration"]
+    },
+    {
+      "repo": "AmethystLuna/embedded-workbench",
+      "branch": "master",
+      "manifest": ".claude-plugin/plugin.json",
+      "domain": "development",
+      "displayName": { "zh-CN": "嵌入式开发工作台", "en": "Embedded Development Workbench" },
+      "summary": { "zh-CN": "面向嵌入式 C/C++ 开发的技能包，覆盖 FreeRTOS、中断、状态机及固件调试。安装体检会列出适配范围。", "en": "A skill collection for embedded C/C++ development covering FreeRTOS, interrupts, state machines, and firmware debugging." },
+      "tags": ["embedded", "development"]
+    },
+    {
+      "repo": "ChenYiming-aaa/better-trip-planner",
+      "branch": "main",
+      "manifest": "SKILL.md",
+      "displayName": { "zh-CN": "境内旅行规划", "en": "Domestic China Trip Planner" },
+      "summary": { "zh-CN": "规划中国大陆行程，整理交通、按小时排列的路线、住宿、预算和预订链接，支持生成可分享的图文行程。", "en": "Plan trips within mainland China with transportation, hourly itineraries, accommodation, budget and booking links." },
+      "tags": ["travel", "planning"],
+      "includeScreenshots": true
+    },
+    {
+      "repo": "John-20260101/zgs-ppt",
+      "branch": "main",
+      "manifest": "SKILL.md",
+      "displayName": { "zh-CN": "职规赛路演 PPT 制作", "en": "Career Planning Presentation Skill" },
+      "summary": { "zh-CN": "以参赛资料生成逐页大纲并渲染可编辑的职业规划展示 PPT，提供模板、版面检查和素材缺口报告。", "en": "Create a slide outline and an editable career planning presentation from contestant materials with templates and layout checks." },
+      "riskHint": "high",
+      "tags": ["slides", "documents", "education"]
+    },
+    {
+      "repo": "7starsseeker/dsh-fact-check",
+      "branch": "main",
+      "manifest": "SKILL.md",
+      "displayName": { "zh-CN": "事实核查与取证式调研", "en": "Fact-Check and Evidence Research" },
+      "summary": { "zh-CN": "界定问题、交叉核对公开来源并生成可追溯的研究报告。使用时需要联网搜索与网页读取能力。", "en": "Frame questions, cross-check public sources and write traceable research reports. Requires web search and page-reading tools." },
+      "tags": ["research", "web"]
+    },
+    {
+      "repo": "SummerSec/SumSec-Skills",
+      "branch": "master",
+      "subdir": "dev-tools/skills/find-docs",
+      "manifest": "SKILL.md",
+      "displayName": { "zh-CN": "开发文档查找", "en": "Find Developer Documentation" },
+      "summary": { "zh-CN": "查找框架、SDK 和 API 的官方文档，核对示例与当前版本。使用时需要可用的联网文档检索工具。", "en": "Find official framework, SDK and API documentation and verify examples against the current version." },
+      "tags": ["development", "documentation"]
+    }
+  ],
   "communityLists": [
     {
       "name": "awesome-antigravity-plugins",
@@ -40,13 +96,6 @@
     {
       "name": "agentic-awesome-skills",
       "repo": "sickn33/agentic-awesome-skills",
-      "file": "skills_index.json",
-      "type": "sickn33-skills",
-      "enabled": true
-    },
-    {
-      "name": "antigravity-awesome-skills",
-      "repo": "sickn33/antigravity-awesome-skills",
       "file": "skills_index.json",
       "type": "sickn33-skills",
       "enabled": true

@@ -1,5 +1,10 @@
 {
   "id": "burnerous__antigravity-sidecar-studio",
+  "compatibility": "native-manifest",
+  "screenshots": [
+    "https://raw.githubusercontent.com/burnerous/antigravity-sidecar-studio/e285a73fed23a0807b567fa501e19260bf92189d/docs/images/preview-workbench.png",
+    "https://raw.githubusercontent.com/burnerous/antigravity-sidecar-studio/e285a73fed23a0807b567fa501e19260bf92189d/docs/images/preview-video.png"
+  ],
   "displayName": {
     "zh-CN": "Sidecar Studio · 文档预览与工作台",
     "en": "Antigravity Sidecar Studio"

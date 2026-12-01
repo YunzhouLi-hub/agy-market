@@ -1,12 +1,15 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { convertIfNeeded } from '../server/converter.mjs';
-import { filterCatalogItems, getCatalog, invalidateCatalogMemoryCache } from '../server/catalog.mjs';
+import { catalogPresentation, classifyCatalogDomain, computeSectionAndDomainCounts, filterCatalogItems, getCatalog, getCatalogRepositoryMetadata, invalidateCatalogMemoryCache } from '../server/catalog.mjs';
 import { handleRpcMessage, TOOL_DEFINITIONS } from '../server/index.mjs';
 import { detectExtensionStructure } from '../server/scanner.mjs';
+import { ensureMarketDirs, loadSettings } from '../server/state.mjs';
+import { removeCatalogAliases } from '../../shared/src/index.mjs';
 import {
   buildCandidateUrls,
   extractIconUrlFromReadme,
@@ -241,6 +244,48 @@ test('extractIconUrlFromReadme skips badges/sponsor QR and resolves real repo lo
   }
 });
 
+test('catalog deduplicates canonical repository paths and still resolves saved aliases', () => {
+  const path = 'skills/example';
+  const old = {
+    id: 'sickn33__antigravity-awesome-skills__example',
+    type: 'skill', sourceFormat: 'skill-md',
+    repo: { owner: 'sickn33', name: 'antigravity-awesome-skills', url: 'https://github.com/sickn33/antigravity-awesome-skills', subdir: path }
+  };
+  const current = {
+    ...old, id: 'sickn33__agentic-awesome-skills__example',
+    repo: { ...old.repo, name: 'agentic-awesome-skills', url: 'https://github.com/sickn33/agentic-awesome-skills' }
+  };
+  const samePath = { ...current, id: 'other-index__example' };
+  const differentSubdir = { ...current, id: 'other-index__variant', repo: { ...current.repo, subdir: 'skills/variant' } };
+  const differentBranch = { ...current, id: 'other-index__alternate', repo: { ...current.repo, defaultBranch: 'next' } };
+  const rows = removeCatalogAliases([old, current, samePath, differentSubdir, differentBranch]);
+  assert.deepEqual(rows.map((item) => item.id), [current.id, differentSubdir.id, differentBranch.id]);
+  for (const previous of [old.id, samePath.id]) {
+    assert.deepEqual(filterCatalogItems(rows, { ids: [previous] }).map((item) => item.id), [current.id]);
+  }
+});
+
+test('catalog gives card and filter the same category and only accepts repository screenshots', () => {
+  const item = { id: 'acme__session-notes', name: 'session notes', type: 'plugin',
+    sourceFormat: 'antigravity', category: 'workflow',
+    repo: { owner: 'acme', name: 'session-notes' },
+    screenshots: [
+      'https://raw.githubusercontent.com/acme/session-notes/main/screenshots/one.png',
+      'https://raw.githubusercontent.com/other/repo/main/screenshots/one.png',
+      'https://github.com/user-attachments/assets/12345678-1234-1234-1234-123456789012',
+      'https://raw.githubusercontent.com.example.org/acme/session-notes/main/one.png',
+      'https://raw.githubusercontent.com/acme/session-notes/main/unsafe.svg'
+    ]
+  };
+  const tools = { ...item, id: 'acme__build', name: 'build and test', screenshots: [] };
+  assert.equal(classifyCatalogDomain(tools), 'development');
+  assert.equal(computeSectionAndDomainCounts([item, tools]).domainCounts.plugins.conversation, 1);
+  assert.deepEqual(filterCatalogItems([item, tools], { section: 'plugins', domain: 'conversation' }), [item]);
+  const presentation = catalogPresentation(item);
+  assert.equal(presentation.catalogDomain, 'conversation');
+  assert.deepEqual(presentation.screenshots, [item.screenshots[0], item.screenshots[2]]);
+});
+
 test('getCatalog prefers bundled seed over older disk cache', async () => {
   invalidateCatalogMemoryCache();
   const fakeHome = await fs.mkdtemp(path.join(os.tmpdir(), 'agy-cat-ver-'));
@@ -275,6 +320,124 @@ test('getCatalog prefers bundled seed over older disk cache', async () => {
     else process.env.AGY_MARKET_HOME_OVERRIDE = prevHome;
     await fs.rm(fakeHome, { recursive: true, force: true });
   }
+});
+
+test('online catalog replaces the bundled index and shares concurrent refreshes', async (t) => {
+  const home = await fs.mkdtemp(path.join(os.tmpdir(), 'agy-catalog-refresh-'));
+  const previousHome = process.env.AGY_MARKET_HOME_OVERRIDE;
+  process.env.AGY_MARKET_HOME_OVERRIDE = home;
+  t.after(async () => {
+    invalidateCatalogMemoryCache();
+    if (previousHome === undefined) delete process.env.AGY_MARKET_HOME_OVERRIDE;
+    else process.env.AGY_MARKET_HOME_OVERRIDE = previousHome;
+    await fs.rm(home, { recursive: true, force: true });
+  });
+
+  const bundled = await getCatalog({ preferLocal: true });
+  assert.equal(bundled.source, 'bundled-seed');
+  const example = bundled.catalog.items[0];
+  const root = {
+    ...example, id: 'catalog-refresh-root',
+    repo: { owner: 'example', name: 'catalog-refresh', url: 'https://github.com/example/catalog-refresh', defaultBranch: 'main' },
+    stats: { stars: 4 },
+    latest: { version: '1.0.0' }
+  };
+  const skill = { ...root, id: 'catalog-refresh-skill', repo: { ...root.repo, subdir: 'skills/example' } };
+  const online = { schemaVersion: '1.0.0', generatedAt: '2026-11-29T08:00:00Z', itemCount: 2, items: [root, skill] };
+  let refreshCalls = 0;
+  const fetchImpl = async () => {
+    refreshCalls++;
+    await new Promise((resolve) => setTimeout(resolve, 75));
+    return Response.json(online);
+  };
+  const refreshed = await Promise.all(Array.from({ length: 2 }, () => getCatalog({ forceRefresh: true, fetchImpl })));
+  assert.equal(refreshCalls, 1);
+  assert.ok(refreshed.every((result) => result.source === 'remote' && !result.isStale));
+  invalidateCatalogMemoryCache();
+  assert.equal((await getCatalog({ preferLocal: true })).catalog.items[0].id, root.id);
+
+  const requestedPaths = [];
+  const github = async (url) => {
+    const { origin, pathname } = new URL(url);
+    assert.equal(origin, 'https://api.github.com');
+    requestedPaths.push(pathname);
+    return Response.json(pathname.endsWith('/releases/latest')
+      ? { tag_name: 'v1.1.0' }
+      : { stargazers_count: 53, default_branch: 'main' });
+  };
+  const { metadata } = await getCatalogRepositoryMetadata(root.id, { fetchImpl: github });
+  assert.equal(metadata.stars, 53);
+  assert.equal(metadata.releaseTag, 'v1.1.0');
+  assert.equal((await getCatalogRepositoryMetadata(root.id, { fetchImpl: github })).metadata.stars, 53);
+  assert.equal((await getCatalogRepositoryMetadata(skill.id, { fetchImpl: github })).metadata.releaseTag, null);
+  assert.equal((await getCatalogRepositoryMetadata('missing', { fetchImpl: github })).metadata, null);
+  assert.deepEqual(requestedPaths, [
+    '/repos/example/catalog-refresh', '/repos/example/catalog-refresh/releases/latest', '/repos/example/catalog-refresh'
+  ]);
+  assert.deepEqual((await getCatalog({ preferLocal: true })).catalog.items[0], root);
+
+  const failed = await getCatalog({ forceRefresh: true, fetchImpl: async () => new Response('', { status: 503 }) });
+  assert.equal(failed.source, 'cache');
+  assert.match(failed.staleWarning, /HTTP 503/);
+  assert.equal((await getCatalog({ preferLocal: true })).isStale, true);
+});
+
+test('catalog loading repairs legacy ranking titles while retaining genuine numeric names and Star order', async (t) => {
+  const home = await fs.mkdtemp(path.join(os.tmpdir(), 'agy-ranked-catalog-'));
+  const previousHome = process.env.AGY_MARKET_HOME_OVERRIDE;
+  process.env.AGY_MARKET_HOME_OVERRIDE = home;
+  t.after(async () => {
+    invalidateCatalogMemoryCache();
+    if (previousHome === undefined) delete process.env.AGY_MARKET_HOME_OVERRIDE;
+    else process.env.AGY_MARKET_HOME_OVERRIDE = previousHome;
+    await fs.rm(home, { recursive: true, force: true });
+  });
+
+  const { catalog: bundled } = await getCatalog({ preferLocal: true });
+  const makeItem = (name, title, stars) => ({
+    ...bundled.items[0],
+    id: `example__${name}`,
+    name,
+    category: 'workflow',
+    type: 'plugin',
+    sourceFormat: 'claude-plugin',
+    tags: ['workflow', 'plugin', 'claude-port'],
+    repo: { owner: 'example', name, url: `https://github.com/example/${name}`, subdir: '' },
+    displayName: { 'zh-CN': title, en: title },
+    stats: { stars }
+  });
+  const legacy = makeItem('workflow-kit', '1', 1800);
+  const numeric = makeItem('12', '12', 52);
+  const oldCatalog = { ...bundled, schemaVersion: '1.0.0', itemCount: 2, items: [numeric, legacy] };
+  const { catalogCacheFile, catalogMetaFile } = await ensureMarketDirs();
+  const { catalogUrl } = await loadSettings();
+  const serialized = JSON.stringify(oldCatalog);
+  await fs.writeFile(catalogCacheFile, serialized);
+  await fs.writeFile(catalogMetaFile, JSON.stringify({
+    catalogUrl,
+    syncedAt: new Date().toISOString(),
+    sha256: createHash('sha256').update(serialized).digest('hex')
+  }));
+  invalidateCatalogMemoryCache();
+
+  const assertTitles = (catalog) => {
+    const sorted = filterCatalogItems(catalog.items, { sort: 'stars' });
+    assert.deepEqual(sorted.map((item) => [item.displayName.en, item.stats.stars]), [['workflow-kit', 1800], ['12', 52]]);
+    assert.equal(sorted[0].displayName['zh-CN'], 'workflow-kit');
+  };
+  const cached = await getCatalog({ preferLocal: true });
+  assert.equal(cached.source, 'cache');
+  assertTitles(cached.catalog);
+
+  const remote = await getCatalog({ forceRefresh: true, fetchImpl: async () => Response.json(oldCatalog) });
+  assert.equal(remote.source, 'remote');
+  assertTitles(remote.catalog);
+  assert.equal(remote.catalog.schemaVersion, '1.0.1');
+  assertTitles(JSON.parse(await fs.readFile(catalogCacheFile, 'utf8')));
+
+  const currentCatalog = { ...oldCatalog, schemaVersion: '1.0.1', itemCount: 1, items: [makeItem('game-2048', '2048', 34)] };
+  const current = await getCatalog({ forceRefresh: true, fetchImpl: async () => Response.json(currentCatalog) });
+  assert.equal(current.catalog.items[0].displayName.en, '2048');
 });
 
 test('standalone Node/Python MCP repo is detected and adapted to plugin.json + mcp_config.json', async () => {
