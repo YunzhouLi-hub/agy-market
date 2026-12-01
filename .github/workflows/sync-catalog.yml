@@ -1,31 +1,69 @@
 name: Sync Catalog
 
 on:
+  push:
+    branches: [main]
+    paths:
+      - 'packages/registry/submissions/**'
+      - 'packages/registry/scripts/catalog-intake.mjs'
+      - 'packages/registry/data/catalog.json'
+      - '.github/workflows/sync-catalog.yml'
   schedule:
     - cron: '0 2 * * *'
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
+
+concurrency:
+  group: agy-catalog-publish
+  cancel-in-progress: false
 
 jobs:
-  build-and-publish:
+  verify-and-build:
     runs-on: ubuntu-latest
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@v4
         with:
           node-version: '20'
-      - name: Build catalog
+      - name: Validate candidates and build catalog
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: npm run build:catalog
-      - name: Upload catalog artifacts to latest release
+          GITHUB_TOKEN: ${{ github.token }}
+        run: node packages/registry/scripts/catalog-intake.mjs "$RUNNER_TEMP/agy-catalog"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: verified-catalog
+          path: ${{ runner.temp }}/agy-catalog/
+          if-no-files-found: error
+
+  publish:
+    needs: verify-and-build
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: verified-catalog
+          path: catalog
+      - name: Check catalog artifact hashes
+        working-directory: catalog
+        run: sha256sum -c sha256sums.txt
+      - name: Publish independent catalog assets
         uses: softprops/action-gh-release@v2
         with:
           tag_name: catalog-latest
           name: AGY Market Catalog (Latest)
+          make_latest: false
+          fail_on_unmatched_files: true
           files: |
-            packages/registry/data/catalog.json
-            packages/registry/data/catalog.min.json
-            packages/registry/data/sha256sums.txt
+            catalog/catalog.json
+            catalog/catalog.min.json
+            catalog/verified-intake.json
+            catalog/catalog-verification.json
+            catalog/sha256sums.txt

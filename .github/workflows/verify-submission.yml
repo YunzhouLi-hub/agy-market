@@ -1,0 +1,50 @@
+name: Verify Catalog Submission
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'packages/registry/submissions/**'
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - name: Check out trusted validator
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          path: validator
+          persist-credentials: false
+      - name: Check out submission data
+        uses: actions/checkout@v4
+        with:
+          path: proposal
+          fetch-depth: 2
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - name: Validate proposed extensions
+        shell: bash
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          git -C proposal diff --no-renames --name-only --diff-filter=AM -z HEAD^1 HEAD -- 'packages/registry/submissions/*.json' > "$RUNNER_TEMP/agy-submissions"
+          mapfile -d '' paths < "$RUNNER_TEMP/agy-submissions"
+          names=()
+          for file in "${paths[@]}"; do
+            name="${file#packages/registry/submissions/}"
+            if [[ "$name" == */* ]]; then
+              echo 'Submission JSON files belong directly in packages/registry/submissions'
+              exit 1
+            fi
+            names+=("$name")
+          done
+          if (( ${#names[@]} > 0 )); then
+            node validator/packages/registry/scripts/catalog-intake.mjs --submissions "$GITHUB_WORKSPACE/proposal/packages/registry/submissions" "${names[@]}"
+          fi

@@ -205,6 +205,13 @@ export function parseGitHubUrl(raw) {
   };
 }
 
+export function verifiedCatalogCommit(item) {
+  return typeof item?.verifiedInstall?.commitSha === 'string' &&
+    /^[a-f0-9]{40}$/.test(item.verifiedInstall.commitSha) &&
+    item.latest?.commitSha === item.verifiedInstall.commitSha &&
+    Number.isFinite(Date.parse(item.verifiedInstall.checkedAt)) ? item.verifiedInstall.commitSha : '';
+}
+
 export function validateCatalogItem(item) {
   const errors = [];
   if (!item || typeof item !== 'object') return ['item must be an object'];
@@ -232,6 +239,7 @@ export function validateCatalogItem(item) {
   if (!Array.isArray(item.platforms) || item.platforms.length === 0) {
     errors.push('platforms must be a non-empty array');
   }
+  if (item.verifiedInstall !== undefined && !verifiedCatalogCommit(item)) errors.push('invalid verified install record');
   return errors;
 }
 

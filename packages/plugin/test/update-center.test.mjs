@@ -7,7 +7,7 @@ import test from 'node:test';
 import { getCatalog } from '../server/catalog.mjs';
 import { installCancel, installCommit, installPrepare } from '../server/installer.mjs';
 import { listAntigravityExtensions } from '../server/local-extensions.mjs';
-import { saveInstalledState } from '../server/state.mjs';
+import { loadInstalledState, saveInstalledState } from '../server/state.mjs';
 import { createTarGzBuffer } from '../server/tar.mjs';
 import { setUpdateSkipped, updateTargetKey } from '../server/update-policy.mjs';
 import { checkUpdates } from '../server/updater.mjs';
@@ -171,6 +171,42 @@ test('catalog updates verify the recorded branch even if catalog release metadat
   const prepared = await installPrepare({ source: id, expectedUpdateTarget: adoptedUpdate.targetKey, fetchImpl: installFetch });
   assert.equal((await installCommit({ jobId: prepared.jobId })).success, true);
   assert.deepEqual(await fs.readFile(path.join(record.targetPath, 'SKILL.md')), content);
+});
+
+test('a verified catalog install fetches the approved commit and records the original update branch', async (t) => {
+  await isolatedHome(t);
+  const sha = 'a'.repeat(40);
+  const tree = 'b'.repeat(40);
+  const id = 'org__verified-skill';
+  const api = 'https://api.github.com/repos/org/verified-skill';
+  const content = Buffer.from('---\nname: verified-skill\ndescription: Test skill\n---\n');
+  const blob = createHash('sha1').update(`blob ${content.length}\0`).update(content).digest('hex');
+  const verified = {
+    id, name: 'verified-skill', displayName: { 'zh-CN': '示例', en: 'Example' },
+    summary: { 'zh-CN': '示例', en: 'Example' }, type: 'skill', category: 'skills-mcp',
+    sourceFormat: 'skill-md', status: 'active', platforms: ['windows'], riskHint: 'low',
+    repo: { owner: 'org', name: 'verified-skill', defaultBranch: 'main', url: 'https://github.com/org/verified-skill' },
+    latest: { version: 'main', commitSha: sha },
+    verifiedInstall: { commitSha: sha, checkedAt: new Date().toISOString() }
+  };
+  await getCatalog({ forceRefresh: true, fetchImpl: async () => Response.json({
+    schemaVersion: '1.0.1', generatedAt: new Date().toISOString(), itemCount: 1, items: [verified]
+  }) });
+  const fetchImpl = async (url) => {
+    if (url === api + '/commits/' + sha) return Response.json({ sha, commit: { tree: { sha: tree } } });
+    if (url === api + '/git/trees/' + tree + '?recursive=1') return Response.json({ sha: tree, truncated: false, tree: [
+      { path: 'SKILL.md', type: 'blob', mode: '100644', size: content.length, sha: blob }
+    ] });
+    if (url === 'https://codeload.github.com/org/verified-skill/tar.gz/' + sha) {
+      return new Response(createTarGzBuffer([{ path: 'verified-skill/SKILL.md', content }]));
+    }
+    throw new Error('Unexpected request: ' + url);
+  };
+  const prepared = await installPrepare({ source: id, fetchImpl });
+  await installCommit({ jobId: prepared.jobId });
+  const installed = (await loadInstalledState()).records[id].source;
+  assert.equal(installed.installedCommitSha, sha);
+  assert.equal(installed.branch, 'main');
 });
 
 test('update confirmation uses the recorded sideload source and refuses changed or skipped targets', async (t) => {

@@ -1,8 +1,12 @@
-name: 投稿社区插件 / Skill / Sidecar
-description: 向 AGY Market 目录提交新的 Google Antigravity 社区扩展
+name: 推荐社区插件 / Skill / Sidecar
+description: 推荐值得核验的 Antigravity 扩展。正式投稿可提交目录 JSON 文件的 PR。
 title: "[Submit]: "
 labels: ["plugin-submission"]
 body:
+  - type: markdown
+    attributes:
+      value: |
+        如果你能提交 PR，请按 [社区投稿指南](https://github.com/YunzhouLi-hub/agy-market/tree/main/packages/registry/submissions) 添加一份 JSON。通过安装核验并合入后，目录会独立更新。
   - type: input
     id: repo_url
     attributes:
