@@ -204,6 +204,66 @@ test('installer prepare -> commit -> conflict protection -> uninstall works in i
   }
 });
 
+test('a locked old plugin keeps the verified update available for retry', async (t) => {
+  const fakeHome = await fs.mkdtemp(path.join(os.tmpdir(), 'agy-update-lock-'));
+  const previousHome = process.env.AGY_MARKET_HOME_OVERRIDE;
+  process.env.AGY_MARKET_HOME_OVERRIDE = fakeHome;
+  t.after(async () => {
+    if (previousHome === undefined) delete process.env.AGY_MARKET_HOME_OVERRIDE;
+    else process.env.AGY_MARKET_HOME_OVERRIDE = previousHome;
+    await fs.rm(fakeHome, { recursive: true, force: true });
+  });
+
+  const prepare = (version) => installPrepare({
+    source: 'https://github.com/org/update-lock',
+    archiveBuffer: createTarGzBuffer([
+      { path: 'repo-main/plugin.json', content: JSON.stringify({ name: 'update-lock', version }) }
+    ])
+  });
+  const first = await prepare('1.0.0');
+  await installCommit({ jobId: first.jobId });
+  const update = await prepare('1.1.0');
+  const jobRoot = path.join(fakeHome, '.agy-market', 'tmp', update.jobId);
+  const oldManifest = path.join(first.targetPath, 'plugin.json');
+  const clientFile = path.join(await usePatchRoot(t, fakeHome), 'client.txt');
+  await fs.writeFile(clientFile, 'original client data');
+  const snapshots = path.join(fakeHome, '.agy-market', 'snapshots');
+  const args = { jobId: update.jobId, snapshotPaths: [clientFile] };
+
+  const originalRename = fs.rename;
+  let backupAttempts = 0;
+  const rename = t.mock.method(fs, 'rename', async (source, destination) => {
+    if (source === first.targetPath) {
+      backupAttempts += 1;
+      throw Object.assign(new Error('Windows denied the directory rename'), { code: 'EPERM' });
+    }
+    return originalRename(source, destination);
+  });
+  try {
+    await assert.rejects(
+      installCommit({ ...args, snapshotPaths: [path.join(path.dirname(clientFile), 'missing.txt')] }),
+      { code: 'ENOENT' }
+    );
+    assert.equal(backupAttempts, 0);
+    await assert.rejects(installCommit(args), { code: 'AGY_INSTALL_TARGET_BUSY' });
+  } finally {
+    rename.mock.restore();
+  }
+
+  assert.equal(JSON.parse(await fs.readFile(oldManifest, 'utf8')).version, '1.0.0');
+  assert.deepEqual(await fs.readdir(snapshots), []);
+  await fs.access(path.join(jobRoot, '.job.json'));
+  await assert.rejects(fs.access(path.join(jobRoot, 'commit-stage')), { code: 'ENOENT' });
+
+  // A restarted backend also needs to recover the verified job from disk.
+  const restarted = await import('../server/installer.mjs?locked-update-retry');
+  const result = await restarted.installCommit(args);
+  assert.equal(result.success, true);
+  assert.equal(JSON.parse(await fs.readFile(oldManifest, 'utf8')).version, '1.1.0');
+  assert.deepEqual(await fs.readdir(snapshots), [result.snapshotId]);
+  await assert.rejects(fs.access(jobRoot), { code: 'ENOENT' });
+});
+
 test('high-risk patch snapshot restores cleanly and detects upstream client upgrade', async (t) => {
   const fakeHome = await fs.mkdtemp(path.join(os.tmpdir(), 'agy-snap-'));
   const prevHome = process.env.AGY_MARKET_HOME_OVERRIDE;

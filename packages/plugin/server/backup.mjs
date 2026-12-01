@@ -126,7 +126,7 @@ export async function syncBackupToGist({
   const res = await fetchImpl(url, {
     method,
     headers: {
-      'User-Agent': 'agy-market/0.1.5',
+      'User-Agent': 'agy-market/0.1.6',
       Accept: 'application/vnd.github+json',
       Authorization: `Bearer ${authToken}`,
       'Content-Type': 'application/json'
@@ -166,7 +166,7 @@ export async function pullBackupFromGist({
   const settings = await loadSettings();
   const authToken = (token || settings.githubToken || '').trim();
   const headers = {
-    'User-Agent': 'agy-market/0.1.5',
+    'User-Agent': 'agy-market/0.1.6',
     Accept: 'application/vnd.github+json'
   };
   if (authToken) headers.Authorization = `Bearer ${authToken}`;
@@ -474,7 +474,7 @@ async function getTargets(filePaths, roots, allowMissing = false) {
   return targets;
 }
 
-export async function createPatchSnapshot(pluginId, filePaths) {
+export async function stagePatchSnapshot(pluginId, filePaths) {
   if (typeof pluginId !== 'string' || !pluginId.trim() || pluginId.length > 200) throw new Error('无效的快照插件 ID');
   if (!Array.isArray(filePaths) || filePaths.length === 0 || filePaths.length > MAX_SNAPSHOT_FILES) {
     throw new Error('每个快照必须包含 1 至 ' + MAX_SNAPSHOT_FILES + ' 个文件');
@@ -500,10 +500,24 @@ export async function createPatchSnapshot(pluginId, filePaths) {
     }
     const meta = { schemaVersion: '1.0.0', snapshotId, pluginId, createdAt: new Date().toISOString(), entries };
     await fs.writeFile(path.join(pending, SNAPSHOT_METADATA), JSON.stringify(meta, null, 2) + '\n', { flag: 'wx', mode: 0o600 });
-    await fs.rename(pending, path.join(snapshots, snapshotId));
-    return meta;
+    return {
+      async publish() {
+        await fs.rename(pending, path.join(snapshots, snapshotId));
+        return meta;
+      },
+      discard: () => fs.rm(pending, { recursive: true, force: true })
+    };
   } catch (err) {
     return cleanupAfterFailure(err, () => fs.rm(pending, { recursive: true, force: true }));
+  }
+}
+
+export async function createPatchSnapshot(pluginId, filePaths) {
+  const staged = await stagePatchSnapshot(pluginId, filePaths);
+  try {
+    return await staged.publish();
+  } catch (error) {
+    return cleanupAfterFailure(error, staged.discard);
   }
 }
 
