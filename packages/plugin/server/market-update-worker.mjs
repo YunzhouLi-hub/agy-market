@@ -22,15 +22,14 @@ export async function assertMarketUpdateDir(dir) {
 }
 
 export async function readMarketUpdateJson(file) {
-  let stat;
   try {
-    stat = await fs.lstat(file);
+    const stat = await fs.lstat(file);
+    if (!stat.isFile() || stat.isSymbolicLink()) throw new Error('Invalid AGY Market update file: ' + file);
+    return JSON.parse(await fs.readFile(file, 'utf8'));
   } catch (error) {
     if (error.code === 'ENOENT') return null;
     throw error;
   }
-  if (!stat.isFile() || stat.isSymbolicLink()) throw new Error('Invalid AGY Market update file: ' + file);
-  return JSON.parse(await fs.readFile(file, 'utf8'));
 }
 
 export async function writeMarketUpdateJson(file, data) {
@@ -90,6 +89,17 @@ export function marketUpdateProcessAlive(pid) {
   }
 }
 
+export function marketUpdateDecisionPath(jobDir, jobId) {
+  if (typeof jobId !== 'string' || !/^[a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12}$/.test(jobId)) {
+    throw new Error('Invalid AGY Market update job ID');
+  }
+  return path.join(jobDir, 'decision-' + jobId);
+}
+
+export function marketUpdateWorkerPath(jobDir, jobId) {
+  return jobId ? marketUpdateDecisionPath(jobDir, jobId) + '.worker.json' : path.join(jobDir, 'worker.json');
+}
+
 async function validateJobDir(jobDir) {
   if (path.basename(jobDir) !== 'pending' || path.basename(path.dirname(jobDir)) !== MARKET_UPDATE_DIR) {
     throw new Error('Invalid AGY Market update staging directory');
@@ -111,19 +121,20 @@ async function moveCurrentInstall(rename, target, backupPath) {
   }
 }
 
-export async function applyMarketSelfUpdate(jobDir, { rename = fs.rename } = {}) {
+export async function applyMarketSelfUpdate(jobDir, { rename = fs.rename, expectedJobId } = {}) {
   await validateJobDir(jobDir);
   const root = path.dirname(jobDir);
   const target = path.join(path.dirname(root), 'agy-market');
   const candidate = path.join(jobDir, 'agy-market');
   const stateFile = path.join(jobDir, 'state.json');
   const state = await readMarketUpdateJson(stateFile);
-  if (state?.status !== 'queued' || !versionPattern.test(state.version) || !versionPattern.test(state.installedVersion)) {
+  if (state?.status !== 'queued' || !versionPattern.test(state.version) || !versionPattern.test(state.installedVersion) ||
+      (expectedJobId && state.jobId !== expectedJobId)) {
     throw new Error('AGY Market update is not ready to install');
   }
   const backupPath = path.join(root, 'backup-' + state.installedVersion + '-' + randomUUID());
   const lastResult = path.join(root, 'result.json');
-  const details = { version: state.version };
+  const details = { version: state.version, jobId: state.jobId };
   let moved = false;
   let result;
 
@@ -175,18 +186,37 @@ export async function clearMarketUpdateJob(jobDir, result) {
   }
 }
 
-async function runWorker(jobDir) {
+async function runWorker(jobDir, expectedJobId) {
   await validateJobDir(jobDir);
-  const state = await readMarketUpdateJson(path.join(jobDir, 'state.json'));
-  if (state?.status !== 'queued' || !Number.isSafeInteger(state.ownerPid) || state.ownerPid < 1) {
+  const stateFile = path.join(jobDir, 'state.json');
+  const state = await readMarketUpdateJson(stateFile);
+  if (state?.status !== 'queued' || !expectedJobId || state.jobId !== expectedJobId ||
+      !Number.isSafeInteger(state.ownerPid) || state.ownerPid < 1) {
     throw new Error('Invalid AGY Market update request');
   }
-  await writeMarketUpdateJson(path.join(jobDir, 'worker.json'), { pid: process.pid });
+  await writeMarketUpdateJson(marketUpdateWorkerPath(jobDir, state.jobId), { pid: process.pid });
   console.info('[agy-market:self-update] Waiting for service', state.ownerPid, 'before installing', state.version);
+  const decision = marketUpdateDecisionPath(jobDir, state.jobId);
+  const cancellation = path.join(decision, 'cancel.json');
+  const isCurrent = async () => {
+    const current = await readMarketUpdateJson(stateFile);
+    return current?.jobId === state.jobId && current.status === 'queued';
+  };
+  const cancel = async () => {
+    const result = { status: 'cancelled', version: state.version, jobId: state.jobId };
+    console.info('[agy-market:self-update] Discarding verified update', state.version, state.jobId);
+    await writeMarketUpdateJson(path.join(path.dirname(jobDir), 'result.json'), result);
+    await clearMarketUpdateJob(jobDir, result);
+  };
   const deadline = Date.now() + MAX_SHUTDOWN_WAIT_MS;
   while (marketUpdateProcessAlive(state.ownerPid)) {
+    if (!await isCurrent()) {
+      console.info('[agy-market:self-update] Staging job was replaced or removed', state.jobId);
+      return;
+    }
+    if ((await readMarketUpdateJson(cancellation))?.jobId === state.jobId) return cancel();
     if (Date.now() >= deadline) {
-      const result = { status: 'failed', version: state.version, error: 'Timed out waiting for the AGY Market service to stop' };
+      const result = { status: 'failed', version: state.version, jobId: state.jobId, error: 'Timed out waiting for the AGY Market service to stop' };
       await writeMarketUpdateJson(path.join(path.dirname(jobDir), 'result.json'), result);
       console.error('[agy-market:self-update]', result.error);
       await clearMarketUpdateJob(jobDir, result);
@@ -194,11 +224,22 @@ async function runWorker(jobDir) {
     }
     await delay(350);
   }
-  await applyMarketSelfUpdate(jobDir);
+  const decisionDeadline = Date.now() + 1000;
+  while (await isCurrent()) {
+    // Cancellation, retry and activation share the same decision directory.
+    const won = await fs.mkdir(decision, { mode: 0o700 }).then(() => true, (error) => {
+      if (error.code !== 'EEXIST') throw error;
+      return false;
+    });
+    if (won) return applyMarketSelfUpdate(jobDir, { expectedJobId: state.jobId });
+    if ((await readMarketUpdateJson(cancellation))?.jobId === state.jobId) return cancel();
+    if (Date.now() >= decisionDeadline) throw new Error('Another process took the update decision without confirming cancellation');
+    await delay(50);
+  }
 }
 
 if (process.argv[1] && sameMarketPath(path.resolve(process.argv[1]), fileURLToPath(import.meta.url))) {
-  runWorker(path.dirname(fileURLToPath(import.meta.url))).catch((error) => {
+  runWorker(path.dirname(fileURLToPath(import.meta.url)), process.argv[2]).catch((error) => {
     console.error('[agy-market:self-update] Worker stopped:', error);
     process.exitCode = 1;
   });

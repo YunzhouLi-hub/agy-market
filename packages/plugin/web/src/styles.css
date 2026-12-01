@@ -1289,6 +1289,8 @@ dialog.native-modal::backdrop { background: rgba(0,0,0,0.74); backdrop-filter: b
   line-height: 1.55;
 }
 .scan-box.info { border-color: rgba(56, 189, 248, 0.35); background: rgba(56, 189, 248, 0.08); }
+.market-download-progress { display: grid; gap: 4px; font-size: 11.5px; }
+.market-download-progress progress { display: block; width: 100%; height: 7px; accent-color: var(--emerald-bright); }
 .scan-box.warn { border-color: rgba(240, 184, 97, 0.38); background: rgba(240, 184, 97, 0.09); }
 .scan-box.ok { border-color: var(--emerald-border); background: var(--emerald-soft); color: var(--emerald-bright); }
 .scan-box.danger { border-color: rgba(232, 121, 137, 0.45); background: rgba(232, 121, 137, 0.12); color: #fda4af; }
