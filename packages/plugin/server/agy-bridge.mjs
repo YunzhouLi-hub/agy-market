@@ -6,6 +6,7 @@ import { promisify } from 'node:util';
 import { sanitizeDirName } from '../../shared/src/index.mjs';
 import { getCatalog } from './catalog.mjs';
 import { readAntigravityPluginManifest } from './plugin-manifest.mjs';
+import { isMarketExtension } from './update-policy.mjs';
 import { detectExtensionStructure } from './scanner.mjs';
 import { getMarketPaths, hasConfirmedAdoptedSource, isAdoptedRecord, loadInstalledState, UNINSTALL_STAGING_PREFIX } from './state.mjs';
 
@@ -303,7 +304,7 @@ export async function listInstalledExtensions({ includeSharedSkills = true } = {
         boundCatalogSource.subdir === (managed.source?.subdir || '') &&
         boundCatalogSource.branch === managed.source?.branch
         ? boundCatalog : null;
-    const isSelfHost = diskItem.installDirName === 'agy-market';
+    const isSelfHost = isMarketExtension({ ...diskItem, source: managed?.source });
 
     if (managed) {
       merged.push({
@@ -358,7 +359,7 @@ export async function listInstalledExtensions({ includeSharedSkills = true } = {
       merged.push({
         ...record,
         installedType: installedRecordType(record),
-        isSelfHost: record.installDirName === 'agy-market',
+        isSelfHost: isMarketExtension(record),
         managed: true,
         existsOnDisk: false
       });

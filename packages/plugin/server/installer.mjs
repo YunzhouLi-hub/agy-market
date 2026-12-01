@@ -23,6 +23,7 @@ import {
 } from './state.mjs';
 import { safeExtractArchive } from './tar.mjs';
 import { checkOfficialMarketRelease, fetchWhatChanged, OFFICIAL_MARKET_REPOSITORY } from './updater.mjs';
+import { isUpdateSkipped, updateTargetKey } from './update-policy.mjs';
 
 const pendingJobs = new Map();
 const INSTALL_JOB_FORMAT = 4;
@@ -313,9 +314,13 @@ function isDirectOfficialMarketRoot(source) {
  */
 export async function installPrepare({
   source, // catalog item ID or GitHub URL
+  expectedUpdateTarget = '',
   archiveBuffer = null, // optional pre-fetched buffer for tests/offline
   fetchImpl
 }) {
+  if (expectedUpdateTarget !== '' && (typeof expectedUpdateTarget !== 'string' || !/^[a-f0-9]{64}$/.test(expectedUpdateTarget))) {
+    throw new Error('更新目标无效，请重新检查更新');
+  }
   const p = await ensureMarketDirs();
   if (isDirectOfficialMarketRoot(source)) return { officialRelease: await checkOfficialMarketRelease({ fetchImpl }) };
   const jobId = `job_${Date.now()}_${crypto.randomBytes(4).toString('hex')}`;
@@ -331,9 +336,14 @@ export async function installPrepare({
     const catalogMatch = catalog.items.find((i) => i.id === source);
     const records = (await loadInstalledState()).records || {};
     const recorded = Object.hasOwn(records, source) ? records[source] : null;
+    if (expectedUpdateTarget && !recorded) throw new Error('更新记录已不存在，请重新检查更新');
+    if (expectedUpdateTarget && await isUpdateSkipped(source, expectedUpdateTarget)) {
+      throw new Error('该更新已跳过，请先恢复提醒后再更新');
+    }
 
-    if (isAdoptedRecord(recorded)) {
-      if (!hasConfirmedAdoptedSource(recorded)) throw new Error('请先在已安装扩展中确认更新来源');
+    const adopted = isAdoptedRecord(recorded);
+    if (adopted || (recorded?.source?.repoUrl && (!catalogMatch || expectedUpdateTarget))) {
+      if (adopted && !hasConfirmedAdoptedSource(recorded)) throw new Error('请先在已安装扩展中确认更新来源');
       const declared = parseGitHubUrl(recorded.source.repoUrl);
       useDefaultBranch = !recorded.source.branch;
       sourceMeta = {
@@ -343,9 +353,12 @@ export async function installPrepare({
         repoUrl: declared.url,
         owner: declared.owner,
         repoName: declared.name,
-        branch: recorded.source.branch,
+        branch: recorded.source.branch || declared.branch,
         subdir: recorded.source.subdir || '',
-        version: '',
+        version: !adopted && catalogMatch &&
+          catalogMatch.repo.url.toLowerCase() === declared.url.toLowerCase() &&
+          (catalogMatch.repo.defaultBranch || 'main') === (recorded.source.branch || declared.branch) &&
+          (catalogMatch.repo.subdir || '') === (recorded.source.subdir || '') ? catalogMatch.latest?.version || '' : '',
         commitSha: ''
       };
       forcePatchHighRisk = recorded.type === 'patch';
@@ -491,6 +504,11 @@ export async function installPrepare({
     const incomingManifestVersion = await readExtensionVersionFromDir(stagingDir);
     const genericBranchSet = new Set(['main', 'master', 'local', '']);
     const resolvedTargetVersion = incomingManifestVersion || (!genericBranchSet.has(sourceMeta.version) ? sourceMeta.version : '') || sourceMeta.branch || 'main';
+    if (expectedUpdateTarget &&
+        expectedUpdateTarget !== updateTargetKey(sourceMeta, sourceMeta.commitSha, resolvedTargetVersion) &&
+        expectedUpdateTarget !== updateTargetKey(sourceMeta, '', resolvedTargetVersion)) {
+      throw new Error('AGY_UPDATE_TARGET_CHANGED: 上游目标有变化，请重新检查更新');
+    }
     sourceMeta.version = resolvedTargetVersion;
 
     const isAlreadyInstalled = Boolean(existingRecord || targetExistsOnDisk);
@@ -559,6 +577,7 @@ export async function installPrepare({
     const job = {
       format: INSTALL_JOB_FORMAT,
       jobId,
+      ...(expectedUpdateTarget ? { expectedUpdateTarget } : {}),
       jobRoot,
       stagingDir,
       stagingDigest: await packageDigest(stagingDir),
@@ -638,6 +657,9 @@ async function commitPreparedInstall({
   const job = await loadPendingJob(jobId);
   if (!job) {
     throw new Error('安装任务不存在、已过期或需要按新校验流程重新扫描');
+  }
+  if (job.expectedUpdateTarget && await isUpdateSkipped(job.sourceMeta.id, job.expectedUpdateTarget)) {
+    throw new Error('该更新已跳过，请先恢复提醒后再更新');
   }
 
   if (job.scanReport.requiresExplicitRiskAck && acceptRisk !== true) {

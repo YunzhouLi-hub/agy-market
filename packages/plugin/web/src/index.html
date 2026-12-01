@@ -306,13 +306,20 @@
       <!-- Updates & Diagnostics / Settings & Backup Containers -->
       <section id="view-updates" class="panel-stack hidden">
         <div class="glass-slab panel-card">
-          <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;">
-            <strong data-i18n="updatesTitle">统一更新中心（优先本地离线比对）</strong>
-            <button id="btn-check-updates" class="btn btn-emerald" data-i18n="btnCheckUpdates">一键检查更新</button>
+          <div class="panel-row">
+            <strong>AGY Market</strong>
+            <button type="button" id="btn-check-market-version" class="btn" data-i18n="btnCheckMarketVersion">检查 AGY Market 版本</button>
           </div>
-          <div id="updates-list" style="font-size:12px;color:var(--text-2);" data-i18n="updatesEmpty" aria-live="polite">
+        </div>
+        <div class="glass-slab panel-card">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;">
+            <strong data-i18n="updatesTitle">扩展更新</strong>
+            <button type="button" id="btn-check-updates" class="btn btn-emerald" data-i18n="btnCheckUpdates">检查扩展更新</button>
+          </div>
+          <div id="updates-status" style="font-size:12px;color:var(--text-2);" role="status" data-i18n="updatesEmpty">
             点击右上角按钮检查所有已装社区扩展更新。
           </div>
+          <div id="updates-list" style="font-size:12px;color:var(--text-2);"></div>
         </div>
         <div class="glass-slab panel-card">
           <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
@@ -377,7 +384,7 @@
               <button type="button" id="setting-block-scripts" class="toggle-switch on" aria-label="拦截高风险脚本"></button>
             </div>
             <div class="panel-row">
-              <span data-i18n="settingAutoUpdatesLabel">启用后台更新静默提醒（打开面板时对比目录）</span>
+              <span data-i18n="settingAutoUpdatesLabel">AGY Market 打开时每 6 小时自动检查并提醒</span>
               <button type="button" id="setting-auto-updates" class="toggle-switch" aria-label="自动检查更新"></button>
             </div>
             <div style="display:flex;gap:8px;flex-wrap:wrap;padding-top:4px;">
@@ -843,8 +850,9 @@
           sortStars: '按 Star',
           sortRecent: '最近更新',
           btnSideload: '侧载安装',
-          updatesTitle: '统一更新中心（优先 0-API 目录比对）',
-          btnCheckUpdates: '一键检查更新',
+          updatesTitle: '扩展更新',
+          btnCheckUpdates: '检查扩展更新',
+          btnCheckMarketVersion: '检查 AGY Market 版本',
           updatesEmpty: '点击右上角按钮检查所有已装社区扩展更新。',
           inspectorTitle: '智能详情',
           inspectorAdviceTitle: 'AI 适配与安全建议',
@@ -904,7 +912,7 @@
           diagCacheLabel: '本地图标 / 目录缓存占用',
           diagConfigProtectLabel: '系统核心配置保护',
           settingBlockScriptsLabel: '默认禁用高危安装脚本（安全模式，绝不自动运行）',
-          settingAutoUpdatesLabel: '启用后台更新静默提醒（打开面板时对比目录）',
+          settingAutoUpdatesLabel: 'AGY Market 打开时每 6 小时自动检查并提醒',
           conflictTitle: '检测到同名手动安装目录冲突',
           conflictAbort: '取消安装（保留原有手动目录）',
           conflictOverwrite: '先备份原目录再覆盖安装',
@@ -972,8 +980,9 @@
           sortStars: 'Most Stars',
           sortRecent: 'Recent',
           btnSideload: 'Sideload',
-          updatesTitle: 'Unified Updates (0-API Catalog Diff First)',
-          btnCheckUpdates: 'Check Updates',
+          updatesTitle: 'Extension Updates',
+          btnCheckUpdates: 'Check Extension Updates',
+          btnCheckMarketVersion: 'Check AGY Market Version',
           updatesEmpty: 'Click Check Updates to inspect installed community extensions.',
           inspectorTitle: 'Inspector',
           inspectorAdviceTitle: 'Compatibility & Safety Advice',
@@ -1033,7 +1042,7 @@
           diagCacheLabel: 'Asset / Catalog Disk Cache',
           diagConfigProtectLabel: 'Core Host Config Guard',
           settingBlockScriptsLabel: 'Quarantine high-risk install scripts automatically (never auto-run)',
-          settingAutoUpdatesLabel: 'Check for extension updates silently on startup',
+          settingAutoUpdatesLabel: 'Check and notify every 6 hours while AGY Market is open',
           conflictTitle: 'Existing Unmanaged Directory Conflict',
           conflictAbort: 'Abort (Keep Existing Directory)',
           conflictOverwrite: 'Backup Existing Directory & Overwrite',
@@ -1194,6 +1203,9 @@
           return detail + (enMode
             ? ' Your scan is still available. Click Retry Install.'
             : '本次体检结果已保留，可点击「重试安装」。');
+        }
+        if (low.includes('agy_update_target_changed')) {
+          return enMode ? 'The upstream version changed. Check for updates again.' : '上游更新目标有变化，请重新检查更新。';
         }
         if (low.includes('all network sources failed') || low.includes('etimedout') || low.includes('abort') || low.includes('fetch failed')) {
           const traceLines = raw.split(/\r?\n/).slice(1, 4).map((s) => s.trim()).filter(Boolean).join('；');
@@ -1879,18 +1891,10 @@
           instBtn.textContent = enMode ? 'Adopt Into Market' : '接入市场管理';
           instBtn.className = 'btn btn-emerald';
           instBtn.onclick = () => adoptInstalled([installedItem.id]);
-        } else if (installedItem && !installedItem.isSelfHost) {
+        } else if (installedItem) {
           instBtn.textContent = enMode ? 'Uninstall Extension' : '卸载扩展';
           instBtn.className = 'btn btn-danger';
           instBtn.onclick = () => performUninstall(installedItem);
-        } else if (installedItem) {
-          instBtn.textContent = enMode ? 'Copy Host URI' : '复制宿主链接';
-          instBtn.className = 'btn';
-          instBtn.onclick = () => {
-            const uri = `customization://${installedItem.installDirName}`;
-            navigator.clipboard?.writeText(uri).catch(() => {});
-            showToast(enMode ? `Copied ${uri}` : `已复制 ${uri}`);
-          };
         } else {
           instBtn.textContent = isInst ? (enMode ? '✓ Update / Reinstall' : '✓ 更新 / 重装') : (enMode ? '✓ Scan & Install' : '✓ 扫描安装');
           instBtn.className = isInst ? 'btn' : 'btn btn-emerald';
@@ -2262,13 +2266,9 @@
 
       function installedUpdateAction(item) {
         if (item.linked) return { source: '', label: t('localImportConnected') };
-        if (item.isSelfHost) {
-          return { source: 'https://github.com/YunzhouLi-hub/agy-market', label: lang === 'en' ? 'Check version' : '检查版本' };
-        }
         const label = lang === 'en' ? 'Scan for update' : '扫描更新';
         if (!item.managed || !item.existsOnDisk || item.needsSourceConfirmation) return { source: '', label };
-        const source = item.source?.binding === 'confirmed' ? item.id
-          : item.matchedCatalogId || item.matchedRepoUrl || item.source?.repoUrl || '';
+        const source = item.source?.repoUrl || item.matchedCatalogId ? item.id : '';
         return { source, label };
       }
 
@@ -2286,7 +2286,7 @@
         const groups = { plugins: [], 'skills-mcp': [] };
         for (const item of installedItems) {
           const type = installedDisplayType(item);
-          const group = !item.isSelfHost && (type === 'skill' || type === 'mcp') ? 'skills-mcp' : 'plugins';
+          const group = type === 'skill' || type === 'mcp' ? 'skills-mcp' : 'plugins';
           groups[group].push(item);
         }
         groupTabs.setAttribute('aria-label', enMode ? 'Installed categories' : '已安装类型');
@@ -2390,14 +2390,11 @@
             if (update.source) {
               actionButtons.push(`<button class="btn" style="padding:3px 9px;font-size:11px;" data-reinstall-id="${escapeHtml(update.source)}">${update.label}</button>`);
             }
-            if (item.managed && !item.linked && item.suggestedSource && !item.isSelfHost) {
+            if (item.managed && !item.linked && item.suggestedSource) {
               actionButtons.push(`<button class="btn" style="padding:3px 9px;font-size:11px;" data-confirm-source="${escapeHtml(item.id)}">${enMode ? 'Confirm source' : '确认来源'}</button>`);
             }
-            if (item.managed && !item.linked && !item.isSelfHost) {
+            if (item.managed && !item.linked) {
               actionButtons.push(`<button class="btn btn-danger" style="padding:3px 9px;font-size:11px;" data-uninstall="${escapeHtml(item.id)}">${enMode ? 'Uninstall' : '卸载'}</button>`);
-            }
-            if (item.isSelfHost) {
-              actionButtons.push(`<span class="pill-tag info">${enMode ? 'Market Host' : '市场本体'}</span>`);
             }
 
             return `
@@ -2583,13 +2580,8 @@
         const platform = document.getElementById('platform-filter').value;
         const sort = document.getElementById('sort-select').value;
 
-        if (statusFilter === 'updatable' && installedIds.size > 0 && updatableIds.size === 0) {
-          const chk = await callAppTool('updates_check', { includeChangelog: false }).catch(() => null);
-          if (chk && Array.isArray(chk.updates)) {
-            updatableIds = new Set(chk.updates.map((u) => u.id));
-            document.getElementById('cnt-updates').textContent = String(chk.updates.length);
-            document.getElementById('updates-bell-dot').classList.toggle('hidden', chk.updates.length === 0);
-          }
+        if (statusFilter === 'updatable' && installedIds.size > 0 && !lastUpdateResults) {
+          await runUpdatesCheck({ silent: true });
         }
 
         const args = {
@@ -2702,7 +2694,7 @@
           return item;
         }));
         document.getElementById('installed-warnings').classList.toggle('hidden', warnings.length === 0);
-        installedItems = res.items || [];
+        installedItems = (res.items || []).filter((item) => !item.isSelfHost);
         managedIds = new Set(installedItems.filter((i) => i.managed).map((i) => i.id));
         const ids = new Set();
         const nativeIds = new Set();
@@ -2764,6 +2756,7 @@
           renderCatalogGrid();
         } else {
           document.getElementById('rec-zone').classList.add('hidden');
+          if (currentPage === 'updates' && lastUpdateResults) renderUpdateResults(lastUpdateResults);
         }
       }
 
@@ -2780,6 +2773,7 @@
           await loadInstalled();
           if (currentPage === 'installed') renderInstalledGrid();
         } else if (page === 'updates') {
+          document.getElementById('updates-bell-dot').classList.add('hidden');
           await loadDiagnostics();
         } else if (page === 'settings') {
           await Promise.all([loadSettingsUI(), loadSnapshots()]);
@@ -3456,7 +3450,7 @@
         card.append(link);
       }
 
-      async function startInstallPrepare(source) {
+      async function startInstallPrepare(source, expectedUpdateTarget) {
         if (linkedIds.has(source)) {
           showToast(t('localImportConnected'));
           return;
@@ -3500,7 +3494,7 @@
         openModal('scan-modal');
 
         try {
-          const prep = await callAppTool('install_prepare', { source });
+          const prep = await callAppTool('install_prepare', { source, ...(expectedUpdateTarget ? { expectedUpdateTarget } : {}) });
           if (seq !== prepareSeq || !document.getElementById('scan-modal').open) {
             if (prep?.jobId) callAppTool('install_cancel', { jobId: prep.jobId }).catch(() => {});
             return;
@@ -3800,6 +3794,7 @@
         document.getElementById('webdav-user').value = s.webdavUser || '';
         document.getElementById('setting-block-scripts').classList.toggle('on', s.blockInstallScripts !== false);
         document.getElementById('setting-auto-updates').classList.toggle('on', Boolean(s.autoCheckUpdates));
+        scheduleAutomaticUpdates(s.autoCheckUpdates === true);
         if (s.activeThemeId !== undefined) activeThemeId = s.activeThemeId || '';
         if (Array.isArray(s.savedIds)) {
           savedIds = new Set(s.savedIds);
@@ -3829,62 +3824,102 @@
 
       let lastDryRunManifest = null;
       let didBgCatalogRefresh = false;
+      let lastUpdateResults = null;
+      let updateCheckPending = null;
+      let batchUpdateRunning = false;
+      let skipUpdatePending = false;
+      let automaticUpdateTimer = null;
+      const notifiedUpdateTargets = new Set();
+      const manualReviewTargets = new Set();
 
-      async function runUpdatesCheck({ silent = false } = {}) {
-        const box = document.getElementById('updates-list');
+      function scheduleAutomaticUpdates(enabled) {
+        if (!enabled) {
+          clearTimeout(automaticUpdateTimer);
+          automaticUpdateTimer = null;
+          return;
+        }
+        if (automaticUpdateTimer !== null) return;
+        const tick = () => {
+          automaticUpdateTimer = setTimeout(tick, 6 * 60 * 60 * 1000);
+          if (managedIds.size > 0) runUpdatesCheck({ silent: true, notify: true });
+        };
+        automaticUpdateTimer = setTimeout(tick, 30 * 1000);
+      }
+
+      function runUpdatesCheck({ silent = false, notify = false } = {}) {
+        if (updateCheckPending) return updateCheckPending;
+        if (batchUpdateRunning || skipUpdatePending) return Promise.resolve();
+        updateCheckPending = fetchUpdateResults({ silent, notify }).finally(() => { updateCheckPending = null; });
+        return updateCheckPending;
+      }
+
+      async function fetchUpdateResults({ silent, notify }) {
+        const status = document.getElementById('updates-status');
         const button = document.getElementById('btn-check-updates');
         const enMode = lang === 'en';
-        if (button.disabled) return;
         button.disabled = true;
-        box.setAttribute('aria-busy', 'true');
-        if (!silent) box.textContent = enMode ? 'Comparing local records against community catalog...' : '正在比对本地记录与社区目录...';
+        status.setAttribute('aria-busy', 'true');
+        status.removeAttribute('data-i18n');
+        if (!silent) status.textContent = enMode ? 'Checking installed extensions…' : '正在检查已安装扩展…';
         try {
-          const res = await callAppTool('updates_check', { includeChangelog: !silent });
-          renderUpdateResults(box, res, { silent, enMode });
+          const res = await callAppTool('updates_check', { refreshCatalog: true });
+          renderUpdateResults(res, { notify: notify && automaticUpdateTimer !== null });
+          lastUpdateResults = res;
         } catch (error) {
           const message = humanizeError(error);
-          box.textContent = enMode ? `Could not check for updates. ${message}` : `检查更新失败。${message}`;
+          status.textContent = enMode ? `Could not check for updates. ${message}` : `检查更新失败。${message}`;
           console.error('[agy-market:updates] Update check failed', error);
         } finally {
-          button.disabled = false;
-          box.setAttribute('aria-busy', 'false');
+          button.disabled = batchUpdateRunning;
+          status.setAttribute('aria-busy', 'false');
         }
       }
 
-      function renderUpdateResults(box, res, { silent, enMode }) {
+      function renderUpdateResults(res, { notify = false } = {}) {
         if (!Array.isArray(res?.updates)) throw new Error('Invalid updates_check response: missing update list');
+        const box = document.getElementById('updates-list');
+        const status = document.getElementById('updates-status');
+        const enMode = lang === 'en';
         const bellDot = document.getElementById('updates-bell-dot');
-        if (res.updates.length === 0) {
-          updatableIds = new Set();
-          box.textContent = enMode
-            ? `Checked ${res.checkedCount || 0} managed extension(s); all up to date.`
-            : `已检查 ${res.checkedCount || 0} 项纳管扩展，当前均为最新版本。`;
-          document.getElementById('cnt-updates').textContent = '0';
-          bellDot.classList.add('hidden');
-          return;
-        }
         const plan = res.batchPlan;
         if (!Array.isArray(plan?.safeIds) || !Number.isInteger(plan.pausedCount) || !Number.isInteger(plan.concurrencyLimit)) {
           throw new Error('Invalid updates_check response: missing batch plan');
         }
         const safeIds = new Set(plan.safeIds);
-        const safeQueue = res.updates.filter((item) => safeIds.has(item.id));
+        const safeQueue = res.updates.filter((item) => safeIds.has(item.id) && !manualReviewTargets.has(item.targetKey));
+        const pausedCount = res.updates.length - safeQueue.length;
+        const skipped = res.skippedUpdates || [];
         updatableIds = new Set(res.updates.map((u) => u.id));
         document.getElementById('cnt-updates').textContent = String(res.updates.length);
-        bellDot.classList.remove('hidden');
-        if (silent) {
+        const newTargets = res.updates.filter((u) => !notifiedUpdateTargets.has(u.id + ':' + u.targetKey));
+        if (notify || currentPage === 'updates') {
+          for (const u of res.updates) notifiedUpdateTargets.add(u.id + ':' + u.targetKey);
+        }
+        if (currentPage === 'updates' || res.updates.length === 0) bellDot.classList.add('hidden');
+        else if (notify && newTargets.length > 0) bellDot.classList.remove('hidden');
+        if (notify && currentPage !== 'updates' && newTargets.length > 0) {
           showToast(
             enMode
-              ? `Found ${res.updates.length} update(s). Open Updates tab to inspect.`
-              : `后台检查发现 ${res.updates.length} 项扩展更新，点击「更新与诊断」查看`
+              ? `${newTargets.length} extension update(s) available. Open Updates & Diagnostics.`
+              : `有 ${newTargets.length} 项扩展可更新，点击「更新与诊断」查看。`
           );
         }
+        status.removeAttribute('data-i18n');
+        const checked = enMode
+          ? `Checked ${res.checkedCount || 0} managed extensions. ${res.updates.length} available.`
+          : `已检查 ${res.checkedCount || 0} 项纳管扩展，${res.updates.length} 项可更新。`;
+        status.textContent = [
+          checked,
+          res.failedCount ? (enMode ? `${res.failedCount} checks failed.` : `${res.failedCount} 项检查失败。`) : '',
+          res.catalogWarning ? (enMode ? 'The remote catalog could not be refreshed. Results include local data.' : '远程目录刷新失败，结果包含本地目录数据。') : ''
+        ].filter(Boolean).join(' ');
+        const skippedOpen = Boolean(box.querySelector('details')?.open);
         box.innerHTML = `
-          <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;padding-bottom:10px;border-bottom:1px solid var(--border);flex-wrap:wrap;">
-            <strong>${enMode ? `Found ${res.updates.length} update(s) (Safe queue: ${safeQueue.length}, Manual review: ${plan.pausedCount})` : `发现 ${res.updates.length} 项更新（安全队列 ${safeQueue.length} 项，风险上升/高风险需确认 ${plan.pausedCount} 项）`}</strong>
-            ${safeQueue.length > 0 ? `<button id="btn-run-safe-updates" class="btn btn-emerald">${enMode ? `Update Safe Queue (${safeQueue.length})` : `一键更新安全队列 (${safeQueue.length})`}</button>` : ''}
-          </div>
-          <div style="display:flex;flex-direction:column;gap:8px;padding-top:10px;">
+          ${res.updates.length ? `<div style="display:flex;align-items:center;justify-content:space-between;gap:10px;padding-bottom:10px;border-bottom:1px solid var(--border);flex-wrap:wrap;">
+            <strong>${enMode ? `Available for batch: ${safeQueue.length} · Manual review: ${pausedCount}` : `可批量更新 ${safeQueue.length} 项，需单独确认 ${pausedCount} 项`}</strong>
+            ${safeQueue.length > 0 ? `<button id="btn-run-safe-updates" class="btn btn-emerald">${enMode ? `Update Safe Queue (${safeQueue.length})` : `一键更新 (${safeQueue.length})`}</button>` : ''}
+          </div>` : ''}
+          ${res.updates.length ? `<div style="display:flex;flex-direction:column;gap:8px;padding-top:10px;">
             ${res.updates.map((u) => `
               <div class="panel-row" style="flex-direction:column;align-items:stretch;gap:6px;">
                 <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
@@ -3896,22 +3931,46 @@
                     ${Array.isArray(u.latestCapabilities) && u.latestCapabilities.length > 0 ? `<span class="pill-tag">${escapeHtml(u.latestCapabilities.slice(0, 3).map(friendlyCapLabel).join(' · '))}</span>` : ''}
                     ${u.riskEscalated ? `<span class="pill-tag"><span class="dot-ind dot-high"></span>${enMode ? 'Risk Escalated · Paused' : '风险上升 · 已暂停自动更新'}</span>` : ''}
                     ${!u.riskEscalated && u.latestRiskHint === 'high' ? `<span class="pill-tag"><span class="dot-ind dot-high"></span>${enMode ? 'High Risk · Manual Review' : '高风险 · 需手动确认'}</span>` : ''}
+                    ${safeIds.has(u.id) && manualReviewTargets.has(u.targetKey) ? `<span class="pill-tag">${enMode ? 'Review required after scan' : '扫描后需单独确认'}</span>` : ''}
                   </div>
-                  <button class="btn" data-update-id="${escapeHtml(u.id)}">${enMode ? 'Scan & Update' : '扫描并更新'}</button>
+                  <div style="display:flex;gap:6px;flex-wrap:wrap;">
+                    <button class="btn" data-update-id="${escapeHtml(u.id)}">${enMode ? 'Scan & Update' : '扫描并更新'}</button>
+                    <button class="btn" data-skip-update="${escapeHtml(u.id)}">${enMode ? 'Skip This Update' : '跳过本次更新'}</button>
+                  </div>
                 </div>
                 ${u.whatChanged?.summary ? `<div style="font-size:11px;font-family:var(--font-mono);color:var(--text-3);">${escapeHtml(u.whatChanged.summary.slice(0, 240))}</div>` : ''}
               </div>
             `).join('')}
-          </div>
+          </div>` : ''}
+          ${skipped.length ? `<details${skippedOpen ? ' open' : ''}>
+            <summary>${enMode ? `Skipped updates (${skipped.length})` : `已跳过 (${skipped.length})`}</summary>
+            ${skipped.map((u) => `<div class="panel-row">
+              <span>${escapeHtml(u.name)} · ${escapeHtml(u.latestVersion)}</span>
+              <button class="btn" data-unskip-update="${escapeHtml(u.id)}">${enMode ? 'Restore Update' : '恢复提醒'}</button>
+            </div>`).join('')}
+          </details>` : ''}
         `;
         box.querySelectorAll('[data-update-id]').forEach((btn) => {
-          btn.addEventListener('click', () => startInstallPrepare(btn.getAttribute('data-update-id')));
+          const update = res.updates.find((u) => u.id === btn.dataset.updateId);
+          btn.addEventListener('click', () => {
+            if (!batchUpdateRunning) startInstallPrepare(update.id, update.targetKey);
+          });
         });
+        for (const btn of box.querySelectorAll('[data-skip-update], [data-unskip-update]')) {
+          const skip = Object.hasOwn(btn.dataset, 'skipUpdate');
+          const update = (skip ? res.updates : skipped).find((u) => u.id === (btn.dataset.skipUpdate || btn.dataset.unskipUpdate));
+          btn.addEventListener('click', () => changeSkippedUpdate(btn, update, skip));
+        }
         const batchBtn = document.getElementById('btn-run-safe-updates');
         if (batchBtn) {
           batchBtn.addEventListener('click', async () => {
+            if (batchUpdateRunning || skipUpdatePending || updateCheckPending) return;
+            batchUpdateRunning = true;
             batchBtn.disabled = true;
+            document.getElementById('btn-check-updates').disabled = true;
+            box.querySelectorAll('[data-update-id], [data-skip-update], [data-unskip-update]').forEach((button) => { button.disabled = true; });
             let doneCount = 0;
+            let failedCount = 0;
             let cursor = 0;
             const reviewQueue = [];
             const concurrency = Math.max(1, Math.min(plan.concurrencyLimit, safeQueue.length));
@@ -3923,13 +3982,15 @@
                   batchBtn.textContent = enMode
                     ? `Updating (${doneCount}/${safeQueue.length})...`
                     : `正在更新 (${doneCount}/${safeQueue.length})...`;
-                  prep = await callAppTool('install_prepare', { source: item.id });
+                  prep = await callAppTool('install_prepare', { source: item.id, expectedUpdateTarget: item.targetKey });
                   if (prep.officialRelease) {
                     if (prep.officialRelease.status !== 'up-to-date') reviewQueue.push(item);
                     continue;
                   }
-                  if (prep.scanReport?.requiresExplicitRiskAck || prep.scanReport?.requiresCoverageReview || prep.updateComparison?.requiresManualReview) {
+                  if (prep.hasUnmanagedConflict || prep.scanReport?.requiresExplicitRiskAck ||
+                      prep.scanReport?.requiresCoverageReview || prep.updateComparison?.requiresManualReview) {
                     await callAppTool('install_cancel', { jobId: prep.jobId });
+                    manualReviewTargets.add(item.targetKey);
                     reviewQueue.push(item);
                     continue;
                   }
@@ -3937,18 +3998,58 @@
                   doneCount += 1;
                 } catch (err) {
                   await discardBlockedBatchInstall(prep?.jobId, err);
+                  failedCount += 1;
                   showToast(`${item.name} ${enMode ? 'update failed' : '更新失败'}：${humanizeError(err)}`, 'error');
                 }
               }
             };
-            await Promise.all(Array.from({ length: concurrency }, () => worker()));
+            try {
+              await Promise.all(Array.from({ length: concurrency }, () => worker()));
+              await loadInstalled();
+            } catch (error) {
+              console.error('[agy-market:updates] Could not refresh installed extensions after batch update', error);
+              showToast(humanizeError(error), 'error');
+            } finally {
+              batchUpdateRunning = false;
+              document.getElementById('btn-check-updates').disabled = false;
+              box.querySelectorAll('button').forEach((button) => { button.disabled = false; });
+            }
             showToast(enMode
-              ? `Updated ${doneCount} · ${reviewQueue.length} require a review`
-              : `已更新 ${doneCount} 项，${reviewQueue.length} 项需要人工确认`);
-            await loadInstalled();
+              ? `Updated ${doneCount} · ${reviewQueue.length} require review · ${failedCount} failed`
+              : `已更新 ${doneCount} 项，${reviewQueue.length} 项需确认，${failedCount} 项失败`);
             await runUpdatesCheck();
-            if (reviewQueue.length) await startInstallPrepare(reviewQueue[0].id);
+            if (reviewQueue.length) await startInstallPrepare(reviewQueue[0].id, reviewQueue[0].targetKey);
           });
+        }
+        if (batchUpdateRunning) box.querySelectorAll('button').forEach((button) => { button.disabled = true; });
+      }
+
+      async function changeSkippedUpdate(button, update, skip) {
+        if (batchUpdateRunning || skipUpdatePending || updateCheckPending) return;
+        skipUpdatePending = true;
+        button.disabled = true;
+        try {
+          const result = await callAppTool('updates_set_skipped', { id: update.id, targetKey: update.targetKey, skip });
+          if (result?.skipped !== skip) throw new Error('更新跳过状态已变化，请重新检查更新');
+          const updates = lastUpdateResults.updates.filter((item) => item.id !== update.id);
+          const skippedUpdates = (lastUpdateResults.skippedUpdates || []).filter((item) => item.id !== update.id);
+          const safeIds = new Set(lastUpdateResults.batchPlan.safeIds.filter((id) => id !== update.id));
+          if (skip) {
+            skippedUpdates.push(update);
+          } else {
+            updates.push(update);
+            if (!update.riskEscalated && update.latestRiskHint !== 'high') safeIds.add(update.id);
+          }
+          lastUpdateResults = {
+            ...lastUpdateResults, updates, skippedUpdates,
+            batchPlan: { ...lastUpdateResults.batchPlan, safeIds: [...safeIds], pausedCount: updates.length - safeIds.size }
+          };
+          renderUpdateResults(lastUpdateResults);
+        } catch (error) {
+          showToast(humanizeError(error), 'error');
+        } finally {
+          skipUpdatePending = false;
+          button.disabled = false;
         }
       }
 
@@ -4179,14 +4280,6 @@
 
       ['status-filter', 'risk-filter', 'platform-filter', 'sort-select'].forEach((id) =>
         document.getElementById(id).addEventListener('change', async () => {
-          if (id === 'status-filter' && document.getElementById('status-filter').value === 'updatable' && installedIds.size > 0) {
-            const chk = await callAppTool('updates_check', { includeChangelog: false }).catch(() => null);
-            if (chk && Array.isArray(chk.updates)) {
-              updatableIds = new Set(chk.updates.map((u) => u.id));
-              document.getElementById('cnt-updates').textContent = String(chk.updates.length);
-              document.getElementById('updates-bell-dot').classList.toggle('hidden', chk.updates.length === 0);
-            }
-          }
           loadCatalog(false, 1, false);
         })
       );
@@ -4330,6 +4423,7 @@
           showActivationModal(res.activationGuide);
           await loadInstalled();
           renderCurrentView();
+          if (lastUpdateResults) runUpdatesCheck({ silent: true });
           if (selectedItem) selectItem(selectedItem, false);
         } catch (err) {
           const retry = isInstallTargetBusy(err);
@@ -4370,6 +4464,9 @@
       document.getElementById('btn-check-updates').addEventListener('click', () => {
         runUpdatesCheck();
       });
+      document.getElementById('btn-check-market-version').addEventListener('click', () => {
+        startInstallPrepare('https://github.com/YunzhouLi-hub/agy-market');
+      });
       document.getElementById('btn-reload-snaps').addEventListener('click', loadSnapshots);
       ['setting-block-scripts', 'setting-auto-updates'].forEach((id) => {
         document.getElementById(id).addEventListener('click', (e) => {
@@ -4395,6 +4492,7 @@
             autoCheckUpdates: document.getElementById('setting-auto-updates').classList.contains('on')
           });
           showGitHubTokenStatus(saved.hasGitHubToken);
+          scheduleAutomaticUpdates(saved.autoCheckUpdates === true);
           document.getElementById('webdav-url-status').hidden = !saved.webdavUrlNeedsReview;
           showToast(lang === 'en' ? 'Settings saved locally.' : '设置已安全保存至本机。');
         } catch (err) {
@@ -4565,11 +4663,6 @@
                 }
               })
               .catch(() => {});
-          }
-          if (document.getElementById('setting-auto-updates').classList.contains('on') && installedIds.size > 0) {
-            runUpdatesCheck({ silent: true });
-          } else {
-            document.getElementById('cnt-updates').textContent = '0';
           }
         })
         .catch((err) => {

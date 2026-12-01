@@ -42,6 +42,7 @@ import {
 import { parseWebDavUrl } from './outbound.mjs';
 import { cleanupStaleTmpDirs, DEFAULT_SETTINGS, loadSettings, publicSettings, saveSettings } from './state.mjs';
 import { checkUpdates, planBatchUpdates } from './updater.mjs';
+import { setUpdateSkipped } from './update-policy.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const APP_HTML_PATH = process.env.AGY_MARKET_APP_HTML
@@ -217,7 +218,7 @@ export const TOOL_DEFINITIONS = [
     inputSchema: {
       type: 'object',
       required: ['source'],
-      properties: { source: { type: 'string' } }
+      properties: { source: { type: 'string' }, expectedUpdateTarget: { type: 'string' } }
     },
     _meta: { ui: { visibility: ['app'] } }
   },
@@ -269,8 +270,18 @@ export const TOOL_DEFINITIONS = [
       type: 'object',
       properties: {
         ids: { type: 'array', items: { type: 'string' } },
-        includeChangelog: { type: 'boolean' }
+        includeChangelog: { type: 'boolean' },
+        refreshCatalog: { type: 'boolean' }
       }
+    },
+    _meta: { ui: { visibility: ['app'] } }
+  },
+  {
+    name: 'updates_set_skipped',
+    description: '跳过或恢复指定版本的扩展更新（App-only）',
+    inputSchema: {
+      type: 'object', required: ['id', 'targetKey', 'skip'],
+      properties: { id: { type: 'string' }, targetKey: { type: 'string' }, skip: { type: 'boolean' } }
     },
     _meta: { ui: { visibility: ['app'] } }
   },
@@ -550,7 +561,7 @@ export async function handleToolCall(name, args = {}) {
         confirmedSource: args.confirmedSource
       });
     case 'install_prepare':
-      return installPrepare({ source: args.source });
+      return installPrepare({ source: args.source, expectedUpdateTarget: args.expectedUpdateTarget });
     case 'install_commit':
       return installCommit(args);
     case 'install_cancel':
@@ -562,7 +573,9 @@ export async function handleToolCall(name, args = {}) {
         forceRestore: args.forceRestore === true
       });
     case 'updates_check':
-      return checkUpdates({ ids: args.ids || null, includeChangelog: Boolean(args.includeChangelog) });
+      return checkUpdates({ ids: args.ids || null, includeChangelog: args.includeChangelog === true, refreshCatalog: args.refreshCatalog === true });
+    case 'updates_set_skipped':
+      return setUpdateSkipped(args);
     case 'updates_batch_plan':
       return planBatchUpdates(args.updates || []);
     case 'backup_export':
@@ -683,7 +696,7 @@ export async function handleRpcMessage(msg) {
         id,
         result: {
           protocolVersion: '2024-11-05',
-          serverInfo: { name: 'agy-market', version: '0.1.6' },
+          serverInfo: { name: 'agy-market', version: '0.1.7' },
           capabilities: { tools: {}, resources: {} }
         }
       };
