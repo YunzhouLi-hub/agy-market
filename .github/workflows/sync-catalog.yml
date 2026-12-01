@@ -5,11 +5,12 @@ on:
     branches: [main]
     paths:
       - 'packages/registry/submissions/**'
-      - 'packages/registry/scripts/catalog-intake.mjs'
+      - 'packages/registry/scripts/catalog-intake*.mjs'
+      - 'packages/registry/scripts/catalog-discovery.mjs'
       - 'packages/registry/data/catalog.json'
       - '.github/workflows/sync-catalog.yml'
   schedule:
-    - cron: '0 2 * * *'
+    - cron: '23 2,8,14,20 * * *'
   workflow_dispatch:
 
 permissions:

@@ -4,4 +4,8 @@
 
 社区投稿位于 `packages/registry/submissions/`。自动发现候选和投稿共用 `packages/registry/scripts/catalog-intake.mjs`。新增条目须经过固定提交的安装器校验和隔离落盘。第三方插件、钩子及构建脚本不在核验期间运行。核验结果和失败原因记录到 `catalog-verification.json`。
 
+DSH 来源按公开目录中的 GitHub 仓库和子目录轮转检查，识别原生插件、可转换清单、Skill 和 MCP 配置。检查不依赖目录介绍里的关键词。发现游标与续查状态保存在 `verified-intake.json`，发现与核验详情记录在 `catalog-verification.json`。
+
+目录任务每 6 小时运行一次。安装核验每轮默认最多 64 个候选，同时运行最多 4 个隔离的 Worker。每个 Worker 使用独立的临时配置和安装器状态。短暂网络失败进入后续批次重试，其他结果定期复核。已核验条目的固定提交和本批统计随目录发布，页面可显示收录进度。
+
 现有内置目录是历史基线。新扩展通过投稿或自动发现进入目录，使用 `verifiedInstall` 记录核验提交。修改归档验证或安装路径时，同步检查目录核验与客户端的提交哈希约束。

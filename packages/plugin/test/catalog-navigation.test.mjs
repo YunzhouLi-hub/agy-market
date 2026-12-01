@@ -42,6 +42,7 @@ test('theme tabs update results and pagination together and report failures with
   const end = appSource.indexOf('      function renderCatalogSyncStatus(', start);
   const makeElement = (value = '') => ({
     value,
+    checked: false,
     innerHTML: '',
     classList: {
       values: new Set(),
@@ -61,6 +62,7 @@ test('theme tabs update results and pagination together and report failures with
     ['pagination-bar', makeElement()],
     ['right-inspector', makeElement()],
     ['search-input', makeElement()],
+    ['verified-filter', makeElement()],
     ...['status-filter', 'risk-filter', 'platform-filter', 'sort-select'].map((id) => [id, makeElement('all')])
   ]);
   const requests = [];
@@ -68,6 +70,7 @@ test('theme tabs update results and pagination together and report failures with
   const context = vm.createContext({
     document: { getElementById: (id) => elements.get(id) },
     currentPage: 'themes', currentSubCat: 'theme', catalogLoadSeq: 0, catalogLoadNotice: null,
+    catalogIntakeState: { status: 'loading' }, renderCatalogIntake() {},
     currentCatalogPage: 4, currentPageSize: 20, installedIds: new Set(), updatableIds: new Set(),
     catalogItems: [{ id: 'old-patch' }], lang: 'en', performance,
     catalogFilteredTotal: 16, catalogTotalPages: 1, recommendPoolCache: [{}],
@@ -131,4 +134,50 @@ test('theme tabs update results and pagination together and report failures with
     assert.equal(pagination.totalCount, filteredCount);
     assert.equal(pagination.totalPages, totalPages);
   }
+
+  elements.get('verified-filter').checked = true;
+  const verified = loadCatalog();
+  assert.equal(requests.at(-1).args.verifiedOnly, true);
+  requests.at(-1).resolve({ items: [{ id: 'legacy-card' }], sectionCounts: {}, filteredCount: 1, totalPages: 1 });
+  await verified;
+  assert.match(grid.innerHTML, /catalogVerifiedUnsupported/);
+  assert.doesNotMatch(grid.innerHTML, /legacy-card/);
+});
+
+test('intake status renders discovery counts only when the catalog includes them', () => {
+  const start = appSource.indexOf('      function renderCatalogIntake()');
+  const end = appSource.indexOf('      function setCatalogRefreshPending(', start);
+  const verifiedTotal = { dataset: { intakeField: 'verifiedTotal' } };
+  const element = () => ({
+    textContent: '',
+    classList: { toggle(_className, hidden) { this.hidden = hidden; } }
+  });
+  const status = element();
+  const counts = { ...element(), querySelectorAll: () => [verifiedTotal] };
+  const discovery = element();
+  const elements = new Map([
+    ['catalog-intake-status', status], ['catalog-intake-counts', counts], ['catalog-intake-discovery', discovery]
+  ]);
+  const context = vm.createContext({
+    document: { getElementById: (id) => elements.get(id) },
+    catalogIntakeState: { status: 'unavailable' },
+    lang: 'en',
+    t: (key) => key
+  });
+  const render = vm.runInContext(appSource.slice(start, end) + '\nrenderCatalogIntake', context);
+  render();
+  assert.equal(status.textContent, 'catalogIntakeUnavailable');
+  assert.equal(counts.classList.hidden, true);
+  assert.equal(discovery.classList.hidden, true);
+
+  context.catalogIntakeState = {
+    status: 'available', stale: true,
+    summary: { generatedAt: '2026-12-01T04:00:00.000Z', verifiedTotal: 12, dshProbes: 8, dshCandidates: 0, discoveryWarnings: 2 }
+  };
+  render();
+  assert.match(status.textContent, /^catalogIntakeLatest .+ catalogIntakeStale$/);
+  assert.equal(counts.classList.hidden, false);
+  assert.equal(verifiedTotal.textContent, '12');
+  assert.equal(discovery.classList.hidden, false);
+  assert.equal(discovery.textContent, 'catalogIntakeDshProbes 8 · catalogIntakeDshCandidates 0 · catalogIntakeDiscoveryWarnings 2');
 });

@@ -100,7 +100,7 @@ After running `npm run install:local`, reload `agy-market_agy-market` inside Ant
 ## Configuration & Publishing
 
 - **Network routes.** README and icon requests can use the proxies and mirrors configured under **Settings & Backup**. The catalog uses direct HTTPS. Installs download a pinned GitHub commit and verify each file against the Git tree.
-- **Catalog Rebuilds**: Run `npm run build:catalog` (online) or `npm run build:catalog:offline` (offline seed/overrides); GitHub Actions publishes `catalog-latest` daily.
+- **Catalog Rebuilds**: Run `npm run build:catalog` (online) or `npm run build:catalog:offline` (offline seed/overrides). GitHub Actions checks new candidates every six hours and publishes `catalog-latest` separately from the application. Each batch checks up to 64 candidates using four isolated workers by default. Browse the catalog to see intake status or filter for verified installs.
 - **DSH Market Compatibility** — Search for `dsh-market` to find native Antigravity plugins and standalone skills selected from [DSH Market](https://dshmarket.com/). AGY Market installs from the original repository and package directory after verifying the GitHub commit and showing a security report. Native plugin manifests can live at the root or in `.antigravity-plugin/`.
 - **GitHub access and snapshots.** The PAT is sent only to GitHub's API, and the settings page shows whether it is saved. Patch snapshots are limited to Antigravity application directories. For portable installs, set `AGY_MARKET_PATCH_ROOTS` in the MCP server environment to replace the defaults with absolute local directories. Separate paths with semicolons on Windows or colons on macOS and Linux.
 - **License**: Released under the [MIT License](LICENSE).

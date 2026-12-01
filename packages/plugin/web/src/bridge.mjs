@@ -225,19 +225,22 @@ export async function callTool(name, args = {}, { background = false } = {}) {
   }
 }
 
-export async function openExternalLink(url) {
+export async function openExternalLink(url, { browserFallback = true } = {}) {
   if (!url) return;
   if (connected && appInstance && typeof appInstance.openLink === 'function') {
     const caps = appInstance.getHostCapabilities?.();
     if (caps?.openLinks !== undefined || window.parent !== window) {
       try {
-        await appInstance.openLink({ url });
+        const result = await appInstance.openLink({ url });
+        if (result?.isError) throw new Error('The host declined to open the link');
         return;
-      } catch {
-        // Fallback below if host denies or lacks openLinks
+      } catch (error) {
+        if (!browserFallback) throw error;
+        console.warn('[agy-market] Unable to open link through host', error);
       }
     }
   }
+  if (!browserFallback) throw new Error('The host link service is unavailable');
   window.open(url, '_blank', 'noopener,noreferrer');
 }
 

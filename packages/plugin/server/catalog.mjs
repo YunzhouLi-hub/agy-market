@@ -2,7 +2,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { CATALOG_SCHEMA_VERSION, catalogAliasIds, catalogScreenshotUrls, migrateRankedCatalogTitles, PLUGIN_DOMAINS, removeCatalogAliases, validateCatalog } from '../../shared/src/index.mjs';
+import { CATALOG_SCHEMA_VERSION, catalogAliasIds, catalogScreenshotUrls, migrateRankedCatalogTitles, PLUGIN_DOMAINS, removeCatalogAliases, validateCatalog, verifiedCatalogCommit } from '../../shared/src/index.mjs';
 import { fetchWithFallback } from './network.mjs';
 import { atomicWriteJson, ensureMarketDirs, loadSettings, readJsonSafe } from './state.mjs';
 
@@ -20,6 +20,8 @@ const catalogRefreshes = new Map();
 const repositoryMetadataCache = new Map();
 const haystackCache = new WeakMap();
 const OFFICIAL_CATALOG_URL = 'https://github.com/YunzhouLi-hub/agy-market/releases/download/catalog-latest/catalog.json';
+const INTAKE_COUNT_FIELDS = ['checked', 'accepted', 'rejected', 'reviewRequired', 'deferred', 'pending', 'verifiedTotal'];
+const INTAKE_DISCOVERY_FIELDS = ['dshProbes', 'dshCandidates', 'discoveryWarnings'];
 
 function catalogHash(catalog) {
   return crypto.createHash('sha256').update(JSON.stringify(catalog)).digest('hex');
@@ -307,7 +309,32 @@ export function catalogPresentation(item) {
     catalogAliases: catalogAliasIds(item),
     screenshots: catalogScreenshotUrls(item),
     compatibility: item.compatibility,
-    compatibilityRequirement: item.compatibilityRequirement
+    compatibilityRequirement: item.compatibilityRequirement,
+    verifiedCommit: verifiedCatalogCommit(item)
+  };
+}
+
+export function catalogIntakePresentation(catalog) {
+  const intake = catalog.intake;
+  if (intake === undefined) return { intake: null, intakeStatus: 'unavailable' };
+  const timestamp = typeof intake?.generatedAt === 'string' ? Date.parse(intake.generatedAt) : NaN;
+  const generatedAt = Number.isFinite(timestamp) ? new Date(timestamp).toISOString() : '';
+  const fields = [...INTAKE_COUNT_FIELDS, ...INTAKE_DISCOVERY_FIELDS.filter((field) => intake?.[field] !== undefined)];
+  if (intake?.version !== 1 || !generatedAt ||
+      (intake.generatedAt !== generatedAt && intake.generatedAt !== generatedAt.replace(/\.000Z$/, 'Z')) ||
+      timestamp !== Date.parse(catalog.generatedAt) ||
+      fields.some((field) => !Number.isSafeInteger(intake[field]) || intake[field] < 0) ||
+      intake.checked !== intake.accepted + intake.rejected + intake.reviewRequired + intake.deferred ||
+      !Array.isArray(catalog.items) || intake.verifiedTotal !== catalog.items.filter(verifiedCatalogCommit).length) {
+    return { intake: null, intakeStatus: 'invalid' };
+  }
+  return {
+    intake: {
+      version: 1,
+      generatedAt,
+      ...Object.fromEntries(fields.map((field) => [field, intake[field]]))
+    },
+    intakeStatus: 'available'
   };
 }
 
@@ -341,6 +368,7 @@ export function filterCatalogItems(
     platform = 'all',
     riskHint = 'all',
     statusFilter = 'all',
+    verifiedOnly = false,
     installedIds = null,
     updatableIds = null,
     sort = 'featured',
@@ -352,6 +380,7 @@ export function filterCatalogItems(
   const instSet = Array.isArray(installedIds) ? new Set(installedIds) : null;
   const updSet = Array.isArray(updatableIds) ? new Set(updatableIds) : null;
   const filtered = items.filter((item) => {
+    if (verifiedOnly === true && !verifiedCatalogCommit(item)) return false;
     const aliases = catalogAliasIds(item);
     if (idSet && !idSet.has(item.id) && !aliases.some((id) => idSet.has(id))) return false;
     const installed = instSet?.has(item.id) || aliases.some((id) => instSet?.has(id));
