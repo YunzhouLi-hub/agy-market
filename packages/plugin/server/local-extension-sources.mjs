@@ -242,7 +242,7 @@ async function inspectPackage(home, provider, target, fallback, registered = fal
     const alternate = await readSourceJson(home, path.join(realPath, relative));
     if (alternate) {
       return makeItem(provider, realPath, declaredName(alternate.data, fallback), 'plugin', 'manual', {
-        reason: '当前静态体检不支持这个清单位置，需要手动核对。'
+        reason: '此插件清单需要手动核对后接入。'
       });
     }
   }

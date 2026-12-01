@@ -2,6 +2,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { disposeResponse, fetchPublicResponse, parsePublicUrl, readResponseBuffer, unsafeOutboundUrl } from './outbound.mjs';
+import { ANTIGRAVITY_PLUGIN_MANIFESTS } from './plugin-manifest.mjs';
 import { ensureMarketDirs, loadSettings } from './state.mjs';
 
 const FAILURE_THRESHOLD = 3;
@@ -137,7 +138,7 @@ export async function fetchWithFallback(
 ) {
   let target;
   const suppliedHeaders = headers instanceof Headers ? Object.fromEntries(headers) : headers;
-  const requestHeaders = { 'User-Agent': 'agy-market/0.1.4', ...suppliedHeaders };
+  const requestHeaders = { 'User-Agent': 'agy-market/0.1.5', ...suppliedHeaders };
   const headerNames = new Set(Object.keys(requestHeaders).map((key) => key.toLowerCase()));
   const authenticated = headerNames.has('authorization');
   const requireDirect = directOnly || authenticated;
@@ -361,7 +362,7 @@ async function probeRepoLogoUrl({ owner, name, branch = 'main', subdir = '', rea
   if (!owner || !name) return '';
   const sub = subdir ? `${String(subdir).replace(/^\/+|\/+$/g, '')}/` : '';
   const baseRaw = `https://raw.githubusercontent.com/${owner}/${name}/${branch}/${sub}`;
-  const manifests = ['plugin.json', '.claude-plugin/plugin.json', '.cursor-plugin/plugin.json', 'gemini-extension.json', 'package.json'];
+  const manifests = [...ANTIGRAVITY_PLUGIN_MANIFESTS, '.claude-plugin/plugin.json', '.cursor-plugin/plugin.json', 'gemini-extension.json', 'package.json'];
 
   const results = await Promise.allSettled(
     manifests.map(async (mf) => {
@@ -424,7 +425,7 @@ export async function resolveItemIconDataUri(
     return iconMemoryCache.get(cacheKey);
   }
 
-  const metaHash = crypto.createHash('sha256').update(`item-icon-v3:${cacheKey}`).digest('hex');
+  const metaHash = crypto.createHash('sha256').update(`item-icon-v4:${cacheKey}`).digest('hex');
   const iconCachePath = path.join(p.assetsCacheDir, `icon_${metaHash}.json`);
 
   try {

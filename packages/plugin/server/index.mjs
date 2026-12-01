@@ -683,7 +683,7 @@ export async function handleRpcMessage(msg) {
         id,
         result: {
           protocolVersion: '2024-11-05',
-          serverInfo: { name: 'agy-market', version: '0.1.4' },
+          serverInfo: { name: 'agy-market', version: '0.1.5' },
           capabilities: { tools: {}, resources: {} }
         }
       };
