@@ -5,6 +5,7 @@ import path from 'node:path';
 import { promisify } from 'node:util';
 import { sanitizeDirName } from '../../shared/src/index.mjs';
 import { getCatalog } from './catalog.mjs';
+import { readAntigravityPluginManifest } from './plugin-manifest.mjs';
 import { detectExtensionStructure } from './scanner.mjs';
 import { getMarketPaths, hasConfirmedAdoptedSource, isAdoptedRecord, loadInstalledState, UNINSTALL_STAGING_PREFIX } from './state.mjs';
 
@@ -105,8 +106,11 @@ async function scanReadOnlyDir(dirPath, type, sourceLocation) {
         let detectedRepoUrl = '';
         let localIconPath = '';
 
-        const [manifest, claudeManifest, cursorManifest, geminiManifest, pkgManifest, skillText, gitConfig] = await Promise.all([
-          readJsonQuiet(path.join(fullPath, 'plugin.json')),
+        const [native, claudeManifest, cursorManifest, geminiManifest, pkgManifest, skillText, gitConfig] = await Promise.all([
+          readAntigravityPluginManifest(fullPath).catch((error) => {
+            console.error('[agy-market] cannot read installed plugin manifest', fullPath, error.message);
+            return { invalid: true };
+          }),
           readJsonQuiet(path.join(fullPath, '.claude-plugin', 'plugin.json')),
           readJsonQuiet(path.join(fullPath, '.cursor-plugin', 'plugin.json')),
           readJsonQuiet(path.join(fullPath, 'gemini-extension.json')),
@@ -115,7 +119,8 @@ async function scanReadOnlyDir(dirPath, type, sourceLocation) {
           readTextQuiet(path.join(fullPath, '.git', 'config'))
         ]);
 
-        const meta = manifest || claudeManifest || cursorManifest || geminiManifest || pkgManifest;
+        const manifest = native?.manifest;
+        const meta = native?.invalid ? null : manifest || claudeManifest || cursorManifest || geminiManifest || pkgManifest;
         let installedType = type;
         if (type === 'plugin' && manifest?.convertedFrom === 'mcp-repo') {
           installedType = 'mcp';

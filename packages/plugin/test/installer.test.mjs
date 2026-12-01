@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { createPatchSnapshot, recordPostPatchHashes, restorePatchSnapshot } from '../server/backup.mjs';
 import { listInstalledExtensions } from '../server/agy-bridge.mjs';
-import { installCommit, installPrepare, uninstallItem } from '../server/installer.mjs';
+import { installCancel, installCommit, installPrepare, uninstallItem } from '../server/installer.mjs';
 import { saveSettings } from '../server/state.mjs';
 import { createTarGzBuffer, createZipBuffer, safeExtractArchive } from '../server/tar.mjs';
 
@@ -49,6 +49,66 @@ test('installPrepare asks for a packaged plugin when given a workspace root', as
   ]) });
   assert.equal(runnable.scanReport.riskLevel, 'medium');
   assert.deepEqual(runnable.scanReport.capabilities.mcpServers[0].args, ['${PLUGIN_ROOT}/server.js']);
+});
+
+test('multi-host packages install and update using the Antigravity manifest', async (t) => {
+  const fakeHome = await fs.mkdtemp(path.join(os.tmpdir(), 'agy-native-plugin-home-'));
+  const previousHome = process.env.AGY_MARKET_HOME_OVERRIDE;
+  process.env.AGY_MARKET_HOME_OVERRIDE = fakeHome;
+  t.after(async () => {
+    if (previousHome === undefined) delete process.env.AGY_MARKET_HOME_OVERRIDE;
+    else process.env.AGY_MARKET_HOME_OVERRIDE = previousHome;
+    await fs.rm(fakeHome, { recursive: true, force: true });
+  });
+
+  const source = 'https://github.com/org/multi-host';
+  const prepare = (manifest, includeRoot = false) => installPrepare({
+    source,
+    archiveBuffer: createTarGzBuffer([
+      { path: 'repo-main/.antigravity-plugin/plugin.json', content: manifest },
+      { path: 'repo-main/.claude-plugin/plugin.json', content: '{"name":"foreign","version":"9.0.0"}' },
+      ...(includeRoot ? [{ path: 'repo-main/plugin.json', content: '{"name":"other-host","version":"8.0.0"}' }] : []),
+      { path: 'repo-main/skills/example/SKILL.md', content: '---\nname: example\ndescription: Example skill\n---\n' }
+    ])
+  });
+
+  const first = await prepare('{"name":"native-example","displayName":"Native Example","version":"1.0.0"}');
+  assert.equal(first.detectedType, 'plugin');
+  assert.equal(first.scanReport.sourceFormat, 'antigravity');
+  assert.equal(first.conversionReport, null);
+  assert.equal(first.installDirName, 'native-example');
+  const installed = await installCommit({ jobId: first.jobId });
+  assert.equal(installed.success, true);
+  await assert.rejects(fs.access(path.join(installed.targetPath, 'plugin.json')), { code: 'ENOENT' });
+  const match = (await listInstalledExtensions()).find((item) => item.installDirName === 'native-example');
+  assert.equal(match?.displayName, 'Native Example');
+  assert.equal(match?.version, '1.0.0');
+
+  const next = await prepare('{"name":"native-example","version":"1.1.0"}', true);
+  assert.equal(next.targetPath, first.targetPath);
+  assert.equal(next.updateComparison.currentVersion, '1.0.0');
+  assert.equal(next.updateComparison.targetVersion, '1.1.0');
+  await installCommit({ jobId: next.jobId });
+  const manifestPath = path.join(installed.targetPath, '.antigravity-plugin', 'plugin.json');
+  assert.equal(JSON.parse(await fs.readFile(manifestPath, 'utf8')).version, '1.1.0');
+
+  await fs.writeFile(manifestPath, '{broken');
+  const repair = await prepare('{"name":"native-example","version":"1.2.0"}', true);
+  assert.equal(repair.updateComparison.currentVersion, '1.1.0');
+  assert.equal(repair.updateComparison.requiresManualReview, true);
+  await installCancel(repair.jobId);
+
+  await assert.rejects(prepare('{broken', true), /Invalid plugin manifest \.antigravity-plugin\/plugin\.json/);
+
+  const legacy = await installPrepare({
+    source: 'https://github.com/org/legacy-plugin',
+    archiveBuffer: createTarGzBuffer([
+      { path: 'repo-main/plugin.json', content: '{"name":"legacy-example"}' },
+      { path: 'repo-main/package.json', content: '{"version":"2.0.0"}' }
+    ])
+  });
+  assert.equal(legacy.updateComparison.targetVersion, '2.0.0');
+  await installCancel(legacy.jobId);
 });
 
 test('installer prepare -> commit -> conflict protection -> uninstall works in isolated HOME', async (t) => {

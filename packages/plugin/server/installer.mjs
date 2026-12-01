@@ -9,6 +9,7 @@ import { getCatalog } from './catalog.mjs';
 import { convertIfNeeded } from './converter.mjs';
 import { readPackageTree, resolvePackageCommit, tryDownloadPackageFiles, verifyPackageFiles } from './github-package.mjs';
 import { fetchWithFallback } from './network.mjs';
+import { INVALID_PLUGIN_MANIFEST, readAntigravityPluginManifest } from './plugin-manifest.mjs';
 import { detectExtensionStructure, scanDirectory } from './scanner.mjs';
 import {
   ensureMarketDirs,
@@ -120,14 +121,8 @@ async function removeWithRetry(targetPath, retries = 3) {
 
 async function resolveTargetDir(type, stagingDir, fallbackName) {
   const p = getMarketPaths();
-  let preferredName = fallbackName;
-  try {
-    const manifest = JSON.parse(await fs.readFile(path.join(stagingDir, 'plugin.json'), 'utf8'));
-    if (manifest.name) preferredName = manifest.name;
-  } catch {
-    // ignore
-  }
-  const dirName = sanitizeDirName(preferredName);
+  const native = await readAntigravityPluginManifest(stagingDir);
+  const dirName = sanitizeDirName(native?.manifest.name || fallbackName);
   if (!isPortablePathSegment(dirName)) throw new Error('扩展清单包含无效的安装目录名');
   const baseMap = {
     plugin: p.geminiPluginsDir,
@@ -278,7 +273,12 @@ function computeRiskDiff(scanReport, baselineReport) {
 }
 
 async function readExtensionVersionFromDir(dirPath) {
-  for (const rel of ['plugin.json', '.claude-plugin/plugin.json', '.cursor-plugin/plugin.json', 'gemini-extension.json', 'package.json']) {
+  const native = await readAntigravityPluginManifest(dirPath);
+  if (native) {
+    const version = typeof native.manifest.version === 'string' ? native.manifest.version.trim() : '';
+    if (version || native.relativePath !== 'plugin.json') return version;
+  }
+  for (const rel of ['.claude-plugin/plugin.json', '.cursor-plugin/plugin.json', 'gemini-extension.json', 'package.json']) {
     try {
       const data = JSON.parse(await fs.readFile(path.join(dirPath, rel), 'utf8'));
       if (typeof data?.version === 'string' && data.version.trim()) {
@@ -494,7 +494,17 @@ export async function installPrepare({
     sourceMeta.version = resolvedTargetVersion;
 
     const isAlreadyInstalled = Boolean(existingRecord || targetExistsOnDisk);
-    const diskVersion = targetExistsOnDisk ? await readExtensionVersionFromDir(targetPath) : '';
+    let diskVersion = '';
+    let installedManifestInvalid = false;
+    if (targetExistsOnDisk) {
+      try {
+        diskVersion = await readExtensionVersionFromDir(targetPath);
+      } catch (error) {
+        if (error.code !== INVALID_PLUGIN_MANIFEST) throw error;
+        installedManifestInvalid = true;
+        console.error(`[agy-market] installed manifest invalid job=${jobId} path=${targetPath}`, error.message);
+      }
+    }
     const currentVersion = diskVersion || existingRecord?.source?.installedVersion || '';
     const currentCommitSha = existingRecord?.source?.installedCommitSha || '';
 
@@ -528,7 +538,7 @@ export async function installPrepare({
 
     const riskDiff = computeRiskDiff(scanReport, baselineReport);
     const requiresManualReview = isAlreadyInstalled &&
-      (!baselineReport || compareRiskLevel(scanReport.riskLevel, baselineReport.riskLevel) > 0 ||
+      (installedManifestInvalid || !baselineReport || compareRiskLevel(scanReport.riskLevel, baselineReport.riskLevel) > 0 ||
         scanReport.requiresCoverageReview ||
         Object.values(riskDiff.addedCapabilities).some((entries) => entries.length > 0));
     if (updateStatus === 'up-to-date' && requiresManualReview) updateStatus = 'reinstall';

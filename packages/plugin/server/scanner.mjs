@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { compareRiskLevel } from '../../shared/src/index.mjs';
+import { ANTIGRAVITY_PLUGIN_MANIFESTS } from './plugin-manifest.mjs';
 
 const SCANNABLE_EXTENSIONS = new Set([
   '.sh', '.bash', '.zsh', '.ps1', '.bat', '.cmd',
@@ -183,8 +184,8 @@ export async function detectExtensionStructure(dirPath, { forInstall = false } =
     }
   };
 
-  if (await exists('plugin.json')) {
-    return { detectedType: 'plugin', sourceFormat: 'antigravity' };
+  for (const manifest of ANTIGRAVITY_PLUGIN_MANIFESTS) {
+    if (await exists(manifest)) return { detectedType: 'plugin', sourceFormat: 'antigravity' };
   }
   if (await exists('sidecar.json')) {
     return { detectedType: 'sidecar', sourceFormat: 'antigravity' };
