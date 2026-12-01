@@ -45,7 +45,7 @@ import {
   resolveItemIconDataUri
 } from './network.mjs';
 import { parseWebDavUrl } from './outbound.mjs';
-import { cleanupStaleTmpDirs, DEFAULT_SETTINGS, loadSettings, publicSettings, saveSettings } from './state.mjs';
+import { cleanupStaleTmpDirs, DEFAULT_SETTINGS, loadSettings, publicSettings, saveSettings, UPDATE_CHECK_INTERVAL_HOURS } from './state.mjs';
 import { checkOfficialMarketRelease, checkUpdates, planBatchUpdates } from './updater.mjs';
 import { setUpdateSkipped } from './update-policy.mjs';
 
@@ -442,6 +442,7 @@ export const TOOL_DEFINITIONS = [
         activeThemeId: { type: 'string' },
         blockInstallScripts: { type: 'boolean' },
         autoCheckUpdates: { type: 'boolean' },
+        updateCheckIntervalHours: { type: 'integer', enum: UPDATE_CHECK_INTERVAL_HOURS },
         autoInstallMarketUpdates: { type: 'boolean' },
         routeOrder: { type: 'array', items: { type: 'string' } },
         githubToken: { type: 'string' },
@@ -670,6 +671,12 @@ export async function handleToolCall(name, args = {}) {
       const patch = Object.fromEntries(
         Object.entries(args).filter(([key]) => Object.hasOwn(DEFAULT_SETTINGS, key))
       );
+      if (patch.updateCheckIntervalHours !== undefined && !UPDATE_CHECK_INTERVAL_HOURS.includes(patch.updateCheckIntervalHours)) {
+        throw new Error('updateCheckIntervalHours must be 1, 3, 6, 12, or 24');
+      }
+      if (patch.autoCheckUpdates !== undefined && typeof patch.autoCheckUpdates !== 'boolean') {
+        throw new Error('autoCheckUpdates must be a boolean');
+      }
       if (patch.githubToken !== undefined) {
         if (typeof patch.githubToken !== 'string' || /\s/.test(patch.githubToken.trim())) {
           throw new Error('GitHub Token 必须是单行字符串');
