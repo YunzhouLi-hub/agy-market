@@ -88,6 +88,7 @@ test('MCP Server enforces app-only tool visibility and serves ui://market/app.ht
   assert.equal(modelVisible.length, 2); // open_market + search_catalog_for_agent
   assert.ok(appOnly.some((t) => t.name === 'install_commit'));
   assert.ok(appOnly.some((t) => t.name === 'catalog_list'));
+  assert.ok(appOnly.some((t) => t.name === 'market_update_ui'));
 
   const openMarket = modelVisible.find((t) => t.name === 'open_market');
   assert.deepEqual(openMarket._meta['com.google.antigravity/ui'].entrypoints, [
@@ -137,8 +138,17 @@ test('MCP Server enforces app-only tool visibility and serves ui://market/app.ht
   });
   const html = res.result.contents[0].text;
   assert.ok(html.includes('AGY Market'));
+  assert.match(html, /<meta name="agy-market-version" content="\d+\.\d+\.\d+"\s*\/>/);
   assert.ok(html.includes('ui/initialize'));
   assert.ok(html.includes('glass-slab') && html.includes('workspace-shell'));
+
+  const inactive = await handleRpcMessage({
+    jsonrpc: '2.0',
+    id: 3,
+    method: 'tools/call',
+    params: { name: 'market_update_ui', arguments: { jobId: 'inactive-update' } }
+  });
+  assert.match(inactive.error.message, /not installed/);
 });
 
 test('proxyAssetAsDataUri caches valid images and rejects HTML error responses', async () => {

@@ -3,6 +3,7 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="agy-market-version" content="__AGY_MARKET_UI_VERSION__" />
   <title>AGY Market — Antigravity 社区插件市场</title>
   <!-- AGY_STYLE_BUNDLE -->
 </head>
@@ -1067,6 +1068,8 @@
           marketUpdateSwitching: '安装包已校验，正在后台切换版本。这通常只需几秒。',
           marketUpdateApplying: '正在替换插件文件…',
           marketUpdateReady: 'AGY Market v{version} 已生效，可以继续使用。',
+          marketUpdateRefreshing: '更新已安装，正在加载新版界面…',
+          marketUpdateRefreshFailed: '已安装更新，加载新版界面失败。可刷新页面重试。',
           marketUpdateFailed: 'AGY Market 更新未完成',
           marketUpdateAvailable: '发现 AGY Market 正式版',
           marketUpdateUnsupported: '应用内安装支持 Antigravity 全局目录中的 AGY Market。',
@@ -1274,6 +1277,8 @@
           marketUpdateSwitching: 'Package verified. Switching versions in the background. This usually takes a few seconds.',
           marketUpdateApplying: 'Replacing plugin files…',
           marketUpdateReady: 'AGY Market v{version} is ready to use.',
+          marketUpdateRefreshing: 'Update installed. Loading the new interface…',
+          marketUpdateRefreshFailed: 'Update installed, but the new interface could not load. Refresh the page to retry.',
           marketUpdateFailed: 'AGY Market update did not complete',
           marketUpdateAvailable: 'AGY Market release available',
           marketUpdateUnsupported: 'In-app updates support the global Antigravity installation of AGY Market.',
@@ -4045,6 +4050,8 @@
       let marketCancelError = '';
       let marketUpdatePollTimer = null;
       let lastMarketReleaseNotice = '';
+      const marketViewVersion = document.querySelector('meta[name="agy-market-version"]').content;
+      let marketViewReload = null;
 
       function marketUpdateMessage(state) {
         switch (state.status) {
@@ -4055,7 +4062,11 @@
             return t('marketUpdatePreparing');
           case 'queued': return t(state.activation === 'hot' ? 'marketUpdateSwitching' : 'marketUpdateQueued');
           case 'applying': return t('marketUpdateApplying');
-          case 'installed': return t('marketUpdateReady').replace('{version}', state.version);
+          case 'installed':
+            if (marketViewReload && marketViewReload.jobId === state.jobId) {
+              return t(marketViewReload.failed ? 'marketUpdateRefreshFailed' : 'marketUpdateRefreshing');
+            }
+            return t('marketUpdateReady').replace('{version}', state.version);
           case 'cancelled': return t('marketUpdateCancelled');
           case 'release-changed': return t('marketUpdateTargetRefreshed');
           case 'failed':
@@ -4078,6 +4089,50 @@
         return state.status === 'failed' && /AGY Market release changed/i.test(state.error);
       }
 
+      async function reloadInstalledMarketView(state) {
+        if (state.status !== 'installed' || !state.jobId || state.version === marketViewVersion ||
+            marketViewReload?.jobId === state.jobId) return;
+        const reload = { jobId: state.jobId, failed: false };
+        marketViewReload = reload;
+        document.getElementById('market-update-status').textContent = marketUpdateMessage(state);
+        renderMarketDownloadProgress();
+        try {
+          const { version, html } = await callAppTool('market_update_ui', { jobId: state.jobId });
+          if (marketViewReload !== reload || marketUpdateState.status !== 'installed' ||
+              marketUpdateState.jobId !== state.jobId) return;
+          if (version !== state.version || typeof html !== 'string') {
+            throw new Error('Updated AGY Market UI does not match the installed version');
+          }
+          const updated = new DOMParser().parseFromString(html, 'text/html');
+          if (updated.querySelector('meta[name="agy-market-version"]')?.content !== version) {
+            throw new Error('Updated AGY Market page is missing its expected version marker');
+          }
+          const url = URL.createObjectURL(new Blob([html], { type: 'text/html;charset=utf-8' }));
+          let timeout;
+          let leaving;
+          try {
+            await new Promise((resolve, reject) => {
+              leaving = resolve;
+              window.addEventListener('pagehide', leaving, { once: true });
+              timeout = setTimeout(() => reject(new Error('Market page navigation timed out')), 8000);
+              // A reload of about:srcdoc would reuse the host's original page.
+              window.location.replace(url);
+            });
+          } finally {
+            clearTimeout(timeout);
+            window.removeEventListener('pagehide', leaving);
+            URL.revokeObjectURL(url);
+          }
+        } catch (error) {
+          reload.failed = true;
+          console.error('[agy-market:self-update] Could not load updated UI', state.version, state.jobId, error);
+          if (marketViewReload !== reload || marketUpdateState.jobId !== state.jobId) return;
+          document.getElementById('market-update-status').textContent = marketUpdateMessage(marketUpdateState);
+          renderMarketDownloadProgress();
+          showToast(marketUpdateMessage(state), 'error');
+        }
+      }
+
       function setMarketUpdateState(state) {
         const previous = marketUpdateState;
         if (state.jobId !== marketUpdateState.jobId || state.status === 'cancelled') marketCancelError = '';
@@ -4095,6 +4150,7 @@
           }
         }
         scheduleMarketUpdatePoll();
+        void reloadInstalledMarketView(state);
       }
 
       function renderMarketDownloadProgress() {

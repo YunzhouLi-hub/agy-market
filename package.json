@@ -1,6 +1,6 @@
 {
   "name": "agy-market-monorepo",
-  "version": "0.1.15",
+  "version": "0.1.16",
   "private": true,
   "description": "Google Antigravity 应用内社区插件市场（MCP App + Node.js MCP Server + 伴生 Skill）",
   "repository": {
