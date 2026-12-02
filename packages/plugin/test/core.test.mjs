@@ -77,7 +77,7 @@ test('converter translates Claude Code plugin to Antigravity plugin.json + mcp_c
   }
 });
 
-test('MCP Server enforces app-only tool visibility and serves ui://market/app.html', async () => {
+test('MCP Server enforces app-only visibility and announces a versioned market UI resource', async () => {
   const appOnly = TOOL_DEFINITIONS.filter(
     (t) => JSON.stringify(t._meta?.ui?.visibility) === JSON.stringify(['app'])
   );
@@ -118,6 +118,12 @@ test('MCP Server enforces app-only tool visibility and serves ui://market/app.ht
 
   const listRes = await handleRpcMessage({ jsonrpc: '2.0', id: 0, method: 'resources/list' });
   assert.equal(listRes.result.resources[0].mimeType, 'text/html;profile=mcp-app');
+  const { result: initialized } = await handleRpcMessage({ jsonrpc: '2.0', id: 4, method: 'initialize' });
+  const version = initialized.serverInfo.version;
+  const uiUri = 'ui://market/v' + version + '/app.html';
+  assert.equal(listRes.result.resources[0].uri, uiUri);
+  assert.equal(openMarket._meta.ui.resourceUri, uiUri);
+  assert.equal(initialized.capabilities.resources.listChanged, true);
 
   const pageRes = await handleRpcMessage({
     jsonrpc: '2.0',
@@ -141,6 +147,17 @@ test('MCP Server enforces app-only tool visibility and serves ui://market/app.ht
   assert.match(html, /<meta name="agy-market-version" content="\d+\.\d+\.\d+"\s*\/>/);
   assert.ok(html.includes('ui/initialize'));
   assert.ok(html.includes('glass-slab') && html.includes('workspace-shell'));
+  const versioned = await handleRpcMessage({
+    jsonrpc: '2.0', id: 5, method: 'resources/read', params: { uri: uiUri }
+  });
+  assert.equal(versioned.result.contents[0].uri, uiUri);
+  assert.equal(versioned.result.contents[0].text, html);
+  const previousUri = 'ui://market/v0.1.18/app.html';
+  const previous = await handleRpcMessage({
+    jsonrpc: '2.0', id: 6, method: 'resources/read', params: { uri: previousUri }
+  });
+  assert.equal(previous.result.contents[0].uri, previousUri);
+  assert.equal(previous.result.contents[0].text, html);
 
   const inactive = await handleRpcMessage({
     jsonrpc: '2.0',
@@ -149,6 +166,20 @@ test('MCP Server enforces app-only tool visibility and serves ui://market/app.ht
     params: { name: 'market_update_ui', arguments: { jobId: 'inactive-update' } }
   });
   assert.match(inactive.error.message, /not installed/);
+  const advertised = await handleRpcMessage({
+    jsonrpc: '2.0', id: 7, method: 'tools/call', params: { name: 'market_update_status' }
+  });
+  assert.equal(advertised.result.structuredContent.uiVersion, version);
+  const currentUi = await handleRpcMessage({
+    jsonrpc: '2.0', id: 8, method: 'tools/call',
+    params: { name: 'market_update_ui', arguments: { version } }
+  });
+  assert.deepEqual(currentUi.result.structuredContent, { version, html });
+  const outdatedUi = await handleRpcMessage({
+    jsonrpc: '2.0', id: 9, method: 'tools/call',
+    params: { name: 'market_update_ui', arguments: { version: '0.1.18' } }
+  });
+  assert.match(outdatedUi.error.message, /does not match the running version/);
 });
 
 test('proxyAssetAsDataUri caches valid images and rejects HTML error responses', async () => {

@@ -152,8 +152,10 @@ async function checkHotUpdate(t, changeStagedFiles) {
   service.stderr.setEncoding('utf8').on('data', (chunk) => { stderr += chunk; });
   const replies = readline.createInterface({ input: service.stdout });
   const pending = new Map();
+  const notifications = [];
   replies.on('line', (line) => {
     const reply = JSON.parse(line);
+    if (reply.method) notifications.push(reply.method);
     pending.get(reply.id)?.(reply);
   });
   let lastId = 0;
@@ -180,6 +182,7 @@ async function checkHotUpdate(t, changeStagedFiles) {
   assert.equal(staged.structuredContent.activation, 'hot');
   const { structuredContent: outcome } = await request('tools/call', { name: 'market_update_status' });
   assert.equal(outcome.status, changeStagedFiles ? 'failed' : 'installed');
+  assert.deepEqual(notifications, ['notifications/tools/list_changed', 'notifications/resources/list_changed']);
   if (changeStagedFiles) assert.match(outcome.error, /integrity check/);
   const expected = changeStagedFiles ? '1.2.3' : '1.2.4';
   assert.equal((await request('tools/list')).tools[0].name, 'market_' + expected);

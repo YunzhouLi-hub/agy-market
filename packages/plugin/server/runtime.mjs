@@ -54,7 +54,22 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const APP_HTML_PATH = process.env.AGY_MARKET_APP_HTML
   ? path.resolve(process.env.AGY_MARKET_APP_HTML)
   : path.resolve(__dirname, '../web/dist/app.html');
-const UI_RESOURCE_URI = 'ui://market/app.html';
+const { version: MARKET_VERSION } = JSON.parse(await fs.readFile(new URL('../plugin.json', import.meta.url), 'utf8'));
+if (typeof MARKET_VERSION !== 'string' || !/^\d+\.\d+\.\d+$/.test(MARKET_VERSION)) {
+  throw new Error('Invalid AGY Market plugin version');
+}
+const UI_RESOURCE_URI = 'ui://market/v' + MARKET_VERSION + '/app.html';
+const MARKET_UI_URI_PATTERN = /^ui:\/\/market\/(?:v\d+\.\d+\.\d+\/)?app\.html$/;
+
+async function readRunningMarketUi() {
+  const html = await fs.readFile(APP_HTML_PATH, 'utf8');
+  const marker = /<meta name="agy-market-version" content="([^"]+)"\s*\/?>/.exec(html)?.[1];
+  if (marker !== MARKET_VERSION) {
+    console.error('[agy-market:mcp] Page bundle version mismatch', { running: MARKET_VERSION, page: marker });
+    throw new Error('AGY Market page bundle does not match the running version');
+  }
+  return html;
+}
 
 export const TOOL_DEFINITIONS = [
   {
@@ -293,17 +308,17 @@ export const TOOL_DEFINITIONS = [
   },
   {
     name: 'market_update_status',
-    description: '查询 AGY Market 自身更新的安装状态（App-only）',
+    description: '查询 AGY Market 自身更新的安装状态和当前页面版本（App-only）',
     inputSchema: { type: 'object', properties: {} },
     _meta: { ui: { visibility: ['app'] } }
   },
   {
     name: 'market_update_ui',
-    description: '读取已安装更新的 AGY Market 页面（App-only）',
+    description: '读取当前运行版本的 AGY Market 页面（App-only）',
     inputSchema: {
       type: 'object',
-      properties: { jobId: { type: 'string' } },
-      required: ['jobId']
+      properties: { version: { type: 'string' }, jobId: { type: 'string' } },
+      anyOf: [{ required: ['version'] }, { required: ['jobId'] }]
     },
     _meta: { ui: { visibility: ['app'] } }
   },
@@ -659,15 +674,20 @@ export async function handleToolCall(name, args = {}) {
     case 'market_update_check':
       return checkOfficialMarketRelease();
     case 'market_update_status':
-      return getMarketUpdateStatus();
+      return { ...await getMarketUpdateStatus(), uiVersion: MARKET_VERSION };
     case 'market_update_ui': {
-      const state = await getMarketUpdateStatus();
-      if (state.status !== 'installed' || !args.jobId || args.jobId !== state.jobId) {
-        throw new Error('The requested AGY Market update is not installed');
+      if (args.version !== undefined) {
+        if (args.version !== MARKET_VERSION) throw new Error('Requested AGY Market UI does not match the running version');
+      } else {
+        // The first in-place refresh clients identify the bundle by update job.
+        const state = await getMarketUpdateStatus();
+        if (state.status !== 'installed' || !args.jobId || args.jobId !== state.jobId || state.version !== MARKET_VERSION) {
+          throw new Error('The requested AGY Market update is not installed');
+        }
       }
-      const html = await fs.readFile(APP_HTML_PATH, 'utf8');
-      console.error('[agy-market:self-update] Serving updated UI', state.version, state.jobId);
-      return { version: state.version, html };
+      const html = await readRunningMarketUi();
+      console.error('[agy-market:self-update] Serving updated UI', MARKET_VERSION, args.jobId || 'version check');
+      return { version: MARKET_VERSION, html };
     }
     case 'market_update_stage':
       return stageMarketSelfUpdate({ expectedVersion: args.expectedVersion, automatic: args.automatic === true });
@@ -805,8 +825,8 @@ export async function handleRpcMessage(msg) {
         id,
         result: {
           protocolVersion: '2024-11-05',
-          serverInfo: { name: 'agy-market', version: '0.1.19' },
-          capabilities: { tools: {}, resources: {} }
+          serverInfo: { name: 'agy-market', version: MARKET_VERSION },
+          capabilities: { tools: {}, resources: { listChanged: true } }
         }
       };
     }
@@ -835,17 +855,20 @@ export async function handleRpcMessage(msg) {
     }
 
     if (method === 'resources/read') {
-      if (params?.uri !== UI_RESOURCE_URI) {
+      if (typeof params?.uri !== 'string' || !MARKET_UI_URI_PATTERN.test(params.uri)) {
         throw new Error(`Resource not found: ${params?.uri}`);
       }
-      const html = await fs.readFile(APP_HTML_PATH, 'utf8');
+      if (params.uri !== UI_RESOURCE_URI) {
+        console.error('[agy-market:mcp] Host requested a cached UI address', params.uri, UI_RESOURCE_URI);
+      }
+      const html = await readRunningMarketUi();
       return {
         jsonrpc: '2.0',
         id,
         result: {
           contents: [
             {
-              uri: UI_RESOURCE_URI,
+              uri: params.uri,
               mimeType: 'text/html;profile=mcp-app',
               text: html,
               _meta: { ui: { prefersBorder: false, csp: { resourceDomains: [] } } }

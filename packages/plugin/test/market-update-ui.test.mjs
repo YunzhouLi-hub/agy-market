@@ -4,26 +4,26 @@ import test from 'node:test';
 import vm from 'node:vm';
 
 const source = await fs.readFile(new URL('../web/src/index.html', import.meta.url), 'utf8');
-const start = source.indexOf('      async function reloadInstalledMarketView(');
+const start = source.indexOf('      function marketUpdateMessage(');
 const end = source.indexOf('      function setMarketUpdateState(', start);
 const installed = { status: 'installed', version: '0.1.16', jobId: 'update-1' };
 const html = '<meta name="agy-market-version" content="0.1.16">';
 
-function setup({ reply = { version: installed.version, html }, leave = true } = {}) {
+function setup({ reply = { version: installed.version, html }, leave = true, updateState = installed } = {}) {
   const calls = [], navigations = [], revoked = [], errors = [];
-  const status = {};
+  const status = { classList: { toggle() {} } };
   let onLeave;
   const context = {
-    marketUpdateState: installed,
+    marketUpdateState: updateState,
     marketViewVersion: '0.1.15',
     marketViewReload: null,
     document: { getElementById: () => status },
     renderMarketDownloadProgress() {},
-    marketUpdateMessage: () => context.marketViewReload.failed ? 'refresh failed' : 'refreshing',
+    t: (key) => key === 'marketUpdateReady' ? 'ready v{version}' : key,
     showToast: (message) => errors.push(message),
     console: { error: (...args) => errors.push(args.at(-1).message) },
     callAppTool: async (name, args) => {
-      calls.push([name, args.jobId]);
+      calls.push([name, args.jobId || args.version]);
       return reply;
     },
     DOMParser: class {
@@ -44,8 +44,10 @@ function setup({ reply = { version: installed.version, html }, leave = true } = 
     setTimeout: (fn) => { if (!leave) queueMicrotask(fn); },
     clearTimeout() {}
   };
-  const reload = vm.runInNewContext(source.slice(start, end) + '\nreloadInstalledMarketView', context);
-  return { reload, calls, navigations, revoked, errors, status };
+  const { reload, message } = vm.runInNewContext(
+    source.slice(start, end) + '\n({ reload: reloadInstalledMarketView, message: marketUpdateMessage })', context
+  );
+  return { reload, message, calls, navigations, revoked, errors, status };
 }
 
 test('automatically navigates to the installed market UI once for the same job', async () => {
@@ -66,14 +68,30 @@ test('reports a version mismatch without navigating to the returned HTML', async
   await reload(installed);
   assert.deepEqual(navigations, []);
   assert.match(errors[0], /missing its expected version marker/);
-  assert.equal(status.textContent, 'refresh failed');
+  assert.equal(status.textContent, 'marketUpdateRefreshFailed');
 });
 
 test('reports a blocked page refresh without changing the installed update state', async () => {
   const { reload, navigations, revoked, errors, status } = setup({ leave: false });
   await reload(installed);
   assert.match(errors[0], /navigation timed out/);
-  assert.equal(status.textContent, 'refresh failed');
+  assert.equal(status.textContent, 'marketUpdateRefreshFailed');
   assert.deepEqual(revoked, navigations);
   assert.equal(installed.status, 'installed');
+});
+
+test('a cached view reloads the running UI without an installed update record', async () => {
+  const updateState = { status: 'idle', uiVersion: '0.1.16' };
+  const { reload, message, calls, navigations, errors } = setup({ updateState });
+  assert.equal(message(updateState), 'marketUpdateRefreshing');
+  await reload(updateState);
+  assert.deepEqual(calls, [['market_update_ui', '0.1.16']]);
+  assert.deepEqual(navigations, ['blob:updated-ui']);
+  assert.deepEqual(errors, []);
+});
+
+test('a cached view reports that it is refreshing before claiming installation has taken effect', () => {
+  const { message } = setup();
+  assert.equal(message(installed), 'marketUpdateRefreshing');
+  assert.equal(message({ ...installed, version: '0.1.15', uiVersion: '0.1.15' }), 'ready v0.1.15');
 });
