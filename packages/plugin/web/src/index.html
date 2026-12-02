@@ -2889,7 +2889,7 @@
         grid.querySelectorAll('[data-reinstall-id]').forEach((btn) => {
           btn.addEventListener('click', (e) => {
             e.stopPropagation();
-            startInstallPrepare(btn.getAttribute('data-reinstall-id'));
+            startInstallPrepare(btn.getAttribute('data-reinstall-id'), undefined, { checkForUpdate: true });
           });
         });
         grid.querySelectorAll('[data-confirm-source]').forEach((btn) => {
@@ -4367,7 +4367,22 @@
         scheduleMarketUpdatePoll();
       }
 
-      async function startInstallPrepare(source, expectedUpdateTarget) {
+      function renderLatestInstalledVersion(version) {
+        const en = lang === 'en';
+        setScanModalState({ loading: false, allowConfirm: false });
+        document.getElementById('scan-title').textContent = en ? 'Version Check' : '版本检查';
+        document.getElementById('scan-badge').classList.add('hidden');
+        document.getElementById('btn-scan-confirm').classList.add('hidden');
+        const close = document.getElementById('btn-scan-cancel');
+        close.textContent = t('btnClose');
+        const card = document.getElementById('scan-version-card');
+        card.className = 'scan-box ok';
+        const label = /^v(?=\d)/i.test(version) ? version : 'v' + version;
+        card.textContent = en ? `Already up to date · ${label}` : `已是最新版 · ${label}`;
+        close.focus();
+      }
+
+      async function startInstallPrepare(source, expectedUpdateTarget, { checkForUpdate = false } = {}) {
         if (linkedIds.has(source)) {
           showToast(t('localImportConnected'));
           return;
@@ -4380,6 +4395,7 @@
           ? `Preparing Scan: ${source}`
           : `安全体检准备：${source}`;
         document.getElementById('scan-badge').innerHTML = '';
+        document.getElementById('scan-badge').classList.remove('hidden');
         document.getElementById('scan-summary').textContent = '';
         const verElReset = document.getElementById('scan-version-card');
         if (verElReset) {
@@ -4416,7 +4432,11 @@
             const [officialRelease] = await Promise.all([callAppTool('market_update_check'), loadMarketUpdateStatus()]);
             prep = { officialRelease };
           } else {
-            prep = await callAppTool('install_prepare', { source, ...(expectedUpdateTarget ? { expectedUpdateTarget } : {}) });
+            prep = await callAppTool('install_prepare', {
+              source,
+              ...(expectedUpdateTarget ? { expectedUpdateTarget } : {}),
+              ...(checkForUpdate ? { checkForUpdate } : {})
+            });
           }
           if (seq !== prepareSeq || !document.getElementById('scan-modal').open) {
             if (prep?.jobId) callAppTool('install_cancel', { jobId: prep.jobId }).catch(() => {});
@@ -4424,6 +4444,10 @@
           }
           if (prep.officialRelease) {
             renderOfficialMarketRelease(prep.officialRelease);
+            return;
+          }
+          if (prep.latestInstalledVersion) {
+            renderLatestInstalledVersion(prep.latestInstalledVersion);
             return;
           }
           activeJob = prep;
@@ -5016,7 +5040,7 @@
         box.querySelectorAll('[data-update-id]').forEach((btn) => {
           const update = res.updates.find((u) => u.id === btn.dataset.updateId);
           btn.addEventListener('click', () => {
-            if (!batchUpdateRunning) startInstallPrepare(update.id, update.targetKey);
+            if (!batchUpdateRunning) startInstallPrepare(update.id, update.targetKey, { checkForUpdate: true });
           });
         });
         for (const btn of box.querySelectorAll('[data-skip-update], [data-unskip-update]')) {
@@ -5083,7 +5107,7 @@
               ? `Updated ${doneCount} · ${reviewQueue.length} require review · ${failedCount} failed`
               : `已更新 ${doneCount} 项，${reviewQueue.length} 项需确认，${failedCount} 项失败`);
             await runUpdatesCheck();
-            if (reviewQueue.length) await startInstallPrepare(reviewQueue[0].id, reviewQueue[0].targetKey);
+            if (reviewQueue.length) await startInstallPrepare(reviewQueue[0].id, reviewQueue[0].targetKey, { checkForUpdate: true });
           });
         }
         if (batchUpdateRunning) box.querySelectorAll('button').forEach((button) => { button.disabled = true; });

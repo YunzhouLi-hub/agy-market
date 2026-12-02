@@ -276,6 +276,16 @@ async function readExtensionVersionFromDir(dirPath) {
   return '';
 }
 
+async function readInstalledVersion(targetPath, jobId) {
+  try {
+    return { version: await readExtensionVersionFromDir(targetPath), invalid: false };
+  } catch (error) {
+    if (error.code !== INVALID_PLUGIN_MANIFEST) throw error;
+    console.error(`[agy-market] installed manifest invalid job=${jobId} path=${targetPath}`, error.message);
+    return { version: '', invalid: true };
+  }
+}
+
 function isDirectOfficialMarketRoot(source) {
   const input = String(source || '').trim();
   if (input.replace(/\.git$/i, '').toLowerCase() === officialMarketRepository) return true;
@@ -292,6 +302,7 @@ function isDirectOfficialMarketRoot(source) {
 export async function installPrepare({
   source, // catalog item ID or GitHub URL
   expectedUpdateTarget = '',
+  checkForUpdate = false,
   archiveBuffer = null, // optional pre-fetched buffer for tests/offline
   fetchImpl,
   validateHostCli = true
@@ -321,7 +332,7 @@ export async function installPrepare({
     }
 
     const adopted = isAdoptedRecord(recorded);
-    if (adopted || (recorded?.source?.repoUrl && (!catalogMatch || expectedUpdateTarget))) {
+    if (adopted || (recorded?.source?.repoUrl && (!catalogMatch || expectedUpdateTarget || checkForUpdate))) {
       if (adopted && !hasConfirmedAdoptedSource(recorded)) throw new Error('请先在已安装扩展中确认更新来源');
       const declared = parseGitHubUrl(recorded.source.repoUrl);
       useDefaultBranch = !recorded.source.branch;
@@ -410,6 +421,16 @@ export async function installPrepare({
       if (verifiedCommit && commit.sha !== verifiedCommit) throw new Error('安装来源与目录核验的提交不一致');
       if (!verifiedCommit) sourceMeta.branch = commit.branch;
       sourceMeta.commitSha = commit.sha;
+      if (checkForUpdate && recorded?.source?.installedCommitSha === commit.sha &&
+          recorded.source.installedVersion && await targetDirectoryExists(recorded.targetPath)) {
+        installedOwner({ records }, sourceMeta, recorded.targetPath);
+        const { version } = await readInstalledVersion(recorded.targetPath, jobId);
+        if (version === recorded.source.installedVersion &&
+            (!expectedUpdateTarget || expectedUpdateTarget === updateTargetKey(sourceMeta, commit.sha, version) ||
+              expectedUpdateTarget === updateTargetKey(sourceMeta, '', version))) {
+          return { latestInstalledVersion: version };
+        }
+      }
       files = await readPackageTree(commit, sourceMeta.subdir);
       downloadedViaFastSubdir = await tryDownloadPackageFiles(sourceMeta, commit, files, stagingDir, fetchImpl);
     }
@@ -499,17 +520,9 @@ export async function installPrepare({
     sourceMeta.version = resolvedTargetVersion;
 
     const isAlreadyInstalled = Boolean(existingRecord || targetExistsOnDisk);
-    let diskVersion = '';
-    let installedManifestInvalid = false;
-    if (targetExistsOnDisk) {
-      try {
-        diskVersion = await readExtensionVersionFromDir(targetPath);
-      } catch (error) {
-        if (error.code !== INVALID_PLUGIN_MANIFEST) throw error;
-        installedManifestInvalid = true;
-        console.error(`[agy-market] installed manifest invalid job=${jobId} path=${targetPath}`, error.message);
-      }
-    }
+    const { version: diskVersion, invalid: installedManifestInvalid } = targetExistsOnDisk
+      ? await readInstalledVersion(targetPath, jobId)
+      : { version: '', invalid: false };
     const currentVersion = diskVersion || existingRecord?.source?.installedVersion || '';
     const currentCommitSha = existingRecord?.source?.installedCommitSha || '';
 
