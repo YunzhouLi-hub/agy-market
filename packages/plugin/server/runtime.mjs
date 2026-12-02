@@ -225,7 +225,11 @@ export const TOOL_DEFINITIONS = [
     inputSchema: {
       type: 'object',
       required: ['source'],
-      properties: { source: { type: 'string' }, expectedUpdateTarget: { type: 'string' } }
+      properties: {
+        source: { type: 'string' },
+        expectedUpdateTarget: { type: 'string' },
+        checkForUpdate: { type: 'boolean' }
+      }
     },
     _meta: { ui: { visibility: ['app'] } }
   },
@@ -622,7 +626,8 @@ export async function handleToolCall(name, args = {}) {
         confirmedSource: args.confirmedSource
       });
     case 'install_prepare':
-      return installPrepare({ source: args.source, expectedUpdateTarget: args.expectedUpdateTarget });
+      return installPrepare({ source: args.source, expectedUpdateTarget: args.expectedUpdateTarget,
+        checkForUpdate: args.checkForUpdate === true });
     case 'install_commit':
       return installCommit(args);
     case 'install_cancel':

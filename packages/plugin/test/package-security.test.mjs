@@ -198,6 +198,63 @@ test('install preparation pins downloads and verifies the selected commit tree',
   }
 });
 
+test('an update check for the installed Git commit returns just the version without staging a job', async (t) => {
+  const home = await fs.mkdtemp(path.join(os.tmpdir(), 'agy-latest-version-'));
+  const previousHome = process.env.AGY_MARKET_HOME_OVERRIDE;
+  process.env.AGY_MARKET_HOME_OVERRIDE = home;
+  t.after(async () => {
+    if (previousHome === undefined) delete process.env.AGY_MARKET_HOME_OVERRIDE;
+    else process.env.AGY_MARKET_HOME_OVERRIDE = previousHome;
+    await fs.rm(home, { recursive: true, force: true });
+  });
+  const id = 'example__latest-demo';
+  const targetPath = path.join(home, '.gemini', 'config', 'plugins', 'latest-demo');
+  const version = '1.0.9-beta.2';
+  const manifest = Buffer.from(JSON.stringify({ name: 'latest-demo', version, description: 'Latest check fixture' }));
+  const installedSha = 'a'.repeat(40);
+  const tree = 'b'.repeat(40);
+  const blob = crypto.createHash('sha1').update(`blob ${manifest.length}\0`).update(manifest).digest('hex');
+  await fs.mkdir(targetPath, { recursive: true });
+  await fs.writeFile(path.join(targetPath, 'plugin.json'), manifest);
+  await saveInstalledState({ records: { [id]: {
+    id, installDirName: 'latest-demo', targetPath, type: 'plugin',
+    source: { type: 'sideload', repoUrl: 'https://github.com/example/latest-demo', branch: 'main',
+      subdir: '', installedVersion: version, installedCommitSha: installedSha }
+  } } });
+  let remoteSha = installedSha;
+  const calls = [];
+  const commitUrl = 'https://api.github.com/repos/example/latest-demo/commits/main';
+  const fetchImpl = async (url) => {
+    calls.push(url);
+    if (url === commitUrl) return Response.json({ sha: remoteSha, commit: { tree: { sha: tree } } });
+    if (url.endsWith(`/git/trees/${tree}?recursive=1`)) {
+      return Response.json({ sha: tree, truncated: false, tree: [
+        { path: 'plugin.json', type: 'blob', mode: '100644', sha: blob, size: manifest.length }
+      ] });
+    }
+    if (url === `https://codeload.github.com/example/latest-demo/tar.gz/${remoteSha}`) {
+      return new Response(createTarGzBuffer([{ path: 'latest-demo/plugin.json', content: manifest }]));
+    }
+    if (url.endsWith('/releases/latest')) return new Response(null, { status: 404 });
+    if (url.endsWith(`/commits?sha=${remoteSha}&per_page=10`)) return Response.json([]);
+    throw new Error('Unexpected request: ' + url);
+  };
+  const latest = await installPrepare({ source: id, checkForUpdate: true, fetchImpl, validateHostCli: false });
+  assert.deepEqual(latest, { latestInstalledVersion: version });
+  assert.deepEqual(calls, [commitUrl]);
+  assert.deepEqual(await fs.readdir(path.join(home, '.agy-market', 'tmp')), []);
+
+  const reinstall = await installPrepare({ source: id, fetchImpl, validateHostCli: false });
+  assert.ok(reinstall.jobId && reinstall.scanReport);
+  await installCancel(reinstall.jobId);
+
+  remoteSha = 'c'.repeat(40);
+  const update = await installPrepare({ source: id, checkForUpdate: true, fetchImpl, validateHostCli: false });
+  assert.equal(update.updateComparison.status, 'update-available');
+  assert.ok(update.jobId && update.scanReport);
+  await installCancel(update.jobId);
+});
+
 test('public settings return credential status after saving and clearing a token', async () => {
   const home = await fs.mkdtemp(path.join(os.tmpdir(), 'agy-settings-security-'));
   const previousHome = process.env.AGY_MARKET_HOME_OVERRIDE;
