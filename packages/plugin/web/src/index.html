@@ -2152,30 +2152,86 @@
         return en ? 'Antigravity compatibility checked at install' : '安装前检查 Antigravity 适配性';
       }
 
-      function catalogScreenshots(item) {
-        if (!item.screenshots?.length) return '';
-        const label = lang === 'en' ? 'Extension screenshot' : '扩展截图';
-        return `<div class="catalog-screenshots">${item.screenshots.slice(0, 3).map((url, index) =>
-          `<img data-catalog-image="${escapeHtml(url)}" alt="${label} ${index + 1}" />`).join('')}</div>`;
+      const catalogCardLayout = new ResizeObserver((entries) => {
+        const grid = entries[0]?.target.parentElement;
+        if (!grid?.classList.contains('catalog-masonry')) return;
+        const { gridAutoRows, columnGap } = getComputedStyle(grid);
+        const rowHeight = parseFloat(gridAutoRows);
+        const gap = parseFloat(columnGap);
+        for (const { target, borderBoxSize } of entries) {
+          if (target.parentElement !== grid) continue;
+          const height = borderBoxSize?.[0]?.blockSize ?? target.getBoundingClientRect().height;
+          const span = 'span ' + Math.max(1, Math.ceil((height + gap) / rowHeight));
+          if (target.style.gridRowEnd !== span) target.style.gridRowEnd = span;
+        }
+      });
+
+      function observeCatalogLayout(grid, enabled = true) {
+        catalogCardLayout.disconnect();
+        grid.classList.toggle('catalog-masonry', enabled);
+        if (enabled) {
+          for (const card of grid.children) catalogCardLayout.observe(card, { box: 'border-box' });
+        }
       }
 
+      function catalogScreenshotImages(urls) {
+        const label = lang === 'en' ? 'Extension screenshot' : '扩展截图';
+        return urls.slice(0, 3).map((url, index) =>
+          `<img data-catalog-image="${escapeHtml(url)}" alt="${label} ${index + 1}" />`).join('');
+      }
+
+      function catalogScreenshots(item, includeEmpty = false) {
+        if (!includeEmpty && !item.screenshots?.length) return '';
+        return `<div class="catalog-screenshots">${catalogScreenshotImages(item.screenshots || [])}</div>`;
+      }
+
+      const readmePreviewCache = new Map();
       const screenshotObserver = new IntersectionObserver((entries, observer) => {
+        const itemsById = new Map(catalogItems.map((item) => [item.id, item]));
         for (const { target, isIntersecting } of entries) {
           if (!target.isConnected || isIntersecting) observer.unobserve(target);
-          if (target.isConnected && isIntersecting) loadCatalogScreenshot(target);
+          const item = itemsById.get(target.dataset.cardId);
+          if (target.isConnected && isIntersecting && item) hydrateCatalogCardMedia(target, item);
         }
       }, { rootMargin: '160px' });
+
+      async function hydrateCatalogCardMedia(card, item) {
+        const media = card.querySelector('.catalog-screenshots');
+        if (!media) return;
+        const known = [...media.querySelectorAll('img[data-catalog-image]')];
+        const loaded = await Promise.all(known.map(loadCatalogScreenshot));
+        if (!card.isConnected || loaded.some(Boolean) || !item.readmeUrl) return;
+        const key = item.id + '\n' + item.readmeUrl;
+        try {
+          if (!readmePreviewCache.has(key)) {
+            const { screenshots } = await callAppTool('catalog_preview_images', { id: item.id }, { background: true });
+            if (!Array.isArray(screenshots)) return;
+            if (readmePreviewCache.size >= 128) readmePreviewCache.delete(readmePreviewCache.keys().next().value);
+            readmePreviewCache.set(key, screenshots);
+          }
+          if (!card.isConnected) return;
+          const failed = new Set(known.map((image) => image.dataset.catalogImage));
+          media.innerHTML = catalogScreenshotImages(readmePreviewCache.get(key).filter((url) => !failed.has(url)));
+          await Promise.all([...media.querySelectorAll('img[data-catalog-image]')].map(loadCatalogScreenshot));
+        } catch (error) {
+          console.warn('[agy-market:catalog] README previews unavailable', item.id, error.message);
+        }
+      }
 
       async function loadCatalogScreenshot(image) {
         const url = image.dataset.catalogImage;
         try {
           const result = await callAppTool('asset_proxy', { url }, { background: true });
           if (!isImageDataUri(result?.dataUri)) throw new Error('Image unavailable');
-          image.onerror = () => image.remove();
+          if (!image.isConnected) return false;
           image.src = result.dataUri;
+          await image.decode();
+          image.classList.add('is-loaded');
+          return true;
         } catch (error) {
           console.warn('[agy-market:catalog] Screenshot unavailable', url, error.message);
           image.remove();
+          return false;
         }
       }
 
@@ -2328,7 +2384,7 @@
               ${stars > 0 ? `<span>·</span><span style="color:var(--text);">★ ${formatStars(stars)}</span>` : ''}
             </div>
             <p class="card-desc">${escapeHtml(desc)}</p>
-            ${catalogScreenshots(item)}
+            ${catalogScreenshots(item, true)}
             <p class="card-compatibility">${escapeHtml(cardCompatibility(item))}</p>
             <div class="card-foot">
               <div class="tag-pills">
@@ -2354,8 +2410,9 @@
       }
 
       function bindCardActions(container) {
-        container.querySelectorAll('img[data-catalog-image]').forEach((img) => screenshotObserver.observe(img));
+        screenshotObserver.disconnect();
         container.querySelectorAll('[data-card-id]').forEach((card) => {
+          screenshotObserver.observe(card);
           card.addEventListener('click', (e) => {
             if (e.target.closest('button')) return;
             const id = card.getAttribute('data-card-id');
@@ -2708,6 +2765,8 @@
 
       function renderInstalledGrid() {
         const grid = document.getElementById('catalog-grid');
+        observeCatalogLayout(grid, false);
+        screenshotObserver.disconnect();
         const groupTabs = document.getElementById('installed-groups');
         const subFiltersWrap = document.getElementById('installed-subfilters');
         const adoptAllBtn = document.getElementById('btn-adopt-all');
@@ -2984,6 +3043,8 @@
 
       function renderCatalogGrid() {
         const grid = document.getElementById('catalog-grid');
+        observeCatalogLayout(grid, false);
+        screenshotObserver.disconnect();
         const notice = catalogLoadNotice?.view === currentPage ? catalogLoadNotice : null;
         const loading = notice?.status === 'loading';
         grid.setAttribute('aria-busy', String(loading));
@@ -3009,6 +3070,7 @@
           return;
         }
         grid.innerHTML = catalogItems.map(cardHtml).join('');
+        observeCatalogLayout(grid);
         bindCardActions(grid);
         hydrateVisibleIcons(catalogItems).catch(() => {});
 
@@ -3022,6 +3084,7 @@
       }
 
       async function loadCatalog(forceRefresh = false, page = 1, append = false) {
+        if (forceRefresh) readmePreviewCache.clear();
         const request = ++catalogLoadSeq;
         const requestedView = currentPage;
         const requestedCategory = currentSubCat;
