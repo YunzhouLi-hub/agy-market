@@ -5,7 +5,7 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { convertIfNeeded } from '../server/converter.mjs';
-import { catalogPresentation, classifyCatalogDomain, computeSectionAndDomainCounts, filterCatalogItems, getCatalog, getCatalogRepositoryMetadata, invalidateCatalogMemoryCache } from '../server/catalog.mjs';
+import { catalogPresentation, classifyCatalogDomain, computeSectionAndDomainCounts, fetchCatalogPreviewImages, filterCatalogItems, getCatalog, getCatalogRepositoryMetadata, invalidateCatalogMemoryCache } from '../server/catalog.mjs';
 import { handleRpcMessage, TOOL_DEFINITIONS } from '../server/index.mjs';
 import { detectExtensionStructure } from '../server/scanner.mjs';
 import { ensureMarketDirs, loadSettings } from '../server/state.mjs';
@@ -283,6 +283,7 @@ test('catalog gives card and filter the same category and only accepts repositor
       'https://raw.githubusercontent.com/acme/session-notes/main/screenshots/one.png',
       'https://raw.githubusercontent.com/other/repo/main/screenshots/one.png',
       'https://github.com/user-attachments/assets/12345678-1234-1234-1234-123456789012',
+      'https://user-images.githubusercontent.com/12345/1201234-12345678-1234-1234-1234-123456789012.png',
       'https://raw.githubusercontent.com.example.org/acme/session-notes/main/one.png',
       'https://raw.githubusercontent.com/acme/session-notes/main/unsafe.svg'
     ]
@@ -293,7 +294,26 @@ test('catalog gives card and filter the same category and only accepts repositor
   assert.deepEqual(filterCatalogItems([item, tools], { section: 'plugins', domain: 'conversation' }), [item]);
   const presentation = catalogPresentation(item);
   assert.equal(presentation.catalogDomain, 'conversation');
-  assert.deepEqual(presentation.screenshots, [item.screenshots[0], item.screenshots[2]]);
+  assert.deepEqual(presentation.screenshots, [item.screenshots[0], item.screenshots[2], item.screenshots[3]]);
+});
+
+test('missing catalog previews can be read from the original repository README', async () => {
+  const readmeUrl = 'https://raw.githubusercontent.com/acme/widgets/main/plugins/ui/README.md';
+  const item = { readmeUrl, repo: { owner: 'acme', name: 'widgets', defaultBranch: 'main' }, screenshots: [] };
+  const requests = [];
+  const options = {
+    requireDirect: true,
+    settings: { proxyPrefix: '', mirrors: [] },
+    async fetchImpl(url) {
+      requests.push(url);
+      return new Response('# Widget\n\n![Window](./gallery/main.png)\n![Build status](./build-badge.png)');
+    }
+  };
+  assert.deepEqual(await fetchCatalogPreviewImages(item, options), [
+    'https://raw.githubusercontent.com/acme/widgets/main/plugins/ui/gallery/main.png'
+  ]);
+  assert.deepEqual(await fetchCatalogPreviewImages({ ...item, readmeUrl: readmeUrl.replace('/acme/', '/elsewhere/') }, options), []);
+  assert.deepEqual(requests, [readmeUrl]);
 });
 
 test('getCatalog prefers bundled seed over older disk cache', async () => {

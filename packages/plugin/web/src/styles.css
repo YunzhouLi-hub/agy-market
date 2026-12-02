@@ -1086,7 +1086,8 @@ body.aux-sim .aux-nav-bar { display: flex; }
 
 /* === 2-COLUMN OBSIDIAN CATALOG GRID === */
 .market-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
-.inline-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; }
+.market-grid.catalog-masonry { align-items: start; grid-auto-rows: 4px; row-gap: 0; }
+.inline-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); align-items: start; gap: 12px; }
 .ext-card { min-width: 0; overflow: hidden; padding: 15px 16px 13px; border-radius: 18px; display: flex; flex-direction: column; gap: 8px; cursor: pointer; transition: transform 160ms var(--ease), box-shadow 160ms var(--ease), background 160ms var(--ease); }
 .ext-card:hover { background: var(--slab-hover); transform: translateY(-2px); box-shadow: var(--shadow-lift); }
 .ext-card.selected::before { background: var(--emerald-rim); }
@@ -1119,9 +1120,9 @@ body.aux-sim .aux-nav-bar { display: flex; }
 .card-version { color: var(--text); }
 .card-compatibility { margin: 0; font-size: 11px; color: var(--text-2); }
 .catalog-screenshots { display: flex; gap: 6px; overflow-x: auto; }
-.catalog-screenshots:empty { display: none; }
+.catalog-screenshots:not(:has(img.is-loaded)) { display: none; }
 .catalog-screenshots img { flex: 0 0 min(220px, 85%); min-width: 0; height: 105px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface-2); object-fit: contain; }
-.catalog-screenshots img:not([src]) { color: transparent; }
+.catalog-screenshots img:not(.is-loaded) { display: none; }
 #detail-screenshots:empty { display: none; }
 #detail-screenshots img { height: 170px; flex-basis: min(320px, 90%); }
 .card-foot { margin-top: auto; padding-top: 9px; border-top: 1px solid var(--border); display: flex; align-items: center; justify-content: space-between; gap: 6px; }

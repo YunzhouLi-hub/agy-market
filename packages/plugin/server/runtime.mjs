@@ -22,6 +22,7 @@ import {
   catalogIntakePresentation,
   catalogPresentation,
   computeSectionAndDomainCounts,
+  fetchCatalogPreviewImages,
   fetchReadme,
   filterCatalogItems,
   getCatalog,
@@ -131,6 +132,16 @@ export const TOOL_DEFINITIONS = [
         page: { type: 'number' },
         pageSize: { type: 'number' }
       }
+    },
+    _meta: { ui: { visibility: ['app'] } }
+  },
+  {
+    name: 'catalog_preview_images',
+    description: '从目录条目的仓库 README 提取预览图（App-only）',
+    inputSchema: {
+      type: 'object',
+      required: ['id'],
+      properties: { id: { type: 'string', maxLength: 250 } }
     },
     _meta: { ui: { visibility: ['app'] } }
   },
@@ -607,6 +618,11 @@ export async function handleToolCall(name, args = {}) {
         domainCounts: filteredDomainCounts
       };
     }
+    case 'catalog_preview_images': {
+      const { catalog } = await getCatalog({ preferLocal: true });
+      const item = catalog.items.find(({ id }) => id === args.id);
+      return { screenshots: await fetchCatalogPreviewImages(item) };
+    }
     case 'catalog_readme':
       return fetchReadme(args.readmeUrl);
     case 'asset_proxy':
@@ -789,7 +805,7 @@ export async function handleRpcMessage(msg) {
         id,
         result: {
           protocolVersion: '2024-11-05',
-          serverInfo: { name: 'agy-market', version: '0.1.18' },
+          serverInfo: { name: 'agy-market', version: '0.1.19' },
           capabilities: { tools: {}, resources: {} }
         }
       };

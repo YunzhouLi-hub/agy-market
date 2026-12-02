@@ -2,7 +2,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { CATALOG_SCHEMA_VERSION, catalogAliasIds, catalogScreenshotUrls, migrateRankedCatalogTitles, PLUGIN_DOMAINS, removeCatalogAliases, validateCatalog, verifiedCatalogCommit } from '../../shared/src/index.mjs';
+import { CATALOG_SCHEMA_VERSION, catalogAliasIds, catalogScreenshotUrls, extractCatalogScreenshots, migrateRankedCatalogTitles, PLUGIN_DOMAINS, removeCatalogAliases, validateCatalog, verifiedCatalogCommit } from '../../shared/src/index.mjs';
 import { fetchWithFallback } from './network.mjs';
 import { atomicWriteJson, ensureMarketDirs, loadSettings, readJsonSafe } from './state.mjs';
 
@@ -451,4 +451,20 @@ export async function fetchReadme(readmeUrl, opts = {}) {
   } catch {
     return { markdown: '', fallback: true };
   }
+}
+
+export async function fetchCatalogPreviewImages(item, opts = {}) {
+  const { owner, name } = item?.repo || {};
+  if (!/^[\w.-]+$/.test(owner || '') || !/^[\w.-]+$/.test(name || '') || !item.readmeUrl) return [];
+  const readme = new URL(item.readmeUrl);
+  const prefix = ('/' + owner + '/' + name + '/').toLowerCase();
+  if (readme.origin !== 'https://raw.githubusercontent.com' || readme.username || readme.password ||
+      !readme.pathname.toLowerCase().startsWith(prefix)) return [];
+  const { data } = await fetchWithFallback(readme.href, {
+    expect: 'text',
+    timeoutMs: 7000,
+    maxBytes: 512 * 1024,
+    ...opts
+  });
+  return extractCatalogScreenshots(sanitizeReadmeText(data), item, readme.href);
 }

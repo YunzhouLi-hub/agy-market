@@ -76,6 +76,7 @@ test('theme tabs update results and pagination together and report failures with
     catalogFilteredTotal: 16, catalogTotalPages: 1, recommendPoolCache: [{}],
     selectedItem: null, sectionCounts: {}, domainCounts: {}, pluginCategories: [],
     cardHtml: (item) => item.id, bindCardActions() {}, async hydrateVisibleIcons() {},
+    observeCatalogLayout() {}, screenshotObserver: { disconnect() {} },
     renderPaginationBar: (data) => {
       pagination = data;
       elements.get('pagination-bar').classList.remove('hidden');
