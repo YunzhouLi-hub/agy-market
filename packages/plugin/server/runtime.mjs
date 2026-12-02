@@ -805,7 +805,7 @@ export async function handleRpcMessage(msg) {
         id,
         result: {
           protocolVersion: '2024-11-05',
-          serverInfo: { name: 'agy-market', version: '0.1.18' },
+          serverInfo: { name: 'agy-market', version: '0.1.19' },
           capabilities: { tools: {}, resources: {} }
         }
       };
