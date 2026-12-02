@@ -395,7 +395,11 @@
             <span id="diag-cli-status" style="font-size:11.5px;color:var(--text-2);">-</span>
           </div>
           <div class="panel-row">
-            <span data-i18n="diagCooldownLabel">镜像熔断冷却状态</span>
+            <span data-i18n="diagWorkingRoutesLabel">最近成功的加速线路</span>
+            <span id="diag-net-routes" role="status" style="font-size:11.5px;color:var(--text-2);">-</span>
+          </div>
+          <div class="panel-row">
+            <span data-i18n="diagCooldownLabel">线路冷却状态</span>
             <span id="diag-net-cooldowns" style="font-size:11.5px;color:var(--text-2);">-</span>
           </div>
           <div class="panel-row">
@@ -418,12 +422,13 @@
             </div>
             <label style="font-size:11.5px;color:var(--text-2);" data-i18n="settingsProxyLabel">自定义 HTTPS 代理前缀（例如 https://ghfast.top/）</label>
             <input id="setting-proxy" class="field-input" data-i18n-placeholder="settingsProxyPlaceholder" placeholder="留空则直连并自动回退内置镜像" />
-            <label style="font-size:11.5px;color:var(--text-2);" data-i18n="settingsRouteOrderLabel">网络四级回退优先顺序</label>
+            <label for="setting-route-order" style="font-size:11.5px;color:var(--text-2);" data-i18n="settingsRouteOrderLabel">首次尝试线路的顺序</label>
             <select id="setting-route-order" class="field-select">
               <option value="proxy,direct,mirror">自定义代理 → 直连 GitHub → 内置镜像（默认）</option>
               <option value="direct,mirror,proxy">直连 GitHub → 内置镜像 → 自定义代理</option>
               <option value="mirror,proxy,direct">内置加速镜像 → 自定义代理 → 直连 GitHub</option>
             </select>
+            <p style="font-size:11.5px;color:var(--text-2);" data-i18n="settingsRouteHelp">README、图标等公开内容优先使用同类请求最近验证成功的线路。带令牌的请求与官方安装包走直连，短暂断线时自动重试。</p>
             <label style="font-size:11.5px;color:var(--text-2);" data-i18n="settingsMirrorsLabel">内置回退镜像列表（每行一个 https:// 前缀）</label>
             <textarea id="setting-mirrors" class="field-textarea" placeholder="https://ghfast.top/&#10;https://ghproxy.net/"></textarea>
             <label style="font-size:11.5px;color:var(--text-2);" data-i18n="settingsCatalogUrlLabel">云端索引地址</label>
@@ -982,7 +987,8 @@
           settingsNetTitle: '多路 GitHub 网络加速设置',
           settingsProxyLabel: '自定义 HTTPS 代理前缀（例如 https://ghfast.top/）',
           settingsProxyPlaceholder: '留空则直连并自动回退内置镜像',
-          settingsRouteOrderLabel: '网络四级回退优先顺序',
+          settingsRouteOrderLabel: '首次尝试线路的顺序',
+          settingsRouteHelp: 'README、图标等公开内容优先使用同类请求最近验证成功的线路。带令牌的请求与官方安装包走直连，短暂断线时自动重试。',
           settingsMirrorsLabel: '内置回退镜像列表（每行一个 https:// 前缀）',
           settingsCatalogUrlLabel: '云端索引源（catalog.json URL）',
           settingsTokenLabel: '可选 GitHub PAT（提升侧载限额 / Gist 同步，永不导出至清单）',
@@ -1024,7 +1030,8 @@
           diagBackendLabel: '扩展市场后台服务',
           diagCatalogLabel: '目录来源与更新时间',
           diagCliLabel: '本机 agy CLI 探测',
-          diagCooldownLabel: '镜像熔断冷却状态',
+          diagWorkingRoutesLabel: '最近成功的加速线路',
+          diagCooldownLabel: '线路冷却状态',
           diagCacheLabel: '本地图标 / 目录缓存占用',
           diagConfigProtectLabel: '系统核心配置保护',
           settingBlockScriptsLabel: '默认禁用高危安装脚本（安全模式，绝不自动运行）',
@@ -1191,7 +1198,8 @@
           settingsNetTitle: 'Multi-Route GitHub Acceleration',
           settingsProxyLabel: 'Custom HTTPS Proxy Prefix (e.g. https://ghfast.top/)',
           settingsProxyPlaceholder: 'Leave empty for direct + mirror fallback',
-          settingsRouteOrderLabel: 'Fallback Route Order',
+          settingsRouteOrderLabel: 'Initial Route Order',
+          settingsRouteHelp: 'Public content such as READMEs and icons reuses the last verified route for that request type. Requests with tokens and official packages use direct connections with a retry after a temporary interruption.',
           settingsMirrorsLabel: 'Built-in Fallback Mirrors (one https:// prefix per line)',
           settingsCatalogUrlLabel: 'Remote Catalog URL (catalog.json)',
           settingsTokenLabel: 'Optional GitHub PAT (Higher rate limit / Gist sync, never exported)',
@@ -1233,7 +1241,8 @@
           diagBackendLabel: 'Market MCP Server',
           diagCatalogLabel: 'Catalog Source & Sync Time',
           diagCliLabel: 'Host agy CLI Probe',
-          diagCooldownLabel: 'Mirror Circuit Cooldowns',
+          diagWorkingRoutesLabel: 'Last Successful Routes',
+          diagCooldownLabel: 'Route Cooldowns',
           diagCacheLabel: 'Asset / Catalog Disk Cache',
           diagConfigProtectLabel: 'Core Host Config Guard',
           settingBlockScriptsLabel: 'Quarantine high-risk install scripts automatically (never auto-run)',
@@ -1458,11 +1467,11 @@
         if (low.includes('agy_update_target_changed')) {
           return enMode ? 'The upstream version changed. Check for updates again.' : '上游更新目标有变化，请重新检查更新。';
         }
-        if (low.includes('all network sources failed') || low.includes('etimedout') || low.includes('abort') || low.includes('fetch failed')) {
+        if (/all network sources failed|timed out|etimedout|econnreset|econnrefused|eai_again|abort|fetch failed/.test(low)) {
           const traceLines = raw.split(/\r?\n/).slice(1, 4).map((s) => s.trim()).filter(Boolean).join('；');
           const baseMsg = enMode
-            ? 'Network timeout or download blocked. Try switching network route order in Settings or adding a proxy.'
-            : '下载超时或网络连接失败，请检查网络，或在「设置与备份」中调整下载线路顺序后再试。';
+            ? 'The download timed out or the connection dropped. See Updates & Diagnostics for route status.'
+            : '下载超时或连接中断，可在「更新与诊断」查看线路状态。';
           return traceLines ? `${baseMsg}（${traceLines}）` : baseMsg;
         }
         if (low.includes('http 403') || low.includes('http 429') || low.includes('rate limit')) {
@@ -1477,8 +1486,8 @@
         }
         if (low.includes('html') || low.includes('magic bytes')) {
           return enMode
-            ? 'Download mirror returned a webpage instead of the extension archive. Try another mirror in Settings.'
-            : '当前加速通道返回了异常网页而非扩展压缩包，建议切换下载线路后重试。';
+            ? 'The download returned a webpage or an invalid archive.'
+            : '下载源返回了网页或无效的压缩包。';
         }
         if (low.includes('zip-slip') || low.includes('traversal') || low.includes('symlink') || low.includes('escapes target')) {
           return enMode
@@ -4671,15 +4680,24 @@
               ? (enMode ? `Available (${d.host.agyCli.version || 'OK'})` : `已就绪 (${d.host.agyCli.version || '可用'})`)
               : (enMode ? 'Not in PATH (using MCP + Disk Bridge)' : '未检测到 CLI（已自动降级为 MCP + 目录盘点）');
           }
+          const routesEl = document.getElementById('diag-net-routes');
+          if (routesEl) {
+            const routes = (d.network?.workingRoutes || []).map((route) => `${route.scope} → ${route.source}`);
+            routesEl.textContent = routes.slice(0, 3).join(' · ') || (enMode ? 'No route verified yet' : '暂无已验证线路');
+            routesEl.title = routes.join('\n');
+          }
           const cdEl = document.getElementById('diag-net-cooldowns');
           if (cdEl) {
             const cds = d.network?.cooldowns || [];
             if (cds.length === 0) {
-              cdEl.style.color = 'var(--emerald-bright)';
-              cdEl.textContent = enMode ? '● All mirrors & direct routes healthy' : '● 所有直连与镜像通道健康可用';
+              cdEl.style.color = 'var(--text-2)';
+              cdEl.textContent = enMode ? 'No routes cooling down' : '暂无线路处于冷却';
+              cdEl.title = '';
             } else {
               cdEl.style.color = 'var(--med)';
-              cdEl.textContent = cds.map((c) => `${c.source} (${c.remainingSec}s)`).join(', ');
+              const cooling = cds.map((route) => `${route.scope ? route.scope + ' · ' : ''}${route.source} (${route.remainingSec}s)`);
+              cdEl.textContent = cooling.slice(0, 3).join(' · ');
+              cdEl.title = cooling.join('\n');
             }
           }
           const cacheEl = document.getElementById('diag-cache-usage');

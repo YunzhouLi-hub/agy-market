@@ -1,48 +1,87 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
 import { disposeResponse, fetchPublicResponse, parsePublicUrl, readResponseBuffer, unsafeOutboundUrl } from './outbound.mjs';
 import { ANTIGRAVITY_PLUGIN_MANIFESTS } from './plugin-manifest.mjs';
 import { ensureMarketDirs, loadSettings } from './state.mjs';
 
 const FAILURE_THRESHOLD = 3;
 const COOLDOWN_MS = 10 * 60 * 1000;
+const RECOVERY_PROBE_INTERVAL_MS = 15000;
+const RESPONSE_START_TIMEOUT_MS = 6000;
+const RESPONSE_IDLE_TIMEOUT_MS = 6000;
+const DIRECT_RETRY_DELAY_MS = 200;
+const RETRYABLE_HTTP_STATUS = new Set([408, 500, 502, 503, 504]);
+const RETRYABLE_TRANSPORT_CODES = new Set([
+  'AGY_RESPONSE_START_TIMEOUT', 'AGY_RESPONSE_IDLE_TIMEOUT', 'ECONNRESET', 'ECONNREFUSED', 'EPIPE', 'EAI_AGAIN',
+  'ETIMEDOUT', 'ENETUNREACH', 'EHOSTUNREACH', 'UND_ERR_SOCKET', 'UND_ERR_CONNECT_TIMEOUT'
+]);
 const ASSET_CACHE_MAX_BYTES = 50 * 1024 * 1024; // 50 MiB
 const MIB = 1024 * 1024;
-const RESPONSE_MAX_BYTES = { json: 64 * MIB, archive: 100 * MIB, text: 4 * MIB, binary: 8 * MIB };
+const RESPONSE_MAX_BYTES = { json: 64 * MIB, archive: 100 * MIB, text: 4 * MIB, binary: 8 * MIB, image: 8 * MIB };
 const VALID_ICON_EXT = /\.(svg|png|jpe?g|webp|ico|gif|avif)(?:[?#].*)?$/i;
 const IGNORE_ICON_PATTERN = /(shields\.io|badgen\.net|\/badge|star-history|komarev|actions\/workflows|glama\.ai|hol\.org|goreportcard|coveralls|codecov|travis-ci|sponsor|donate|wechat|alipay|paypal|buymeacoffee|ko-fi|qr[-_]?code|screenshot|preview|demo|before[-_]?after|infographic|\bhero\b)/i;
 const iconMemoryCache = new Map();
-const circuitState = new Map();
+const preferredRoutes = new Map();
+const MAX_ROUTE_GROUPS = 64;
+
+export function resetNetworkRoutes() {
+  preferredRoutes.clear();
+}
 
 export function resetCircuitBreakers() {
-  circuitState.clear();
+  resetNetworkRoutes();
   iconMemoryCache.clear();
 }
 
-function isSourceInCooldown(key) {
-  const entry = circuitState.get(key);
-  if (!entry) return false;
-  if (entry.cooldownUntil && Date.now() < entry.cooldownUntil) {
-    return true;
-  }
-  if (entry.cooldownUntil && Date.now() >= entry.cooldownUntil) {
-    circuitState.delete(key);
-  }
-  return false;
+function getRouteGroup(target, expect, candidates) {
+  const key = `${target.host}/${expect}`;
+  const config = candidates.map((candidate) => candidate.key).join('\n');
+  const previous = preferredRoutes.get(key);
+  if (previous?.config === config) return previous;
+  const group = { key, config, preferred: null, nextProbeAt: 0, circuits: new Map() };
+  if (previous) preferredRoutes.delete(key);
+  else if (preferredRoutes.size >= MAX_ROUTE_GROUPS) preferredRoutes.delete(preferredRoutes.keys().next().value);
+  preferredRoutes.set(key, group);
+  return group;
 }
 
-function recordFailure(key) {
-  const entry = circuitState.get(key) || { failures: 0, cooldownUntil: 0 };
-  entry.failures += 1;
-  if (entry.failures >= FAILURE_THRESHOLD) {
-    entry.cooldownUntil = Date.now() + COOLDOWN_MS;
-  }
-  circuitState.set(key, entry);
+function recordFailure(group, candidate, source) {
+  const previous = group.circuits.get(candidate.key);
+  const now = Date.now();
+  const failures = (previous?.cooldownUntil && previous.cooldownUntil <= now ? 0 : previous?.failures || 0) + 1;
+  group.circuits.set(candidate.key, {
+    source, failures, cooldownUntil: failures >= FAILURE_THRESHOLD ? now + COOLDOWN_MS : 0
+  });
 }
 
-function recordSuccess(key) {
-  circuitState.delete(key);
+function routeSource(candidate) {
+  const kind = candidate.key.split(':', 1)[0];
+  try {
+    return `${kind}@${new URL(candidate.url).host}`;
+  } catch {
+    return `${kind}@invalid`;
+  }
+}
+
+function orderRoutes(candidates, group, skipCircuitBreaker) {
+  const preferred = candidates.find((candidate) => candidate.key === group.preferred?.key);
+  const ordered = preferred ? [preferred, ...candidates.filter((candidate) => candidate !== preferred)] : candidates;
+  if (skipCircuitBreaker) return { ready: ordered, cooling: [] };
+  const now = Date.now();
+  const ready = [];
+  const cooling = [];
+  for (const candidate of ordered) {
+    const cooled = (group.circuits.get(candidate.key)?.cooldownUntil || 0) > now;
+    (cooled ? cooling : ready).push(candidate);
+  }
+  if (ready.length === 0 && cooling.length > 0 && now >= group.nextProbeAt) {
+    group.nextProbeAt = now + RECOVERY_PROBE_INTERVAL_MS;
+    cooling.sort((a, b) => group.circuits.get(a.key).cooldownUntil - group.circuits.get(b.key).cooldownUntil);
+    ready.push(cooling.shift());
+  }
+  return { ready, cooling };
 }
 
 function toMirrorFriendlyUrl(targetUrl) {
@@ -94,7 +133,12 @@ export function buildCandidateUrls(targetUrl, settings) {
     });
   }
 
-  return candidates;
+  const seen = new Set();
+  return candidates.filter((candidate) => {
+    if (seen.has(candidate.url)) return false;
+    seen.add(candidate.url);
+    return true;
+  });
 }
 
 export function isValidArchiveMagic(buf) {
@@ -122,10 +166,68 @@ function imageMimeType(bytes) {
   return /^<svg[\s/>]/i.test(start) ? 'image/svg+xml' : '';
 }
 
+export function isTransientNetworkError(error) {
+  return RETRYABLE_HTTP_STATUS.has(error.httpStatus) ||
+    RETRYABLE_TRANSPORT_CODES.has(error.code || error.cause?.code);
+}
+
+async function readRoute(candidate, { expect, deadline, headers, signal, fetchImpl, allowedRedirects, maxBytes, onProgress }) {
+  const controller = new AbortController();
+  const requestSignal = signal ? AbortSignal.any([signal, controller.signal]) : controller.signal;
+  const abortAfter = (ms, code) => setTimeout(() => {
+    controller.abort(Object.assign(new Error('Request timed out'), { code }));
+  }, Math.max(1, ms));
+  let timer = abortAfter(Math.min(RESPONSE_START_TIMEOUT_MS, deadline - Date.now()), 'AGY_RESPONSE_START_TIMEOUT');
+  let response;
+  try {
+    response = await fetchPublicResponse(candidate.url, {
+      headers, signal: requestSignal, fetchImpl, redirectOrigins: allowedRedirects
+    });
+    requestSignal.throwIfAborted();
+    if (!response.ok) {
+      throw Object.assign(new Error(`HTTP ${response.status}`), { httpStatus: response.status });
+    }
+    const contentType = response.headers?.get?.('content-type') || '';
+    const buffer = await readResponseBuffer(response, maxBytes, (progress) => {
+      clearTimeout(timer);
+      const remaining = deadline - Date.now();
+      timer = remaining > RESPONSE_IDLE_TIMEOUT_MS
+        ? abortAfter(RESPONSE_IDLE_TIMEOUT_MS, 'AGY_RESPONSE_IDLE_TIMEOUT')
+        : abortAfter(remaining, 'AGY_RESPONSE_TIMEOUT');
+      onProgress?.(progress);
+    });
+    requestSignal.throwIfAborted();
+
+    if (expect === 'archive' && (looksLikeHtmlErrorPage(buffer, contentType) || !isValidArchiveMagic(buffer))) {
+      throw new Error('Invalid archive magic bytes (possible proxy hijack HTML page)');
+    }
+    if (['json', 'text', 'image'].includes(expect) && looksLikeHtmlErrorPage(buffer, contentType)) {
+      throw new Error(`Rejected HTML response instead of ${expect}`);
+    }
+    if (expect === 'image' && !imageMimeType(buffer)) throw new Error('Unsupported image format');
+    let data = buffer;
+    if (expect === 'text') data = buffer.toString('utf8');
+    if (expect === 'json') {
+      try {
+        data = JSON.parse(buffer.toString('utf8'));
+      } catch (error) {
+        throw new Error('Invalid JSON response', { cause: error });
+      }
+    }
+    return { data, buffer, sourceKey: candidate.key, contentType };
+  } catch (error) {
+    requestSignal.throwIfAborted();
+    throw error;
+  } finally {
+    disposeResponse(response);
+    clearTimeout(timer);
+  }
+}
+
 export async function fetchWithFallback(
   targetUrl,
   {
-    expect = 'text', // 'json' | 'archive' | 'text' | 'binary'
+    expect = 'text',
     timeoutMs = 20000,
     headers = {},
     settings: customSettings,
@@ -140,7 +242,7 @@ export async function fetchWithFallback(
 ) {
   let target;
   const suppliedHeaders = headers instanceof Headers ? Object.fromEntries(headers) : headers;
-  const requestHeaders = { 'User-Agent': 'agy-market/0.1.16', ...suppliedHeaders };
+  const requestHeaders = { 'User-Agent': 'agy-market/0.1.17', ...suppliedHeaders };
   const headerNames = new Set(Object.keys(requestHeaders).map((key) => key.toLowerCase()));
   const authenticated = headerNames.has('authorization');
   const requireDirect = directOnly || authenticated;
@@ -161,87 +263,50 @@ export async function fetchWithFallback(
   }
   if (!Number.isSafeInteger(maxBytes) || maxBytes < 1) throw new RangeError('Invalid response size limit');
   const allowedRedirects = requireDirect ? new Set(authenticated ? [] : redirectOrigins) : undefined;
-  const candidates = requireDirect
+  const configured = requireDirect
     ? [{ key: 'direct', url: target.href }]
     : buildCandidateUrls(target.href, customSettings || (await loadSettings()));
-  const errors = [];
-
-  for (const candidate of candidates) {
+  const group = requireDirect ? null : getRouteGroup(target, expect, configured);
+  const { ready, cooling } = group
+    ? orderRoutes(configured, group, skipCircuitBreaker)
+    : { ready: configured, cooling: [] };
+  const errors = cooling.map((candidate) => `${routeSource(candidate)}: skipped (cooldown)`);
+  for (const candidate of ready) {
     signal?.throwIfAborted();
-    const breakerKey = candidate.key === 'direct' ? `direct@${target.host}` : candidate.key;
-    const useCircuitBreaker = !requireDirect && !skipCircuitBreaker;
-    const route = candidate.key.split(':', 1)[0];
-    if (useCircuitBreaker && isSourceInCooldown(breakerKey)) {
-      errors.push(`${route}: skipped (cooldown)`);
-      continue;
-    }
-
-    const controller = new AbortController();
-    const requestSignal = signal ? AbortSignal.any([signal, controller.signal]) : controller.signal;
-    const timer = setTimeout(() => controller.abort(new Error('Request timed out')), timeoutMs);
-    let res;
+    const source = routeSource(candidate);
+    const options = { expect, deadline: Date.now() + timeoutMs, headers: requestHeaders, signal,
+      fetchImpl, allowedRedirects, maxBytes, onProgress };
     try {
-      res = await fetchPublicResponse(candidate.url, {
-        headers: requestHeaders,
-        signal: requestSignal,
-        fetchImpl,
-        redirectOrigins: allowedRedirects
-      });
-      if (!res.ok) {
-        const httpErr = new Error(`HTTP ${res.status}`);
-        httpErr.httpStatus = res.status;
-        if (res.status === 404 || res.status === 400 || res.status === 410) {
-          httpErr.noCircuitBreak = true;
-        }
-        throw httpErr;
+      let result;
+      try {
+        result = await readRoute(candidate, options);
+      } catch (error) {
+        signal?.throwIfAborted();
+        if (!requireDirect || !isTransientNetworkError(error) || options.deadline - Date.now() <= DIRECT_RETRY_DELAY_MS) throw error;
+        console.warn('[agy-market:network] Retrying direct request', target.host, expect, error.code || error.httpStatus);
+        await delay(DIRECT_RETRY_DELAY_MS, undefined, { signal });
+        result = await readRoute(candidate, options);
       }
-      const contentType = res.headers?.get?.('content-type') || '';
-      const buf = await readResponseBuffer(res, maxBytes, onProgress);
-      requestSignal.throwIfAborted();
-
-      if (expect === 'json') {
-        if (looksLikeHtmlErrorPage(buf, contentType)) {
-          throw new Error('Rejected HTML response disguised as HTTP 200 JSON');
+      if (group) {
+        group.circuits.delete(candidate.key);
+        if (group.preferred?.key !== candidate.key) {
+          group.preferred = { key: candidate.key, source };
+          console.error('[agy-market:network] Verified route', group.key, source);
         }
-        let parsed;
-        try {
-          parsed = JSON.parse(buf.toString('utf8'));
-        } catch {
-          throw new Error('Invalid JSON response');
-        }
-        recordSuccess(breakerKey);
-        return { data: parsed, buffer: buf, sourceKey: candidate.key, contentType };
       }
-
-      if (expect === 'archive') {
-        if (looksLikeHtmlErrorPage(buf, contentType) || !isValidArchiveMagic(buf)) {
-          throw new Error('Invalid archive magic bytes (possible proxy hijack HTML page)');
-        }
-        recordSuccess(breakerKey);
-        return { data: buf, buffer: buf, sourceKey: candidate.key, contentType };
-      }
-
-      if (expect === 'text') {
-        recordSuccess(breakerKey);
-        return { data: buf.toString('utf8'), buffer: buf, sourceKey: candidate.key, contentType };
-      }
-
-      recordSuccess(breakerKey);
-      return { data: buf, buffer: buf, sourceKey: candidate.key, contentType };
+      return result;
     } catch (error) {
       signal?.throwIfAborted();
-      const err = controller.signal.aborted ? controller.signal.reason : error;
-      if (err.code === 'UNSAFE_OUTBOUND_URL') {
-        console.warn(`[agy-market:network] ${route}: ${err.message}`);
-        if (requireDirect || candidate.key === 'direct') throw err;
-      } else if (!err.noCircuitBreak && useCircuitBreaker) {
-        recordFailure(breakerKey);
+      const resourceMissing = [400, 404, 410].includes(error.httpStatus);
+      if (!resourceMissing) {
+        console.warn('[agy-market:network] Route failed', target.host, expect, source, error.code || error.httpStatus || error.message);
       }
-      if (requireDirect) throw err;
-      errors.push(`${route}: ${err.message}`);
-    } finally {
-      disposeResponse(res);
-      clearTimeout(timer);
+      if (requireDirect || (error.code === 'UNSAFE_OUTBOUND_URL' && candidate.key === 'direct')) throw error;
+      if (error.code !== 'UNSAFE_OUTBOUND_URL' && !resourceMissing) {
+        if (!skipCircuitBreaker) recordFailure(group, candidate, source);
+        if (group.preferred?.key === candidate.key) group.preferred = null;
+      }
+      errors.push(`${source}: ${error.message}`);
     }
   }
 
@@ -264,18 +329,14 @@ export async function proxyAssetAsDataUri(url, opts = {}) {
     if (err.code !== 'ENOENT') throw err;
   }
 
-  const { buffer, contentType } = await fetchWithFallback(url, {
-    expect: 'binary',
+  const { buffer } = await fetchWithFallback(url, {
     timeoutMs: 10000,
     maxBytes: 5 * MIB,
-    ...opts
+    ...opts,
+    expect: 'image'
   });
 
-  if (looksLikeHtmlErrorPage(buffer, contentType)) {
-    throw new Error('Rejected HTML page disguised as image asset');
-  }
   const mimeType = imageMimeType(buffer);
-  if (!mimeType) throw new Error('Unsupported image format');
   const payload = {
     dataUri: `data:${mimeType};base64,${buffer.toString('base64')}`,
     mimeType,
@@ -513,14 +574,13 @@ export async function getNetworkDiagnostics() {
   const p = await ensureMarketDirs();
   const now = Date.now();
   const cooldowns = [];
-  for (const [key, entry] of circuitState.entries()) {
-    if (entry.cooldownUntil && now < entry.cooldownUntil) {
-      const source = /^(?:proxy|mirror):/.test(key)
-        ? `${key.slice(0, key.indexOf(':'))}@${new URL(key.slice(key.indexOf(':') + 1)).hostname}`
-        : key;
+  const workingRoutes = [];
+  for (const group of preferredRoutes.values()) {
+    if (group.preferred) workingRoutes.push({ scope: group.key, source: group.preferred.source });
+    for (const entry of group.circuits.values()) {
+      if (entry.cooldownUntil <= now) continue;
       cooldowns.push({
-        source,
-        failures: entry.failures,
+        scope: group.key, source: entry.source, failures: entry.failures,
         remainingSec: Math.ceil((entry.cooldownUntil - now) / 1000)
       });
     }
@@ -546,6 +606,7 @@ export async function getNetworkDiagnostics() {
   return {
     network: {
       cooldowns,
+      workingRoutes,
       memoryIconCount: iconMemoryCache.size
     },
     cache: {

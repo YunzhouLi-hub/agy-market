@@ -3,7 +3,7 @@ import { createReadStream } from 'node:fs';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { isRepositorySubdir } from '../../shared/src/index.mjs';
-import { fetchWithFallback } from './network.mjs';
+import { fetchWithFallback, isTransientNetworkError } from './network.mjs';
 
 const GIT_SHA = /^[a-f0-9]{40}$/;
 const FAST_FILE_LIMIT = 40;
@@ -99,6 +99,11 @@ export async function tryDownloadPackageFiles(source, commit, files, stagingDir,
       );
       bytes = response.buffer;
     } catch (err) {
+      if (isTransientNetworkError(err) || err.code === 'AGY_RESPONSE_TIMEOUT') {
+        console.warn('[agy-market:network] Raw file download interrupted; trying the pinned archive',
+          commit.sha.slice(0, 12), err.code || err.httpStatus);
+        return false;
+      }
       if (err.httpStatus !== 404) throw err;
       if (!commit.request.headers.Authorization) {
         // Raw content may be unavailable even though the commit is available as an archive.
