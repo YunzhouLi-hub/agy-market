@@ -221,6 +221,47 @@
         </div>
       </div>
 
+      <!-- Installed Adoption & Management Strip (Shown on Installed tab) -->
+      <section id="installed-manage-bar" class="glass-slab panel-card installed-manage-bar hidden">
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;">
+          <div class="cat-pills" id="installed-groups" role="group" aria-label="已安装类型">
+            <button type="button" class="btn btn-emerald" data-inst-group="plugins" aria-pressed="true"><span data-i18n="installedPlugins">插件</span><span class="installed-group-count">0</span></button>
+            <button type="button" class="btn" data-inst-group="skills-mcp" aria-pressed="false"><span>Skills &amp; MCP</span><span class="installed-group-count">0</span></button>
+          </div>
+          <div class="installed-manage-actions">
+            <button type="button" id="btn-scan-local-extensions" class="btn" aria-haspopup="dialog" data-i18n="localImportTitle">扫描本机扩展</button>
+            <button type="button" id="btn-adopt-all" class="btn btn-emerald hidden">接入本组全部</button>
+          </div>
+        </div>
+        <div class="cat-pills" id="installed-subfilters"></div>
+        <details id="installed-update-check" class="installed-update-check">
+          <summary data-i18n="installedUpdateCheckTitle">更新检查</summary>
+          <div class="installed-update-check-content">
+            <div class="installed-update-check-controls">
+              <button type="button" id="installed-auto-updates" class="toggle-switch" role="switch" aria-checked="false" aria-labelledby="installed-auto-updates-label" disabled></button>
+              <span id="installed-auto-updates-label" data-i18n="installedAutoUpdates">自动检查更新</span>
+              <label for="installed-update-interval" data-i18n="installedUpdateInterval">检查周期</label>
+              <select id="installed-update-interval" class="mini-select" disabled>
+                <option value="1" data-i18n="updateInterval1">每 1 小时</option>
+                <option value="3" data-i18n="updateInterval3">每 3 小时</option>
+                <option value="6" data-i18n="updateInterval6" selected>每 6 小时</option>
+                <option value="12" data-i18n="updateInterval12">每 12 小时</option>
+                <option value="24" data-i18n="updateInterval24">每 24 小时</option>
+              </select>
+              <button type="button" id="btn-check-installed-updates" class="btn" data-i18n="installedCheckNow">立即检查</button>
+              <button type="button" id="btn-view-installed-updates" class="btn hidden" data-i18n="installedViewUpdates">查看更新</button>
+            </div>
+            <div class="installed-update-check-note" data-i18n="installedUpdateHint">默认关闭。开启后在市场打开时定期检查，只提醒，安装由你确认。</div>
+            <div id="installed-update-check-status" class="installed-update-check-note" role="status"></div>
+            <div id="installed-update-check-error" class="installed-update-check-error" role="alert" hidden></div>
+          </div>
+        </details>
+        <details id="installed-warnings" class="scan-box warn hidden">
+          <summary data-i18n="installedWarnings">已安装列表可能不完整</summary>
+          <ul id="installed-warning-list"></ul>
+        </details>
+      </section>
+
       <div class="center-scroll-body" id="center-scroll-body">
         <section id="catalog-intake" class="glass-slab catalog-intake" aria-labelledby="catalog-intake-title">
           <div class="catalog-intake-header">
@@ -306,45 +347,6 @@
           <div class="prism-void-stage" id="prism-stage">
             <div class="prism-deck" id="prism-deck"></div>
           </div>
-        </section>
-
-        <!-- Installed Adoption & Management Strip (Shown on Installed tab) -->
-        <section id="installed-manage-bar" class="glass-slab panel-card hidden" style="padding:12px 14px;gap:10px;">
-          <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;">
-            <div class="cat-pills" id="installed-groups" role="group" aria-label="已安装类型">
-              <button type="button" class="btn btn-emerald" data-inst-group="plugins" aria-pressed="true"><span data-i18n="installedPlugins">插件</span><span class="installed-group-count">0</span></button>
-              <button type="button" class="btn" data-inst-group="skills-mcp" aria-pressed="false"><span>Skills &amp; MCP</span><span class="installed-group-count">0</span></button>
-            </div>
-            <div class="installed-manage-actions">
-              <button type="button" id="btn-scan-local-extensions" class="btn" aria-haspopup="dialog" data-i18n="localImportTitle">扫描本机扩展</button>
-              <button type="button" id="btn-adopt-all" class="btn btn-emerald hidden">接入本组全部</button>
-            </div>
-          </div>
-          <div class="cat-pills" id="installed-subfilters"></div>
-          <div class="installed-update-check" aria-labelledby="installed-update-check-title" role="group">
-            <strong id="installed-update-check-title" data-i18n="installedUpdateCheckTitle">更新检查</strong>
-            <div class="installed-update-check-controls">
-              <button type="button" id="installed-auto-updates" class="toggle-switch" role="switch" aria-checked="false" aria-labelledby="installed-auto-updates-label" disabled></button>
-              <span id="installed-auto-updates-label" data-i18n="installedAutoUpdates">自动检查更新</span>
-              <label for="installed-update-interval" data-i18n="installedUpdateInterval">检查周期</label>
-              <select id="installed-update-interval" class="mini-select" disabled>
-                <option value="1" data-i18n="updateInterval1">每 1 小时</option>
-                <option value="3" data-i18n="updateInterval3">每 3 小时</option>
-                <option value="6" data-i18n="updateInterval6" selected>每 6 小时</option>
-                <option value="12" data-i18n="updateInterval12">每 12 小时</option>
-                <option value="24" data-i18n="updateInterval24">每 24 小时</option>
-              </select>
-              <button type="button" id="btn-check-installed-updates" class="btn" data-i18n="installedCheckNow">立即检查</button>
-              <button type="button" id="btn-view-installed-updates" class="btn hidden" data-i18n="installedViewUpdates">查看更新</button>
-            </div>
-            <div class="installed-update-check-note" data-i18n="installedUpdateHint">默认关闭。开启后在市场打开时定期检查，只提醒，安装由你确认。</div>
-            <div id="installed-update-check-status" class="installed-update-check-note" role="status"></div>
-            <div id="installed-update-check-error" class="installed-update-check-error" role="alert" hidden></div>
-          </div>
-          <details id="installed-warnings" class="scan-box warn hidden">
-            <summary data-i18n="installedWarnings">已安装列表可能不完整</summary>
-            <ul id="installed-warning-list"></ul>
-          </details>
         </section>
 
         <!-- Main Dynamic Grid -->
@@ -2471,7 +2473,7 @@
       }
 
       function scrollCatalogTop() {
-        const scroller = document.getElementById('center-scroll-body');
+        const scroller = document.getElementById(currentPage === 'installed' ? 'catalog-grid' : 'center-scroll-body');
         if (scroller && typeof scroller.scrollTo === 'function') {
           scroller.scrollTo({ top: 0, behavior: 'smooth' });
         } else if (scroller) {
@@ -3451,6 +3453,7 @@
         document.getElementById('catalog-intake').classList.toggle('hidden', !['plugins', 'themes', 'skills-mcp'].includes(currentPage));
         document.getElementById('kpi-section').classList.toggle('hidden', currentPage !== 'plugins');
         document.getElementById('filter-bar').classList.toggle('hidden', !['plugins', 'themes', 'skills-mcp', 'saved'].includes(currentPage));
+        document.getElementById('center-stage').classList.toggle('installed-view', currentPage === 'installed');
         document.getElementById('installed-manage-bar').classList.toggle('hidden', currentPage !== 'installed');
         document.getElementById('catalog-grid').classList.toggle('hidden', !isCatalogLike);
         if (!isCatalogLike) document.getElementById('pagination-bar').classList.add('hidden');
@@ -5744,7 +5747,10 @@
       document.getElementById('btn-view-installed-updates').addEventListener('click', () => switchPage('updates'));
       document.getElementById('btn-configure-update-check').addEventListener('click', async () => {
         await switchPage('installed');
-        if (currentPage === 'installed') document.getElementById('installed-auto-updates').focus();
+        if (currentPage === 'installed') {
+          document.getElementById('installed-update-check').open = true;
+          document.getElementById('installed-auto-updates').focus();
+        }
       });
       document.getElementById('installed-auto-updates').addEventListener('click', () => {
         saveUpdateCheckSettings({ autoCheckUpdates: !automaticExtensionCheck });
