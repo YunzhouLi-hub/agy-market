@@ -760,7 +760,7 @@ export async function handleRpcMessage(msg) {
         id,
         result: {
           protocolVersion: '2024-11-05',
-          serverInfo: { name: 'agy-market', version: '0.1.14' },
+          serverInfo: { name: 'agy-market', version: '0.1.15' },
           capabilities: { tools: {}, resources: {} }
         }
       };
@@ -837,7 +837,7 @@ export async function handleRpcMessage(msg) {
 }
 
 export function startStdioServer() {
-  cleanupStaleTmpDirs().catch(() => {});
+  cleanupStaleTmpDirs().catch((error) => console.error('[agy-market:mcp] Could not clear stale temporary files', error));
   const rl = readline.createInterface({ input: process.stdin, terminal: false });
   rl.on('line', async (line) => {
     const trimmed = line.trim();

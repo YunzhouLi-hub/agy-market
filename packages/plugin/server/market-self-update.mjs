@@ -27,6 +27,7 @@ const RUNNING_ROOT = fileURLToPath(new URL('..', import.meta.url)).replace(/[\\/
 const WORKER = new URL('./market-update-worker.mjs', import.meta.url);
 const activeJobs = new Map();
 const REQUIRED_PACKAGE_FILES = [
+  'server/mcp-supervisor.mjs',
   'server/index.mjs', 'server/runtime.mjs', 'server/market-update-worker.mjs', 'web/dist/app.html', 'mcp_config.json',
   'vendor/shared/src/index.mjs', 'vendor/registry-data/catalog.json'
 ];
@@ -302,7 +303,9 @@ async function prepareMarketUpdate({ target, jobDir, resultFile }, expectedVersi
     await (options.launchWorker || launchUpdateWorker)(jobDir, jobId);
     await writeMarketUpdateJson(stateFile, { ...queued, ready: true });
     console.error('[agy-market:self-update] Verified and queued', expectedVersion);
-    return { status: 'queued', version: expectedVersion, jobId, canCancel: !options.launchWorker };
+    const hot = process.argv[2] === '--agy-market-runtime' && !options.launchWorker;
+    return { status: 'queued', version: expectedVersion, jobId, canCancel: !hot && !options.launchWorker,
+      ...(hot ? { activation: 'hot' } : {}) };
   } catch (error) {
     job.cancellable = false;
     const current = await readMarketUpdateJson(stateFile);
