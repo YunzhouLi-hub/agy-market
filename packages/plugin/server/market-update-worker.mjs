@@ -1,4 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto';
+import { createReadStream } from 'node:fs';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -19,6 +20,25 @@ export async function assertMarketUpdateDir(dir) {
   if (!stat.isDirectory() || stat.isSymbolicLink() || !sameMarketPath(await fs.realpath(dir), dir)) {
     throw new Error('AGY Market update requires a regular directory: ' + dir);
   }
+}
+
+export async function getMarketUpdatePaths(runningRoot, configuredPluginsDir, { starting = false } = {}) {
+  if (!sameMarketPath(path.basename(runningRoot), 'agy-market')) return null;
+  const home = path.resolve(configuredPluginsDir, '../../..');
+  // Canonicalize the home prefix for Windows 8.3 aliases. Reject redirects below it.
+  const pluginsDir = path.join(await fs.realpath(home), path.relative(home, configuredPluginsDir));
+  const target = path.join(pluginsDir, 'agy-market');
+  if (starting) {
+    // The entry point may have started just before the previous directory was renamed.
+    if (!sameMarketPath(runningRoot, target) &&
+        !sameMarketPath(runningRoot, path.join(configuredPluginsDir, 'agy-market'))) return null;
+  } else if (!sameMarketPath(await fs.realpath(runningRoot), target)) {
+    return null;
+  }
+  await assertMarketUpdateDir(pluginsDir);
+  if (!starting) await assertMarketUpdateDir(target);
+  const root = path.join(pluginsDir, MARKET_UPDATE_DIR);
+  return { target, root, jobDir: path.join(root, 'pending'), resultFile: path.join(root, 'result.json') };
 }
 
 export async function readMarketUpdateJson(file) {
@@ -54,8 +74,8 @@ export async function readMarketManifest(root) {
   return manifest;
 }
 
-export async function marketUpdatePackageDigest(root) {
-  const digest = createHash('sha256');
+async function readPackageTree(root) {
+  const tree = new Map();
   async function walk(directory) {
     const entries = await fs.readdir(directory, { withFileTypes: true });
     entries.sort((a, b) => a.name < b.name ? -1 : a.name > b.name ? 1 : 0);
@@ -63,17 +83,28 @@ export async function marketUpdatePackageDigest(root) {
       const filename = path.join(directory, entry.name);
       const relative = path.relative(root, filename);
       if (entry.isDirectory()) {
-        digest.update(JSON.stringify(['dir', relative]));
+        tree.set(relative, { kind: 'dir' });
         await walk(filename);
       } else if (entry.isFile()) {
-        const hash = createHash('sha256').update(await fs.readFile(filename)).digest('hex');
-        digest.update(JSON.stringify(['file', relative, hash]));
+        await changePackagePath(relative, async () => {
+          const hash = createHash('sha256');
+          for await (const chunk of createReadStream(filename)) hash.update(chunk);
+          tree.set(relative, { kind: 'file', hash: hash.digest('hex') });
+        });
       } else {
         throw new Error('Unsupported staged package entry: ' + relative);
       }
     }
   }
   await walk(root);
+  return tree;
+}
+
+export async function marketUpdatePackageDigest(root) {
+  const digest = createHash('sha256');
+  for (const [relative, entry] of await readPackageTree(root)) {
+    digest.update(JSON.stringify(entry.kind === 'dir' ? ['dir', relative] : ['file', relative, entry.hash]));
+  }
   return digest.digest('hex');
 }
 
@@ -107,6 +138,90 @@ async function validateJobDir(jobDir) {
   await assertMarketUpdateDir(jobDir);
 }
 
+export async function inspectAbandonedFileUpdate({ target, resultFile }, state) {
+  if (state?.strategy !== 'files' || !state.backupPath || !state.previousDigest ||
+      !['applying', 'failed'].includes(state.status)) return null;
+  await assertMarketUpdateDir(target);
+  const installedDigest = await marketUpdatePackageDigest(target);
+  if (state.previousDigest === installedDigest) {
+    return {
+      status: 'failed', version: state.version, jobId: state.jobId,
+      error: 'The Windows update stopped before completion. The previous package has been verified; retry the update.'
+    };
+  }
+  if (state.status !== 'applying' || !state.jobId || state.packageDigest !== installedDigest) return null;
+  const recorded = await readMarketUpdateJson(resultFile);
+  return recorded?.status === 'installed' && recorded.jobId === state.jobId && recorded.version === state.version ? recorded : null;
+}
+
+export async function finishMarketUpdateBeforeStart(runningRoot, pluginsDir) {
+  const paths = await getMarketUpdatePaths(runningRoot, pluginsDir, { starting: true });
+  if (!paths) return;
+  const { target, root, jobDir } = paths;
+  try {
+    await assertMarketUpdateDir(root);
+    await validateJobDir(jobDir);
+  } catch (error) {
+    if (error.code === 'ENOENT') return assertMarketUpdateDir(target);
+    throw error;
+  }
+
+  const stateFile = path.join(jobDir, 'state.json');
+  const deadline = Date.now() + 20000;
+  let waiting = false;
+  for (;;) {
+    let state;
+    try {
+      state = await readMarketUpdateJson(stateFile);
+    } catch (error) {
+      await assertMarketUpdateDir(target);
+      console.error('[agy-market:self-update] Could not read pending update at MCP startup', error);
+      return;
+    }
+    const active = ['queued', 'applying'].includes(state?.status);
+    let worker;
+    if (active) {
+      try {
+        worker = await readMarketUpdateJson(marketUpdateWorkerPath(jobDir, state.jobId));
+      } catch (error) {
+        console.error('[agy-market:self-update] Could not read installer status at MCP startup', error);
+        if (state.status === 'applying') throw error;
+        break;
+      }
+    }
+    const workerAlive = marketUpdateProcessAlive(worker?.pid);
+    if (state?.strategy === 'files' && state.backupPath &&
+        (state.status === 'failed' || (state.status === 'applying' && !workerAlive))) {
+      // The installer may have finished and removed the job after we read its state.
+      const current = await readMarketUpdateJson(stateFile);
+      if (current?.jobId !== state.jobId || current?.status !== state.status) continue;
+      const verified = await inspectAbandonedFileUpdate(paths, current);
+      if (verified) {
+        console.error('[agy-market:self-update] Verified the installed package after an interrupted installer', verified.status, state.jobId);
+        break;
+      }
+      throw new Error('Interrupted Windows installation requires restoring the AGY Market backup at ' + state.backupPath);
+    }
+    if (!active) break;
+    const launching = !!state.jobId && state.ready !== true && marketUpdateProcessAlive(state.ownerPid);
+    if (!workerAlive && !launching) {
+      console.error('[agy-market:self-update] Staged update has no running installer; retry from AGY Market', state.version);
+      break;
+    }
+    if (!waiting) {
+      console.error('[agy-market:self-update] Checking activation before loading MCP service', state.version);
+      const relativeCwd = path.relative(target, process.cwd());
+      if (!path.isAbsolute(relativeCwd) && relativeCwd !== '..' && !relativeCwd.startsWith('..' + path.sep)) {
+        process.chdir(path.dirname(target));
+      }
+      waiting = true;
+    }
+    if (Date.now() >= deadline) throw new Error('AGY Market update did not finish during MCP service startup; see the update log');
+    await delay(100);
+  }
+  await assertMarketUpdateDir(target);
+}
+
 async function moveCurrentInstall(rename, target, backupPath) {
   const deadline = Date.now() + 12000;
   for (;;) {
@@ -121,7 +236,44 @@ async function moveCurrentInstall(rename, target, backupPath) {
   }
 }
 
-export async function applyMarketSelfUpdate(jobDir, { rename = fs.rename, expectedJobId } = {}) {
+const lastMarketFiles = [path.join('server', 'index.mjs'), 'plugin.json'];
+
+async function changePackagePath(relativePath, operation) {
+  try {
+    await operation();
+  } catch (error) {
+    throw Object.assign(new Error(error.message, { cause: error }), { code: error.code, relativePath });
+  }
+}
+
+export async function replacePackageFiles({ target, source, jobDir, rename, finalOrder = lastMarketFiles }) {
+  await assertMarketUpdateDir(target);
+  await assertMarketUpdateDir(source);
+  const current = await readPackageTree(target);
+  const desired = await readPackageTree(source);
+  for (const [relative, entry] of [...current].reverse()) {
+    if (entry.kind === desired.get(relative)?.kind) continue;
+    const destination = path.join(target, relative);
+    await changePackagePath(relative, () => entry.kind === 'dir' ? fs.rmdir(destination) : fs.unlink(destination));
+  }
+  for (const [relative, entry] of desired) {
+    if (entry.kind === 'dir' && current.get(relative)?.kind !== 'dir') {
+      await changePackagePath(relative, () => fs.mkdir(path.join(target, relative)));
+    }
+  }
+  // Write the entries that advertise and start the new version after its dependencies.
+  const files = [...desired].filter(([relative, entry]) => entry.kind === 'file' && current.get(relative)?.hash !== entry.hash);
+  files.sort(([left], [right]) => finalOrder.indexOf(left) - finalOrder.indexOf(right));
+  for (const [relative] of files) {
+    const temporary = path.join(jobDir, 'replace-' + randomUUID());
+    await changePackagePath(relative, async () => {
+      await fs.copyFile(path.join(source, relative), temporary);
+      await rename(temporary, path.join(target, relative));
+    });
+  }
+}
+
+export async function applyMarketSelfUpdate(jobDir, { rename = fs.rename, expectedJobId, platform = process.platform } = {}) {
   await validateJobDir(jobDir);
   const root = path.dirname(jobDir);
   const target = path.join(path.dirname(root), 'agy-market');
@@ -135,6 +287,9 @@ export async function applyMarketSelfUpdate(jobDir, { rename = fs.rename, expect
   const backupPath = path.join(root, 'backup-' + state.installedVersion + '-' + randomUUID());
   const lastResult = path.join(root, 'result.json');
   const details = { version: state.version, jobId: state.jobId };
+  const strategy = platform === 'win32' ? 'files' : 'directory';
+  let previousDigest;
+  let replacing = false;
   let moved = false;
   let result;
 
@@ -148,20 +303,43 @@ export async function applyMarketSelfUpdate(jobDir, { rename = fs.rename, expect
     if (await marketUpdatePackageDigest(candidate) !== state.packageDigest) {
       throw new Error('Staged AGY Market package failed its integrity check');
     }
-    await writeMarketUpdateJson(stateFile, { ...state, status: 'applying', backupPath });
-    console.info('[agy-market:self-update] Activating', state.version, 'with backup at', backupPath);
-    await moveCurrentInstall(rename, target, backupPath);
-    moved = true;
-    await rename(candidate, target);
+    if (strategy === 'files') {
+      previousDigest = await marketUpdatePackageDigest(target);
+      await fs.cp(target, backupPath, { recursive: true, force: false, errorOnExist: true });
+      await assertMarketUpdateDir(backupPath);
+      if (await marketUpdatePackageDigest(backupPath) !== previousDigest ||
+          await marketUpdatePackageDigest(target) !== previousDigest) {
+        throw new Error('The current AGY Market package changed during backup');
+      }
+    }
+    await writeMarketUpdateJson(stateFile, { ...state, status: 'applying', strategy, previousDigest, backupPath });
+    console.info('[agy-market:self-update] Activating', state.version, 'using', strategy, 'with backup at', backupPath);
+    if (strategy === 'files') {
+      replacing = true;
+      await replacePackageFiles({ target, source: candidate, jobDir, rename });
+      if (await marketUpdatePackageDigest(target) !== state.packageDigest) {
+        throw new Error('Installed AGY Market package failed its integrity check');
+      }
+    } else {
+      await moveCurrentInstall(rename, target, backupPath);
+      moved = true;
+      await rename(candidate, target);
+    }
     result = { status: 'installed', ...details, backupPath };
   } catch (error) {
     result = { status: 'failed', ...details, error: error.message };
-    if (moved) {
+    if (moved || replacing) {
       try {
-        await rename(backupPath, target);
+        if (replacing) {
+          if (await marketUpdatePackageDigest(backupPath) !== previousDigest) throw new Error('Backup failed its integrity check');
+          await replacePackageFiles({ target, source: backupPath, jobDir, rename });
+          if (await marketUpdatePackageDigest(target) !== previousDigest) throw new Error('Restored package failed its integrity check');
+        } else {
+          await rename(backupPath, target);
+        }
         console.info('[agy-market:self-update] Restored', state.installedVersion);
       } catch (rollbackError) {
-        result = { ...result, backupPath, error: error.message + '; rollback failed: ' + rollbackError.message };
+        result = { ...result, strategy, previousDigest, backupPath, error: error.message + '; rollback failed: ' + rollbackError.message };
       }
     }
   }
@@ -169,20 +347,27 @@ export async function applyMarketSelfUpdate(jobDir, { rename = fs.rename, expect
   await writeMarketUpdateJson(lastResult, result);
   if (result.status === 'failed') console.error('[agy-market:self-update] Installation failed', result);
   else console.info('[agy-market:self-update] Installed', result);
-  if (result.status === 'failed' && result.backupPath) {
-    await writeMarketUpdateJson(stateFile, result);
-  } else {
-    await clearMarketUpdateJob(jobDir, result);
-  }
+  if (result.status === 'failed' && result.backupPath) await writeMarketUpdateJson(stateFile, result);
+  else await clearMarketUpdateJob(jobDir, result);
   return result;
 }
 
 export async function clearMarketUpdateJob(jobDir, result) {
+  await validateJobDir(jobDir);
+  const retired = path.join(path.dirname(jobDir), 'finished-' + randomUUID());
   try {
-    await fs.rm(jobDir, { recursive: true, force: true });
+    // Detach the old job before deleting its worker record or opening the slot for a retry.
+    await fs.rename(jobDir, retired);
   } catch (error) {
-    console.error('[agy-market:self-update] Could not remove staging directory:', error.message);
+    console.error('[agy-market:self-update] Could not detach the finished staging directory:', error.message);
     await writeMarketUpdateJson(path.join(jobDir, 'state.json'), result);
+    return;
+  }
+  try {
+    await assertMarketUpdateDir(retired);
+    await fs.rm(retired, { recursive: true, force: true });
+  } catch (error) {
+    console.error('[agy-market:self-update] Could not remove the detached staging directory:', error.message);
   }
 }
 

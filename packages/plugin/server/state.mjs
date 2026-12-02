@@ -5,6 +5,7 @@ import path from 'node:path';
 import { parseWebDavUrl } from './outbound.mjs';
 
 export const UNINSTALL_STAGING_PREFIX = '.agy-uninstall-';
+export const EXTENSION_UPDATE_STORAGE_DIR = '.agy-extension-updates';
 export const UPDATE_CHECK_INTERVAL_HOURS = Object.freeze([1, 3, 6, 12, 24]);
 const pendingSettingsWrites = new Map();
 

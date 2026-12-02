@@ -7,14 +7,14 @@ import { fileURLToPath } from 'node:url';
 import {
   assertMarketUpdateDir,
   clearMarketUpdateJob,
-  MARKET_UPDATE_DIR,
+  getMarketUpdatePaths,
+  inspectAbandonedFileUpdate,
   marketUpdateDecisionPath,
   marketUpdatePackageDigest,
   marketUpdateProcessAlive,
   marketUpdateWorkerPath,
   readMarketManifest,
   readMarketUpdateJson,
-  sameMarketPath,
   writeMarketUpdateJson
 } from './market-update-worker.mjs';
 import { fetchWithFallback } from './network.mjs';
@@ -27,24 +27,14 @@ const RUNNING_ROOT = fileURLToPath(new URL('..', import.meta.url)).replace(/[\\/
 const WORKER = new URL('./market-update-worker.mjs', import.meta.url);
 const activeJobs = new Map();
 const REQUIRED_PACKAGE_FILES = [
-  'server/index.mjs', 'web/dist/app.html', 'mcp_config.json',
+  'server/index.mjs', 'server/runtime.mjs', 'server/market-update-worker.mjs', 'web/dist/app.html', 'mcp_config.json',
   'vendor/shared/src/index.mjs', 'vendor/registry-data/catalog.json'
 ];
 
 async function updatePaths(options) {
   const runningRoot = path.resolve(options.runningRoot || RUNNING_ROOT);
-  if (!sameMarketPath(path.basename(runningRoot), 'agy-market')) return null;
   const configuredPluginsDir = path.resolve(options.pluginsDir || getMarketPaths().geminiPluginsDir);
-  const home = path.resolve(configuredPluginsDir, '../../..');
-  // Windows can spell the user's home with an 8.3 alias. Canonicalize only that
-  // prefix so redirects beneath the home directory still fail validation.
-  const pluginsDir = path.join(await fs.realpath(home), path.relative(home, configuredPluginsDir));
-  const target = path.join(pluginsDir, 'agy-market');
-  if (!sameMarketPath(await fs.realpath(runningRoot), target)) return null;
-  await assertMarketUpdateDir(pluginsDir);
-  await assertMarketUpdateDir(target);
-  const root = path.join(pluginsDir, MARKET_UPDATE_DIR);
-  return { target, root, jobDir: path.join(root, 'pending'), resultFile: path.join(root, 'result.json') };
+  return getMarketUpdatePaths(runningRoot, configuredPluginsDir);
 }
 
 async function directoryPresent(dir) {
@@ -70,6 +60,11 @@ async function readStatus(paths) {
     if (Date.now() - directory.mtimeMs < 30000) return { status: 'preparing' };
   }
   const { status, error, version, backupPath, jobId } = state || {};
+  if (status === 'release-changed') return { status, version, jobId, release: state.release };
+  if (status === 'failed' && backupPath) {
+    const verified = await inspectAbandonedFileUpdate(paths, state);
+    if (verified) return verified;
+  }
   if (['failed', 'installed', 'cancelled'].includes(status)) return { status, error, version, backupPath, jobId };
   const worker = await readMarketUpdateJson(marketUpdateWorkerPath(paths.jobDir, jobId));
   const ownerMayBePreparing = jobId ? state.ready !== true : !worker;
@@ -81,6 +76,8 @@ async function readStatus(paths) {
       : status === 'queued' && state.ready === true && !!worker;
     return { status, version, jobId, canCancel, ...(progress ? { progress } : {}) };
   }
+  const verified = await inspectAbandonedFileUpdate(paths, state);
+  if (verified) return verified;
   return {
     status: 'interrupted', version, backupPath, jobId,
     error: 'The AGY Market update process stopped before reporting a result'
@@ -202,7 +199,7 @@ async function claimJob(paths, version) {
     const state = await readStatus(paths);
     if (state.status === 'queued' && state.version === version) return state;
     const retryable = (['interrupted', 'failed'].includes(state.status) && !state.backupPath) ||
-      ['installed', 'cancelled'].includes(state.status);
+      ['installed', 'cancelled', 'release-changed'].includes(state.status);
     if (!retryable) throw new Error(state.error || 'An AGY Market update is already pending');
 
     // Only one caller may replace an abandoned staging directory.
@@ -277,7 +274,13 @@ async function prepareMarketUpdate({ target, jobDir, resultFile }, expectedVersi
       fetchImpl: options.fetchImpl, manifestPath: path.join(target, 'plugin.json'), requireAvailable: true, signal
     });
     if (release.status !== 'update-available' || release.latestVersion !== expectedVersion) {
-      throw new Error('AGY Market release changed; check for updates again');
+      signal.throwIfAborted();
+      job.cancellable = false;
+      const result = { status: 'release-changed', version: expectedVersion, jobId, release };
+      console.info('[agy-market:self-update] Release selection changed', expectedVersion, release.latestVersion, release.status, jobId);
+      await writeMarketUpdateJson(resultFile, result);
+      await clearMarketUpdateJob(jobDir, result);
+      return result;
     }
     console.error('[agy-market:self-update] Downloading official release', expectedVersion);
     const zip = await downloadPackage(expectedVersion, options.fetchImpl, signal, (progress) => { job.progress = progress; });

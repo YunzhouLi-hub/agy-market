@@ -18,7 +18,8 @@ export async function checkOfficialMarketRelease({
   const releases = 'https://github.com/' + OFFICIAL_MARKET_REPOSITORY + '/releases';
   try {
     const { data } = await fetchWithFallback('https://api.github.com/repos/' + OFFICIAL_MARKET_REPOSITORY + '/releases?per_page=20', {
-      expect: 'json', directOnly: true, timeoutMs: 8000, maxBytes: 1024 * 1024, fetchImpl, signal
+      expect: 'json', directOnly: true, timeoutMs: 8000, maxBytes: 1024 * 1024,
+      headers: { 'Cache-Control': 'no-cache' }, fetchImpl, signal
     });
     if (!Array.isArray(data)) throw new Error('Unexpected AGY Market release metadata');
     const compareVersions = new Intl.Collator('en', { numeric: true }).compare;

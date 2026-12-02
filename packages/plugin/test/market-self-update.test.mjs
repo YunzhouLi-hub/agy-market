@@ -8,12 +8,22 @@ import path from 'node:path';
 import test from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 import { cancelMarketSelfUpdate, getMarketUpdateStatus, stageMarketSelfUpdate } from '../server/market-self-update.mjs';
-import { applyMarketSelfUpdate, marketUpdateWorkerPath, readMarketUpdateJson, writeMarketUpdateJson } from '../server/market-update-worker.mjs';
+import { applyMarketSelfUpdate, finishMarketUpdateBeforeStart, marketUpdatePackageDigest, marketUpdateWorkerPath, readMarketUpdateJson, writeMarketUpdateJson } from '../server/market-update-worker.mjs';
 import { createZipBuffer } from '../server/tar.mjs';
 
 const repo = 'https://github.com/YunzhouLi-hub/agy-market';
 const asset = 'agy-market-v1.2.4.zip';
 const manifest = (version) => JSON.stringify({ name: 'agy-market', version, repository: repo });
+const fixtureRuntime = (version) => `
+  import readline from 'node:readline';
+  export function startStdioServer() {
+    const rl = readline.createInterface({ input: process.stdin });
+    rl.on('line', (line) => {
+      const { id } = JSON.parse(line);
+      console.log(JSON.stringify({ id, result: { serverInfo: { version: ${JSON.stringify(version)} } } }));
+    });
+  }
+`;
 
 async function fixture(t, { corrupt = false, archiveResponse = (zip) => new Response(zip) } = {}) {
   const home = await fs.mkdtemp(path.join(os.tmpdir(), 'agy-self-update-'));
@@ -23,9 +33,18 @@ async function fixture(t, { corrupt = false, archiveResponse = (zip) => new Resp
   await fs.mkdir(runningRoot, { recursive: true });
   await fs.writeFile(path.join(runningRoot, 'plugin.json'), manifest('1.2.3'));
   await fs.writeFile(path.join(runningRoot, 'old-file'), 'old release');
+  const serverDir = path.join(runningRoot, 'server');
+  await fs.mkdir(serverDir);
+  const entry = await fs.readFile(new URL('../server/index.mjs', import.meta.url), 'utf8');
+  const worker = await fs.readFile(new URL('../server/market-update-worker.mjs', import.meta.url), 'utf8');
+  await fs.writeFile(path.join(serverDir, 'index.mjs'), entry);
+  await fs.writeFile(path.join(serverDir, 'market-update-worker.mjs'), worker);
+  await fs.writeFile(path.join(serverDir, 'runtime.mjs'), fixtureRuntime('1.2.3'));
   const files = {
     'plugin.json': manifest('1.2.4'),
-    'server/index.mjs': 'export {};',
+    'server/index.mjs': entry,
+    'server/market-update-worker.mjs': worker,
+    'server/runtime.mjs': fixtureRuntime('1.2.4'),
     'web/dist/app.html': '<!doctype html>',
     'mcp_config.json': '{"mcpServers":{"agy-market":{"command":"node","args":["${PLUGIN_ROOT}/server/index.mjs"]}}}',
     'vendor/shared/src/index.mjs': 'export {};',
@@ -46,11 +65,27 @@ async function fixture(t, { corrupt = false, archiveResponse = (zip) => new Resp
     jobDir = dir;
     await writeMarketUpdateJson(marketUpdateWorkerPath(dir, jobId), { pid: process.pid });
   } };
-  const stage = (overrides) => stageMarketSelfUpdate({ expectedVersion: '1.2.4' }, { ...options, ...overrides });
+  const stage = ({ expectedVersion = '1.2.4', ...overrides } = {}) =>
+    stageMarketSelfUpdate({ expectedVersion }, { ...options, ...overrides });
   const status = () => getMarketUpdateStatus(options);
   const cancel = (jobId) => cancelMarketSelfUpdate({ jobId }, options);
   const installed = async () => JSON.parse(await fs.readFile(path.join(runningRoot, 'plugin.json'), 'utf8')).version;
-  return { stage, status, cancel, installed, runningRoot, pluginsDir, zip, digest, get jobDir() { return jobDir; } };
+  return { stage, status, cancel, installed, home, runningRoot, pluginsDir, zip, digest, get jobDir() { return jobDir; } };
+}
+
+function restartService(t, update) {
+  const replacement = spawn(process.execPath, [path.join(update.runningRoot, 'server/index.mjs')], {
+    windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'],
+    env: { ...process.env, AGY_MARKET_HOME_OVERRIDE: update.home }
+  });
+  t.after(() => replacement.kill());
+  let stderr = '';
+  replacement.stderr.setEncoding('utf8').on('data', (chunk) => { stderr += chunk; });
+  const exited = once(replacement, 'exit');
+  const response = once(replacement.stdout, 'data').then(([data]) => JSON.parse(data.toString()));
+  const initialized = Promise.race([response, exited.then(([code]) => { throw new Error('MCP initialization failed (' + code + ') ' + stderr); })]);
+  replacement.stdin.write(JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'initialize' }) + '\n');
+  return { replacement, initialized, exited };
 }
 
 for (const hasLength of [true, false]) {
@@ -184,6 +219,26 @@ test('official update rejects a checksum mismatch before changing the installed 
   assert.equal(update.jobDir, undefined);
 });
 
+test('a stale version selection returns the current official release before downloading anything', async (t) => {
+  let archiveRequests = 0;
+  const update = await fixture(t, { archiveResponse(zip) {
+    archiveRequests += 1;
+    return new Response(zip);
+  } });
+  const changed = await update.stage({ expectedVersion: '1.2.3' });
+  assert.equal(changed.status, 'release-changed');
+  assert.equal(changed.version, '1.2.3');
+  assert.deepEqual(changed.release, {
+    status: 'update-available', installedVersion: '1.2.3', latestVersion: '1.2.4', releaseUrl: repo + '/releases/tag/v1.2.4'
+  });
+  assert.deepEqual(await update.status(), changed);
+  assert.equal(archiveRequests, 0);
+  assert.equal(update.jobDir, undefined);
+  assert.equal(await update.installed(), '1.2.3');
+  assert.equal((await update.stage({ expectedVersion: changed.release.latestVersion })).status, 'queued');
+  assert.equal(archiveRequests, 1);
+});
+
 test('automatic installation requires the separate saved opt-in', async (t) => {
   const update = await fixture(t);
   const home = path.resolve(update.pluginsDir, '..', '..', '..');
@@ -207,11 +262,98 @@ test('official update restores the initial plugin when the staged directory cann
     if (from === path.join(update.jobDir, 'agy-market')) throw new Error('simulated activation failure');
     return fs.rename(from, to);
   };
-  const result = await applyMarketSelfUpdate(update.jobDir, { rename });
+  const result = await applyMarketSelfUpdate(update.jobDir, { rename, platform: 'linux' });
   assert.equal(result.status, 'failed');
   assert.match(result.error, /simulated activation failure/);
   assert.equal(await update.installed(), '1.2.3');
   assert.equal(await fs.readFile(path.join(update.runningRoot, 'old-file'), 'utf8'), 'old release');
+});
+
+test('Windows applies the verified package without renaming the locked installation directory', async (t) => {
+  const update = await fixture(t);
+  await update.stage();
+  const previousDigest = await marketUpdatePackageDigest(update.runningRoot);
+  const desiredDigest = await marketUpdatePackageDigest(path.join(update.jobDir, 'agy-market'));
+  const result = await applyMarketSelfUpdate(update.jobDir, { platform: 'win32', async rename(from, to) {
+    if (path.basename(from) === 'agy-market') throw new Error('Windows locked the directory');
+    await fs.rename(from, to);
+  } });
+  assert.equal(result.status, 'installed');
+  assert.equal(await marketUpdatePackageDigest(update.runningRoot), desiredDigest);
+  assert.equal(await marketUpdatePackageDigest(result.backupPath), previousDigest);
+});
+
+test('Windows restores the entire previous package if a later file replacement fails', async (t) => {
+  const update = await fixture(t);
+  await update.stage();
+  const previousDigest = await marketUpdatePackageDigest(update.runningRoot);
+  let failedOnce = false;
+  const result = await applyMarketSelfUpdate(update.jobDir, { platform: 'win32', async rename(from, to) {
+    if (path.basename(to) === 'plugin.json' && !failedOnce) {
+      failedOnce = true;
+      throw new Error('Windows locked the final manifest');
+    }
+    await fs.rename(from, to);
+  } });
+  assert.equal(result.status, 'failed');
+  assert.match(result.error, /locked the final manifest/);
+  assert.equal(result.backupPath, undefined);
+  assert.equal(await marketUpdatePackageDigest(update.runningRoot), previousDigest);
+});
+
+test('MCP refuses to load a partially replaced Windows package after the installer has stopped', async (t) => {
+  const update = await fixture(t);
+  const staged = await update.stage();
+  const stateFile = path.join(update.jobDir, 'state.json');
+  const backupPath = path.join(path.dirname(update.jobDir), 'backup-1.2.3-test');
+  await writeMarketUpdateJson(stateFile, {
+    ...await readMarketUpdateJson(stateFile), status: 'applying', strategy: 'files', backupPath, ownerPid: 0
+  });
+  await writeMarketUpdateJson(marketUpdateWorkerPath(update.jobDir, staged.jobId), { pid: 0 });
+  await assert.rejects(finishMarketUpdateBeforeStart(update.runningRoot, update.pluginsDir), /backup-1\.2\.3-test/);
+});
+
+test('Windows retains a verified recovery backup and blocks MCP startup when rollback also fails', async (t) => {
+  const update = await fixture(t);
+  await update.stage();
+  const previousDigest = await marketUpdatePackageDigest(update.runningRoot);
+  let restoring = false;
+  const result = await applyMarketSelfUpdate(update.jobDir, { platform: 'win32', async rename(from, to) {
+    if (path.basename(to) === 'plugin.json') {
+      restoring = true;
+      throw new Error('Windows locked the final manifest');
+    }
+    if (restoring && path.basename(to) === 'runtime.mjs') throw new Error('Windows locked the runtime during rollback');
+    await fs.rename(from, to);
+  } });
+  assert.equal(result.status, 'failed');
+  assert.match(result.error, /rollback failed: Windows locked the runtime/);
+  assert.equal(await marketUpdatePackageDigest(result.backupPath), previousDigest);
+  assert.equal((await update.status()).backupPath, result.backupPath);
+  await assert.rejects(finishMarketUpdateBeforeStart(update.runningRoot, update.pluginsDir),
+    error => error.message.includes(result.backupPath));
+  await fs.cp(result.backupPath, update.runningRoot, { recursive: true });
+  await finishMarketUpdateBeforeStart(update.runningRoot, update.pluginsDir);
+  assert.equal(await marketUpdatePackageDigest(update.runningRoot), previousDigest);
+  assert.equal((await update.status()).backupPath, undefined);
+  assert.equal((await update.stage()).status, 'queued');
+});
+
+test('Windows startup recognizes a verified installation when its worker exits just before cleanup', async (t) => {
+  const update = await fixture(t);
+  const staged = await update.stage();
+  const stateFile = path.join(update.jobDir, 'state.json');
+  const previous = await readMarketUpdateJson(stateFile);
+  const previousDigest = await marketUpdatePackageDigest(update.runningRoot);
+  const applied = await applyMarketSelfUpdate(update.jobDir, { platform: 'win32' });
+  assert.equal(applied.status, 'installed');
+  await fs.mkdir(update.jobDir);
+  await writeMarketUpdateJson(stateFile, { ...previous, status: 'applying', strategy: 'files', previousDigest,
+    backupPath: applied.backupPath, ownerPid: 0 });
+  await writeMarketUpdateJson(marketUpdateWorkerPath(update.jobDir, staged.jobId), { pid: 0 });
+  await finishMarketUpdateBeforeStart(update.runningRoot, update.pluginsDir);
+  assert.equal((await update.status()).status, 'installed');
+  assert.equal(await update.installed(), '1.2.4');
 });
 
 test('a changed staged file is rejected before touching the original installation', async (t) => {
@@ -224,7 +366,7 @@ test('a changed staged file is rejected before touching the original installatio
   assert.equal(await update.installed(), '1.2.3');
 });
 
-test('the detached updater waits for the serving process to exit before installing', { timeout: 20000 }, async (t) => {
+test('restarting only the MCP service loads the new runtime after detached activation', { timeout: 20000 }, async (t) => {
   const update = await fixture(t);
   const script = `
     import { stageMarketSelfUpdate } from ${JSON.stringify(new URL('../server/market-self-update.mjs', import.meta.url).href)};
@@ -261,8 +403,17 @@ test('the detached updater waits for the serving process to exit before installi
   assert.equal(await Promise.race([ready, failed]), 'queued');
   assert.equal(await update.installed(), '1.2.3');
   assert.equal((await update.status()).status, 'queued');
-  child.stdin.end();
+  const { replacement, initialized, exited: replacementExited } = restartService(t, update);
+  try {
+    await once(replacement.stderr, 'data');
+    assert.equal(await update.installed(), '1.2.3');
+  } finally {
+    child.stdin.end();
+  }
   assert.equal((await exited)[0], 0, stderr);
+  assert.equal((await initialized).result.serverInfo.version, '1.2.4');
+  replacement.stdin.end();
+  assert.equal((await replacementExited)[0], 0);
   const root = path.join(update.pluginsDir, '.agy-market-self-update');
   const deadline = Date.now() + 5000;
   let entries;
@@ -274,4 +425,55 @@ test('the detached updater waits for the serving process to exit before installi
   assert.ok(entries.includes('result.json') && !entries.includes('pending'), await fs.readFile(path.join(root, 'worker.log'), 'utf8'));
   assert.equal((await update.status()).status, 'installed');
   assert.equal(await update.installed(), '1.2.4');
+});
+
+test('MCP service startup keeps the existing version if the detached updater has stopped', { timeout: 10000 }, async (t) => {
+  const update = await fixture(t);
+  const staged = await update.stage();
+  const stateFile = path.join(update.jobDir, 'state.json');
+  await writeMarketUpdateJson(stateFile, { ...await readMarketUpdateJson(stateFile), ownerPid: 0 });
+  await writeMarketUpdateJson(marketUpdateWorkerPath(update.jobDir, staged.jobId), { pid: 0 });
+  assert.equal((await update.status()).status, 'interrupted');
+  const { replacement, initialized, exited } = restartService(t, update);
+  assert.equal((await initialized).result.serverInfo.version, '1.2.3');
+  replacement.stdin.end();
+  assert.equal((await exited)[0], 0);
+  assert.equal((await update.status()).status, 'interrupted');
+});
+
+test('MCP startup waits when the installation directory is between the two renames', { timeout: 5000 }, async (t) => {
+  const update = await fixture(t);
+  await update.stage();
+  let movedCurrent;
+  let completeSwap;
+  const moved = new Promise((resolve) => { movedCurrent = resolve; });
+  const remaining = new Promise((resolve) => { completeSwap = resolve; });
+  const applying = applyMarketSelfUpdate(update.jobDir, { platform: 'linux', async rename(from, to) {
+    await fs.rename(from, to);
+    if (path.basename(to).startsWith('backup-')) {
+      movedCurrent();
+      await remaining;
+    }
+  } });
+  await Promise.race([moved, applying]);
+  const starting = finishMarketUpdateBeforeStart(update.runningRoot, update.pluginsDir);
+  try {
+    assert.equal(await Promise.race([starting.then(() => 'ready'), delay(150, 'waiting')]), 'waiting');
+  } finally {
+    completeSwap();
+    await applying;
+  }
+  await starting;
+  assert.equal(await update.installed(), '1.2.4');
+});
+
+test('malformed staging data does not block the current MCP service', { timeout: 5000 }, async (t) => {
+  const update = await fixture(t);
+  await update.stage();
+  await fs.writeFile(path.join(update.jobDir, 'state.json'), '{');
+  const { replacement, initialized, exited } = restartService(t, update);
+  assert.equal((await initialized).result.serverInfo.version, '1.2.3');
+  replacement.stdin.end();
+  assert.equal((await exited)[0], 0);
+  await assert.rejects(update.status, SyntaxError);
 });
