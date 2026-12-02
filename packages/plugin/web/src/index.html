@@ -358,6 +358,7 @@
             <button type="button" id="btn-check-market-version" class="btn" data-i18n="btnCheckMarketVersion">检查 AGY Market 版本</button>
           </div>
           <div id="market-update-status" role="status" style="font-size:12px;color:var(--text-2);"></div>
+          <button type="button" id="btn-retry-market-view" class="btn hidden" data-i18n="marketUpdateRetryView">重试加载新版界面</button>
         </div>
         <div class="glass-slab panel-card">
           <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;">
@@ -1076,7 +1077,8 @@
           marketUpdateApplying: '正在替换插件文件…',
           marketUpdateReady: 'AGY Market v{version} 已生效，可以继续使用。',
           marketUpdateRefreshing: '更新已安装，正在加载新版界面…',
-          marketUpdateRefreshFailed: '已安装更新，加载新版界面失败。可刷新页面重试。',
+          marketUpdateRefreshFailed: '已安装更新，加载新版界面失败。可在「更新与诊断」重试。',
+          marketUpdateRetryView: '重试加载新版界面',
           marketUpdateFailed: 'AGY Market 更新未完成',
           marketUpdateAvailable: '发现 AGY Market 正式版',
           marketUpdateUnsupported: '应用内安装支持 Antigravity 全局目录中的 AGY Market。',
@@ -1287,7 +1289,8 @@
           marketUpdateApplying: 'Replacing plugin files…',
           marketUpdateReady: 'AGY Market v{version} is ready to use.',
           marketUpdateRefreshing: 'Update installed. Loading the new interface…',
-          marketUpdateRefreshFailed: 'Update installed, but the new interface could not load. Refresh the page to retry.',
+          marketUpdateRefreshFailed: 'Update installed, but the new interface could not load. Retry in Updates & Diagnostics.',
+          marketUpdateRetryView: 'Retry loading the new interface',
           marketUpdateFailed: 'AGY Market update did not complete',
           marketUpdateAvailable: 'AGY Market release available',
           marketUpdateUnsupported: 'In-app updates support the global Antigravity installation of AGY Market.',
@@ -4126,6 +4129,10 @@
       let marketViewReload = null;
 
       function marketUpdateMessage(state) {
+        const expectedView = expectedMarketViewVersion(state);
+        if (expectedView && expectedView !== marketViewVersion) {
+          return t(marketViewRefreshFailed(state) ? 'marketUpdateRefreshFailed' : 'marketUpdateRefreshing');
+        }
         switch (state.status) {
           case 'available': return `${t('marketUpdateAvailable')} v${state.version}`;
           case 'preparing':
@@ -4134,11 +4141,7 @@
             return t('marketUpdatePreparing');
           case 'queued': return t(state.activation === 'hot' ? 'marketUpdateSwitching' : 'marketUpdateQueued');
           case 'applying': return t('marketUpdateApplying');
-          case 'installed':
-            if (marketViewReload && marketViewReload.jobId === state.jobId) {
-              return t(marketViewReload.failed ? 'marketUpdateRefreshFailed' : 'marketUpdateRefreshing');
-            }
-            return t('marketUpdateReady').replace('{version}', state.version);
+          case 'installed': return t('marketUpdateReady').replace('{version}', expectedView || state.version);
           case 'cancelled': return t('marketUpdateCancelled');
           case 'release-changed': return t('marketUpdateTargetRefreshed');
           case 'failed':
@@ -4161,18 +4164,46 @@
         return state.status === 'failed' && /AGY Market release changed/i.test(state.error);
       }
 
-      async function reloadInstalledMarketView(state) {
-        if (state.status !== 'installed' || !state.jobId || state.version === marketViewVersion ||
-            marketViewReload?.jobId === state.jobId) return;
-        const reload = { jobId: state.jobId, failed: false };
-        marketViewReload = reload;
+      function expectedMarketViewVersion(state) {
+        return state.uiVersion || (state.status === 'installed' ? state.version : '');
+      }
+
+      function marketViewRefreshFailed(state) {
+        return marketViewReload?.failed && marketViewReload.version === expectedMarketViewVersion(state);
+      }
+
+      function renderMarketVersionStatus(state) {
         document.getElementById('market-update-status').textContent = marketUpdateMessage(state);
+        document.getElementById('btn-retry-market-view').classList.toggle('hidden', !marketViewRefreshFailed(state));
         renderMarketDownloadProgress();
+      }
+
+      async function retryMarketViewReload() {
+        if (!marketViewRefreshFailed(marketUpdateState)) return;
+        const failed = marketViewReload;
         try {
-          const { version, html } = await callAppTool('market_update_ui', { jobId: state.jobId });
-          if (marketViewReload !== reload || marketUpdateState.status !== 'installed' ||
-              marketUpdateState.jobId !== state.jobId) return;
-          if (version !== state.version || typeof html !== 'string') {
+          const latest = await callAppTool('market_update_status');
+          if (marketViewReload !== failed) return;
+          marketViewReload = null;
+          setMarketUpdateState(latest);
+        } catch (error) {
+          console.error('[agy-market:self-update] Could not refresh the running UI version', error);
+          showToast(humanizeError(error), 'error');
+        }
+      }
+
+      async function reloadInstalledMarketView(state) {
+        const targetVersion = expectedMarketViewVersion(state);
+        if (!targetVersion || targetVersion === marketViewVersion || marketViewReload?.version === targetVersion) return;
+        const reload = { version: targetVersion, failed: false };
+        marketViewReload = reload;
+        renderMarketVersionStatus(state);
+        try {
+          const args = state.uiVersion ? { version: targetVersion } : {};
+          if (state.status === 'installed' && state.jobId) args.jobId = state.jobId;
+          const { version, html } = await callAppTool('market_update_ui', args);
+          if (marketViewReload !== reload || expectedMarketViewVersion(marketUpdateState) !== targetVersion) return;
+          if (version !== targetVersion || typeof html !== 'string') {
             throw new Error('Updated AGY Market UI does not match the installed version');
           }
           const updated = new DOMParser().parseFromString(html, 'text/html');
@@ -4197,10 +4228,9 @@
           }
         } catch (error) {
           reload.failed = true;
-          console.error('[agy-market:self-update] Could not load updated UI', state.version, state.jobId, error);
-          if (marketViewReload !== reload || marketUpdateState.jobId !== state.jobId) return;
-          document.getElementById('market-update-status').textContent = marketUpdateMessage(marketUpdateState);
-          renderMarketDownloadProgress();
+          console.error('[agy-market:self-update] Could not load updated UI', marketViewVersion, targetVersion, state.jobId, error);
+          if (marketViewReload !== reload || expectedMarketViewVersion(marketUpdateState) !== targetVersion) return;
+          renderMarketVersionStatus(marketUpdateState);
           showToast(marketUpdateMessage(state), 'error');
         }
       }
@@ -4209,8 +4239,7 @@
         const previous = marketUpdateState;
         if (state.jobId !== marketUpdateState.jobId || state.status === 'cancelled') marketCancelError = '';
         marketUpdateState = state;
-        document.getElementById('market-update-status').textContent = marketUpdateMessage(state);
-        renderMarketDownloadProgress();
+        renderMarketVersionStatus(state);
         if (previous.activation === 'hot' && isMarketUpdateActive(previous) && !isMarketUpdateActive(state)) {
           const inVersionModal = document.querySelector('#scan-modal[open] [data-market-update-status]');
           if (state.status === 'installed' && inVersionModal) {
@@ -4233,6 +4262,7 @@
         const releaseMatches = state.status !== 'release-changed' || state.release?.latestVersion === card.dataset.marketReleaseVersion;
         const message = marketCancelPending ? t('marketUpdateCancelling') : releaseMatches ? marketUpdateMessage(state) : '';
         if (status.textContent !== message) status.textContent = message;
+        card.querySelector('[data-market-view-retry]').classList.toggle('hidden', !marketViewRefreshFailed(state));
         const error = card.querySelector('[data-market-cancel-error]');
         error.textContent = marketCancelError;
         error.classList.toggle('hidden', !marketCancelError);
@@ -4393,11 +4423,13 @@
         ].filter(Boolean).join(' · ');
         card.innerHTML = `<strong>${escapeHtml(titles[release.status])}</strong><div>${escapeHtml(versionText)}</div>
           <div data-market-update-status role="status"></div>
+          <button type="button" data-market-view-retry class="btn hidden">${escapeHtml(t('marketUpdateRetryView'))}</button>
           <div data-market-cancel-error class="error-text hidden" role="alert"></div>
           <div data-market-download class="market-download-progress hidden">
             <progress></progress>
             <span data-market-download-bytes></span>
           </div>`;
+        card.querySelector('[data-market-view-retry]').addEventListener('click', retryMarketViewReload);
         if (release.status === 'update-available' && marketUpdateState.status !== 'unsupported') {
           const install = document.createElement('button');
           install.type = 'button';
@@ -5822,12 +5854,16 @@
 
       // Initialize theme button SVG icons immediately
       applyThemeUi('dark');
+      document.getElementById('btn-retry-market-view').addEventListener('click', retryMarketViewReload);
 
       // Connect SEP-1865 MCP Apps bridge, then bootstrap data cleanly
       Bridge.initBridge({
         onToolResult: handleInitialToolPayload
       })
         .then(async () => {
+          document.addEventListener('visibilitychange', () => {
+            if (!document.hidden) void loadMarketUpdateStatus();
+          });
           const [env, _s, _i, initialCatalog] = await Promise.all([
             callAppTool('host_env_info', {}).catch(() => null),
             loadSettingsUI().catch(() => null),

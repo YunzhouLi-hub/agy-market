@@ -242,7 +242,7 @@ export async function fetchWithFallback(
 ) {
   let target;
   const suppliedHeaders = headers instanceof Headers ? Object.fromEntries(headers) : headers;
-  const requestHeaders = { 'User-Agent': 'agy-market/0.1.19', ...suppliedHeaders };
+  const requestHeaders = { 'User-Agent': 'agy-market/0.1.20', ...suppliedHeaders };
   const headerNames = new Set(Object.keys(requestHeaders).map((key) => key.toLowerCase()));
   const authenticated = headerNames.has('authorization');
   const requireDirect = directOnly || authenticated;
