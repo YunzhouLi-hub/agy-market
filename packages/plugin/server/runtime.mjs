@@ -282,6 +282,16 @@ export const TOOL_DEFINITIONS = [
     _meta: { ui: { visibility: ['app'] } }
   },
   {
+    name: 'market_update_ui',
+    description: '读取已安装更新的 AGY Market 页面（App-only）',
+    inputSchema: {
+      type: 'object',
+      properties: { jobId: { type: 'string' } },
+      required: ['jobId']
+    },
+    _meta: { ui: { visibility: ['app'] } }
+  },
+  {
     name: 'market_update_stage',
     description: '下载并校验 AGY Market 官方包，服务退出后安装（App-only）',
     inputSchema: {
@@ -628,6 +638,15 @@ export async function handleToolCall(name, args = {}) {
       return checkOfficialMarketRelease();
     case 'market_update_status':
       return getMarketUpdateStatus();
+    case 'market_update_ui': {
+      const state = await getMarketUpdateStatus();
+      if (state.status !== 'installed' || !args.jobId || args.jobId !== state.jobId) {
+        throw new Error('The requested AGY Market update is not installed');
+      }
+      const html = await fs.readFile(APP_HTML_PATH, 'utf8');
+      console.error('[agy-market:self-update] Serving updated UI', state.version, state.jobId);
+      return { version: state.version, html };
+    }
     case 'market_update_stage':
       return stageMarketSelfUpdate({ expectedVersion: args.expectedVersion, automatic: args.automatic === true });
     case 'market_update_cancel':
@@ -760,7 +779,7 @@ export async function handleRpcMessage(msg) {
         id,
         result: {
           protocolVersion: '2024-11-05',
-          serverInfo: { name: 'agy-market', version: '0.1.15' },
+          serverInfo: { name: 'agy-market', version: '0.1.16' },
           capabilities: { tools: {}, resources: {} }
         }
       };
@@ -816,7 +835,9 @@ export async function handleRpcMessage(msg) {
         jsonrpc: '2.0',
         id,
         result: {
-          content: [{ type: 'text', text: JSON.stringify(payload) }],
+          content: [{ type: 'text', text: params?.name === 'market_update_ui'
+            ? 'AGY Market UI v' + payload.version
+            : JSON.stringify(payload) }],
           structuredContent: payload
         }
       };

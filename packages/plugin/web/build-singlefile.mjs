@@ -13,6 +13,7 @@ const OUT_HTML = path.join(DIST_DIR, 'app.html');
 const MAX_BYTES = 8 * 1024 * 1024;
 const STYLE_MARKER = '<!-- AGY_STYLE_BUNDLE -->';
 const BRIDGE_MARKER = '<!-- AGY_BRIDGE_BUNDLE -->';
+const VERSION_MARKER = '__AGY_MARKET_UI_VERSION__';
 
 async function compileCss() {
   const rawCss = await fs.readFile(SRC_CSS, 'utf8');
@@ -24,8 +25,9 @@ async function compileCss() {
 }
 
 async function build() {
-  const [templateHtml, compiledCss, bundleResult] = await Promise.all([
+  const [templateHtml, manifest, compiledCss, bundleResult] = await Promise.all([
     fs.readFile(SRC_HTML, 'utf8'),
+    fs.readFile(path.join(__dirname, '..', 'plugin.json'), 'utf8').then(JSON.parse),
     compileCss(),
     esbuild.build({
       entryPoints: [BRIDGE_ENTRY],
@@ -45,6 +47,9 @@ async function build() {
   if (!templateHtml.includes(BRIDGE_MARKER)) {
     throw new Error(`Missing ${BRIDGE_MARKER} placeholder in ${SRC_HTML}`);
   }
+  if (!templateHtml.includes(VERSION_MARKER) || !/^\d+\.\d+\.\d+$/.test(manifest.version)) {
+    throw new Error('Missing AGY Market UI version marker or invalid plugin version');
+  }
 
   const safeCss = compiledCss.replace(/<\/style>/gi, '<\\/style>');
   const safeJs = bundleResult.outputFiles[0].text.replace(/<\/script>/gi, '<\\/script>');
@@ -52,6 +57,7 @@ async function build() {
   new Function(safeJs);
 
   const finalHtml = templateHtml
+    .replace(VERSION_MARKER, manifest.version)
     .replace(STYLE_MARKER, () => `<style>\n${safeCss}\n</style>`)
     .replace(BRIDGE_MARKER, () => `<script>\n${safeJs}\n</script>`);
 
