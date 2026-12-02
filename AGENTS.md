@@ -10,4 +10,6 @@ DSH 来源按公开目录中的 GitHub 仓库和子目录轮转检查，识别�
 
 现有内置目录是历史基线。新扩展通过投稿或自动发现进入目录，使用 `verifiedInstall` 记录核验提交。修改归档验证或安装路径时，同步检查目录核验与客户端的提交哈希约束。
 
-AGY Market 自更新校验安装包并暂存后，可通过 Antigravity 重启 AGY Market 的 MCP 服务完成。`server/index.mjs` 在加载 `server/runtime.mjs` 前等待已运行的安装进程完成文件替换。安装进程意外退出时，MCP 保留当前版本，由用户在更新弹窗重试。启动日志写入标准错误，标准输出用于 MCP JSON-RPC。
+AGY Market 自更新校验安装包并暂存后，可通过 Antigravity 重启 AGY Market 的 MCP 服务完成。`server/index.mjs` 在加载 `server/runtime.mjs` 前等待已运行的安装进程完成文件替换。安装进程在替换前退出时，MCP 加载原版本，用户可在更新弹窗重试。启动日志写入标准错误，标准输出用于 MCP JSON-RPC。
+
+Windows 更新先核验旧版的完整备份，再在现有目录内逐文件替换，并校验落盘包的摘要。只锁住插件目录时也能更新。替换失败时从备份恢复并重新核对摘要。如果安装进程中途退出且安装目录处于不完整状态，MCP 启动会报告备份路径。恢复完整备份后，MCP 会复核原版本摘要，再加载原版本并允许重试。macOS 和 Linux 使用目录重命名切换版本。

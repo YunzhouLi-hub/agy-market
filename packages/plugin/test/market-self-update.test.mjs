@@ -8,7 +8,7 @@ import path from 'node:path';
 import test from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 import { cancelMarketSelfUpdate, getMarketUpdateStatus, stageMarketSelfUpdate } from '../server/market-self-update.mjs';
-import { applyMarketSelfUpdate, finishMarketUpdateBeforeStart, marketUpdateWorkerPath, readMarketUpdateJson, writeMarketUpdateJson } from '../server/market-update-worker.mjs';
+import { applyMarketSelfUpdate, finishMarketUpdateBeforeStart, marketUpdatePackageDigest, marketUpdateWorkerPath, readMarketUpdateJson, writeMarketUpdateJson } from '../server/market-update-worker.mjs';
 import { createZipBuffer } from '../server/tar.mjs';
 
 const repo = 'https://github.com/YunzhouLi-hub/agy-market';
@@ -262,11 +262,98 @@ test('official update restores the initial plugin when the staged directory cann
     if (from === path.join(update.jobDir, 'agy-market')) throw new Error('simulated activation failure');
     return fs.rename(from, to);
   };
-  const result = await applyMarketSelfUpdate(update.jobDir, { rename });
+  const result = await applyMarketSelfUpdate(update.jobDir, { rename, platform: 'linux' });
   assert.equal(result.status, 'failed');
   assert.match(result.error, /simulated activation failure/);
   assert.equal(await update.installed(), '1.2.3');
   assert.equal(await fs.readFile(path.join(update.runningRoot, 'old-file'), 'utf8'), 'old release');
+});
+
+test('Windows applies the verified package without renaming the locked installation directory', async (t) => {
+  const update = await fixture(t);
+  await update.stage();
+  const previousDigest = await marketUpdatePackageDigest(update.runningRoot);
+  const desiredDigest = await marketUpdatePackageDigest(path.join(update.jobDir, 'agy-market'));
+  const result = await applyMarketSelfUpdate(update.jobDir, { platform: 'win32', async rename(from, to) {
+    if (path.basename(from) === 'agy-market') throw new Error('Windows locked the directory');
+    await fs.rename(from, to);
+  } });
+  assert.equal(result.status, 'installed');
+  assert.equal(await marketUpdatePackageDigest(update.runningRoot), desiredDigest);
+  assert.equal(await marketUpdatePackageDigest(result.backupPath), previousDigest);
+});
+
+test('Windows restores the entire previous package if a later file replacement fails', async (t) => {
+  const update = await fixture(t);
+  await update.stage();
+  const previousDigest = await marketUpdatePackageDigest(update.runningRoot);
+  let failedOnce = false;
+  const result = await applyMarketSelfUpdate(update.jobDir, { platform: 'win32', async rename(from, to) {
+    if (path.basename(to) === 'plugin.json' && !failedOnce) {
+      failedOnce = true;
+      throw new Error('Windows locked the final manifest');
+    }
+    await fs.rename(from, to);
+  } });
+  assert.equal(result.status, 'failed');
+  assert.match(result.error, /locked the final manifest/);
+  assert.equal(result.backupPath, undefined);
+  assert.equal(await marketUpdatePackageDigest(update.runningRoot), previousDigest);
+});
+
+test('MCP refuses to load a partially replaced Windows package after the installer has stopped', async (t) => {
+  const update = await fixture(t);
+  const staged = await update.stage();
+  const stateFile = path.join(update.jobDir, 'state.json');
+  const backupPath = path.join(path.dirname(update.jobDir), 'backup-1.2.3-test');
+  await writeMarketUpdateJson(stateFile, {
+    ...await readMarketUpdateJson(stateFile), status: 'applying', strategy: 'files', backupPath, ownerPid: 0
+  });
+  await writeMarketUpdateJson(marketUpdateWorkerPath(update.jobDir, staged.jobId), { pid: 0 });
+  await assert.rejects(finishMarketUpdateBeforeStart(update.runningRoot, update.pluginsDir), /backup-1\.2\.3-test/);
+});
+
+test('Windows retains a verified recovery backup and blocks MCP startup when rollback also fails', async (t) => {
+  const update = await fixture(t);
+  await update.stage();
+  const previousDigest = await marketUpdatePackageDigest(update.runningRoot);
+  let restoring = false;
+  const result = await applyMarketSelfUpdate(update.jobDir, { platform: 'win32', async rename(from, to) {
+    if (path.basename(to) === 'plugin.json') {
+      restoring = true;
+      throw new Error('Windows locked the final manifest');
+    }
+    if (restoring && path.basename(to) === 'runtime.mjs') throw new Error('Windows locked the runtime during rollback');
+    await fs.rename(from, to);
+  } });
+  assert.equal(result.status, 'failed');
+  assert.match(result.error, /rollback failed: Windows locked the runtime/);
+  assert.equal(await marketUpdatePackageDigest(result.backupPath), previousDigest);
+  assert.equal((await update.status()).backupPath, result.backupPath);
+  await assert.rejects(finishMarketUpdateBeforeStart(update.runningRoot, update.pluginsDir),
+    error => error.message.includes(result.backupPath));
+  await fs.cp(result.backupPath, update.runningRoot, { recursive: true });
+  await finishMarketUpdateBeforeStart(update.runningRoot, update.pluginsDir);
+  assert.equal(await marketUpdatePackageDigest(update.runningRoot), previousDigest);
+  assert.equal((await update.status()).backupPath, undefined);
+  assert.equal((await update.stage()).status, 'queued');
+});
+
+test('Windows startup recognizes a verified installation when its worker exits just before cleanup', async (t) => {
+  const update = await fixture(t);
+  const staged = await update.stage();
+  const stateFile = path.join(update.jobDir, 'state.json');
+  const previous = await readMarketUpdateJson(stateFile);
+  const previousDigest = await marketUpdatePackageDigest(update.runningRoot);
+  const applied = await applyMarketSelfUpdate(update.jobDir, { platform: 'win32' });
+  assert.equal(applied.status, 'installed');
+  await fs.mkdir(update.jobDir);
+  await writeMarketUpdateJson(stateFile, { ...previous, status: 'applying', strategy: 'files', previousDigest,
+    backupPath: applied.backupPath, ownerPid: 0 });
+  await writeMarketUpdateJson(marketUpdateWorkerPath(update.jobDir, staged.jobId), { pid: 0 });
+  await finishMarketUpdateBeforeStart(update.runningRoot, update.pluginsDir);
+  assert.equal((await update.status()).status, 'installed');
+  assert.equal(await update.installed(), '1.2.4');
 });
 
 test('a changed staged file is rejected before touching the original installation', async (t) => {
@@ -361,7 +448,7 @@ test('MCP startup waits when the installation directory is between the two renam
   let completeSwap;
   const moved = new Promise((resolve) => { movedCurrent = resolve; });
   const remaining = new Promise((resolve) => { completeSwap = resolve; });
-  const applying = applyMarketSelfUpdate(update.jobDir, { async rename(from, to) {
+  const applying = applyMarketSelfUpdate(update.jobDir, { platform: 'linux', async rename(from, to) {
     await fs.rename(from, to);
     if (path.basename(to).startsWith('backup-')) {
       movedCurrent();

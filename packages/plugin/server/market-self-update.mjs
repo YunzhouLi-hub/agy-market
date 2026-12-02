@@ -8,6 +8,7 @@ import {
   assertMarketUpdateDir,
   clearMarketUpdateJob,
   getMarketUpdatePaths,
+  inspectAbandonedFileUpdate,
   marketUpdateDecisionPath,
   marketUpdatePackageDigest,
   marketUpdateProcessAlive,
@@ -60,6 +61,10 @@ async function readStatus(paths) {
   }
   const { status, error, version, backupPath, jobId } = state || {};
   if (status === 'release-changed') return { status, version, jobId, release: state.release };
+  if (status === 'failed' && backupPath) {
+    const verified = await inspectAbandonedFileUpdate(paths, state);
+    if (verified) return verified;
+  }
   if (['failed', 'installed', 'cancelled'].includes(status)) return { status, error, version, backupPath, jobId };
   const worker = await readMarketUpdateJson(marketUpdateWorkerPath(paths.jobDir, jobId));
   const ownerMayBePreparing = jobId ? state.ready !== true : !worker;
@@ -71,6 +76,8 @@ async function readStatus(paths) {
       : status === 'queued' && state.ready === true && !!worker;
     return { status, version, jobId, canCancel, ...(progress ? { progress } : {}) };
   }
+  const verified = await inspectAbandonedFileUpdate(paths, state);
+  if (verified) return verified;
   return {
     status: 'interrupted', version, backupPath, jobId,
     error: 'The AGY Market update process stopped before reporting a result'
