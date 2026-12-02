@@ -41,6 +41,7 @@ import {
   clearMarketCaches,
   getNetworkDiagnostics,
   proxyAssetAsDataUri,
+  resetNetworkRoutes,
   resolveItemIconDataUri
 } from './network.mjs';
 import { parseWebDavUrl } from './outbound.mjs';
@@ -687,12 +688,14 @@ export async function handleToolCall(name, args = {}) {
     case 'settings_set': {
       if (args.resetDefaults) {
         invalidateCatalogMemoryCache();
-        return publicSettings(await saveSettings({
+        const saved = await saveSettings({
           proxyPrefix: '',
           routeOrder: DEFAULT_SETTINGS.routeOrder,
           mirrors: DEFAULT_SETTINGS.mirrors,
           catalogUrl: DEFAULT_SETTINGS.catalogUrl
-        }));
+        });
+        resetNetworkRoutes();
+        return publicSettings(saved);
       }
       const patch = Object.fromEntries(
         Object.entries(args).filter(([key]) => Object.hasOwn(DEFAULT_SETTINGS, key))
@@ -738,7 +741,9 @@ export async function handleToolCall(name, args = {}) {
       }
       if (patch.gistId !== undefined) patch.gistId = String(patch.gistId).trim();
       if (patch.webdavUser !== undefined) patch.webdavUser = String(patch.webdavUser).trim();
-      return publicSettings(await saveSettings(patch));
+      const saved = await saveSettings(patch);
+      if (['proxyPrefix', 'routeOrder', 'mirrors'].some((key) => Object.hasOwn(patch, key))) resetNetworkRoutes();
+      return publicSettings(saved);
     }
     case 'backup_apply_preferences': {
       const result = await applyBackupPreferences(args.manifest);
