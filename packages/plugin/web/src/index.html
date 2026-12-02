@@ -765,9 +765,18 @@
       let currentPage = 'plugins'; // plugins | themes | skills-mcp | installed | saved | updates | settings
       let currentSubCat = 'all';
       let currentCatalogPage = 1;
+      const catalogTabPositions = new Map();
+      let catalogPageCache = new Map();
+      let marketViewReady = false;
+      let marketViewPosition = '';
+      let marketNavigationSeq = 0;
+      let initialMarketLaunch;
+      let installedLoadedAt = 0;
+      let currentCatalogUrl;
       let catalogLoadSeq = 0;
       let catalogLoadNotice = null;
       let catalogRefresh = null;
+      let catalogRefreshManual = false;
       let catalogIntakeState = { status: 'loading' };
       const repositoryMetadata = new Map();
       let currentInstalledGroup = 'plugins';
@@ -3087,7 +3096,10 @@
       }
 
       async function loadCatalog(forceRefresh = false, page = 1, append = false) {
-        if (forceRefresh) readmePreviewCache.clear();
+        if (forceRefresh) {
+          readmePreviewCache.clear();
+          catalogPageCache = new Map();
+        }
         const request = ++catalogLoadSeq;
         const requestedView = currentPage;
         const requestedCategory = currentSubCat;
@@ -3106,14 +3118,14 @@
           query,
           statusFilter,
           verifiedOnly,
-          installedIds: [...installedIds],
-          updatableIds: [...updatableIds],
           riskHint,
           platform,
           sort,
           page: currentCatalogPage,
           pageSize: currentPageSize
         };
+        if (statusFilter === 'installed' || statusFilter === 'not-installed') args.installedIds = [...installedIds];
+        if (statusFilter === 'updatable') args.updatableIds = [...updatableIds];
 
         if (requestedView === 'saved') {
           if (savedIds.size === 0) {
@@ -3122,6 +3134,7 @@
             catalogFilteredTotal = 0;
             catalogTotalPages = 1;
             currentCatalogPage = 1;
+            rememberMarketPosition();
             renderCatalogGrid();
             return;
           }
@@ -3131,18 +3144,25 @@
           args.domain = requestedCategory;
         }
 
-        catalogLoadNotice = { view: requestedView, status: 'loading' };
-        renderCatalogGrid();
-        let res;
+        const cache = catalogPageCache;
+        const key = JSON.stringify(args);
+        const cached = forceRefresh ? null : cache.get(key);
+        let res = cached?.expiresAt > Date.now() ? cached.result : null;
         try {
-          if (statusFilter === 'updatable' && installedIds.size > 0 && !lastUpdateResults) {
-            await runUpdatesCheck({ silent: true });
-            if (!isCurrent()) return;
-            args.updatableIds = [...updatableIds];
+          if (!res) {
+            catalogLoadNotice = { view: requestedView, status: 'loading' };
+            renderCatalogGrid();
+            if (statusFilter === 'updatable' && installedIds.size > 0 && !lastUpdateResults) {
+              await runUpdatesCheck({ silent: true, automatic: true });
+              if (!isCurrent()) return;
+              args.updatableIds = [...updatableIds];
+            }
+            res = await callAppTool('catalog_list', args);
+            if (!Array.isArray(res?.items)) throw new Error('Unexpected catalog response');
+            if (verifiedOnly && res.verifiedOnly !== true) throw new Error(t('catalogVerifiedUnsupported'));
+            if (cache.size >= 32) cache.delete(cache.keys().next().value);
+            cache.set(JSON.stringify({ ...args, forceRefresh: false }), { result: res, expiresAt: Date.now() + 5 * 60_000 });
           }
-          res = await callAppTool('catalog_list', args);
-          if (!Array.isArray(res?.items)) throw new Error('Unexpected catalog response');
-          if (verifiedOnly && res.verifiedOnly !== true) throw new Error(t('catalogVerifiedUnsupported'));
         } catch (err) {
           console.error('[agy-market:catalog] Catalog list request failed', {
             view: requestedView, category: requestedCategory, page: args.page,
@@ -3190,6 +3210,7 @@
         catalogFilteredTotal = res.filteredCount ?? catalogItems.length;
         catalogTotalPages = res.totalPages ?? 1;
         currentCatalogPage = res.page ?? 1;
+        rememberMarketPosition();
 
         if (currentPage === 'plugins' && currentSubCat === 'all' && !query && !verifiedOnly && !append && incoming.length > 0) {
           featuredPluginsCache = incoming.slice(0, 7);
@@ -3290,21 +3311,31 @@
       }
 
       function refreshMarketCatalog({ announceSuccess = false } = {}) {
-        if (catalogRefresh) return catalogRefresh;
+        if (catalogRefresh) {
+          return announceSuccess && !catalogRefreshManual
+            ? catalogRefresh.then(() => refreshMarketCatalog({ announceSuccess: true }))
+            : catalogRefresh;
+        }
+        catalogRefreshManual = announceSuccess;
         const startedAt = performance.now();
         const announcement = document.getElementById('catalog-refresh-status');
         const status = document.getElementById('diag-catalog-src');
         const intake = document.getElementById('catalog-intake');
-        setCatalogRefreshPending(true);
-        status.setAttribute('aria-busy', 'true');
-        intake.setAttribute('aria-busy', 'true');
-        announcement.textContent = t('catalogRefreshing');
-        dismissedStale = false;
-        console.info('[agy-market:catalog] Catalog refresh started');
+        if (announceSuccess) {
+          setCatalogRefreshPending(true);
+          status.setAttribute('aria-busy', 'true');
+          intake.setAttribute('aria-busy', 'true');
+          announcement.textContent = t('catalogRefreshing');
+          dismissedStale = false;
+          console.info('[agy-market:catalog] Catalog refresh started');
+        }
 
         catalogRefresh = (async () => {
           try {
-            const res = await callAppTool('catalog_list', { forceRefresh: true, page: 1, pageSize: 1 });
+            const res = await callAppTool('catalog_list', {
+              forceRefresh: announceSuccess, refreshIfStale: !announceSuccess, page: 1, pageSize: 1
+            });
+            if (res.refreshStatus === 'reused') return;
             renderCatalogSyncStatus(res);
             document.getElementById('stale-banner-text').textContent = res.staleWarning || '';
             document.getElementById('stale-banner').classList.toggle('hidden', !res.staleWarning || dismissedStale);
@@ -3319,6 +3350,8 @@
             }
             recommendPoolCache = [];
             featuredPluginsCache = [];
+            catalogPageCache = new Map();
+            readmePreviewCache.clear();
             if (['plugins', 'themes', 'skills-mcp', 'saved'].includes(currentPage)) {
               if (await loadCatalog(false, currentCatalogPage) === null) {
                 announcement.textContent = t('catalogLoadFailed');
@@ -3353,6 +3386,7 @@
             status.setAttribute('aria-busy', 'false');
             intake.setAttribute('aria-busy', 'false');
             catalogRefresh = null;
+            catalogRefreshManual = false;
           }
         })();
         return catalogRefresh;
@@ -3384,10 +3418,11 @@
         }
         installedIds = ids;
         linkedIds = new Set([...connectedIds].filter((id) => !nativeIds.has(id)));
+        installedLoadedAt = Date.now();
         updateCounters();
       }
 
-      function renderCurrentView() {
+      function renderCurrentView({ renderCatalog = true } = {}) {
         const metaMap = lang === 'en'
           ? {
               plugins: ['Discover Plugins', 'Free Offline Browse · Auto Safety Check'],
@@ -3436,25 +3471,41 @@
           renderInstalledGrid();
         } else if (isCatalogLike) {
           renderPrismDeck();
-          renderCatalogGrid();
+          if (renderCatalog) renderCatalogGrid();
         } else {
           document.getElementById('rec-zone').classList.add('hidden');
           if (currentPage === 'updates' && lastUpdateResults) renderUpdateResults(lastUpdateResults);
         }
       }
 
-      async function switchPage(page) {
+      function rememberMarketPosition() {
+        const view = { page: currentPage, category: currentSubCat, pageNumber: currentCatalogPage };
+        catalogTabPositions.set(currentPage, view);
+        const key = JSON.stringify(view);
+        if (!marketViewReady || document.body.classList.contains('inline-mode-body') || marketViewPosition === key) return;
+        marketViewPosition = key;
+        callAppTool('market_view_state', { view }).catch((error) => {
+          if (marketViewPosition === key) marketViewPosition = '';
+          console.warn('[agy-market:catalog] Could not save page position', error.message);
+        });
+      }
+
+      async function switchPage(page, position = catalogTabPositions.get(page)) {
+        marketNavigationSeq += 1;
         currentPage = page;
-        currentSubCat = 'all';
+        currentSubCat = position?.category || 'all';
+        currentCatalogPage = position?.pageNumber || 1;
         if (page !== 'installed') inspectedInstalledId = null;
         document.querySelectorAll('[data-page]').forEach((b) => {
           b.classList.toggle('active', b.getAttribute('data-page') === page);
         });
         renderCatPills();
-        renderCurrentView();
+        renderCurrentView({ renderCatalog: false });
+        if (['plugins', 'themes', 'skills-mcp', 'saved'].includes(page)) return loadCatalog(false, currentCatalogPage, false);
+        rememberMarketPosition();
         if (page === 'installed') {
           await Promise.all([
-            loadInstalled(),
+            Date.now() - installedLoadedAt > 60_000 && loadInstalled(),
             !updateCheckSettingsLoaded && loadSettingsUI().catch(() => null)
           ]);
           if (currentPage === 'installed') renderInstalledGrid();
@@ -3463,8 +3514,6 @@
           await loadDiagnostics();
         } else if (page === 'settings') {
           await Promise.all([loadSettingsUI(), loadSnapshots()]);
-        } else if (['plugins', 'themes', 'skills-mcp', 'saved'].includes(page)) {
-          await loadCatalog(false, 1, false);
         }
       }
 
@@ -3490,14 +3539,16 @@
           renderInlineCards(payload.matches);
           return;
         }
-        if (payload.ui?.mode === 'market') {
-          if (payload.ui.initialQuery !== undefined) {
-            document.getElementById('search-input').value = payload.ui.initialQuery;
-          }
-          const tabMap = { discover: 'plugins', installed: 'installed', updates: 'updates', settings: 'settings' };
-          const targetPage = tabMap[payload.ui.initialTab] || 'plugins';
-          switchPage(targetPage);
-        }
+        const ui = payload.ui;
+        if (ui?.mode !== 'market' || [ui.initialTab, ui.initialQuery, ui.initialCategory].every((value) => value === undefined)) return;
+        if (marketViewReady) void applyMarketLaunch(ui);
+        else initialMarketLaunch = ui;
+      }
+
+      function applyMarketLaunch(ui) {
+        if (ui.initialQuery !== undefined) document.getElementById('search-input').value = ui.initialQuery;
+        const tabMap = { discover: 'plugins', installed: 'installed', updates: 'updates', settings: 'settings' };
+        return switchPage(tabMap[ui.initialTab] || 'plugins', { category: ui.initialCategory, pageNumber: 1 });
       }
 
       function resolveRepoAssetUrl(rawUrl, item) {
@@ -4833,6 +4884,17 @@
         }
       }
 
+      function applyCatalogSource(url = '') {
+        if (currentCatalogUrl !== undefined && currentCatalogUrl !== url) {
+          catalogPageCache = new Map();
+          readmePreviewCache.clear();
+          recommendPoolCache = [];
+          featuredPluginsCache = [];
+        }
+        currentCatalogUrl = url;
+        document.getElementById('setting-catalog-url').value = url;
+      }
+
       async function loadSettingsUI() {
         let s;
         try {
@@ -4851,7 +4913,7 @@
           if ([...routeOrderEl.options].some((o) => o.value === joined)) routeOrderEl.value = joined;
         }
         document.getElementById('setting-mirrors').value = Array.isArray(s.mirrors) ? s.mirrors.join('\n') : '';
-        document.getElementById('setting-catalog-url').value = s.catalogUrl || '';
+        applyCatalogSource(s.catalogUrl);
         document.getElementById('gist-id').value = s.gistId || '';
         document.getElementById('webdav-url').value = s.webdavUrl || '';
         document.getElementById('webdav-user').value = s.webdavUser || '';
@@ -4909,7 +4971,7 @@
           if (marketUpdateState.backupPath && ['failed', 'interrupted'].includes(marketUpdateState.status)) return;
           if (marketUpdateState.status === 'unsupported' || isMarketUpdateActive(marketUpdateState)) return;
           const previous = marketUpdateState;
-          const release = await callAppTool('market_update_check');
+          const release = await callAppTool('market_update_check', { automatic: true });
           if (marketUpdateState !== previous || marketUpdateRequest || marketCancelPending) return;
           if (release.status !== 'update-available' || (!automaticMarketInstall && !automaticExtensionCheck)) return;
           if (previous.status === 'cancelled' && previous.version === release.latestVersion) return;
@@ -5020,11 +5082,11 @@
         renderInstalledUpdateCheck();
       }
 
-      function runUpdatesCheck({ silent = false, notify = false } = {}) {
+      function runUpdatesCheck({ silent = false, notify = false, automatic = notify } = {}) {
         if (updateCheckPending) return updateCheckPending;
         if (batchUpdateRunning || skipUpdatePending) return Promise.resolve();
         updateCheckError = '';
-        updateCheckPending = fetchUpdateResults({ silent, notify }).finally(() => {
+        updateCheckPending = fetchUpdateResults({ silent, notify, automatic }).finally(() => {
           updateCheckPending = null;
           scheduleExtensionUpdateCheck();
           renderInstalledUpdateCheck();
@@ -5033,7 +5095,7 @@
         return updateCheckPending;
       }
 
-      async function fetchUpdateResults({ silent, notify }) {
+      async function fetchUpdateResults({ silent, notify, automatic }) {
         const status = document.getElementById('updates-status');
         const button = document.getElementById('btn-check-updates');
         const enMode = lang === 'en';
@@ -5042,7 +5104,7 @@
         status.removeAttribute('data-i18n');
         if (!silent) status.textContent = enMode ? 'Checking installed extensions…' : '正在检查已安装扩展…';
         try {
-          const res = await callAppTool('updates_check', { refreshCatalog: true });
+          const res = await callAppTool('updates_check', { refreshCatalog: !automatic, automatic });
           renderUpdateResults(res, { notify: notify && automaticExtensionCheck });
           lastUpdateResults = res;
           if (currentPage === 'installed') renderInstalledGrid();
@@ -5667,6 +5729,9 @@
         await callAppTool('cache_clear', { assets: true, catalog: true });
         proxiedIconCache.clear();
         recommendPoolCache = [];
+        featuredPluginsCache = [];
+        catalogPageCache = new Map();
+        readmePreviewCache.clear();
         showToast(lang === 'en' ? 'All caches cleared, syncing fresh catalog...' : '已清空全量缓存，正在重新拉取云端最新目录...');
         await refreshMarketCatalog({ announceSuccess: true });
         await loadDiagnostics();
@@ -5714,6 +5779,7 @@
             blockInstallScripts: document.getElementById('setting-block-scripts').classList.contains('on'),
             autoInstallMarketUpdates: document.getElementById('setting-auto-market-updates').classList.contains('on')
           });
+          applyCatalogSource(saved.catalogUrl);
           showGitHubTokenStatus(saved.hasGitHubToken);
           scheduleAutomaticUpdates(saved);
           document.getElementById('webdav-url-status').hidden = !saved.webdavUrlNeedsReview;
@@ -5864,13 +5930,32 @@
           document.addEventListener('visibilitychange', () => {
             if (!document.hidden) void loadMarketUpdateStatus();
           });
-          const [env, _s, _i, initialCatalog] = await Promise.all([
+          const navigationAtStart = marketNavigationSeq;
+          const positionRequest = callAppTool('market_view_state').catch((error) => {
+            console.warn('[agy-market:catalog] Could not restore page position', error.message);
+            return null;
+          });
+          const settingsRequest = loadSettingsUI().catch(() => null);
+          const startup = Promise.all([
             callAppTool('host_env_info', {}).catch(() => null),
-            loadSettingsUI().catch(() => null),
+            settingsRequest,
             loadInstalled().catch(() => null),
-            loadCatalog(false, 1, false),
             loadMarketUpdateStatus()
           ]);
+          const restored = (await positionRequest)?.view;
+          marketViewReady = true;
+          if (restored && ['plugins', 'themes', 'skills-mcp', 'installed', 'saved', 'updates', 'settings'].includes(restored.page)) {
+            catalogTabPositions.set(restored.page, restored);
+            marketViewPosition = JSON.stringify(restored);
+          }
+          let initialView;
+          if (!document.body.classList.contains('inline-mode-body')) {
+            if (restored?.page === 'saved') await settingsRequest;
+            if (initialMarketLaunch) initialView = applyMarketLaunch(initialMarketLaunch);
+            else if (marketNavigationSeq === navigationAtStart) initialView = switchPage(restored?.page || currentPage);
+            else rememberMarketPosition();
+          }
+          const [env, initialCatalog] = await Promise.all([startup.then(([host]) => host), initialView]);
           if (env) {
             hostPlatform = env.platform || '';
             document.getElementById('env-chip').textContent = `${env.platform} · Node ${env.nodeVersion}`;
@@ -5878,13 +5963,13 @@
           } else {
             document.getElementById('env-chip').textContent = 'MCP 已连接';
           }
-          // Re-render installed badges now that installedIds has settled
+          if (document.body.classList.contains('inline-mode-body')) return;
           renderCurrentView();
           if (selectedItem) selectItem(selectedItem, false);
           loadDiagnostics().catch(() => {});
           if (hostPlatform !== 'browser' && initialCatalog?.source !== 'preview-seed') {
-            if (initialCatalog?.source === 'bundled-seed' || initialCatalog?.isStale) refreshMarketCatalog();
-            setInterval(refreshMarketCatalog, 6 * 60 * 60 * 1000);
+            if (initialCatalog?.isStale && !document.hidden) refreshMarketCatalog();
+            setInterval(() => { if (!document.hidden) refreshMarketCatalog(); }, 6 * 60 * 60 * 1000);
           }
         })
         .catch((err) => {

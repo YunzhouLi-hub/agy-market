@@ -5,7 +5,7 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { convertIfNeeded } from '../server/converter.mjs';
-import { catalogPresentation, classifyCatalogDomain, computeSectionAndDomainCounts, fetchCatalogPreviewImages, filterCatalogItems, getCatalog, getCatalogRepositoryMetadata, invalidateCatalogMemoryCache } from '../server/catalog.mjs';
+import { catalogPresentation, classifyCatalogDomain, computeSectionAndDomainCounts, fetchCatalogPreviewImages, fetchReadme, filterCatalogItems, getCatalog, getCatalogRepositoryMetadata, invalidateCatalogMemoryCache } from '../server/catalog.mjs';
 import { handleRpcMessage, TOOL_DEFINITIONS } from '../server/index.mjs';
 import { detectExtensionStructure } from '../server/scanner.mjs';
 import { ensureMarketDirs, loadSettings } from '../server/state.mjs';
@@ -344,7 +344,58 @@ test('missing catalog previews can be read from the original repository README',
     'https://raw.githubusercontent.com/acme/widgets/main/plugins/ui/gallery/main.png'
   ]);
   assert.deepEqual(await fetchCatalogPreviewImages({ ...item, readmeUrl: readmeUrl.replace('/acme/', '/elsewhere/') }, options), []);
+  assert.match((await fetchReadme(readmeUrl, options)).markdown, /Window/);
   assert.deepEqual(requests, [readmeUrl]);
+});
+
+test('reopening a stale catalog does not repeat a failed automatic sync, and manual sync still retries', async (t) => {
+  const home = await fs.mkdtemp(path.join(os.tmpdir(), 'agy-catalog-reopen-'));
+  const previous = process.env.AGY_MARKET_HOME_OVERRIDE;
+  process.env.AGY_MARKET_HOME_OVERRIDE = home;
+  t.after(async () => {
+    invalidateCatalogMemoryCache();
+    if (previous === undefined) delete process.env.AGY_MARKET_HOME_OVERRIDE;
+    else process.env.AGY_MARKET_HOME_OVERRIDE = previous;
+    await fs.rm(home, { recursive: true, force: true });
+  });
+  const local = await getCatalog({ preferLocal: true });
+  t.mock.method(Date, 'now', () => Date.parse(local.syncedAt) + 7 * 60 * 60 * 1000);
+  let requests = 0;
+  const fetchImpl = async () => {
+    requests += 1;
+    return new Response('Not found', { status: 404 });
+  };
+  const first = await getCatalog({ refreshIfStale: true, fetchImpl });
+  assert.equal(first.refreshStatus, 'failed');
+  assert.equal(requests, 1);
+  const second = await getCatalog({ refreshIfStale: true, fetchImpl });
+  assert.equal(second.refreshStatus, 'reused');
+  assert.ok(second.staleWarning);
+  assert.equal(requests, 1);
+  await getCatalog({ forceRefresh: true, fetchImpl });
+  assert.equal(requests, 2);
+});
+
+test('the Market navigation state survives restarting the MCP service', async (t) => {
+  const home = await fs.mkdtemp(path.join(os.tmpdir(), 'agy-market-view-'));
+  const previous = process.env.AGY_MARKET_HOME_OVERRIDE;
+  process.env.AGY_MARKET_HOME_OVERRIDE = home;
+  t.after(async () => {
+    if (previous === undefined) delete process.env.AGY_MARKET_HOME_OVERRIDE;
+    else process.env.AGY_MARKET_HOME_OVERRIDE = previous;
+    await fs.rm(home, { recursive: true, force: true });
+  });
+  const request = (name, args = {}, rpc = handleRpcMessage) => rpc({
+    jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args }
+  });
+  const view = { page: 'themes', category: 'patch', pageNumber: 3 };
+  const saved = await request('market_view_state', { view });
+  assert.deepEqual(saved.result?.structuredContent, { view });
+  const { handleRpcMessage: newRuntime } = await import('../server/runtime.mjs?restored-market-view');
+  const reopened = await request('market_view_state', {}, newRuntime);
+  assert.deepEqual(reopened.result.structuredContent, { view });
+  const launch = await request('open_market');
+  assert.equal(launch.result.structuredContent.ui.initialTab, undefined);
 });
 
 test('getCatalog prefers bundled seed over older disk cache', async () => {
