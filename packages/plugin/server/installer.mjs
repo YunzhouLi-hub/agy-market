@@ -1,5 +1,4 @@
 import crypto from 'node:crypto';
-import { createReadStream } from 'node:fs';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { compareRiskLevel, isPortablePathSegment, isRepositorySubdir, parseGitHubUrl, sanitizeDirName, verifiedCatalogCommit } from '../../shared/src/index.mjs';
@@ -7,7 +6,9 @@ import { buildActivationGuide, listInstalledExtensions, validateWithAgyCli } fro
 import { restorePatchSnapshot, stagePatchSnapshot } from './backup.mjs';
 import { getCatalog } from './catalog.mjs';
 import { convertIfNeeded } from './converter.mjs';
+import { prepareExtensionUpdate, reconcileExtensionUpdate, withExtensionInstallLease } from './extension-update.mjs';
 import { readPackageTree, resolvePackageCommit, tryDownloadPackageFiles, verifyPackageFiles } from './github-package.mjs';
+import { marketUpdatePackageDigest as packageDigest } from './market-update-worker.mjs';
 import { fetchWithFallback } from './network.mjs';
 import { INVALID_PLUGIN_MANIFEST, readAntigravityPluginManifest } from './plugin-manifest.mjs';
 import { detectExtensionStructure, scanDirectory } from './scanner.mjs';
@@ -37,7 +38,7 @@ async function withInstallStateLock(operation) {
   installStateQueue = new Promise((resolve) => { release = resolve; });
   await previous;
   try {
-    return await operation();
+    return await withExtensionInstallLease(operation);
   } finally {
     release();
   }
@@ -195,30 +196,6 @@ async function targetDirectoryExists(targetPath) {
     if (err.code === 'ENOENT') return false;
     throw err;
   }
-}
-
-async function packageDigest(root) {
-  const digest = crypto.createHash('sha256');
-  async function walk(dir) {
-    const entries = await fs.readdir(dir, { withFileTypes: true });
-    entries.sort((a, b) => a.name < b.name ? -1 : a.name > b.name ? 1 : 0);
-    for (const entry of entries) {
-      const file = path.join(dir, entry.name);
-      const relative = path.relative(root, file);
-      if (entry.isDirectory()) {
-        digest.update(JSON.stringify(['dir', relative]));
-        await walk(file);
-      } else if (entry.isFile()) {
-        const contents = crypto.createHash('sha256');
-        for await (const chunk of createReadStream(file)) contents.update(chunk);
-        digest.update(JSON.stringify(['file', relative, contents.digest('hex')]));
-      } else {
-        throw new Error('安装暂存包含不支持的文件类型');
-      }
-    }
-  }
-  await walk(root);
-  return digest.digest('hex');
 }
 
 function computeRiskDiff(scanReport, baselineReport) {
@@ -688,6 +665,8 @@ async function commitPreparedInstall({
   let stateCommitted = false;
   let targetReplaced = false;
   let backupExistingPath = '';
+  let extensionUpdate = null;
+  let updatingExisting = false;
   let stagedSnapshot = null;
   const quarantinedScripts = [];
 
@@ -699,8 +678,10 @@ async function commitPreparedInstall({
   }
 
   try {
-    const preflightOwner = installedOwner(await loadInstalledState(), job.sourceMeta, job.targetPath);
+    const preflightState = await loadInstalledState();
+    const preflightOwner = installedOwner(preflightState, job.sourceMeta, job.targetPath);
     const preflightExists = await targetDirectoryExists(job.targetPath);
+    await reconcileExtensionUpdate(job.targetPath, preflightState.records);
     requireConflictApproval(!preflightOwner && preflightExists);
 
     cleanupPath = job.jobRoot;
@@ -745,20 +726,14 @@ async function commitPreparedInstall({
     }
     await fs.mkdir(path.dirname(job.targetPath), { recursive: true });
     if (targetExists) {
-      const backupPath = `${job.targetPath}.bak-${Date.now()}`;
-      try {
-        await renameWithRetry(job.targetPath, backupPath);
-      } catch (error) {
-        if (!['EPERM', 'EACCES', 'EBUSY'].includes(error.code)) throw error;
-        // The old directory was never moved. Retain the scan and rebuild only the commit staging on retry.
-        cleanupPath = stageCommitDir;
-        console.error('[agy-market] update directory backup blocked', { jobId, targetPath: job.targetPath, code: error.code });
-        throw Object.assign(new Error(
-          'AGY_INSTALL_TARGET_BUSY: 无法将旧扩展目录移至备份。请停止占用文件的扩展或后台进程，或检查目录权限后重试。已保留本次体检结果。',
-          { cause: error }
-        ), { code: 'AGY_INSTALL_TARGET_BUSY' });
-      }
-      backupExistingPath = backupPath;
+      updatingExisting = true;
+      extensionUpdate = await prepareExtensionUpdate({
+        targetPath: job.targetPath, source: stageCommitDir, jobId, extensionId: job.sourceMeta.id, rename: renameWithRetry
+      });
+      await extensionUpdate.apply();
+    } else {
+      await moveStagedPackage(stageCommitDir, job.targetPath);
+      targetReplaced = true;
     }
 
     let createdSnapshotId = null;
@@ -773,8 +748,6 @@ async function commitPreparedInstall({
       }
     }
 
-    await moveStagedPackage(stageCommitDir, job.targetPath);
-    targetReplaced = true;
     const now = new Date().toISOString();
     const scanCaps = job.scanReport?.capabilities || {};
     const installedCapabilities = [
@@ -803,24 +776,20 @@ async function commitPreparedInstall({
       snapshotId: createdSnapshotId || state.records[job.sourceMeta.id]?.snapshotId || null,
       ...(owner?.adoptedAt ? { adoptedAt: owner.adoptedAt } : {}),
       installedAt: state.records[job.sourceMeta.id]?.installedAt || now,
-      updatedAt: now
+      updatedAt: now,
+      ...(extensionUpdate ? { lastUpdateJobId: jobId } : {})
     };
     await saveInstalledState(state);
     stateCommitted = true;
 
-    if (backupExistingPath && !hasUnmanagedConflict) {
-      try {
-        await removeWithRetry(backupExistingPath);
-      } catch (err) {
-        console.error('[agy-market] installation backup cleanup failed', jobId, err.code);
-      }
-    }
+    if (extensionUpdate) backupExistingPath = await extensionUpdate.commit();
 
     const activationGuide = await buildActivationGuide(
       job.scanReport.detectedType,
       job.installDirName,
       job.targetPath
     );
+    if (backupExistingPath) activationGuide.backupPath = backupExistingPath;
     if (quarantinedScripts.length > 0) {
       activationGuide.mode = 'manual-patch';
       activationGuide.message += ` 已按安全策略隔离构建脚本为 *.blocked（未执行）：${quarantinedScripts.join(', ')}。`;
@@ -832,17 +801,27 @@ async function commitPreparedInstall({
       targetPath: job.targetPath,
       snapshotId: createdSnapshotId,
       quarantinedScripts,
-      backupExistingPath: hasUnmanagedConflict ? backupExistingPath : '',
+      backupExistingPath,
       activationGuide
     };
   } catch (err) {
     if (!stateCommitted) {
       try {
+        if (extensionUpdate) await extensionUpdate.rollback();
         if (targetReplaced) await removeWithRetry(job.targetPath);
-        if (backupExistingPath) await renameWithRetry(backupExistingPath, job.targetPath);
       } catch (rollbackError) {
         cleanupPath = job.jobRoot;
-        throw new AggregateError([err, rollbackError], '安装失败且回滚未完成');
+        console.error('[agy-market:extension-update] Rollback failed', { jobId, error: err, rollbackError });
+        throw new AggregateError([err, rollbackError], '安装失败且回滚未完成：' + rollbackError.message);
+      }
+      if (updatingExisting && err.relativePath && ['EPERM', 'EACCES', 'EBUSY'].includes(err.code)) {
+        cleanupPath = stageCommitDir;
+        console.error('[agy-market:extension-update] File replacement blocked', {
+          jobId, targetPath: job.targetPath, relativePath: err.relativePath, code: err.code
+        });
+        throw Object.assign(new Error('AGY_INSTALL_TARGET_BUSY: file=' + err.relativePath, { cause: err }), {
+          code: 'AGY_INSTALL_TARGET_BUSY'
+        });
       }
     }
     throw err;
@@ -1037,6 +1016,7 @@ async function uninstallRecordedItem({ id, restoreSnapshot = false, forceRestore
 
   let quarantine;
   let staged = false;
+  await reconcileExtensionUpdate(target, records);
   try {
     if (await targetDirectoryExists(target)) {
       quarantine = await fs.mkdtemp(path.join(parent, UNINSTALL_STAGING_PREFIX));

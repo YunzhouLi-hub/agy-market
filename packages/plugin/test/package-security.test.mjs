@@ -304,22 +304,19 @@ test('concurrent installation commits preserve both installed records', async ()
   }
 });
 
-test('a failed cross-volume copy leaves the previous installed package active', async (t) => {
+test('a failed cross-volume copy leaves a new package uninstalled', async (t) => {
   const home = await fs.mkdtemp(path.join(os.tmpdir(), 'agy-cross-volume-install-'));
   const previousHome = process.env.AGY_MARKET_HOME_OVERRIDE;
   process.env.AGY_MARKET_HOME_OVERRIDE = home;
   try {
-    const prepare = (content) => installPrepare({
+    const prepared = await installPrepare({
       source: 'example/cross-volume',
-      archiveBuffer: createTarGzBuffer([{ path: 'repo/SKILL.md', content }])
+      archiveBuffer: createTarGzBuffer([{ path: 'repo/SKILL.md', content: '# New package' }])
     });
-    const installed = await prepare('# Current package');
-    await installCommit({ jobId: installed.jobId });
-    const next = await prepare('# New package');
     const realRename = fs.rename;
     const realCopy = fs.copyFile;
     t.mock.method(fs, 'rename', async (src, dest) => {
-      if (path.basename(src) === 'commit-stage' && dest === next.targetPath) {
+      if (path.basename(src) === 'commit-stage' && dest === prepared.targetPath) {
         throw Object.assign(new Error('separate volume'), { code: 'EXDEV' });
       }
       return realRename(src, dest);
@@ -328,9 +325,9 @@ test('a failed cross-volume copy leaves the previous installed package active', 
       if (dest.includes(`${path.sep}.agy-install-`)) throw new Error('simulated failed copy');
       return realCopy(src, dest);
     });
-    await assert.rejects(installCommit({ jobId: next.jobId }), /simulated failed copy/);
-    assert.equal(await fs.readFile(path.join(installed.targetPath, 'SKILL.md'), 'utf8'), '# Current package');
-    assert.deepEqual(await fs.readdir(path.dirname(installed.targetPath)), [installed.installDirName]);
+    await assert.rejects(installCommit({ jobId: prepared.jobId }), /simulated failed copy/);
+    assert.deepEqual(await fs.readdir(path.dirname(prepared.targetPath)), []);
+    assert.deepEqual((await loadInstalledState()).records, {});
   } finally {
     if (previousHome === undefined) delete process.env.AGY_MARKET_HOME_OVERRIDE;
     else process.env.AGY_MARKET_HOME_OVERRIDE = previousHome;

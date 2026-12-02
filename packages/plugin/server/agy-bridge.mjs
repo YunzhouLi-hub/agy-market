@@ -8,7 +8,7 @@ import { getCatalog } from './catalog.mjs';
 import { readAntigravityPluginManifest } from './plugin-manifest.mjs';
 import { isMarketExtension } from './update-policy.mjs';
 import { detectExtensionStructure } from './scanner.mjs';
-import { getMarketPaths, hasConfirmedAdoptedSource, isAdoptedRecord, loadInstalledState, UNINSTALL_STAGING_PREFIX } from './state.mjs';
+import { EXTENSION_UPDATE_STORAGE_DIR, getMarketPaths, hasConfirmedAdoptedSource, isAdoptedRecord, loadInstalledState, UNINSTALL_STAGING_PREFIX } from './state.mjs';
 
 const execFileAsync = promisify(execFile);
 
@@ -97,7 +97,8 @@ async function scanReadOnlyDir(dirPath, type, sourceLocation) {
   const items = [];
   try {
     const entries = await fs.readdir(dirPath, { withFileTypes: true });
-    const dirEntries = entries.filter((e) => e.isDirectory() && !e.name.startsWith(UNINSTALL_STAGING_PREFIX));
+    const dirEntries = entries.filter((e) => e.isDirectory() && e.name !== EXTENSION_UPDATE_STORAGE_DIR &&
+      !e.name.startsWith(UNINSTALL_STAGING_PREFIX));
     const parsedList = await Promise.all(
       dirEntries.map(async (entry) => {
         const fullPath = path.join(dirPath, entry.name);

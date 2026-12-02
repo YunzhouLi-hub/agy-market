@@ -703,6 +703,7 @@
     <div class="glass-slab modal-sheet narrow">
       <strong style="font-size:14.5px;" data-i18n="activationTitle">安装完成 · 生效引导</strong>
       <div id="activation-message" style="font-size:12.5px;color:var(--text-2);line-height:1.6;"></div>
+      <div id="activation-backup" hidden style="font-size:12px;color:var(--text-2);overflow-wrap:anywhere;"></div>
       <div id="activation-uri-row" class="hidden" style="align-items:center;justify-content:space-between;gap:8px;padding:8px 10px;border-radius:10px;background:var(--surface-2);border:1px solid var(--border);">
         <code id="activation-uri" style="font-size:11.5px;font-family:var(--font-mono);word-break:break-all;"></code>
         <button id="btn-copy-uri" class="btn" style="padding:3px 9px;" data-i18n="btnCopyGuideUri">复制引导链接</button>
@@ -1584,10 +1585,19 @@ lucide/dist/esm/icons/x.mjs:
         const enMode = lang === 'en';
         if (!raw) return enMode ? 'Something went wrong. Please try again.' : '操作未能完成，请稍后重试。';
         const low = raw.toLowerCase();
+        if (raw.includes('AGY_EXTENSION_UPDATE_RECOVERY_REQUIRED')) {
+          const backup = raw.split('备份目录：').at(-1);
+          return enMode
+            ? `The previous update could not be restored automatically. Restore the verified backup before retrying: ${backup}`
+            : `上一次更新未能自动恢复。请先还原已校验的备份，再重新扫描。备份目录：${backup}`;
+        }
         if (isInstallTargetBusy(errOrMsg)) {
+          const file = raw.match(/AGY_INSTALL_TARGET_BUSY: file=([^\r\n]+)/)?.[1];
           const detail = enMode
-            ? 'Could not move the existing extension to its backup folder. Stop the extension or its background process, or check folder permissions, then retry.'
-            : '无法将旧扩展目录移至备份。请停止占用文件的扩展或后台进程，或检查目录权限后重试。';
+            ? (file ? `Could not access or replace “${file}”. Stop the extension or its background service, or check file permissions.`
+              : 'Could not back up the existing extension. Stop the extension or its background process, or check folder permissions.')
+            : (file ? `无法备份或替换「${file}」。请停止占用该文件的扩展或后台服务，或检查文件权限。`
+              : '无法备份旧扩展。请停止占用文件的扩展或后台进程，或检查目录权限。');
           if (!retryInstall) return detail;
           return detail + (enMode
             ? ' Your scan is still available. Click Retry Install.'
@@ -4642,11 +4652,14 @@ lucide/dist/esm/icons/x.mjs:
 
       function showActivationModal(guide) {
         if (!guide) return;
-        if ((guide.mode === 'auto-loaded' || guide.mode === 'next-turn') && !guide.customizationUri) {
+        if ((guide.mode === 'auto-loaded' || guide.mode === 'next-turn') && !guide.customizationUri && !guide.backupPath) {
           showToast(guide.message || (lang === 'en' ? 'Installed and auto-loaded by Antigravity.' : '已安装完成并由 Antigravity 自动加载。'));
           return;
         }
         document.getElementById('activation-message').textContent = guide.message || '操作已完成。';
+        const backup = document.getElementById('activation-backup');
+        backup.hidden = !guide.backupPath;
+        backup.textContent = guide.backupPath ? (lang === 'en' ? 'Previous version backup: ' : '旧版备份：') + guide.backupPath : '';
         const uriRow = document.getElementById('activation-uri-row');
         if (guide.customizationUri) {
           document.getElementById('activation-uri').textContent = guide.customizationUri;

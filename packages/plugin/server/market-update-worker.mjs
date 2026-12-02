@@ -86,9 +86,11 @@ async function readPackageTree(root) {
         tree.set(relative, { kind: 'dir' });
         await walk(filename);
       } else if (entry.isFile()) {
-        const hash = createHash('sha256');
-        for await (const chunk of createReadStream(filename)) hash.update(chunk);
-        tree.set(relative, { kind: 'file', hash: hash.digest('hex') });
+        await changePackagePath(relative, async () => {
+          const hash = createHash('sha256');
+          for await (const chunk of createReadStream(filename)) hash.update(chunk);
+          tree.set(relative, { kind: 'file', hash: hash.digest('hex') });
+        });
       } else {
         throw new Error('Unsupported staged package entry: ' + relative);
       }
@@ -234,7 +236,7 @@ async function moveCurrentInstall(rename, target, backupPath) {
   }
 }
 
-const lastMarketFiles = () => [path.join('server', 'index.mjs'), 'plugin.json'];
+const lastMarketFiles = [path.join('server', 'index.mjs'), 'plugin.json'];
 
 async function changePackagePath(relativePath, operation) {
   try {
@@ -244,7 +246,7 @@ async function changePackagePath(relativePath, operation) {
   }
 }
 
-export async function replacePackageFiles({ target, source, jobDir, rename, finalOrder = lastMarketFiles() }) {
+export async function replacePackageFiles({ target, source, jobDir, rename, finalOrder = lastMarketFiles }) {
   await assertMarketUpdateDir(target);
   await assertMarketUpdateDir(source);
   const current = await readPackageTree(target);

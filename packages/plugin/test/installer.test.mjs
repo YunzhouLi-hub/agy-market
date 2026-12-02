@@ -204,8 +204,54 @@ test('installer prepare -> commit -> conflict protection -> uninstall works in i
   }
 });
 
-test('a locked old plugin keeps the verified update available for retry', async (t) => {
-  const fakeHome = await fs.mkdtemp(path.join(os.tmpdir(), 'agy-update-lock-'));
+test('updates keep the installation directory in place and retain a verified copy of the old package', async (t) => {
+  const home = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'agy-update-in-place-')));
+  const previousHome = process.env.AGY_MARKET_HOME_OVERRIDE;
+  process.env.AGY_MARKET_HOME_OVERRIDE = home;
+  t.after(async () => {
+    if (previousHome === undefined) delete process.env.AGY_MARKET_HOME_OVERRIDE;
+    else process.env.AGY_MARKET_HOME_OVERRIDE = previousHome;
+    await fs.rm(home, { recursive: true, force: true });
+  });
+
+  const prepare = (version, file) => installPrepare({
+    source: 'https://github.com/org/in-place',
+    archiveBuffer: createTarGzBuffer([
+      { path: 'repo-main/plugin.json', content: JSON.stringify({ name: 'in-place', version }) },
+      { path: 'repo-main/config.json', content: '{"theme":"release-default"}' },
+      { path: 'repo-main/sidecars/daemon/main.txt', content: version },
+      { path: 'repo-main/' + file, content: file }
+    ])
+  });
+  const first = await prepare('1.0.0', 'retired.txt');
+  await installCommit({ jobId: first.jobId });
+  await fs.writeFile(path.join(first.targetPath, 'config.json'), '{"theme":"user-preference"}');
+  const update = await prepare('1.1.0', 'added.txt');
+  const root = first.targetPath;
+  const originalRename = fs.rename;
+  const rename = t.mock.method(fs, 'rename', async (from, to) => {
+    if (from === root || to === root) {
+      throw Object.assign(new Error('Windows denied moving the open directory'), { code: 'EPERM' });
+    }
+    return originalRename(from, to);
+  });
+  try {
+    const installed = await installCommit({ jobId: update.jobId });
+    assert.equal(await fs.readFile(path.join(root, 'sidecars', 'daemon', 'main.txt'), 'utf8'), '1.1.0');
+    assert.equal(await fs.readFile(path.join(root, 'added.txt'), 'utf8'), 'added.txt');
+    assert.equal(await fs.readFile(path.join(root, 'config.json'), 'utf8'), '{"theme":"user-preference"}');
+    await assert.rejects(fs.access(path.join(root, 'retired.txt')), { code: 'ENOENT' });
+    assert.equal(await fs.readFile(path.join(installed.backupExistingPath, 'retired.txt'), 'utf8'), 'retired.txt');
+    assert.equal(await fs.readFile(path.join(installed.backupExistingPath, 'sidecars', 'daemon', 'main.txt'), 'utf8'), '1.0.0');
+    assert.equal(installed.activationGuide.backupPath, installed.backupExistingPath);
+    assert.ok(!(await listInstalledExtensions()).some(item => item.installDirName === '.agy-extension-updates'));
+  } finally {
+    rename.mock.restore();
+  }
+});
+
+test('a locked file is reported, the original package is restored, and a verified update remains retryable', async (t) => {
+  const fakeHome = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'agy-update-lock-')));
   const previousHome = process.env.AGY_MARKET_HOME_OVERRIDE;
   process.env.AGY_MARKET_HOME_OVERRIDE = fakeHome;
   t.after(async () => {
@@ -217,7 +263,8 @@ test('a locked old plugin keeps the verified update available for retry', async 
   const prepare = (version) => installPrepare({
     source: 'https://github.com/org/update-lock',
     archiveBuffer: createTarGzBuffer([
-      { path: 'repo-main/plugin.json', content: JSON.stringify({ name: 'update-lock', version }) }
+      { path: 'repo-main/plugin.json', content: JSON.stringify({ name: 'update-lock', version }) },
+      { path: 'repo-main/file.txt', content: version }
     ])
   });
   const first = await prepare('1.0.0');
@@ -233,9 +280,9 @@ test('a locked old plugin keeps the verified update available for retry', async 
   const originalRename = fs.rename;
   let backupAttempts = 0;
   const rename = t.mock.method(fs, 'rename', async (source, destination) => {
-    if (source === first.targetPath) {
+    if (path.basename(destination) === 'plugin.json' && path.resolve(destination).toLowerCase() === path.resolve(oldManifest).toLowerCase()) {
       backupAttempts += 1;
-      throw Object.assign(new Error('Windows denied the directory rename'), { code: 'EPERM' });
+      throw Object.assign(new Error('Windows denied replacing plugin.json'), { code: 'EPERM' });
     }
     return originalRename(source, destination);
   });
@@ -245,12 +292,13 @@ test('a locked old plugin keeps the verified update available for retry', async 
       { code: 'ENOENT' }
     );
     assert.equal(backupAttempts, 0);
-    await assert.rejects(installCommit(args), { code: 'AGY_INSTALL_TARGET_BUSY' });
+    await assert.rejects(installCommit(args), { code: 'AGY_INSTALL_TARGET_BUSY', message: /plugin\.json/ });
   } finally {
     rename.mock.restore();
   }
 
   assert.equal(JSON.parse(await fs.readFile(oldManifest, 'utf8')).version, '1.0.0');
+  assert.equal(await fs.readFile(path.join(first.targetPath, 'file.txt'), 'utf8'), '1.0.0');
   assert.deepEqual(await fs.readdir(snapshots), []);
   await fs.access(path.join(jobRoot, '.job.json'));
   await assert.rejects(fs.access(path.join(jobRoot, 'commit-stage')), { code: 'ENOENT' });
@@ -262,6 +310,54 @@ test('a locked old plugin keeps the verified update available for retry', async 
   assert.equal(JSON.parse(await fs.readFile(oldManifest, 'utf8')).version, '1.1.0');
   assert.deepEqual(await fs.readdir(snapshots), [result.snapshotId]);
   await assert.rejects(fs.access(jobRoot), { code: 'ENOENT' });
+});
+
+test('an incomplete rollback retains the verified backup and blocks later changes to that extension', async (t) => {
+  const home = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'agy-update-recovery-')));
+  const previousHome = process.env.AGY_MARKET_HOME_OVERRIDE;
+  process.env.AGY_MARKET_HOME_OVERRIDE = home;
+  t.after(async () => {
+    if (previousHome === undefined) delete process.env.AGY_MARKET_HOME_OVERRIDE;
+    else process.env.AGY_MARKET_HOME_OVERRIDE = previousHome;
+    await fs.rm(home, { recursive: true, force: true });
+  });
+  const prepare = (version) => installPrepare({
+    source: 'https://github.com/org/recoverable',
+    archiveBuffer: createTarGzBuffer([
+      { path: 'repo-main/plugin.json', content: JSON.stringify({ name: 'recoverable', version }) },
+      { path: 'repo-main/content.txt', content: version }
+    ])
+  });
+  const first = await prepare('1.0.0');
+  const installed = await installCommit({ jobId: first.jobId });
+  const update = await prepare('1.1.0');
+  const originalRename = fs.rename;
+  let rollback = false;
+  const rename = t.mock.method(fs, 'rename', async (from, to) => {
+    if (to === path.join(first.targetPath, 'plugin.json')) {
+      rollback = true;
+      throw new Error('activate blocked');
+    }
+    if (rollback && to === path.join(first.targetPath, 'content.txt')) throw new Error('restore blocked');
+    return originalRename(from, to);
+  });
+  let recovery;
+  try {
+    await assert.rejects(installCommit({ jobId: update.jobId }), (err) => {
+      recovery = err.message.split('备份目录：')[1];
+      return err instanceof AggregateError && path.isAbsolute(recovery);
+    });
+  } finally {
+    rename.mock.restore();
+  }
+  assert.equal(await fs.readFile(path.join(recovery, 'content.txt'), 'utf8'), '1.0.0');
+  assert.equal(await fs.readFile(path.join(first.targetPath, 'content.txt'), 'utf8'), '1.1.0');
+  await assert.rejects(uninstallItem({ id: installed.id }), { code: 'AGY_EXTENSION_UPDATE_RECOVERY_REQUIRED' });
+
+  await fs.copyFile(path.join(recovery, 'content.txt'), path.join(first.targetPath, 'content.txt'));
+  const retry = await prepare('1.1.0');
+  const result = await installCommit({ jobId: retry.jobId });
+  assert.equal(await fs.readFile(path.join(result.targetPath, 'content.txt'), 'utf8'), '1.1.0');
 });
 
 test('high-risk patch snapshot restores cleanly and detects upstream client upgrade', async (t) => {
