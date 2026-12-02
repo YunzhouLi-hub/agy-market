@@ -5,8 +5,10 @@ import { once } from 'node:events';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
+import readline from 'node:readline';
 import test from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
+import { pathToFileURL } from 'node:url';
 import { cancelMarketSelfUpdate, getMarketUpdateStatus, stageMarketSelfUpdate } from '../server/market-self-update.mjs';
 import { applyMarketSelfUpdate, finishMarketUpdateBeforeStart, marketUpdatePackageDigest, marketUpdateWorkerPath, readMarketUpdateJson, writeMarketUpdateJson } from '../server/market-update-worker.mjs';
 import { createZipBuffer } from '../server/tar.mjs';
@@ -18,9 +20,20 @@ const fixtureRuntime = (version) => `
   import readline from 'node:readline';
   export function startStdioServer() {
     const rl = readline.createInterface({ input: process.stdin });
-    rl.on('line', (line) => {
-      const { id } = JSON.parse(line);
-      console.log(JSON.stringify({ id, result: { serverInfo: { version: ${JSON.stringify(version)} } } }));
+    rl.on('line', async (line) => {
+      const { id, method, params } = JSON.parse(line);
+      const version = ${JSON.stringify(version)};
+      let result = { serverInfo: { version } };
+      if (method === 'tools/call' && params?.name === 'market_update_stage') {
+        const { stage } = await import(process.env.AGY_TEST_STAGE_MODULE);
+        result = { structuredContent: await stage() };
+      } else if (method === 'tools/call' && params?.name === 'market_update_status') {
+        const { status } = await import(process.env.AGY_TEST_STAGE_MODULE);
+        result = { structuredContent: await status() };
+      }
+      if (method === 'resources/read') result = { contents: [{ text: 'Market UI ' + version }] };
+      if (method === 'tools/list') result = { tools: [{ name: 'market_' + version }] };
+      process.stdout.write(JSON.stringify({ jsonrpc: '2.0', id, result }) + '\\n');
     });
   }
 `;
@@ -36,13 +49,16 @@ async function fixture(t, { corrupt = false, archiveResponse = (zip) => new Resp
   const serverDir = path.join(runningRoot, 'server');
   await fs.mkdir(serverDir);
   const entry = await fs.readFile(new URL('../server/index.mjs', import.meta.url), 'utf8');
+  const supervisor = await fs.readFile(new URL('../server/mcp-supervisor.mjs', import.meta.url), 'utf8');
   const worker = await fs.readFile(new URL('../server/market-update-worker.mjs', import.meta.url), 'utf8');
   await fs.writeFile(path.join(serverDir, 'index.mjs'), entry);
+  await fs.writeFile(path.join(serverDir, 'mcp-supervisor.mjs'), supervisor);
   await fs.writeFile(path.join(serverDir, 'market-update-worker.mjs'), worker);
   await fs.writeFile(path.join(serverDir, 'runtime.mjs'), fixtureRuntime('1.2.3'));
   const files = {
     'plugin.json': manifest('1.2.4'),
     'server/index.mjs': entry,
+    'server/mcp-supervisor.mjs': supervisor,
     'server/market-update-worker.mjs': worker,
     'server/runtime.mjs': fixtureRuntime('1.2.4'),
     'web/dist/app.html': '<!doctype html>',
@@ -87,6 +103,99 @@ function restartService(t, update) {
   replacement.stdin.write(JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'initialize' }) + '\n');
   return { replacement, initialized, exited };
 }
+
+async function checkHotUpdate(t, changeStagedFiles) {
+  let stopService;
+  t.after(async () => { await stopService?.(); });
+  const update = await fixture(t);
+  const stagePath = path.join(update.home, 'stage-update.mjs');
+  const moduleUrl = new URL('../server/market-self-update.mjs', import.meta.url).href;
+  await fs.writeFile(stagePath, `
+    import fs from 'node:fs/promises';
+    import path from 'node:path';
+    import { getMarketUpdateStatus, stageMarketSelfUpdate } from ${JSON.stringify(moduleUrl)};
+    const { runningRoot, pluginsDir, zip, digest } = ${JSON.stringify({
+      runningRoot: update.runningRoot, pluginsDir: update.pluginsDir,
+      zip: update.zip.toString('base64'), digest: update.digest
+    })};
+    export function status() { return getMarketUpdateStatus({ runningRoot, pluginsDir }); }
+    export async function stage() {
+      const result = await stageMarketSelfUpdate({ expectedVersion: '1.2.4' }, {
+        runningRoot, pluginsDir,
+        async fetchImpl(url) {
+          if (url.startsWith('https://api.github.com/')) return Response.json([
+            { tag_name: 'v1.2.4', draft: false, prerelease: false, assets: [{ name: '${asset}' }, { name: 'sha256sums.txt' }] }
+          ]);
+          if (url.endsWith('/sha256sums.txt')) return new Response(digest + '  ${asset}\\n');
+          if (url.endsWith('/${asset}')) return new Response(Buffer.from(zip, 'base64'));
+          throw new Error('Unexpected update URL: ' + url);
+        }
+      });
+      if (${changeStagedFiles}) {
+        const stagedFile = path.join(pluginsDir, '.agy-market-self-update', 'pending', 'agy-market', 'web', 'dist', 'app.html');
+        await fs.appendFile(stagedFile, 'changed after verification');
+      }
+      return result;
+    }
+  `);
+  const service = spawn(process.execPath, [path.join(update.runningRoot, 'server/index.mjs')], {
+    windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'],
+    env: { ...process.env, AGY_MARKET_HOME_OVERRIDE: update.home, AGY_TEST_STAGE_MODULE: pathToFileURL(stagePath).href }
+  });
+  const exited = once(service, 'exit');
+  stopService = async () => {
+    service.stdin.end();
+    replies.close();
+    await exited;
+  };
+  let stderr = '';
+  service.stderr.setEncoding('utf8').on('data', (chunk) => { stderr += chunk; });
+  const replies = readline.createInterface({ input: service.stdout });
+  const pending = new Map();
+  replies.on('line', (line) => {
+    const reply = JSON.parse(line);
+    pending.get(reply.id)?.(reply);
+  });
+  let lastId = 0;
+  async function request(method, params) {
+    const id = ++lastId;
+    const response = new Promise((resolve) => pending.set(id, resolve));
+    let timeout;
+    service.stdin.write(JSON.stringify({ jsonrpc: '2.0', id, method, params }) + '\n');
+    try {
+      const deadline = new Promise((_, reject) => {
+        timeout = setTimeout(() => reject(new Error('MCP request timed out for ' + method + ': ' + stderr)), 4500);
+      });
+      const reply = await Promise.race([response, deadline, exited.then(([code]) => { throw new Error('MCP stopped (' + code + ') ' + stderr); })]);
+      assert.equal(reply.error, undefined, reply.error?.message);
+      return reply.result;
+    } finally {
+      clearTimeout(timeout);
+      pending.delete(id);
+    }
+  }
+  assert.equal((await request('initialize')).serverInfo.version, '1.2.3');
+  assert.equal((await request('tools/list')).tools[0].name, 'market_1.2.3');
+  const staged = await request('tools/call', { name: 'market_update_stage' });
+  assert.equal(staged.structuredContent.activation, 'hot');
+  const { structuredContent: outcome } = await request('tools/call', { name: 'market_update_status' });
+  assert.equal(outcome.status, changeStagedFiles ? 'failed' : 'installed');
+  if (changeStagedFiles) assert.match(outcome.error, /integrity check/);
+  const expected = changeStagedFiles ? '1.2.3' : '1.2.4';
+  assert.equal((await request('tools/list')).tools[0].name, 'market_' + expected);
+  const ui = await request('resources/read', { uri: 'ui://market/app.html' });
+  assert.equal(ui.contents[0].text, 'Market UI ' + expected);
+  assert.equal(await update.installed(), expected);
+  assert.equal(service.exitCode, null);
+}
+
+test('a verified update switches the tools and UI resource on the same host connection', { timeout: 15000 }, async (t) => {
+  await checkHotUpdate(t, false);
+});
+
+test('a failed activation reports the error and resumes the previous runtime on the same host connection', { timeout: 15000 }, async (t) => {
+  await checkHotUpdate(t, true);
+});
 
 for (const hasLength of [true, false]) {
   test(`official update reports live download bytes ${hasLength ? 'with' : 'without'} a known total`, { timeout: 5000 }, async (t) => {

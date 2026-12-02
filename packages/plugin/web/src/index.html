@@ -439,7 +439,7 @@
               <button type="button" id="btn-configure-update-check" class="btn" data-i18n="installedConfigureUpdates">前往已安装设置</button>
             </div>
             <div class="panel-row">
-              <span id="setting-auto-market-updates-label" data-i18n="settingAutoMarketUpdatesLabel">自动安装 AGY Market 正式版（下次重载 MCP 服务时生效）</span>
+              <span id="setting-auto-market-updates-label" data-i18n="settingAutoMarketUpdatesLabel">自动更新 AGY Market 正式版</span>
               <button type="button" id="setting-auto-market-updates" class="toggle-switch" aria-labelledby="setting-auto-market-updates-label" aria-pressed="false"></button>
             </div>
             <div style="display:flex;gap:8px;flex-wrap:wrap;padding-top:4px;">
@@ -1046,7 +1046,7 @@
           updateInterval6: '每 6 小时',
           updateInterval12: '每 12 小时',
           updateInterval24: '每 24 小时',
-          settingAutoMarketUpdatesLabel: '自动安装 AGY Market 正式版（下次重载 MCP 服务时生效）',
+          settingAutoMarketUpdatesLabel: '自动更新 AGY Market 正式版',
           marketUpdateInstall: '下载并安装更新',
           marketUpdateRetry: '重新下载',
           marketUpdateCheckAgain: '重新检查版本',
@@ -1064,8 +1064,9 @@
           marketUpdateProgress: '安装包下载进度',
           marketUpdateDownloaded: '已下载 {size}',
           marketUpdateQueued: '安装包已校验。请在「自定义扩展 → 已安装 → MCP 服务」重启 agy-market_agy-market，再重新打开 AGY Market。',
+          marketUpdateSwitching: '安装包已校验，正在后台切换版本。这通常只需几秒。',
           marketUpdateApplying: '正在替换插件文件…',
-          marketUpdateInstalled: '已安装 AGY Market',
+          marketUpdateReady: 'AGY Market v{version} 已生效，可以继续使用。',
           marketUpdateFailed: 'AGY Market 更新未完成',
           marketUpdateAvailable: '发现 AGY Market 正式版',
           marketUpdateUnsupported: '应用内安装支持 Antigravity 全局目录中的 AGY Market。',
@@ -1252,7 +1253,7 @@
           updateInterval6: 'Every 6 hours',
           updateInterval12: 'Every 12 hours',
           updateInterval24: 'Every 24 hours',
-          settingAutoMarketUpdatesLabel: 'Automatically install AGY Market releases on the next MCP service restart',
+          settingAutoMarketUpdatesLabel: 'Automatically update AGY Market to the latest release',
           marketUpdateInstall: 'Download and install update',
           marketUpdateRetry: 'Download again',
           marketUpdateCheckAgain: 'Check release again',
@@ -1270,8 +1271,9 @@
           marketUpdateProgress: 'Package download progress',
           marketUpdateDownloaded: '{size} downloaded',
           marketUpdateQueued: 'Package verified. Restart agy-market_agy-market under Customizations → Installed → MCP Servers, then reopen AGY Market.',
+          marketUpdateSwitching: 'Package verified. Switching versions in the background. This usually takes a few seconds.',
           marketUpdateApplying: 'Replacing plugin files…',
-          marketUpdateInstalled: 'Installed AGY Market',
+          marketUpdateReady: 'AGY Market v{version} is ready to use.',
           marketUpdateFailed: 'AGY Market update did not complete',
           marketUpdateAvailable: 'AGY Market release available',
           marketUpdateUnsupported: 'In-app updates support the global Antigravity installation of AGY Market.',
@@ -4051,9 +4053,9 @@
             if (state.progress?.phase === 'downloading') return t('marketUpdateDownloading');
             if (state.progress?.phase === 'verifying') return t('marketUpdateVerifying');
             return t('marketUpdatePreparing');
-          case 'queued': return t('marketUpdateQueued');
+          case 'queued': return t(state.activation === 'hot' ? 'marketUpdateSwitching' : 'marketUpdateQueued');
           case 'applying': return t('marketUpdateApplying');
-          case 'installed': return `${t('marketUpdateInstalled')} v${state.version}`;
+          case 'installed': return t('marketUpdateReady').replace('{version}', state.version);
           case 'cancelled': return t('marketUpdateCancelled');
           case 'release-changed': return t('marketUpdateTargetRefreshed');
           case 'failed':
@@ -4077,10 +4079,21 @@
       }
 
       function setMarketUpdateState(state) {
+        const previous = marketUpdateState;
         if (state.jobId !== marketUpdateState.jobId || state.status === 'cancelled') marketCancelError = '';
         marketUpdateState = state;
         document.getElementById('market-update-status').textContent = marketUpdateMessage(state);
         renderMarketDownloadProgress();
+        if (previous.activation === 'hot' && isMarketUpdateActive(previous) && !isMarketUpdateActive(state)) {
+          const inVersionModal = document.querySelector('#scan-modal[open] [data-market-update-status]');
+          if (state.status === 'installed' && inVersionModal) {
+            const version = state.version;
+            renderOfficialMarketRelease({ status: 'up-to-date', installedVersion: version, latestVersion: version,
+              releaseUrl: officialMarketUrl + '/releases/tag/v' + version });
+          } else if (!inVersionModal) {
+            showToast(marketUpdateMessage(state), ['failed', 'interrupted'].includes(state.status) ? 'error' : undefined);
+          }
+        }
         scheduleMarketUpdatePoll();
       }
 
@@ -4133,20 +4146,21 @@
       }
 
       function scheduleMarketUpdatePoll() {
-        const visible = () => Boolean(document.querySelector('#scan-modal[open] [data-market-download]'));
-        if (marketUpdatePollTimer !== null || !isMarketUpdateActive(marketUpdateState) || !visible()) return;
+        const shouldPoll = () => marketUpdateState.activation === 'hot' ||
+          Boolean(document.querySelector('#scan-modal[open] [data-market-download]'));
+        if (marketUpdatePollTimer !== null || !isMarketUpdateActive(marketUpdateState) || !shouldPoll()) return;
         marketUpdatePollTimer = setTimeout(async () => {
           try {
             const previous = marketUpdateState;
-            if (!visible() || !isMarketUpdateActive(previous)) return;
+            if (!shouldPoll() || !isMarketUpdateActive(previous)) return;
             const latest = await callAppTool('market_update_status', {}, { background: true });
-            if (marketUpdateState !== previous || !visible()) return;
+            if (marketUpdateState !== previous || !shouldPoll()) return;
             if (latest.status === 'preparing') {
               if (!previous.version || !latest.version || latest.version === previous.version) {
                 setMarketUpdateState({ ...latest, version: latest.version || previous.version });
               }
             } else if (!marketUpdateRequest) {
-              setMarketUpdateState(latest);
+              setMarketUpdateState(latest.jobId === previous.jobId ? { ...latest, activation: previous.activation } : latest);
             }
           } catch (error) {
             console.warn('[agy-market:self-update] Could not read update status', error);

@@ -19,12 +19,21 @@ async function loadStartupGate() {
   }
 }
 
-if (direct) {
+export let handleRpcMessage, handleToolCall, startStdioServer, TOOL_DEFINITIONS;
+
+if (direct && process.argv[2] !== '--agy-market-runtime') {
   // Keep startup helpers separate from the module graph loaded after activation.
   const { finishMarketUpdateBeforeStart } = await loadStartupGate();
   const pluginsDir = path.join(process.env.AGY_MARKET_HOME_OVERRIDE || os.homedir(), '.gemini', 'config', 'plugins');
-  await finishMarketUpdateBeforeStart(path.dirname(path.dirname(entry)), pluginsDir);
+  const finishUpdate = () => finishMarketUpdateBeforeStart(path.dirname(path.dirname(entry)), pluginsDir);
+  await finishUpdate();
+  const { superviseMcp } = await import('./mcp-supervisor.mjs');
+  await superviseMcp(entry, finishUpdate);
+} else {
+  if (direct) {
+    // Standard output is reserved for MCP, including when tools log internally.
+    console.log = console.info = console.debug = console.error;
+  }
+  ({ handleRpcMessage, handleToolCall, startStdioServer, TOOL_DEFINITIONS } = await import('./runtime.mjs'));
+  if (direct) startStdioServer();
 }
-
-export const { handleRpcMessage, handleToolCall, startStdioServer, TOOL_DEFINITIONS } = await import('./runtime.mjs');
-if (direct) startStdioServer();
