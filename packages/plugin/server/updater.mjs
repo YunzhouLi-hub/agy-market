@@ -4,6 +4,7 @@ import { getCatalog } from './catalog.mjs';
 import { fetchWithFallback } from './network.mjs';
 import { hasConfirmedAdoptedSource, isAdoptedRecord, loadInstalledState, loadSettings } from './state.mjs';
 import { isMarketExtension, isUpdateSkipped, OFFICIAL_MARKET_REPOSITORY, updateTargetKey } from './update-policy.mjs';
+import { installationFingerprint, withUpdateResults } from './update-results.mjs';
 
 export { OFFICIAL_MARKET_REPOSITORY };
 
@@ -89,7 +90,11 @@ export async function fetchWhatChanged(owner, repo, { branch = 'main', token = '
   return { source: 'none', title: '', summary: '' };
 }
 
-export async function checkUpdates({ ids = null, includeChangelog = false, refreshCatalog = false, fetchImpl } = {}) {
+export function checkUpdates(options = {}) {
+  return withUpdateResults((entries) => checkUpdateRecords(options, entries));
+}
+
+async function checkUpdateRecords({ ids = null, includeChangelog = false, refreshCatalog = false, fetchImpl }, entries) {
   const state = await loadInstalledState();
   const settings = await loadSettings();
   let catalogResult = await getCatalog({ preferLocal: true, fetchImpl });
@@ -104,6 +109,8 @@ export async function checkUpdates({ ids = null, includeChangelog = false, refre
   );
 
   const updates = new Array(records.length);
+  const failures = new Array(records.length);
+  const fingerprints = records.map(installationFingerprint);
   let failedCount = 0;
   const fullSha = /^[a-f0-9]{40}$/;
   const releaseVersion = /^v?\d+\.\d+\.\d+(?:[-+][\da-z.+-]+)?$/i;
@@ -172,6 +179,7 @@ export async function checkUpdates({ ids = null, includeChangelog = false, refre
         : { source: 'deferred', title: '', summary: '' };
     return {
       id: rec.id, name: remote?.displayName?.['zh-CN'] || remote?.name || rec.installDirName,
+      installationFingerprint: installationFingerprint(rec),
       currentVersion: currentVersion || currentSha.slice(0, 7),
       latestVersion: releaseVersion.test(latestVersion) ? latestVersion : latestSha.slice(0, 7),
       targetKey: updateTargetKey({ repoUrl, branch, subdir }, latestSha, latestVersion),
@@ -185,23 +193,40 @@ export async function checkUpdates({ ids = null, includeChangelog = false, refre
   await Promise.all(Array.from({ length: Math.min(4, records.length) }, async () => {
     while (nextRecord < records.length) {
       const index = nextRecord++;
+      const record = records[index];
+      const fingerprint = fingerprints[index];
+      if (entries.get(record.id)?.fingerprint !== fingerprint) entries.delete(record.id);
       try {
-        updates[index] = await checkRecord(records[index]);
+        updates[index] = await checkRecord(record);
+        entries.set(record.id, { fingerprint, checkedAt: new Date().toISOString(), update: updates[index] });
       } catch (error) {
         failedCount += 1;
-        if (failedCount <= 4) console.warn('[agy-market:updates] Version lookup failed', records[index].id, error.message);
+        const last = entries.get(record.id);
+        failures[index] = {
+          id: record.id, name: record.installDirName || record.id,
+          installationFingerprint: fingerprint,
+          error: error.message, lastSuccessAt: last?.checkedAt || '', retainedUpdate: Boolean(last?.update)
+        };
+        if (last?.update) updates[index] = { ...last.update, checkFailed: true, lastConfirmedAt: last.checkedAt };
+        console.warn('[agy-market:updates] Version lookup failed', record.id, {
+          reason: error.message, retainedUpdate: Boolean(last?.update), lastSuccessAt: last?.checkedAt || ''
+        });
       }
     }
   }));
   if (failedCount > 4) console.warn('[agy-market:updates] Failed version lookups:', failedCount);
-  const found = updates.filter(Boolean);
+  const current = (await loadInstalledState()).records || {};
+  const stillInstalled = (index) => fingerprints[index] === installationFingerprint(current[records[index].id]);
+  const found = updates.filter((item, index) => item && stillInstalled(index));
+  const failedChecks = failures.filter((item, index) => item && stillInstalled(index));
   const skipped = await Promise.all(found.map((item) => isUpdateSkipped(item.id, item.targetKey)));
   const available = found.filter((_, index) => !skipped[index]);
   const { concurrencyLimit, safeQueue, pausedForReview } = planBatchUpdates(available);
   return {
     checkedAt: new Date().toISOString(),
     checkedCount: records.length,
-    failedCount,
+    failedCount: failedChecks.length,
+    failedChecks,
     catalogWarning: catalogResult.staleWarning || '',
     updateCount: available.length,
     updates: available,
@@ -221,10 +246,10 @@ export function planBatchUpdates(updates = []) {
   const safeQueue = [];
   const pausedForReview = [];
   for (const item of updates) {
-    if (item.riskEscalated || item.latestRiskHint === 'high') {
+    if (item.checkFailed || item.riskEscalated || item.latestRiskHint === 'high') {
       pausedForReview.push({
         ...item,
-        pauseReason: item.riskEscalated
+        pauseReason: item.checkFailed ? '本次检查失败，保留上次结果；重新检查成功后才可批量更新' : item.riskEscalated
           ? `风险等级上升（${item.previousRisk} → ${item.latestRiskHint}），已自动暂停等待人工确认`
           : '高风险扩展不参与静默批量更新，需人工确认'
       });

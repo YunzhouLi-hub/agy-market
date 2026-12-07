@@ -21,6 +21,7 @@ export function getMarketPaths() {
     root,
     settingsFile: path.join(root, 'settings.json'),
     installedFile: path.join(root, 'installed.json'),
+    updateResultsFile: path.join(root, 'update-check-results.json'),
     cacheDir: path.join(root, 'cache'),
     catalogCacheFile: path.join(root, 'cache', 'catalog.json'),
     catalogMetaFile: path.join(root, 'cache', 'catalog.meta.json'),

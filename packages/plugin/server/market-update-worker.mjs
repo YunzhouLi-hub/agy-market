@@ -246,6 +246,16 @@ async function changePackagePath(relativePath, operation) {
   }
 }
 
+export async function marketUpdatePackageInventory(root) {
+  // Callers validate allowed roots. Windows 8.3 aliases are valid paths; the
+  // inventory must reject redirects, not require identical path spelling.
+  const stat = await fs.lstat(root);
+  if (!stat.isDirectory() || stat.isSymbolicLink()) throw new Error('Package inventory requires a regular directory: ' + root);
+  return { version: 1, files: Object.fromEntries([...await readPackageTree(root)]
+    .filter(([, entry]) => entry.kind === 'file')
+    .map(([relative, entry]) => [relative.split(path.sep).join('/'), entry.hash])) };
+}
+
 export async function replacePackageFiles({ target, source, jobDir, rename, finalOrder = lastMarketFiles }) {
   await assertMarketUpdateDir(target);
   await assertMarketUpdateDir(source);

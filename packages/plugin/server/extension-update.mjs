@@ -1,14 +1,16 @@
-import { createHash, randomUUID } from 'node:crypto';
+import { createHash } from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import {
   assertMarketUpdateDir,
   marketUpdatePackageDigest as packageDigest,
-  marketUpdateProcessAlive,
+  marketUpdatePackageInventory,
   readMarketUpdateJson,
   replacePackageFiles
 } from './market-update-worker.mjs';
-import { atomicWriteJson, ensureMarketDirs, EXTENSION_UPDATE_STORAGE_DIR } from './state.mjs';
+import { atomicWriteJson, EXTENSION_UPDATE_STORAGE_DIR } from './state.mjs';
+import { planExtensionFiles, preserveExtensionFiles } from './extension-files.mjs';
+import { withStateLease } from './state-lease.mjs';
 
 const finalOrder = ['SKILL.md', 'mcp_config.json', path.join('.antigravity-plugin', 'plugin.json'), 'plugin.json'];
 const sha256 = /^[a-f0-9]{64}$/;
@@ -26,42 +28,7 @@ async function updateDirectoryPresent(directory) {
 // Multiple MCP processes can share installed.json. Keep the package swap and
 // installed-record write under the same lease across all modifying operations.
 export async function withExtensionInstallLease(operation) {
-  const configuredRoot = (await ensureMarketDirs()).root;
-  const marketRoot = path.join(await fs.realpath(path.dirname(configuredRoot)), path.basename(configuredRoot));
-  await assertMarketUpdateDir(marketRoot);
-  const lock = path.join(marketRoot, '.extension-install');
-  const ownerFile = path.join(lock, 'owner.json');
-  const claim = await fs.mkdtemp(path.join(marketRoot, '.extension-install-claim-'));
-  let acquired = false;
-  try {
-    await atomicWriteJson(path.join(claim, 'owner.json'), { pid: process.pid, token: randomUUID() });
-    try {
-      await fs.rename(claim, lock);
-    } catch (error) {
-      if (!await updateDirectoryPresent(lock)) throw error;
-      const owner = await readMarketUpdateJson(ownerFile);
-      if (!owner || !Number.isSafeInteger(owner.pid) || typeof owner.token !== 'string' ||
-          marketUpdateProcessAlive(owner.pid)) {
-        throw new Error('AGY_INSTALL_STATE_BUSY: 扩展安装正在进行，或安装锁需要检查：' + lock, { cause: error });
-      }
-      // A second recovery must not remove a lease already claimed by a new process.
-      const recovery = path.join(lock, 'recovering');
-      await fs.mkdir(recovery);
-      if ((await readMarketUpdateJson(ownerFile))?.token !== owner.token) {
-        await fs.rmdir(recovery);
-        throw new Error('AGY_INSTALL_STATE_BUSY: 另一进程已接手扩展安装。');
-      }
-      const expired = path.join(marketRoot, '.extension-install-expired-' + randomUUID());
-      await fs.rename(lock, expired);
-      await fs.rm(expired, { recursive: true });
-      console.error('[agy-market:extension-update] Cleared interrupted installation lease', owner.pid);
-      await fs.rename(claim, lock);
-    }
-    acquired = true;
-    return await operation();
-  } finally {
-    await fs.rm(acquired ? lock : claim, { recursive: true, force: true });
-  }
+  return withStateLease('extension-install', operation);
 }
 
 async function updatePaths(targetPath) {
@@ -90,20 +57,6 @@ function recoveryRequired(paths, jobId, cause) {
     'AGY_EXTENSION_UPDATE_RECOVERY_REQUIRED: 上一次扩展更新未完成，请先恢复完整备份再重试。备份目录：' + paths.backup,
     { cause }
   ), { code: 'AGY_EXTENSION_UPDATE_RECOVERY_REQUIRED' });
-}
-
-async function preserveUserConfig(paths, staged, jobId) {
-  const backupConfig = path.join(paths.backup, 'config.json');
-  let stat;
-  try {
-    stat = await fs.lstat(backupConfig);
-  } catch (error) {
-    if (error.code === 'ENOENT') return;
-    throw error;
-  }
-  if (!stat.isFile()) throw new Error('现有扩展的 config.json 不是普通文件，无法安全保留。');
-  await fs.copyFile(backupConfig, path.join(staged, 'config.json'));
-  trace('preserved-user-config', paths, jobId, { relativePath: 'config.json' });
 }
 
 async function archiveBackup(paths, jobId) {
@@ -161,7 +114,7 @@ export async function reconcileExtensionUpdate(targetPath, records = {}) {
   }
 }
 
-export async function prepareExtensionUpdate({ targetPath, source, jobId, extensionId, rename }) {
+export async function prepareExtensionUpdate({ targetPath, source, jobId, extensionId, rename, previousInventory, localFiles }) {
   const paths = await updatePaths(targetPath);
   if (!paths) throw new Error('扩展安装目录在更新前消失，请重新扫描：' + targetPath);
   const staged = await fs.realpath(source);
@@ -180,7 +133,12 @@ export async function prepareExtensionUpdate({ targetPath, source, jobId, extens
         await packageDigest(paths.target) !== state.previousDigest) {
       throw new Error('旧版扩展在备份期间发生变化，无法验证完整备份。');
     }
-    await preserveUserConfig(paths, staged, jobId);
+    const plan = await planExtensionFiles(paths.backup, await marketUpdatePackageInventory(staged), previousInventory);
+    if (localFiles && JSON.stringify(plan) !== JSON.stringify(localFiles)) {
+      throw new Error('本地文件清单在扫描后发生变化，请重新扫描并确认更新');
+    }
+    await preserveExtensionFiles(paths.backup, staged, plan);
+    trace('preserved-local-files', paths, jobId, { count: plan.preserved.length, legacy: plan.legacy });
     state.nextDigest = await packageDigest(staged);
   } catch (error) {
     trace('backup-failed', paths, jobId, { error: error.message });

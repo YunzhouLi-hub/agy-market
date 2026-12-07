@@ -628,6 +628,7 @@
       <div style="display:flex;flex-direction:column;gap:8px;overflow-y:auto;max-height:48vh;">
         <div id="scan-version-card" class="scan-box info hidden" style="display:flex;flex-direction:column;gap:6px;"></div>
         <div id="scan-conversion" class="scan-box info hidden"></div>
+        <div id="scan-local-files" class="scan-box info hidden"></div>
         <div id="scan-capabilities" class="scan-box hidden"></div>
         <div id="scan-conflict" class="scan-box warn hidden" style="display:flex;flex-direction:column;gap:6px;">
           <strong data-i18n="conflictTitle">检测到同名手动安装目录冲突</strong>
@@ -3447,6 +3448,20 @@ lucide/dist/esm/icons/x.mjs:
         return catalogRefresh;
       }
 
+      function invalidateChangedUpdateResults(items) {
+        if (!lastUpdateResults) return;
+        const fingerprints = new Map(items.filter((item) => item.managed && item.existsOnDisk !== false).map((item) => [item.id, item.installationFingerprint]));
+        const keep = (item) => item.installationFingerprint && fingerprints.get(item.id) === item.installationFingerprint;
+        const updates = lastUpdateResults.updates.filter(keep);
+        const ids = new Set(updates.map((item) => item.id));
+        const failedChecks = (lastUpdateResults.failedChecks || []).filter(keep);
+        const safeIds = lastUpdateResults.batchPlan.safeIds.filter((id) => ids.has(id));
+        lastUpdateResults = { ...lastUpdateResults, updates, updateCount: updates.length, failedChecks,
+          failedCount: failedChecks.length, skippedUpdates: (lastUpdateResults.skippedUpdates || []).filter(keep),
+          batchPlan: { ...lastUpdateResults.batchPlan, safeIds, pausedCount: updates.length - safeIds.length } };
+        renderUpdateResults(lastUpdateResults);
+      }
+
       async function loadInstalled() {
         const seq = ++installedLoadSeq;
         const res = await callAppTool('installed_list', {});
@@ -3460,6 +3475,7 @@ lucide/dist/esm/icons/x.mjs:
         }));
         document.getElementById('installed-warnings').classList.toggle('hidden', warnings.length === 0);
         installedItems = (res.items || []).filter((item) => !item.isSelfHost);
+        invalidateChangedUpdateResults(installedItems);
         managedIds = new Set(installedItems.filter((i) => i.managed).map((i) => i.id));
         const ids = new Set();
         const nativeIds = new Set();
@@ -4537,6 +4553,18 @@ lucide/dist/esm/icons/x.mjs:
         close.focus();
       }
 
+      function renderLocalFilePlan(plan) {
+        const box = document.getElementById('scan-local-files');
+        box.classList.toggle('hidden', !plan);
+        box.innerHTML = '';
+        if (!plan) return;
+        const en = lang === 'en';
+        box.innerHTML = `<strong>${en ? 'Local files to keep' : '将保留的本地文件'} · ${plan.preserved.length}</strong>
+          ${plan.legacy ? `<p>${en ? 'This older installation has no package file record. Matching program files will be updated; extra files will be kept. Review the list before continuing.' : '旧安装没有包文件归属记录。同名程序文件将更新，额外文件将保留，请核对后继续。'}</p>` : ''}
+          <ul style="max-height:160px;overflow:auto;word-break:break-all;">${plan.preserved.map((file) => `<li>${escapeHtml(file.path)}</li>`).join('')}</ul>
+          ${plan.requiresReview ? `<label><input type="checkbox" id="local-files-ack" /> ${en ? 'I reviewed and want to keep these extra files.' : '我已核对并同意保留这些额外文件。'}</label>` : ''}`;
+      }
+
       async function startInstallPrepare(source, expectedUpdateTarget, { checkForUpdate = false } = {}) {
         if (linkedIds.has(source)) {
           showToast(t('localImportConnected'));
@@ -4558,6 +4586,7 @@ lucide/dist/esm/icons/x.mjs:
           verElReset.innerHTML = '';
         }
         document.getElementById('scan-conversion').classList.add('hidden');
+        renderLocalFilePlan(null);
         document.getElementById('scan-capabilities').classList.add('hidden');
         document.getElementById('scan-conflict').classList.add('hidden');
         document.getElementById('scan-snapshot-row').classList.add('hidden');
@@ -4606,6 +4635,7 @@ lucide/dist/esm/icons/x.mjs:
             return;
           }
           activeJob = prep;
+          renderLocalFilePlan(prep.localFiles);
           setScanModalState({ loading: false, allowConfirm: true });
           const report = prep.scanReport;
           document.getElementById('scan-title').textContent = `${lang === 'en' ? 'Security Scan' : '安全体检'}：${prep.installDirName}`;
@@ -5109,6 +5139,7 @@ lucide/dist/esm/icons/x.mjs:
         } catch (error) {
           const message = humanizeError(error);
           updateCheckError = message;
+          if (lastUpdateResults) renderUpdateResults(lastUpdateResults);
           status.textContent = enMode ? `Could not check for updates. ${message}` : `检查更新失败。${message}`;
           console.error('[agy-market:updates] Update check failed', error);
         } finally {
@@ -5128,7 +5159,7 @@ lucide/dist/esm/icons/x.mjs:
           throw new Error('Invalid updates_check response: missing batch plan');
         }
         const safeIds = new Set(plan.safeIds);
-        const safeQueue = res.updates.filter((item) => safeIds.has(item.id) && !manualReviewTargets.has(item.targetKey));
+        const safeQueue = res.updates.filter((item) => !updateCheckError && !item.checkFailed && safeIds.has(item.id) && !manualReviewTargets.has(item.targetKey));
         const pausedCount = res.updates.length - safeQueue.length;
         const skipped = res.skippedUpdates || [];
         updatableIds = new Set(res.updates.map((u) => u.id));
@@ -5157,6 +5188,11 @@ lucide/dist/esm/icons/x.mjs:
         ].filter(Boolean).join(' ');
         const skippedOpen = Boolean(box.querySelector('details')?.open);
         box.innerHTML = `
+          ${(res.failedChecks || []).length ? `<div class="scan-box warn">
+            <strong>${enMode ? 'Some checks failed; previous results are retained' : '部分检查失败，已保留上次结果'}</strong>
+            <ul>${res.failedChecks.map((item) => `<li><strong>${escapeHtml(item.name)}</strong> · ${escapeHtml(item.error)}<br />${enMode ? 'Last successful check' : '上次成功检查'}：${escapeHtml(item.lastSuccessAt ? new Date(item.lastSuccessAt).toLocaleString(lang) : (enMode ? 'None' : '尚无'))}</li>`).join('')}</ul>
+            <button class="btn" id="btn-retry-update-checks">${enMode ? 'Retry Checks' : '重新检查'}</button>
+          </div>` : ''}
           ${res.updates.length ? `<div style="display:flex;align-items:center;justify-content:space-between;gap:10px;padding-bottom:10px;border-bottom:1px solid var(--border);flex-wrap:wrap;">
             <strong>${enMode ? `Available for batch: ${safeQueue.length} · Manual review: ${pausedCount}` : `可批量更新 ${safeQueue.length} 项，需单独确认 ${pausedCount} 项`}</strong>
             ${safeQueue.length > 0 ? `<button id="btn-run-safe-updates" class="btn btn-emerald">${enMode ? `Update Safe Queue (${safeQueue.length})` : `一键更新 (${safeQueue.length})`}</button>` : ''}
@@ -5168,6 +5204,7 @@ lucide/dist/esm/icons/x.mjs:
                   <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
                     <strong>${escapeHtml(u.name)}</strong>
                     <span style="font-size:11px;color:var(--text-3);">${escapeHtml(u.currentVersion)} → ${escapeHtml(u.latestVersion)}</span>
+                    ${u.checkFailed ? `<span class="pill-tag">${enMode ? 'Previous result · Recheck required' : '上次结果 · 待重新核验'}</span>` : ''}
                     ${u.previousRisk && u.latestRiskHint && u.previousRisk !== u.latestRiskHint ? `<span class="pill-tag">${enMode ? 'Risk changed' : '风险变动'}：${escapeHtml(friendlyRiskWord(u.previousRisk))} → ${escapeHtml(friendlyRiskWord(u.latestRiskHint))}</span>` : ''}
                     ${Array.isArray(u.addedCapabilities) && u.addedCapabilities.length > 0 ? `<span class="pill-tag"><span class="dot-ind dot-high"></span>${enMode ? 'New permissions' : '新增能力'}：${escapeHtml(u.addedCapabilities.map(friendlyCapLabel).join('、'))}</span>` : ''}
                     ${Array.isArray(u.latestCapabilities) && u.latestCapabilities.length > 0 ? `<span class="pill-tag">${escapeHtml(u.latestCapabilities.slice(0, 3).map(friendlyCapLabel).join(' · '))}</span>` : ''}
@@ -5176,7 +5213,7 @@ lucide/dist/esm/icons/x.mjs:
                     ${safeIds.has(u.id) && manualReviewTargets.has(u.targetKey) ? `<span class="pill-tag">${enMode ? 'Review required after scan' : '扫描后需单独确认'}</span>` : ''}
                   </div>
                   <div style="display:flex;gap:6px;flex-wrap:wrap;">
-                    <button class="btn" data-update-id="${escapeHtml(u.id)}">${enMode ? 'Scan & Update' : '扫描并更新'}</button>
+                    <button class="btn" data-update-id="${escapeHtml(u.id)}"${u.checkFailed || updateCheckError ? ' disabled' : ''}>${enMode ? 'Scan & Update' : '扫描并更新'}</button>
                     <button class="btn" data-skip-update="${escapeHtml(u.id)}">${enMode ? 'Skip This Update' : '跳过本次更新'}</button>
                   </div>
                 </div>
@@ -5192,10 +5229,13 @@ lucide/dist/esm/icons/x.mjs:
             </div>`).join('')}
           </details>` : ''}
         `;
+        document.getElementById('btn-retry-update-checks')?.addEventListener('click', () => runUpdatesCheck());
         box.querySelectorAll('[data-update-id]').forEach((btn) => {
           const update = res.updates.find((u) => u.id === btn.dataset.updateId);
           btn.addEventListener('click', () => {
-            if (!batchUpdateRunning) startInstallPrepare(update.id, update.targetKey, { checkForUpdate: true });
+            if (!batchUpdateRunning && !updateCheckPending && !update.checkFailed && !updateCheckError) {
+              startInstallPrepare(update.id, update.targetKey, { checkForUpdate: true });
+            }
           });
         });
         for (const btn of box.querySelectorAll('[data-skip-update], [data-unskip-update]')) {
@@ -5283,7 +5323,7 @@ lucide/dist/esm/icons/x.mjs:
             skippedUpdates.push(update);
           } else {
             updates.push(update);
-            if (!update.riskEscalated && update.latestRiskHint !== 'high') safeIds.add(update.id);
+            if (!update.checkFailed && !update.riskEscalated && update.latestRiskHint !== 'high') safeIds.add(update.id);
           }
           lastUpdateResults = {
             ...lastUpdateResults, updates, skippedUpdates,
@@ -5646,6 +5686,11 @@ lucide/dist/esm/icons/x.mjs:
         }
         const acceptRisk = document.getElementById('high-risk-ack').checked;
         const acceptCoverageReview = document.getElementById('coverage-ack').checked;
+        if (activeJob.localFiles?.requiresReview && !document.getElementById('local-files-ack')?.checked) {
+          setScanModalState({ loading: false, allowConfirm: true,
+            error: lang === 'en' ? 'Review and confirm the local files to keep first.' : '请先核对并确认要保留的本地文件。' });
+          return;
+        }
         if (activeJob.scanReport.requiresCoverageReview && !acceptCoverageReview) {
           const error = lang === 'en' ? 'Review and acknowledge the scan coverage limits first.' : '请先查看并确认扫描覆盖限制。';
           setScanModalState({ loading: false, allowConfirm: true, error });

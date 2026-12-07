@@ -7,6 +7,7 @@ import { sanitizeDirName } from '../../shared/src/index.mjs';
 import { getCatalog } from './catalog.mjs';
 import { readAntigravityPluginManifest } from './plugin-manifest.mjs';
 import { isMarketExtension } from './update-policy.mjs';
+import { installationFingerprint } from './update-results.mjs';
 import { detectExtensionStructure } from './scanner.mjs';
 import { EXTENSION_UPDATE_STORAGE_DIR, getMarketPaths, hasConfirmedAdoptedSource, isAdoptedRecord, loadInstalledState, UNINSTALL_STAGING_PREFIX } from './state.mjs';
 
@@ -308,8 +309,10 @@ export async function listInstalledExtensions({ includeSharedSkills = true } = {
     const isSelfHost = isMarketExtension({ ...diskItem, source: managed?.source });
 
     if (managed) {
+      const { packageInventory, ...installedInfo } = managed;
       merged.push({
-        ...managed,
+        ...installedInfo,
+        installationFingerprint: installationFingerprint(managed),
         installedType: installedRecordType(managed, diskItem.installedType),
         sourceLocation: diskItem.sourceLocation,
         managed: true,
@@ -357,8 +360,10 @@ export async function listInstalledExtensions({ includeSharedSkills = true } = {
 
   for (const [resolved, record] of managedByPath.entries()) {
     if (!seenPaths.has(resolved)) {
+      const { packageInventory, ...installedInfo } = record;
       merged.push({
-        ...record,
+        ...installedInfo,
+        installationFingerprint: installationFingerprint(record),
         installedType: installedRecordType(record),
         isSelfHost: isMarketExtension(record),
         managed: true,

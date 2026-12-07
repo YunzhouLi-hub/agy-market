@@ -93,10 +93,9 @@ test('multi-host packages install and update using the Antigravity manifest', as
   assert.equal(JSON.parse(await fs.readFile(manifestPath, 'utf8')).version, '1.1.0');
 
   await fs.writeFile(manifestPath, '{broken');
-  const repair = await prepare('{"name":"native-example","version":"1.2.0"}', true);
-  assert.equal(repair.updateComparison.currentVersion, '1.1.0');
-  assert.equal(repair.updateComparison.requiresManualReview, true);
-  await installCancel(repair.jobId);
+  await assert.rejects(prepare('{"name":"native-example","version":"1.2.0"}', true),
+    /AGY_LOCAL_FILE_CONFLICT.*\.antigravity-plugin\/plugin\.json/);
+  assert.equal(await fs.readFile(manifestPath, 'utf8'), '{broken');
 
   await assert.rejects(prepare('{broken', true), /Invalid plugin manifest \.antigravity-plugin\/plugin\.json/);
 
@@ -269,6 +268,7 @@ test('a locked file is reported, the original package is restored, and a verifie
   });
   const first = await prepare('1.0.0');
   await installCommit({ jobId: first.jobId });
+  await fs.writeFile(path.join(first.targetPath, '.env'), 'DUMMY_LOCAL_VALUE=keep');
   const update = await prepare('1.1.0');
   const jobRoot = path.join(fakeHome, '.agy-market', 'tmp', update.jobId);
   const oldManifest = path.join(first.targetPath, 'plugin.json');
@@ -299,6 +299,7 @@ test('a locked file is reported, the original package is restored, and a verifie
 
   assert.equal(JSON.parse(await fs.readFile(oldManifest, 'utf8')).version, '1.0.0');
   assert.equal(await fs.readFile(path.join(first.targetPath, 'file.txt'), 'utf8'), '1.0.0');
+  assert.equal(await fs.readFile(path.join(first.targetPath, '.env'), 'utf8'), 'DUMMY_LOCAL_VALUE=keep');
   assert.deepEqual(await fs.readdir(snapshots), []);
   await fs.access(path.join(jobRoot, '.job.json'));
   await assert.rejects(fs.access(path.join(jobRoot, 'commit-stage')), { code: 'ENOENT' });
@@ -308,6 +309,7 @@ test('a locked file is reported, the original package is restored, and a verifie
   const result = await restarted.installCommit(args);
   assert.equal(result.success, true);
   assert.equal(JSON.parse(await fs.readFile(oldManifest, 'utf8')).version, '1.1.0');
+  assert.equal(await fs.readFile(path.join(first.targetPath, '.env'), 'utf8'), 'DUMMY_LOCAL_VALUE=keep');
   assert.deepEqual(await fs.readdir(snapshots), [result.snapshotId]);
   await assert.rejects(fs.access(jobRoot), { code: 'ENOENT' });
 });

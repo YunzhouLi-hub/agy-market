@@ -7,8 +7,9 @@ import { restorePatchSnapshot, stagePatchSnapshot } from './backup.mjs';
 import { getCatalog } from './catalog.mjs';
 import { convertIfNeeded } from './converter.mjs';
 import { prepareExtensionUpdate, reconcileExtensionUpdate, withExtensionInstallLease } from './extension-update.mjs';
+import { planExtensionFiles } from './extension-files.mjs';
 import { readPackageTree, resolvePackageCommit, tryDownloadPackageFiles, verifyPackageFiles } from './github-package.mjs';
-import { marketUpdatePackageDigest as packageDigest } from './market-update-worker.mjs';
+import { marketUpdatePackageDigest as packageDigest, marketUpdatePackageInventory } from './market-update-worker.mjs';
 import { fetchWithFallback } from './network.mjs';
 import { INVALID_PLUGIN_MANIFEST, readAntigravityPluginManifest } from './plugin-manifest.mjs';
 import { detectExtensionStructure, scanDirectory } from './scanner.mjs';
@@ -27,7 +28,7 @@ import { checkOfficialMarketRelease, fetchWhatChanged, OFFICIAL_MARKET_REPOSITOR
 import { isUpdateSkipped, updateTargetKey } from './update-policy.mjs';
 
 const pendingJobs = new Map();
-const INSTALL_JOB_FORMAT = 4;
+const INSTALL_JOB_FORMAT = 5;
 const officialMarketRepository = OFFICIAL_MARKET_REPOSITORY.toLowerCase();
 let activeInstallJob = null;
 let installStateQueue = Promise.resolve();
@@ -501,6 +502,16 @@ export async function installPrepare({
     const existingRecord = installedOwner(state, sourceMeta, targetPath);
     const targetExistsOnDisk = await targetDirectoryExists(targetPath);
     const hasUnmanagedConflict = !existingRecord && targetExistsOnDisk;
+    const packageInventory = await marketUpdatePackageInventory(stagingDir);
+    if (blockInstallScripts) {
+      for (const relative of scanReport.capabilities?.installScripts || []) {
+        packageInventory.files[relative + '.blocked'] = packageInventory.files[relative];
+        delete packageInventory.files[relative];
+      }
+    }
+    const localFiles = targetExistsOnDisk
+      ? await planExtensionFiles(targetPath, packageInventory, existingRecord?.packageInventory)
+      : null;
     const baselineReport = targetExistsOnDisk ? await scanDirectory(targetPath, { forcePatchHighRisk }) : null;
     // Older adoption records used the plugins directory type even for native MCP or Skill layouts.
     const matchesLegacyAdoption = isAdoptedRecord(existingRecord) && existingRecord.type === 'plugin' &&
@@ -556,7 +567,7 @@ export async function installPrepare({
 
     const riskDiff = computeRiskDiff(scanReport, baselineReport);
     const requiresManualReview = isAlreadyInstalled &&
-      (installedManifestInvalid || !baselineReport || compareRiskLevel(scanReport.riskLevel, baselineReport.riskLevel) > 0 ||
+      (localFiles?.requiresReview || installedManifestInvalid || !baselineReport || compareRiskLevel(scanReport.riskLevel, baselineReport.riskLevel) > 0 ||
         scanReport.requiresCoverageReview ||
         Object.values(riskDiff.addedCapabilities).some((entries) => entries.length > 0));
     if (updateStatus === 'up-to-date' && requiresManualReview) updateStatus = 'reinstall';
@@ -583,6 +594,7 @@ export async function installPrepare({
       stagingDigest: await packageDigest(stagingDir),
       sourceMeta,
       conversionReport,
+      localFiles,
       scanReport,
       hostValidation,
       blockInstallScripts,
@@ -605,6 +617,7 @@ export async function installPrepare({
       hasUnmanagedConflict,
       updateComparison,
       conversionReport,
+      localFiles,
       hostValidation,
       topLevelEntries,
       scanReport
@@ -668,9 +681,6 @@ async function commitPreparedInstall({
   if (job.scanReport.requiresCoverageReview && acceptCoverageReview !== true) {
     throw new Error('扫描覆盖有限，请打开安全体检并确认未检查的内容后继续');
   }
-  if (job.updateComparison?.requiresManualReview && acceptUpdateReview !== true) {
-    throw new Error('风险、扫描覆盖或启动声明有变化，请打开安全体检确认更新');
-  }
 
   activeInstallJob = jobId;
   const stageCommitDir = path.join(job.jobRoot, 'commit-stage');
@@ -696,6 +706,9 @@ async function commitPreparedInstall({
     const preflightExists = await targetDirectoryExists(job.targetPath);
     await reconcileExtensionUpdate(job.targetPath, preflightState.records);
     requireConflictApproval(!preflightOwner && preflightExists);
+    if (job.updateComparison?.requiresManualReview && acceptUpdateReview !== true) {
+      throw new Error('风险、扫描覆盖、启动声明或本地文件保留需要审核，请打开安全体检确认更新');
+    }
 
     cleanupPath = job.jobRoot;
     await fs.rm(stageCommitDir, { recursive: true, force: true });
@@ -738,10 +751,12 @@ async function commitPreparedInstall({
       throw new Error('本地扩展的结构已变更，请重新扫描');
     }
     await fs.mkdir(path.dirname(job.targetPath), { recursive: true });
+    const packageInventory = await marketUpdatePackageInventory(stageCommitDir);
     if (targetExists) {
       updatingExisting = true;
       extensionUpdate = await prepareExtensionUpdate({
-        targetPath: job.targetPath, source: stageCommitDir, jobId, extensionId: job.sourceMeta.id, rename: renameWithRetry
+        targetPath: job.targetPath, source: stageCommitDir, jobId, extensionId: job.sourceMeta.id, rename: renameWithRetry,
+        previousInventory: owner?.packageInventory, localFiles: job.localFiles
       });
       await extensionUpdate.apply();
     } else {
@@ -786,6 +801,7 @@ async function commitPreparedInstall({
       convertedFrom: job.conversionReport?.sourceFormat || null,
       lastScanRisk: job.scanReport.riskLevel,
       installedCapabilities,
+      packageInventory,
       snapshotId: createdSnapshotId || state.records[job.sourceMeta.id]?.snapshotId || null,
       ...(owner?.adoptedAt ? { adoptedAt: owner.adoptedAt } : {}),
       installedAt: state.records[job.sourceMeta.id]?.installedAt || now,

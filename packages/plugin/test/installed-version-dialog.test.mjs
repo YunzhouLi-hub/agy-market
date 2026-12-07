@@ -13,6 +13,7 @@ test('the latest installed version opens a close-only dialog without rendering a
     if (!elements.has(id)) {
       const classes = new Set();
       elements.set(id, { style: {}, classList: { add: (value) => classes.add(value),
+        toggle: (value, force) => force ? classes.add(value) : classes.delete(value),
         remove: (value) => classes.delete(value), contains: (value) => classes.has(value) }, focus() {} });
     }
     return elements.get(id);
