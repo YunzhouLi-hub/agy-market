@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
 import { assertMarketUpdateDir, marketUpdateProcessAlive, readMarketUpdateJson } from './market-update-worker.mjs';
 import { atomicWriteJson, ensureMarketDirs } from './state.mjs';
 
@@ -24,6 +25,7 @@ export async function withStateLease(name, operation, { root: requestedRoot } = 
   const ownerFile = path.join(lock, 'owner.json');
   const claim = await fs.mkdtemp(path.join(root, '.' + name + '-claim-'));
   let acquired = false;
+  let operationFailure;
   try {
     await atomicWriteJson(path.join(claim, 'owner.json'), { pid: process.pid, token: randomUUID() });
     for (let attempt = 0; !acquired; attempt++) {
@@ -33,9 +35,20 @@ export async function withStateLease(name, operation, { root: requestedRoot } = 
         // Windows uses EPERM when the destination is still owned. The owner may
         // release it before validation; retry atomic acquisition in that gap.
         // A persistent permissions failure still propagates after bounded tries.
-        try { await assertMarketUpdateDir(lock); }
+        let observed;
+        try {
+          observed = await fs.lstat(lock);
+          await assertMarketUpdateDir(lock);
+        }
         catch (validationError) {
-          if (validationError.code !== 'ENOENT') throw validationError;
+          const current = await fs.lstat(lock).catch((statError) => {
+            if (statError.code === 'ENOENT') return null;
+            throw statError;
+          });
+          // Windows realpath can finish after a concurrent atomic release and
+          // return the retired name. Retry only when that observed inode moved.
+          const changed = !current || observed && (current.ino !== observed.ino || current.dev !== observed.dev);
+          if (!changed) throw validationError;
           if (attempt < 3) continue;
           throw error;
         }
@@ -62,8 +75,35 @@ export async function withStateLease(name, operation, { root: requestedRoot } = 
         if (attempt >= 3) throw Object.assign(new Error(`${code}: ${label}锁竞争，请重试。`), { code });
       }
     }
-    return await operation();
+    try { return await operation(); }
+    catch (error) { operationFailure = error; throw error; }
   } finally {
-    await fs.rm(acquired ? lock : claim, { recursive: true, force: true });
+    if (acquired) {
+      // Remove the shared name atomically before recursive cleanup. On POSIX,
+      // another claim can replace an empty directory between unlink and rmdir.
+      const released = path.join(root, '.' + name + '-released-' + randomUUID());
+      try {
+        for (let attempt = 0; ; attempt++) {
+          try { await fs.rename(lock, released); break; }
+          catch (error) {
+            // Contenders briefly open owner.json to inspect this lease. Windows
+            // may deny the directory rename until those readers close handles.
+            if (process.platform !== 'win32' || !['EPERM', 'EACCES', 'EBUSY'].includes(error.code) || attempt >= 4) throw error;
+            console.error('[agy-market:state-lease] Waiting for lease readers', { name, attempt: attempt + 1, code: error.code });
+            await delay(20 * 2 ** attempt);
+          }
+        }
+        await fs.rm(released, { recursive: true });
+      } catch (error) {
+        console.error('[agy-market:state-lease] Release failed', { name, lock, released, error: error.message });
+        if (operationFailure) {
+          throw new AggregateError([operationFailure, error],
+            `State lease operation and release failed: ${operationFailure.message}; ${error.message}`, { cause: operationFailure });
+        }
+        throw error;
+      }
+    } else {
+      await fs.rm(claim, { recursive: true, force: true });
+    }
   }
 }
