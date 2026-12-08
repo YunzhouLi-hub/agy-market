@@ -413,10 +413,18 @@ export async function listAntigravityExtensions() {
       const key = pathKey(entry.path);
       if (paths.has(key) || (type === 'plugin' && isMarketExtension(entry))) continue;
       paths.add(key);
-      items.push(referenceListItem(type, entry.name, entry.path));
+      items.push({ ...referenceListItem(type, entry.name, entry.path), detectedRepoUrl: entry.detectedRepoUrl });
     }
   }
   const mcp = host.targets.mcp;
-  for (const name of Object.keys(mcp.data.mcpServers || {})) items.push(referenceListItem('mcp', name, mcp.file));
+  for (const [name, config] of Object.entries(mcp.data.mcpServers || {})) {
+    // Bind annotations to the declared endpoint/launcher without exposing MCP
+    // arguments or credentials in the installed list. Environment/header changes
+    // do not replace the service identity.
+    const referenceSourceFingerprint = hash(JSON.stringify([
+      config?.url || config?.serverUrl || '', config?.command || '', config?.args || [], config?.cwd || ''
+    ]));
+    items.push({ ...referenceListItem('mcp', name, mcp.file), referenceSourceFingerprint });
+  }
   return { items, warnings: host.warnings };
 }

@@ -32,7 +32,7 @@ function annotationIdentity(item) {
   const target = path.resolve(item.targetPath);
   // Unmanaged entries expose the manifest-declared origin separately. A catalog
   // suggestion may change independently of the installed files, so never bind it.
-  const origin = item.source?.repoUrl || item.detectedRepoUrl || '';
+  const origin = item.source?.repoUrl || item.detectedRepoUrl || item.referenceSourceFingerprint || '';
   return hash(JSON.stringify([item.id, process.platform === 'win32' ? target.toLowerCase() : target,
     item.type || '', origin, item.source?.subdir || '']));
 }
@@ -78,7 +78,7 @@ const PHASES = new Set(['preparing', 'downloading', 'scanning', 'awaiting-confir
   'completed', 'queued', 'verifying', 'backing-up', 'replacing', 'rolling-back', 'failed', 'cancelled', 'interrupted',
   'resolving', 'reading-tree', 'extracting', 'converting', 'validating', 'comparing', 'prepared', 'applying', 'release-changed']);
 const ERROR_CODES = new Set(['ENOENT', 'EACCES', 'EPERM', 'EINVAL', 'EIO', 'ENOSPC', 'EBUSY', 'ETIMEDOUT', 'ECONNRESET',
-  'ECONNREFUSED', 'ENOTFOUND', 'EAI_AGAIN', 'ABORT_ERR', 'AGY_INSTALL_STATE_BUSY', 'AGY_INSTALL_TASK_BUSY',
+  'ECONNREFUSED', 'ENOTFOUND', 'EAI_AGAIN', 'ABORT_ERR', 'INVENTORY_INCOMPLETE', 'AGY_INSTALL_STATE_BUSY', 'AGY_INSTALL_TASK_BUSY',
   'AGY_UPDATE_CHECK_BUSY', 'AGY_UPDATE_SCHEDULE_BUSY', 'AGY_ANNOTATIONS_BUSY', 'AGY_INSTALL_INTERRUPTED',
   'AGY_INSTALL_OWNER_UNRESPONSIVE', 'AGY_INSTALL_STAGING_MISSING', 'AGY_INSTALL_CANCELLED', 'AGY_INSTALL_TARGET_BUSY',
   'AGY_INSTALL_RETRY_STAGING_INVALID', 'AGY_INSTALL_TASK_STATE_WRITE_FAILED', 'AGY_EXTENSION_UPDATE_RECOVERY_REQUIRED']);
@@ -126,8 +126,19 @@ function diagnosticActivation(guide) {
     error: diagnosticError(guide.error) };
 }
 
+async function managementInventory() {
+  const result = await listAntigravityExtensions();
+  if (result.warnings.length) {
+    const error = new Error(`扩展盘点未完成，分组与备注未修改：${result.warnings.join('；')}`);
+    error.code = 'INVENTORY_INCOMPLETE';
+    console.error('[agy-market:management] Inventory incomplete', { warnings: result.warnings });
+    throw error;
+  }
+  return result.items;
+}
+
 export function createManagementService({
-  paths = ensureMarketDirs, inventory = async () => (await listAntigravityExtensions()).items, installTasks = listInstallTasks,
+  paths = ensureMarketDirs, inventory = managementInventory, installTasks = listInstallTasks,
   selfUpdate = getMarketUpdateStatus, network = getNetworkDiagnostics,
   history = async () => (await import('./extension-history.mjs')).listExtensionHistory(),
   version = async () => JSON.parse(await fs.readFile(new URL('../package.json', import.meta.url), 'utf8')).version,
