@@ -234,7 +234,11 @@
           </div>
         </div>
         <div class="cat-pills" id="installed-subfilters"></div>
-        <label class="personal-group-filter"><span data-i18n="personalGroup">个人分组</span><select id="installed-personal-group" class="mini-select"><option value="">全部个人分组</option></select></label>
+        <div class="personal-group-filter">
+          <label for="installed-personal-group" data-i18n="personalGroup">个人分组</label>
+          <select id="installed-personal-group" class="mini-select"></select>
+          <button type="button" id="btn-manage-personal-groups" class="btn"><span data-icon="FolderPlus" aria-hidden="true"></span><span data-i18n="managePersonalGroups">管理分组</span></button>
+        </div>
         <div id="management-annotations-error" role="alert" class="scan-box danger" hidden></div>
         <details id="installed-update-check" class="installed-update-check">
           <summary data-i18n="installedUpdateCheckTitle">更新检查</summary>
@@ -369,10 +373,16 @@
       <!-- Updates & Diagnostics / Settings & Backup Containers -->
       <section id="view-updates" class="panel-stack hidden">
         <div class="glass-slab panel-card" id="management-center">
-          <div class="panel-row"><strong data-i18n="managementTitle">任务与历史</strong><button id="btn-refresh-management" class="btn" data-i18n="refreshManagement">刷新任务中心</button></div>
-          <p data-i18n="managementHint">安装任务、市场自更新和操作历史集中查看。回滚前会重新核验备份并等待确认。</p>
-          <div id="management-error" role="alert" class="scan-box danger" hidden></div>
-          <div id="management-history" class="management-list" role="status"></div>
+          <div class="management-heading">
+            <button type="button" id="btn-toggle-management" class="management-toggle" aria-expanded="false" aria-controls="management-content">
+              <span data-icon="ChevronRight" aria-hidden="true"></span><strong data-i18n="managementTitle">任务与历史</strong><span id="management-counts" class="management-counts" role="status"></span>
+            </button>
+            <button type="button" id="btn-refresh-management" class="btn" data-i18n="refreshManagement">刷新任务中心</button>
+          </div>
+          <div id="management-content" class="management-scroll" role="region" aria-labelledby="btn-toggle-management" tabindex="0" hidden>
+            <div id="management-error" role="alert" class="scan-box danger" hidden></div>
+            <div id="management-history" class="management-list"></div>
+          </div>
         </div>
         <div class="glass-slab panel-card">
           <div class="panel-row">
@@ -761,17 +771,52 @@
   <!-- Sandbox-safe Confirm Modal -->
   <dialog id="extension-management-modal" class="native-modal" aria-labelledby="extension-management-title">
     <div class="glass-slab modal-sheet management-sheet">
-      <div class="panel-row"><h2 id="extension-management-title"></h2><button id="btn-close-management" class="btn" data-i18n="managementClose">关闭</button></div>
+      <header class="management-heading extension-management-header">
+        <span class="orig-icon" id="extension-management-icon" aria-hidden="true"></span>
+        <div><h2 id="extension-management-title"></h2><p class="management-counts" id="extension-management-meta"></p></div>
+        <button type="button" id="btn-close-management" class="btn" data-i18n="managementClose">关闭</button>
+      </header>
       <div id="extension-management-error" class="scan-box danger" role="alert" hidden></div>
-      <label for="extension-personal-group" data-i18n="personalGroup">个人分组</label>
-      <input id="extension-personal-group" class="field-input" maxlength="64" />
-      <label for="extension-personal-note" data-i18n="personalNote">个人备注</label>
-      <textarea id="extension-personal-note" class="field-textarea" maxlength="2000"></textarea>
-      <button id="btn-save-annotation" class="btn" data-i18n="saveAnnotation">保存分组与备注</button>
-      <div id="extension-host-control" class="scan-box"></div>
-      <h3 data-i18n="extensionBackups">可恢复备份</h3>
-      <div id="extension-backups" class="management-list"></div>
+      <div class="extension-management-body">
+        <p id="extension-management-description" class="extension-management-description" hidden></p>
+        <section class="management-section" aria-labelledby="extension-organization-title">
+          <h3 id="extension-organization-title" data-i18n="extensionOrganization">分组与备注</h3>
+          <label for="extension-personal-group" data-i18n="personalGroup">个人分组</label>
+          <div class="management-field-row">
+            <select id="extension-personal-group" class="field-select"></select>
+            <button type="button" id="btn-manage-groups-from-extension" class="btn" data-i18n="managePersonalGroups">管理分组</button>
+          </div>
+          <label for="extension-personal-note" data-i18n="personalNote">个人备注</label>
+          <textarea id="extension-personal-note" class="field-textarea" maxlength="2000"></textarea>
+          <button type="button" id="btn-save-annotation" class="btn btn-emerald" data-i18n="saveAnnotation">保存分组与备注</button>
+        </section>
+        <section class="management-section" aria-labelledby="extension-backup-title">
+          <h3 id="extension-backup-title" data-i18n="extensionBackups">可恢复备份</h3>
+          <div id="extension-backups" class="management-list"></div>
+        </section>
+        <details class="management-section extension-host-details">
+          <summary data-i18n="extensionHostStatus">宿主启停与本地路径</summary>
+          <p id="extension-local-path" class="management-counts" hidden></p>
+          <p id="extension-host-control" class="management-counts"></p>
+        </details>
+      </div>
       <div id="extension-management-receipt" class="scan-box" role="status" hidden></div>
+    </div>
+  </dialog>
+
+  <dialog id="personal-groups-modal" class="native-modal" aria-labelledby="personal-groups-title">
+    <div class="glass-slab modal-sheet management-sheet">
+      <header class="management-heading"><h2 id="personal-groups-title" data-i18n="managePersonalGroups">管理分组</h2><button type="button" id="btn-close-personal-groups" class="btn" data-i18n="managementClose">关闭</button></header>
+      <section class="management-section">
+        <label id="personal-group-form-label" for="personal-group-name" data-i18n="createPersonalGroup">新建分组</label>
+        <div class="management-field-row">
+          <input id="personal-group-name" class="field-input" required maxlength="64" />
+          <button type="button" id="btn-save-personal-group" class="btn btn-emerald" data-i18n="createPersonalGroup">新建分组</button>
+          <button type="button" id="btn-cancel-group-rename" class="btn" data-i18n="personalGroupCancel" hidden>取消</button>
+        </div>
+      </section>
+      <div id="personal-groups-error" class="scan-box danger" role="alert" hidden></div>
+      <div id="personal-groups-list" class="management-list personal-groups-list"></div>
     </div>
   </dialog>
 
@@ -842,6 +887,9 @@
         'skills-mcp': { filter: 'all', page: 1, personalGroup: '' }
       };
       let extensionAnnotations = {};
+      let personalGroups = [];
+      let editingPersonalGroup = '';
+      let personalGroupBusy = false;
       let managementOverview = null;
       let managementExtensionId = null;
       let managementBusy = false;
@@ -963,6 +1011,9 @@
           tabUpdates: '任务、更新与诊断',
           managementTitle: '任务与历史', managementHint: '安装任务、市场自更新和操作历史集中查看。回滚前会重新核验备份并等待确认。',
           refreshManagement: '刷新任务中心', personalGroup: '个人分组', personalNote: '个人备注', saveAnnotation: '保存分组与备注',
+          managePersonalGroups: '管理分组', createPersonalGroup: '新建分组', renamePersonalGroup: '重命名', deletePersonalGroup: '删除分组',
+          personalGroupCancel: '取消', allPersonalGroups: '全部个人分组', ungroupedExtensions: '未分组', noPersonalGroups: '暂无个人分组。',
+          extensionOrganization: '分组与备注', extensionHostStatus: '宿主启停与本地路径',
           managementClose: '关闭', extensionBackups: '可恢复备份', exportDiagnostics: '下载诊断 JSON',
           backupRetention: '每个扩展保留备份数（1–20）', saveBackupRetention: '保存保留数量',
           tabSettings: '设置与备份',
@@ -1183,6 +1234,9 @@
           tabUpdates: 'Tasks & Updates',
           managementTitle: 'Tasks & history', managementHint: 'Review installation tasks, market updates and operation history. Rollback verifies the backup and waits for your confirmation.',
           refreshManagement: 'Refresh task center', personalGroup: 'Personal group', personalNote: 'Personal note', saveAnnotation: 'Save group & note',
+          managePersonalGroups: 'Manage groups', createPersonalGroup: 'Create group', renamePersonalGroup: 'Rename', deletePersonalGroup: 'Delete group',
+          personalGroupCancel: 'Cancel', allPersonalGroups: 'All personal groups', ungroupedExtensions: 'Ungrouped', noPersonalGroups: 'No personal groups yet.',
+          extensionOrganization: 'Group and note', extensionHostStatus: 'Host controls and local path',
           managementClose: 'Close', extensionBackups: 'Restore backups', exportDiagnostics: 'Download diagnostics JSON',
           backupRetention: 'Backups retained per extension (1–20)', saveBackupRetention: 'Save retention',
           tabSettings: 'Settings & Backup',
@@ -5128,21 +5182,113 @@
       }
 
       function filterPersonalAnnotations(items, group) {
-        return group ? items.filter((item) => (extensionAnnotations[item.id]?.group || '') === group) : items;
+        if (group === null) return items.filter((item) => !extensionAnnotations[item.id]?.group);
+        return group ? items.filter((item) => extensionAnnotations[item.id]?.group === group) : items;
       }
 
       function renderPersonalGroupFilter(items, view) {
         const select = document.getElementById('installed-personal-group');
-        const groups = [...new Set(items.map((item) => extensionAnnotations[item.id]?.group).filter(Boolean))].sort();
-        if (view.personalGroup && !groups.includes(view.personalGroup)) view.personalGroup = '';
-        select.innerHTML = `<option value="">${lang === 'en' ? 'All personal groups' : '全部个人分组'}</option>` +
-          groups.map((group) => `<option value="${escapeHtml(group)}">${escapeHtml(group)}</option>`).join('');
-        select.value = view.personalGroup || '';
+        const counts = new Map();
+        for (const item of items) {
+          const group = extensionAnnotations[item.id]?.group || '';
+          counts.set(group, (counts.get(group) || 0) + 1);
+        }
+        if (view.personalGroup && !personalGroups.includes(view.personalGroup)) view.personalGroup = '';
+        select.innerHTML = `<option value="">${escapeHtml(t('allPersonalGroups'))}</option>` +
+          `<option value="ungrouped">${escapeHtml(t('ungroupedExtensions'))} (${counts.get('') || 0})</option>` +
+          personalGroups.map((group) => `<option value="group:${escapeHtml(group)}">${escapeHtml(group)} (${counts.get(group) || 0})</option>`).join('');
+        select.value = view.personalGroup === null ? 'ungrouped' : view.personalGroup ? `group:${view.personalGroup}` : '';
       }
 
       function acceptExtensionAnnotations(response) {
-        if (!Array.isArray(response?.annotations)) throw new Error('Invalid extension annotations response');
+        if (!Array.isArray(response?.annotations) || !Array.isArray(response.groups) || response.groups.some((name) => typeof name !== 'string' || !name)) {
+          throw new Error('Invalid extension annotations response');
+        }
         extensionAnnotations = Object.fromEntries(response.annotations.map((item) => [item.id, item]));
+        personalGroups = response.groups;
+      }
+
+      function renderExtensionGroupSelect(value) {
+        const select = document.getElementById('extension-personal-group');
+        select.innerHTML = `<option value="">${escapeHtml(t('ungroupedExtensions'))}</option>` +
+          personalGroups.map((group) => `<option value="${escapeHtml(group)}">${escapeHtml(group)}</option>`).join('');
+        select.value = personalGroups.includes(value) ? value : '';
+      }
+
+      function editPersonalGroup(name = '') {
+        editingPersonalGroup = name;
+        const label = t(name ? 'renamePersonalGroup' : 'createPersonalGroup');
+        const field = document.getElementById('personal-group-name');
+        field.value = name;
+        document.getElementById('personal-group-form-label').textContent = label;
+        document.getElementById('btn-save-personal-group').textContent = label;
+        document.getElementById('btn-cancel-group-rename').hidden = !name;
+        if (name) { field.focus(); field.select(); }
+      }
+
+      function renderPersonalGroups() {
+        const list = document.getElementById('personal-groups-list');
+        const counts = new Map();
+        for (const item of installedItems) {
+          const group = extensionAnnotations[item.id]?.group;
+          if (group) counts.set(group, (counts.get(group) || 0) + 1);
+        }
+        list.innerHTML = personalGroups.map((group, index) => `<article class="personal-group-row">
+          <span><strong>${escapeHtml(group)}</strong><span class="management-counts">${counts.get(group) || 0}</span></span>
+          <div class="management-actions">
+            <button type="button" class="btn" data-rename-group="${index}" aria-label="${escapeHtml(`${t('renamePersonalGroup')} ${group}`)}">${escapeHtml(t('renamePersonalGroup'))}</button>
+            <button type="button" class="btn btn-danger" data-delete-group="${index}" aria-label="${escapeHtml(`${t('deletePersonalGroup')} ${group}`)}">${escapeHtml(t('deletePersonalGroup'))}</button>
+          </div></article>`).join('') || `<p class="management-empty">${escapeHtml(t('noPersonalGroups'))}</p>`;
+        list.querySelectorAll('[data-rename-group]').forEach((button) => button.addEventListener('click', () => {
+          if (!personalGroupBusy) editPersonalGroup(personalGroups[Number(button.dataset.renameGroup)]);
+        }));
+        list.querySelectorAll('[data-delete-group]').forEach((button) => button.addEventListener('click', () => {
+          void changePersonalGroup({ action: 'delete', name: personalGroups[Number(button.dataset.deleteGroup)] });
+        }));
+      }
+
+      async function openPersonalGroups() {
+        if (personalGroupBusy) return;
+        editPersonalGroup();
+        renderPersonalGroups();
+        openModal('personal-groups-modal');
+        const errorBox = document.getElementById('personal-groups-error');
+        const button = document.getElementById('btn-save-personal-group');
+        errorBox.hidden = true;
+        personalGroupBusy = button.disabled = true;
+        try {
+          acceptExtensionAnnotations(await callAppTool('extension_annotations', {}));
+          renderPersonalGroups();
+        } catch (error) { showManagementError('personal-groups-error', error); }
+        finally { personalGroupBusy = button.disabled = false; }
+      }
+
+      async function changePersonalGroup(args) {
+        if (personalGroupBusy) return;
+        const { action, name, newName } = args;
+        const button = document.getElementById('btn-save-personal-group');
+        personalGroupBusy = button.disabled = true;
+        try {
+          if (action === 'delete' && !await showConfirm(lang === 'en'
+            ? `Delete “${name}”? Its extensions will become ungrouped and keep their notes.`
+            : `删除「${name}」？组内扩展会移到「未分组」，个人备注会保留。`, t('deletePersonalGroup'))) return;
+          const select = document.getElementById('extension-personal-group');
+          acceptExtensionAnnotations(await callAppTool('extension_group_change', args));
+          if (action !== 'create') {
+            for (const view of Object.values(installedViews)) {
+              if (view.personalGroup !== name) continue;
+              view.personalGroup = action === 'rename' ? newName : null;
+              view.page = 1;
+            }
+          }
+          renderExtensionGroupSelect(action === 'create' ? name : select.value === name ? newName : select.value);
+          editPersonalGroup();
+          renderPersonalGroups();
+          if (currentPage === 'installed') renderInstalledGrid();
+          document.getElementById('personal-groups-error').hidden = true;
+          document.getElementById('personal-group-name').focus();
+        } catch (error) { showManagementError('personal-groups-error', error); }
+        finally { personalGroupBusy = button.disabled = false; }
       }
 
       async function loadExtensionAnnotations() {
@@ -5161,7 +5307,8 @@
         const names = { queued: ['等待中', 'Queued'], preparing: ['准备中', 'Preparing'], installing: ['安装中', 'Installing'],
           'awaiting-confirmation': ['等待确认', 'Awaiting confirmation'], installed: ['已安装', 'Installed'],
           failed: ['失败', 'Failed'], interrupted: ['已中断', 'Interrupted'], cancelled: ['已取消', 'Cancelled'],
-          applying: ['正在替换', 'Applying'], 'rolled-back': ['已回滚', 'Rolled back'], completed: ['已完成', 'Completed'], idle: ['空闲', 'Idle'] };
+          applying: ['正在替换', 'Applying'], 'rolled-back': ['已回滚', 'Rolled back'], completed: ['已完成', 'Completed'], idle: ['空闲', 'Idle'],
+          'recovery-required': ['需要恢复', 'Recovery required'], unavailable: ['不可用', 'Unavailable'] };
         return names[status]?.[lang === 'en' ? 1 : 0] || status || (lang === 'en' ? 'Unknown' : '未知');
       }
 
@@ -5170,15 +5317,19 @@
         const en = lang === 'en';
         const tasks = overview.tasks;
         const history = overview.history;
+        const failures = Object.entries(overview.components || {}).filter(([, value]) => value.status === 'error');
+        const counts = document.getElementById('management-counts');
+        counts.textContent = [en ? `${tasks.length} tasks` : `${tasks.length} 项任务`, en ? `${history.length} backups` : `${history.length} 份备份`,
+          failures.length && (en ? `${failures.length} sources failed` : `${failures.length} 项读取失败`)].filter(Boolean).join(' · ');
         list.innerHTML = tasks.map((task) => `<article class="management-entry">
           <strong>${escapeHtml(task.extensionId || (task.source === 'market-self-update' ? 'AGY Market' : task.id))}</strong>
-          <span>${escapeHtml(managementStatus(task.status))} · ${escapeHtml(task.phase || '')}</span>
+          <span class="management-counts">${escapeHtml([managementStatus(task.status), task.phase && task.phase !== task.status ? managementStatus(task.phase) : ''].filter(Boolean).join(' · '))}</span>
           ${task.error ? `<div class="management-failure">${escapeHtml(task.error.message || task.error)}</div>` : ''}
           ${task.source === 'extension-install' ? `<button class="btn" data-management-task="${escapeHtml(task.id)}">${en ? 'View / resume task' : '查看 / 继续任务'}</button>` : ''}
           ${task.source === 'market-self-update' ? `<button class="btn" data-management-self-update>${en ? 'View market update' : '查看市场更新'}</button>` : ''}
         </article>`).join('') + `<h3>${en ? 'Backup history' : '备份历史'}</h3>` + history.map((entry) => `<article class="management-entry">
           <strong>${escapeHtml(entry.extensionId || entry.id || '')}</strong>
-          <span>${escapeHtml(entry.version || '')} · ${escapeHtml(entry.createdAt || '')} · ${escapeHtml(entry.operation || '')}</span>
+          <span class="management-counts">${escapeHtml([entry.version, entry.createdAt, entry.operation].filter(Boolean).join(' · '))}</span>
           ${entry.unavailableReason ? `<div>${escapeHtml(entry.unavailableReason)}</div>` : ''}
           <button class="btn" data-history-extension="${escapeHtml(entry.extensionId || entry.id || '')}">${en ? 'Review backups' : '查看备份'}</button>
         </article>`).join('') + (!history.length ? `<p>${en ? 'No backup history yet.' : '暂无备份历史。'}</p>` : '');
@@ -5192,7 +5343,6 @@
         }));
         list.querySelectorAll('[data-management-self-update]').forEach((button) => button.addEventListener('click', () => startInstallPrepare(officialMarketUrl)));
         list.querySelectorAll('[data-history-extension]').forEach((button) => button.addEventListener('click', () => openExtensionManagement(button.dataset.historyExtension)));
-        const failures = Object.entries(overview.components || {}).filter(([, value]) => value.status === 'error');
         const errorBox = document.getElementById('management-error');
         errorBox.hidden = failures.length === 0;
         errorBox.textContent = failures.flatMap(([name, value]) => [
@@ -5215,7 +5365,10 @@
           if (!Array.isArray(overview?.tasks) || !Array.isArray(overview?.history)) throw new Error('Invalid management overview');
           managementOverview = overview;
           renderManagementCenter(overview);
-        } catch (error) { showManagementError('management-error', error); }
+        } catch (error) {
+          showManagementError('management-error', error);
+          document.getElementById('management-counts').textContent = lang === 'en' ? 'Could not refresh' : '刷新失败';
+        }
       }
 
       async function openExtensionManagement(id) {
@@ -5223,16 +5376,29 @@
         const seq = ++managementOpenSequence;
         managementExtensionId = id;
         const item = installedItems.find((entry) => entry.id === id);
+        const controls = ['btn-save-annotation', 'extension-personal-group', 'extension-personal-note', 'btn-manage-groups-from-extension'];
         document.getElementById('extension-management-title').textContent = item?.displayName || id;
+        document.getElementById('extension-management-icon').innerHTML = Bridge.iconSvg('PackageCheck');
+        document.getElementById('extension-management-meta').textContent = item
+          ? [friendlyTypeLabel(installedDisplayType(item)), item.version && `v${String(item.version).replace(/^v/i, '')}`,
+            item.linked ? t('localImportConnected') : item.managed ? (lang === 'en' ? 'Market managed' : '已接入纳管') : ''].filter(Boolean).join(' · ')
+          : (lang === 'en' ? 'Backup history' : '备份历史');
+        const description = document.getElementById('extension-management-description');
+        description.textContent = item?.summary || '';
+        description.hidden = !description.textContent;
+        const localPath = document.getElementById('extension-local-path');
+        localPath.textContent = item?.targetPath || '';
+        localPath.hidden = !localPath.textContent;
         document.getElementById('extension-management-error').hidden = true;
         document.getElementById('extension-management-receipt').hidden = true;
-        document.getElementById('extension-personal-group').value = extensionAnnotations[id]?.group || '';
+        renderExtensionGroupSelect(extensionAnnotations[id]?.group);
         document.getElementById('extension-personal-note').value = extensionAnnotations[id]?.note || '';
-        for (const control of ['btn-save-annotation', 'extension-personal-group', 'extension-personal-note']) document.getElementById(control).disabled = true;
+        for (const control of controls) document.getElementById(control).disabled = true;
+        document.getElementById('extension-organization-title').closest('section').hidden = !item || item.existsOnDisk === false;
         document.getElementById('extension-backups').textContent = lang === 'en' ? 'Loading backups…' : '正在读取备份…';
         document.getElementById('extension-host-control').textContent = lang === 'en' ? 'Checking host capabilities…' : '正在读取宿主能力…';
         openModal('extension-management-modal');
-        const results = await Promise.allSettled([callAppTool('extension_backups', { id }), callAppTool('management_overview', {}), callAppTool('extension_annotations', {})]);
+        const results = await Promise.allSettled([callAppTool('extension_backups', { id }), callAppTool('host_management_capabilities', {}), callAppTool('extension_annotations', {})]);
         if (seq !== managementOpenSequence) return;
         const errors = results.filter((result) => result.status === 'rejected').map((result) => humanizeError(result.reason));
         if (errors.length) showManagementError('extension-management-error', new Error(errors.join('\n')));
@@ -5240,16 +5406,16 @@
           try { renderExtensionBackups(results[0].value, id); }
           catch (error) { showManagementError('extension-management-error', error); }
         } else document.getElementById('extension-backups').textContent = lang === 'en' ? 'Backups unavailable.' : '备份读取失败。';
-        const capability = results[1].status === 'fulfilled' ? results[1].value.hostManagement : null;
+        const capability = results[1].status === 'fulfilled' ? results[1].value : null;
         document.getElementById('extension-host-control').textContent = capability
-          ? [lang === 'en' ? 'Host enable / disable' : '宿主启停', capability.reason, capability.manualPath].filter(Boolean).join('\n')
+          ? [capability.reason, capability.manualPath].filter(Boolean).join('\n')
           : (lang === 'en' ? 'Host capabilities unavailable. Manage extensions in the host settings.' : '宿主能力读取失败，请在宿主设置中管理扩展。');
         if (results[2].status === 'fulfilled') {
           try {
             acceptExtensionAnnotations(results[2].value);
-            document.getElementById('extension-personal-group').value = extensionAnnotations[id]?.group || '';
+            renderExtensionGroupSelect(extensionAnnotations[id]?.group);
             document.getElementById('extension-personal-note').value = extensionAnnotations[id]?.note || '';
-            for (const control of ['btn-save-annotation', 'extension-personal-group', 'extension-personal-note']) document.getElementById(control).disabled = false;
+            for (const control of controls) document.getElementById(control).disabled = false;
           } catch (error) { showManagementError('extension-management-error', error); }
         }
       }
@@ -6285,25 +6451,57 @@
 
       document.getElementById('installed-personal-group').addEventListener('change', (event) => {
         const view = installedViews[currentInstalledGroup];
-        view.personalGroup = event.currentTarget.value;
+        const value = event.currentTarget.value;
+        view.personalGroup = value === 'ungrouped' ? null : value.slice('group:'.length);
         view.page = 1;
+        scrollCatalogTop();
         renderInstalledGrid();
       });
       document.getElementById('btn-close-management').addEventListener('click', () => closeModal('extension-management-modal'));
+      document.getElementById('extension-management-modal').addEventListener('close', () => { managementOpenSequence += 1; });
+      document.getElementById('btn-toggle-management').addEventListener('click', (event) => {
+        const content = document.getElementById('management-content');
+        content.hidden = !content.hidden;
+        event.currentTarget.setAttribute('aria-expanded', String(!content.hidden));
+      });
+      document.getElementById('btn-manage-personal-groups').addEventListener('click', openPersonalGroups);
+      document.getElementById('btn-manage-groups-from-extension').addEventListener('click', openPersonalGroups);
+      document.getElementById('btn-close-personal-groups').addEventListener('click', () => closeModal('personal-groups-modal'));
+      document.getElementById('btn-cancel-group-rename').addEventListener('click', () => editPersonalGroup());
+      function submitPersonalGroup() {
+        const input = document.getElementById('personal-group-name');
+        input.value = input.value.trim();
+        if (!input.reportValidity()) return;
+        const name = input.value;
+        void changePersonalGroup(editingPersonalGroup ? { action: 'rename', name: editingPersonalGroup, newName: name } : { action: 'create', name });
+      }
+      document.getElementById('btn-save-personal-group').addEventListener('click', submitPersonalGroup);
+      document.getElementById('personal-group-name').addEventListener('keydown', (event) => {
+        if (event.key === 'Enter' && !event.isComposing) submitPersonalGroup();
+      });
       document.getElementById('btn-refresh-management').addEventListener('click', () => Promise.all([refreshInstallTaskList(), refreshManagementCenter()]));
       document.getElementById('btn-save-annotation').addEventListener('click', async (event) => {
         const button = event.currentTarget;
         const id = managementExtensionId;
-        button.disabled = true;
+        const seq = managementOpenSequence;
+        const groupsButton = document.getElementById('btn-manage-groups-from-extension');
+        button.disabled = groupsButton.disabled = true;
         try {
           acceptExtensionAnnotations(await callAppTool('extension_annotation_set', {
-            id, group: document.getElementById('extension-personal-group').value.trim(), note: document.getElementById('extension-personal-note').value
+            id, group: document.getElementById('extension-personal-group').value, note: document.getElementById('extension-personal-note').value,
+            requireExistingGroup: true
           }));
-          document.getElementById('extension-management-error').hidden = true;
           if (currentPage === 'installed') renderInstalledGrid();
-          showToast(lang === 'en' ? 'Group and note saved.' : '分组与备注已保存。');
-        } catch (error) { showManagementError('extension-management-error', error); }
-        finally { button.disabled = false; }
+          if (seq === managementOpenSequence) {
+            document.getElementById('extension-management-error').hidden = true;
+            showToast(lang === 'en' ? 'Group and note saved.' : '分组与备注已保存。');
+          }
+        } catch (error) {
+          if (seq === managementOpenSequence) showManagementError('extension-management-error', error);
+          else console.error('[agy-market:management] Could not save extension annotation', error);
+        } finally {
+          if (seq === managementOpenSequence) button.disabled = groupsButton.disabled = false;
+        }
       });
       document.getElementById('btn-save-backup-retention').addEventListener('click', async (event) => {
         const button = event.currentTarget;

@@ -15,6 +15,7 @@ import Cpu from 'lucide/dist/esm/icons/cpu.mjs';
 import Download from 'lucide/dist/esm/icons/download.mjs';
 import ExternalLink from 'lucide/dist/esm/icons/external-link.mjs';
 import FolderGit2 from 'lucide/dist/esm/icons/folder-git-2.mjs';
+import FolderPlus from 'lucide/dist/esm/icons/folder-plus.mjs';
 import Globe from 'lucide/dist/esm/icons/globe.mjs';
 import Layers from 'lucide/dist/esm/icons/layers.mjs';
 import Package from 'lucide/dist/esm/icons/package.mjs';
@@ -49,6 +50,7 @@ const ICON_MAP = {
   Download,
   ExternalLink,
   FolderGit2,
+  FolderPlus,
   Globe,
   Layers,
   Package,
