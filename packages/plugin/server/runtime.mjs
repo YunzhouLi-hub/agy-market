@@ -63,6 +63,12 @@ import {
 } from './update-scheduler.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
+// Capture the loaded package version once; an in-place update must not make an
+// old runtime claim it is already running the newly written package.
+const RUNTIME_VERSION = JSON.parse(await fs.readFile(new URL('../plugin.json', import.meta.url), 'utf8')).version;
+if (typeof RUNTIME_VERSION !== 'string' || !/^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/.test(RUNTIME_VERSION)) {
+  throw new Error('AGY Market runtime manifest has no valid version');
+}
 const APP_HTML_PATH = process.env.AGY_MARKET_APP_HTML
   ? path.resolve(process.env.AGY_MARKET_APP_HTML)
   : path.resolve(__dirname, '../web/dist/app.html');
@@ -920,7 +926,7 @@ export async function handleRpcMessage(msg) {
         id,
         result: {
           protocolVersion: '2024-11-05',
-          serverInfo: { name: 'agy-market', version: '0.1.18' },
+          serverInfo: { name: 'agy-market', version: RUNTIME_VERSION },
           capabilities: { tools: {}, resources: {} }
         }
       };

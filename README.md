@@ -164,6 +164,8 @@ npm run validate
 
 `test:acceptance` 使用临时配置目录、测试安装包、回环 HTTP 和隔离 Node 子进程，覆盖下载进度、取消后重试、重开任务、配置保留、备份回退、摘要拒绝、Windows 文件占用恢复、同一 MCP 连接切换新版和页面自动刷新。它不修改日常安装目录，不执行第三方插件，且不等同于真实 Antigravity 交互验收。Windows 需要允许子进程、回环端口和 junction 的运行环境；检查测试输出中的失败或跳过项目。
 
+可重复构建的宿主测试包见 [隔离夹具说明](scripts/acceptance/README.md)，实际操作结果和已知限制见 [宿主验收记录](docs/HOST-ACCEPTANCE.md)。诊断和备份文件下载需要宿主提供 `downloadFile` 能力；当前实测 Antigravity 未提供此能力，页面会明确报错，不将下载请求当作文件已保存。
+
 真实宿主验收请使用独立插件 ID、独立安装目录和 `AGY_MARKET_HOME_OVERRIDE` 配置目录的测试包，避免覆盖日常版：
 
 1. 打开测试市场，记录其界面版本与 MCP 服务版本。安装一个受控样例，核对下载、体检确认、任务重开和完成回执；没有宿主运行回执时应显示未确认。

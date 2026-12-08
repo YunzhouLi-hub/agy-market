@@ -257,6 +257,28 @@ export async function openExternalLink(url, { browserFallback = true } = {}) {
   window.open(url, '_blank', 'noopener,noreferrer');
 }
 
+export async function downloadJsonFile(value, filename) {
+  if (typeof filename !== 'string' || !/^[a-zA-Z0-9_-][a-zA-Z0-9_.-]{0,120}\.json$/.test(filename)) {
+    throw new Error('Invalid JSON download filename');
+  }
+  const text = JSON.stringify(value, null, 2);
+  if (typeof text !== 'string') throw new Error('Invalid JSON download content');
+  await initBridge({ onToolResult: toolResultListener, onToolInput: toolInputListener });
+  if (!connected || !appInstance?.getHostCapabilities?.()?.downloadFile || typeof appInstance.downloadFile !== 'function') {
+    throw Object.assign(new Error('The host does not support file downloads; the file cannot be saved.'), { code: 'AGY_HOST_DOWNLOAD_UNSUPPORTED' });
+  }
+  console.info('[agy-market:download] Requesting host download', { filename });
+  const result = await appInstance.downloadFile({ contents: [{ type: 'resource', resource: {
+    uri: 'file:///' + encodeURIComponent(filename), mimeType: 'application/json', text
+  } }] });
+  if (!result || typeof result !== 'object') throw new Error('Invalid host download response');
+  if (result.isError) {
+    throw Object.assign(new Error('The download was cancelled or rejected by the host.'), { code: 'AGY_HOST_DOWNLOAD_DECLINED' });
+  }
+  // The protocol acknowledges the request, not a local filesystem write.
+  console.info('[agy-market:download] Host accepted download request', { filename });
+}
+
 export function canSendMessage() {
   if (!connected || !appInstance) return false;
   return Boolean(appInstance.getHostCapabilities?.()?.message);

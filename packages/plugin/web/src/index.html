@@ -492,6 +492,7 @@
               <input id="backup-file-input" type="file" accept=".json,application/json" style="display:none;" />
             </div>
             <textarea id="backup-json" class="field-textarea" style="min-height:130px;" data-i18n-placeholder="backupPlaceholder" placeholder="导出结果将显示在此处；也可粘贴备份 JSON 执行 Dry-Run 差异预览..."></textarea>
+            <div id="backup-download-error" role="alert" hidden></div>
             <div id="dryrun-result" style="font-size:11.5px;color:var(--text-2);display:flex;flex-wrap:wrap;align-items:center;gap:8px;"></div>
           </div>
 
@@ -1519,6 +1520,11 @@
       function humanizeError(errOrMsg, retryInstall = false) {
         const raw = String(errOrMsg?.message || errOrMsg || '').trim();
         const enMode = lang === 'en';
+        if (errOrMsg?.code === 'AGY_HOST_DOWNLOAD_UNSUPPORTED') return enMode
+          ? 'The current host does not support file downloads. The file cannot be saved.'
+          : '当前宿主不支持文件下载，无法保存文件。';
+        if (errOrMsg?.code === 'AGY_HOST_DOWNLOAD_DECLINED') return enMode
+          ? 'The download was cancelled or rejected by the host.' : '下载已取消或被宿主拒绝。';
         if (!raw) return enMode ? 'Something went wrong. Please try again.' : '操作未能完成，请稍后重试。';
         const low = raw.toLowerCase();
         if (raw.includes('AGY_EXTENSION_UPDATE_RECOVERY_REQUIRED')) {
@@ -5144,16 +5150,8 @@
         finally { managementBusy = false; }
       }
 
-      function downloadManagementJson(value, filename) {
-        const blob = new Blob([JSON.stringify(value, null, 2)], { type: 'application/json' });
-        const url = URL.createObjectURL(blob);
-        const anchor = document.createElement('a');
-        anchor.href = url;
-        anchor.download = filename;
-        document.body.appendChild(anchor);
-        anchor.click();
-        anchor.remove();
-        setTimeout(() => URL.revokeObjectURL(url), 1000);
+      async function downloadManagementJson(value, filename) {
+        await Bridge.downloadJsonFile(value, filename);
       }
 
       async function loadDiagnostics() {
@@ -6170,9 +6168,9 @@
         try {
           const result = await callAppTool('diagnostics_export', {});
           if (!result?.report || typeof result.filename !== 'string') throw new Error('Invalid diagnostics export');
-          downloadManagementJson(result.report, result.filename);
+          await downloadManagementJson(result.report, result.filename);
           document.getElementById('diagnostics-error').hidden = true;
-          showToast(lang === 'en' ? 'Diagnostics JSON downloaded.' : '诊断 JSON 已下载。');
+          showToast(lang === 'en' ? 'The host accepted the diagnostics download request.' : '宿主已接收诊断 JSON 下载请求。');
         } catch (error) { showManagementError('diagnostics-error', error); }
         finally { button.disabled = false; }
       });
@@ -6277,20 +6275,17 @@
         const manifest = await callAppTool('backup_export', {});
         document.getElementById('backup-json').value = JSON.stringify(manifest, null, 2);
       });
-      document.getElementById('btn-download-backup').addEventListener('click', async () => {
-        const manifest = await callAppTool('backup_export', {});
-        const jsonText = JSON.stringify(manifest, null, 2);
-        document.getElementById('backup-json').value = jsonText;
-        const blob = new Blob([jsonText], { type: 'application/json' });
-        const url = URL.createObjectURL(blob);
-        const a = document.createElement('a');
-        a.href = url;
-        a.download = `agy-market-backup-${new Date().toISOString().slice(0, 10)}.json`;
-        document.body.appendChild(a);
-        a.click();
-        a.remove();
-        setTimeout(() => URL.revokeObjectURL(url), 1000);
-        showToast(lang === 'en' ? 'Downloaded backup JSON file.' : '已导出下载 agy-market 备份文件');
+      document.getElementById('btn-download-backup').addEventListener('click', async (event) => {
+        const button = event.currentTarget;
+        button.disabled = true;
+        try {
+          const manifest = await callAppTool('backup_export', {});
+          document.getElementById('backup-json').value = JSON.stringify(manifest, null, 2);
+          await downloadManagementJson(manifest, `agy-market-backup-${new Date().toISOString().slice(0, 10)}.json`);
+          document.getElementById('backup-download-error').hidden = true;
+          showToast(lang === 'en' ? 'The host accepted the backup download request.' : '宿主已接收备份 JSON 下载请求。');
+        } catch (error) { showManagementError('backup-download-error', error); }
+        finally { button.disabled = false; }
       });
       document.getElementById('btn-upload-backup').addEventListener('click', () => {
         document.getElementById('backup-file-input').click();

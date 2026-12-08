@@ -19,6 +19,12 @@ import {
   resolveItemIconDataUri
 } from '../server/network.mjs';
 
+test('MCP initialization reports the loaded plugin manifest version', async () => {
+  const manifest = JSON.parse(await fs.readFile(new URL('../plugin.json', import.meta.url), 'utf8'));
+  const response = await handleRpcMessage({ jsonrpc: '2.0', id: 1, method: 'initialize', params: {} });
+  assert.equal(response.result.serverInfo.version, manifest.version);
+});
+
 test('network fallback rejects HTTP 200 HTML hijack and succeeds on next mirror', async () => {
   resetCircuitBreakers();
   let calls = 0;

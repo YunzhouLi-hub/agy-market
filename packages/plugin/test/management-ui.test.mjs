@@ -173,3 +173,58 @@ test('diagnostics downloads only backend redacted report and preserves failures'
   assert.equal(get('diagnostics-error').hidden, false);
   assert.match(get('diagnostics-error').textContent, /redaction failed/);
 });
+
+function bindBackupDownload(context) {
+  const start = html.indexOf("      document.getElementById('btn-download-backup').addEventListener");
+  const end = html.indexOf("      document.getElementById('btn-upload-backup').addEventListener", start);
+  vm.runInContext(html.slice(start, end), context);
+}
+
+for (const [kind, buttonId, errorId, bind] of [
+  ['diagnostics', 'btn-export-diagnostics', 'diagnostics-error', bindManagementControls],
+  ['backup', 'btn-download-backup', 'backup-download-error', bindBackupDownload]
+]) {
+  test(`${kind} download waits for host acknowledgement before displaying request acceptance`, async () => {
+    let acknowledge;
+    const receipt = new Promise((resolve) => { acknowledge = resolve; });
+    const notices = [];
+    const downloads = [];
+    const { context, get } = harness({
+      callAppTool: async () => kind === 'diagnostics' ? { filename: 'diagnostics.json', report: { redacted: true } } : { items: [] },
+      Bridge: { downloadJsonFile: async (...args) => { downloads.push(args); await receipt; } },
+      showToast: (message) => notices.push(message)
+    });
+    bind(context);
+    const button = get(buttonId);
+    const pending = button.listeners.click({ currentTarget: button });
+    await new Promise(setImmediate);
+    assert.equal(button.disabled, true);
+    assert.deepEqual(notices, []);
+    assert.equal(downloads.length, 1);
+    if (kind === 'diagnostics') assert.equal(downloads[0][0].redacted, true);
+    acknowledge({});
+    await pending;
+    assert.equal(button.disabled, false);
+    assert.match(notices[0], /host accepted.*download request/i);
+    assert.doesNotMatch(notices[0], /downloaded|saved/i);
+    assert.equal(get(errorId).hidden, true);
+  });
+
+  test(`${kind} download reports unsupported, denied, and asynchronous failures without a success toast`, async () => {
+    for (const message of ['Host does not support file downloads', 'Download denied or cancelled', 'Host download request timed out']) {
+      const notices = [];
+      const { context, get } = harness({
+        callAppTool: async () => kind === 'diagnostics' ? { filename: 'diagnostics.json', report: { redacted: true } } : { items: [] },
+        Bridge: { downloadJsonFile: async () => { await Promise.resolve(); throw new Error(message); } },
+        showToast: (notice) => notices.push(notice)
+      });
+      bind(context);
+      const button = get(buttonId);
+      await button.listeners.click({ currentTarget: button });
+      assert.equal(button.disabled, false);
+      assert.equal(get(errorId).hidden, false);
+      assert.equal(get(errorId).textContent, message);
+      assert.deepEqual(notices, []);
+    }
+  });
+}
