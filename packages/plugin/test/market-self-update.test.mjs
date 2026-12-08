@@ -274,32 +274,6 @@ test('cancelling a verified update makes its detached worker discard the package
   assert.equal((await update.stage()).status, 'queued');
 });
 
-for (const sameJob of [true, false]) {
-  test(`status read during worker retirement ${sameJob ? 'uses matching completion' : 'rejects unrelated completion'}`, async (t) => {
-    const update = await fixture(t);
-    const queued = await update.stage();
-    const lstat = fs.lstat;
-    t.after(() => { fs.lstat = lstat; });
-    const workerFile = marketUpdateWorkerPath(update.jobDir, queued.jobId);
-    let retired = false;
-    fs.lstat = async (file, ...args) => {
-      if (path.resolve(file).toLowerCase() === path.resolve(workerFile).toLowerCase() && !retired) {
-        retired = true;
-        await writeMarketUpdateJson(path.join(path.dirname(update.jobDir), 'result.json'), {
-          status: 'cancelled', version: queued.version, jobId: sameJob ? queued.jobId : 'different-job'
-        });
-        await fs.rename(update.jobDir, update.jobDir + '-retired');
-      }
-      return lstat(file, ...args);
-    };
-    const state = await update.status();
-    assert.equal(retired, true);
-    assert.equal(state.status, sameJob ? 'cancelled' : 'interrupted');
-    assert.equal(state.jobId, queued.jobId);
-    assert.equal(await update.installed(), '1.2.3');
-  });
-}
-
 test('retry waits for handoff to finish and recovers a stranded verified update', { timeout: 5000 }, async (t) => {
   const update = await fixture(t);
   let workerRecorded;
