@@ -13,6 +13,7 @@ test('the latest installed version opens a close-only dialog without rendering a
     if (!elements.has(id)) {
       const classes = new Set();
       elements.set(id, { style: {}, classList: { add: (value) => classes.add(value),
+        toggle: (value, force) => force ? classes.add(value) : classes.delete(value),
         remove: (value) => classes.delete(value), contains: (value) => classes.has(value) }, focus() {} });
     }
     return elements.get(id);
@@ -20,18 +21,20 @@ test('the latest installed version opens a close-only dialog without rendering a
   const states = [];
   const calls = [];
   const context = {
-    lang: 'zh-CN', prepareSeq: 0, activeJob: null, officialMarketUrl: 'https://github.com/YunzhouLi-hub/agy-market',
+    lang: 'zh-CN', prepareSeq: 0, activeJob: null, activeInstallTaskId: null, activeInstallTaskStatus: null, pendingInstallTaskStart: null,
+    officialMarketUrl: 'https://github.com/YunzhouLi-hub/agy-market',
     linkedIds: new Set(), catalogItems: [], recommendPoolCache: [],
     document: { getElementById }, t: (key) => key === 'btnClose' ? '关闭' : key,
     setScanModalState: (state) => states.push(state),
     openModal: (id) => { getElementById(id).open = true; },
     humanizeError: (error) => { throw error; },
-    callAppTool: async (name, args) => { calls.push({ name, ...args }); return { latestInstalledVersion: 'v1.0.9-beta.2' }; }
+    refreshInstallTaskList() {},
+    prepareInstallTask: async (args) => { calls.push(args); return { latestInstalledVersion: 'v1.0.9-beta.2', taskId: 'task_test' }; }
   };
   const prepare = vm.runInNewContext(html.slice(start, end) + '\nstartInstallPrepare', context);
   await prepare('obsidian-prism', undefined, { checkForUpdate: true });
 
-  assert.deepEqual(calls, [{ name: 'install_prepare', source: 'obsidian-prism', checkForUpdate: true }]);
+  assert.deepEqual(JSON.parse(JSON.stringify(calls)), [{ source: 'obsidian-prism', checkForUpdate: true }]);
   assert.equal(states.length, 2);
   assert.equal(states.at(-1).loading, false);
   assert.equal(states.at(-1).allowConfirm, false);

@@ -21,6 +21,8 @@ export function getMarketPaths() {
     root,
     settingsFile: path.join(root, 'settings.json'),
     installedFile: path.join(root, 'installed.json'),
+    updateResultsFile: path.join(root, 'update-check-results.json'),
+    annotationsFile: path.join(root, 'extension-annotations.json'),
     cacheDir: path.join(root, 'cache'),
     catalogCacheFile: path.join(root, 'cache', 'catalog.json'),
     catalogMetaFile: path.join(root, 'cache', 'catalog.meta.json'),
@@ -47,6 +49,7 @@ export const DEFAULT_SETTINGS = {
   autoCheckUpdates: false,
   updateCheckIntervalHours: 6,
   autoInstallMarketUpdates: false,
+  backupRetentionCount: 3,
   routeOrder: ['proxy', 'direct', 'mirror'],
   proxyPrefix: '',
   mirrors: [
@@ -164,11 +167,14 @@ export async function saveInstalledState(state) {
 }
 
 export async function cleanupStaleTmpDirs(maxAgeMs = 60 * 60 * 1000) {
+  const protectedJobIds = new Set(typeof maxAgeMs === 'object' ? maxAgeMs.protectedJobIds || [] : []);
+  if (typeof maxAgeMs === 'object') maxAgeMs = maxAgeMs.maxAgeMs ?? 60 * 60 * 1000;
   const p = await ensureMarketDirs();
   const now = Date.now();
   try {
     const entries = await fs.readdir(p.tmpDir, { withFileTypes: true });
     for (const entry of entries) {
+      if (protectedJobIds.has(entry.name)) continue;
       const full = path.join(p.tmpDir, entry.name);
       try {
         const stat = await fs.stat(full);

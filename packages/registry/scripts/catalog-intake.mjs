@@ -6,15 +6,17 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Worker } from 'node:worker_threads';
 import {
-  CATALOG_SCHEMA_VERSION, PLATFORMS,
+  CATALOG_SCHEMA_VERSION, PLATFORMS, normalizeCatalogAuthorMetadata, extractCatalogReadmePreview,
   removeCatalogAliases, sanitizeDirName, validateCatalog, validateCatalogItem, verifiedCatalogCommit
 } from '../../shared/src/index.mjs';
 import { readPackageTree, resolvePackageCommit } from '../../plugin/server/github-package.mjs';
 import { installCancel, installCommit, installPrepare } from '../../plugin/server/installer.mjs';
 import { fetchWithFallback } from '../../plugin/server/network.mjs';
 import { saveSettings } from '../../plugin/server/state.mjs';
-import { enrichReposViaGraphQL } from './build-catalog.mjs';
+import { applyCatalogMetadata, refreshCatalogMetadata } from './catalog-metadata.mjs';
 import { directJson, discoverCandidates, kinds, normalizeCandidate, plainText, readKind } from './catalog-discovery.mjs';
+import { inspectCompatibility } from './catalog-compatibility.mjs';
+import { planIntake, retryDetails, observeRateLimits } from './catalog-throughput.mjs';
 
 export { discoverCandidates, normalizeCandidate };
 
@@ -25,7 +27,6 @@ const hours = 60 * 60 * 1000;
 const maxStateBytes = 8 * 1024 * 1024;
 const verificationBacklogSoftLimit = 700;
 const verificationStatuses = ['accepted', 'rejected', 'deferred', 'review-required'];
-const supportedRequirement = /\.gemini\/config\/(?:plugins|sidecars)|\.antigravity-plugin|\bagy plugin (?:install|enable)\b/i;
 
 export async function loadSubmissions(dir = submissionDir) {
   const files = await fs.readdir(dir, { withFileTypes: true });
@@ -35,7 +36,7 @@ export async function loadSubmissions(dir = submissionDir) {
     try {
       if (!file.isFile()) throw new Error('Submissions must be regular files');
       const full = path.join(dir, file.name);
-      if ((await fs.stat(full)).size > 8192) throw new Error('Submission exceeds 8 KiB');
+      if ((await fs.stat(full)).size > 65536) throw new Error('Submission exceeds 64 KiB');
       const item = normalizeCandidate(JSON.parse(await fs.readFile(full, 'utf8')));
       if (keys.has(item.key)) throw new Error('Duplicate submission for this repository, branch and subdirectory');
       keys.add(item.key);
@@ -73,27 +74,32 @@ function deferred(error) {
     /timeout|aborted|fetch failed|socket|ENOTFOUND|ECONNRESET|ETIMEDOUT|EAI_AGAIN/i.test(error.message);
 }
 
-export async function verifyCandidate(candidate, { token, fetchImpl } = {}) {
+export async function verifyCandidate(candidate, options = {}) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(new Error('Catalog verification timeout')), 120000);
+  timer.unref();
+  const rateLimit = observeRateLimits(options.fetchImpl);
+  try { return await verifyCandidateWithSignal(candidate, { ...options, fetchImpl: rateLimit.fetchImpl, rateLimit, signal: controller.signal }); }
+  finally { clearTimeout(timer); }
+}
+
+async function verifyCandidateWithSignal(candidate, { token, fetchImpl, signal, rateLimit } = {}) {
   const { owner, name, subdir, url } = candidate;
   let commit;
   try {
-    const repo = await directJson(`https://api.github.com/repos/${owner}/${name}`, { token, fetchImpl, maxBytes: 256 * 1024 });
+    const repo = await directJson(`https://api.github.com/repos/${owner}/${name}`, { token, fetchImpl, signal, maxBytes: 256 * 1024 });
     if (repo.private !== false || repo.archived || repo.disabled || repo.full_name?.toLowerCase() !== `${owner}/${name}`.toLowerCase()) {
       return { status: 'rejected', reason: 'Repository must be public, active and use its canonical GitHub name' };
     }
-    commit = await resolvePackageCommit({ owner, repoName: name, branch: candidate.ref || repo.default_branch }, { token, fetchImpl });
+    commit = await resolvePackageCommit({ owner, repoName: name, branch: candidate.ref || repo.default_branch }, { token, fetchImpl, signal });
     const files = await readPackageTree(commit, subdir);
     const [kind, file] = readKind(files);
     if (!kind) return { status: 'rejected', reason: 'No supported Antigravity, Claude, Cursor, Gemini, Skill, sidecar or MCP manifest' };
     const raw = `https://raw.githubusercontent.com/${owner}/${name}/${commit.sha}/${subdir ? subdir.split('/').map(encodeURIComponent).join('/') + '/' : ''}`;
     const read = async (filename) => (await fetchWithFallback(raw + filename, {
-      expect: 'text', directOnly: true, timeoutMs: 8000, maxBytes: 512 * 1024, fetchImpl
+      expect: 'text', directOnly: true, timeoutMs: 8000, maxBytes: 512 * 1024, fetchImpl, signal
     })).data;
-    const data = parsedMarker(kind, await read(file), file);
-    if ((file === 'plugin.json' || file === 'sidecar.json') &&
-        (!files.has('README.md') || !supportedRequirement.test(await read('README.md')))) {
-      return { status: 'rejected', reason: 'Generic manifest lacks documented Antigravity installation' };
-    }
+    let data = parsedMarker(kind, await read(file), file);
     const home = await fs.mkdtemp(path.join(os.tmpdir(), 'agy-catalog-intake-'));
     const previousHome = process.env.AGY_MARKET_HOME_OVERRIDE;
     let jobId;
@@ -101,7 +107,7 @@ export async function verifyCandidate(candidate, { token, fetchImpl } = {}) {
       process.env.AGY_MARKET_HOME_OVERRIDE = home;
       await saveSettings({ blockInstallScripts: true, githubToken: token || '', routeOrder: ['direct'] });
       const source = `${url}/tree/${commit.sha}${subdir ? '/' + subdir.split('/').map(encodeURIComponent).join('/') : ''}`;
-      const prepared = await installPrepare({ source, fetchImpl, validateHostCli: false });
+      const prepared = await installPrepare({ source, fetchImpl, signal, validateHostCli: false });
       jobId = prepared.jobId;
       const report = prepared.scanReport;
       if (prepared.updateComparison?.targetCommitSha !== commit.sha || prepared.detectedType !== kind.type) {
@@ -112,25 +118,36 @@ export async function verifyCandidate(candidate, { token, fetchImpl } = {}) {
       if (report.requiresCoverageReview) review.push('incomplete scan coverage');
       if (prepared.conversionReport?.incompatible?.length) review.push('unsupported conversion features');
       if (report.capabilities?.installScripts?.length || report.capabilities?.npmLifecycleHooks?.length) review.push('build or install scripts');
-      if (review.length) return { status: 'review-required', reason: 'Manual review: ' + review.join(', ') };
+      if (review.length) return { status: 'review-required', reasonCode: 'safety-review', reason: 'Manual review: ' + review.join(', ') };
       const result = await installCommit({ jobId });
       if (!result.success || !path.resolve(result.targetPath).startsWith(home + path.sep)) throw new Error('Isolated install did not finish');
       jobId = null;
+      data = parsedMarker(kind, await fs.readFile(path.join(result.targetPath, file), 'utf8'), file);
+      const compatibility = await inspectCompatibility(result.targetPath, { type: kind.type, sourceManifest: file, sourceData: data });
+      if (!compatibility.compatible) return { status: 'review-required', reasonCode: 'compatibility-unproven',
+        reason: compatibility.reason, evidence: compatibility.evidence, commitSha: commit.sha };
       const itemName = plainText(data.name, 100) || plainText(data.display_name, 100) || (subdir ? subdir.split('/').at(-1) : name);
       const title = plainText(data.displayName, 90) || itemName.slice(0, 90);
       const description = plainText(data.description, 400) || candidate.summary.en || candidate.summary['zh-CN'] || title;
       const id = `${owner.toLowerCase()}__${sanitizeDirName(name)}${subdir ? '__' + sanitizeDirName(subdir.split('/').at(-1)) : ''}`;
       const checkedAt = new Date().toISOString();
+      const repoIdentity = { owner, name, url, defaultBranch: commit.branch, ...(subdir ? { subdir } : {}) };
+      const readmeFile = files.has('README.md') ? 'README.md' : kind === kinds.skill ? 'SKILL.md' : '';
+      const readmePreview = readmeFile ? extractCatalogReadmePreview(
+        await fs.readFile(path.join(result.targetPath, readmeFile), 'utf8'), { ...repoIdentity, defaultBranch: commit.sha }) : undefined;
       const item = {
         id, name: sanitizeDirName(itemName), ...kind,
         displayName: { en: candidate.displayName.en || title, 'zh-CN': candidate.displayName['zh-CN'] || title },
         summary: { en: candidate.summary.en || description, 'zh-CN': candidate.summary['zh-CN'] || description },
+        presentationOrigin: candidate.origin,
         category: ['skill', 'mcp'].includes(kind.type) ? 'skills-mcp' : 'workflow',
         discoveryDomain: candidate.domain || undefined,
-        repo: { owner, name, url, defaultBranch: commit.branch, ...(subdir ? { subdir } : {}) },
+        repo: repoIdentity,
+        ...normalizeCatalogAuthorMetadata(candidate, repoIdentity),
+        ...(readmePreview ? { readmePreview } : {}),
         latest: { version: plainText(prepared.updateComparison.targetVersion, 128) || plainText(data.version, 128) || commit.branch,
           tag: '', commitSha: commit.sha, publishedAt: commit.date },
-        verifiedInstall: { commitSha: commit.sha, checkedAt },
+        verifiedInstall: { commitSha: commit.sha, checkedAt, compatibilityEvidence: compatibility.evidence },
         platforms: PLATFORMS,
         tags: [candidate.origin === 'dsh-market' ? 'dsh-market' : 'community', 'install-verified'],
         stats: { stars: Number.isSafeInteger(repo.stargazers_count) ? repo.stargazers_count : candidate.stars,
@@ -140,7 +157,7 @@ export async function verifyCandidate(candidate, { token, fetchImpl } = {}) {
       };
       const errors = validateCatalogItem(item);
       if (errors.length) return { status: 'rejected', reason: `Invalid catalog entry: ${errors.join('; ')}` };
-      return { status: 'accepted', item };
+      return { status: 'accepted', reasonCode: 'static-install-verified', evidence: compatibility.evidence, item };
     } finally {
       try {
         if (jobId) await installCancel(jobId);
@@ -151,7 +168,9 @@ export async function verifyCandidate(candidate, { token, fetchImpl } = {}) {
       }
     }
   } catch (error) {
-    return { status: deferred(error) ? 'deferred' : 'rejected', reason: plainText(error.message, 250) };
+    if (rateLimit.retryAt) error.retryAt = rateLimit.retryAt;
+    return { status: deferred(error) ? 'deferred' : 'rejected', reason: plainText(error.message, 250),
+      ...retryDetails(error), commitSha: commit?.sha };
   }
 }
 
@@ -165,8 +184,10 @@ export function mergeCatalog(base, accepted, generatedAt = new Date().toISOStrin
     const id = known?.id || (items.has(item.id) ? item.id + '__' + createHash('sha256').update(identity(item)).digest('hex').slice(0, 10) : item.id);
     const merged = { ...known, ...item, id };
     if (known) {
-      merged.displayName = known.displayName;
-      merged.summary = known.summary;
+      if (item.presentationOrigin !== 'submission') {
+        merged.displayName = known.displayName;
+        merged.summary = known.summary;
+      }
       merged.tags = [...new Set([...(known.tags || []), ...(item.tags || [])])];
       merged.discoveryDomain = item.discoveryDomain || known.discoveryDomain;
       merged.featuredWeight = Math.max(known.featuredWeight || 0, item.featuredWeight || 0);
@@ -181,36 +202,13 @@ export function mergeCatalog(base, accepted, generatedAt = new Date().toISOStrin
   return catalog;
 }
 
-async function refreshBaselineMetadata(base, previous, token) {
-  const refs = [...new Set(base.items.map((item) => `${item.repo.owner}/${item.repo.name}`))].slice(0, 1600);
-  const wanted = new Set(refs);
-  const metadata = new Map(Object.entries(previous || {}).filter(([key]) => wanted.has(key)));
-  const fresh = await enrichReposViaGraphQL(refs, token);
-  for (const [key, data] of fresh) metadata.set(key, data);
-  if (token && fresh.size < refs.length) {
-    console.warn(`[catalog] Refreshed metadata for ${fresh.size}/${refs.length} baseline repositories`);
-  }
-  const items = base.items.map((item) => {
-    const source = metadata.get(`${item.repo.owner}/${item.repo.name}`);
-    if (!source || item.verifiedInstall) return item;
-    const sameBranch = source.defaultBranch === (item.repo.defaultBranch || 'main');
-    const useRelease = sameBranch && !item.repo.subdir && item.type !== 'skill' &&
-      !item.tags?.includes('dsh-market') && /^v?\d+\.\d+\.\d+(?:[-+][\da-z.+-]+)?$/i.test(source.tag || '');
-    return {
-      ...item,
-      status: source.archived ? 'archived' : item.status,
-      stats: {
-        ...item.stats,
-        stars: Number.isSafeInteger(source.stars) ? source.stars : item.stats?.stars,
-        forks: Number.isSafeInteger(source.forks) ? source.forks : item.stats?.forks
-      },
-      latest: useRelease ? {
-        ...item.latest, version: source.tag.replace(/^v/i, ''), tag: source.tag,
-        publishedAt: source.publishedAt || item.latest?.publishedAt
-      } : item.latest
-    };
-  });
-  return { baseline: { ...base, items }, metadata: Object.fromEntries(metadata), refreshed: fresh.size };
+export async function refreshPublishedMetadata(catalog, previous, token, options = {}) {
+  const result = await refreshCatalogMetadata({ items: catalog.items, token,
+    previousMetadata: previous.baselineMetadata, previousState: previous.metadataRefresh, ...options });
+  const updated = { ...catalog, items: applyCatalogMetadata(catalog.items, result.metadata) };
+  const validation = validateCatalog(updated);
+  if (!validation.valid) throw new Error(`Refreshed catalog validation failed: ${validation.errors.slice(0, 5).join('; ')}`);
+  return { ...result, catalog: updated };
 }
 
 function verifyCandidateInWorker(candidate) {
@@ -227,10 +225,9 @@ function verifyCandidateInWorker(candidate) {
 }
 
 export async function runIntake({
-  submissions, discovered, previous = {}, now = Date.now(), limit = 64, concurrency = 4, verify = verifyCandidateInWorker
+  submissions, discovered, previous = {}, now = Date.now(), limit, concurrency, budgetMs,
+  clock = Date.now, verify = verifyCandidateInWorker
 } = {}) {
-  if (!Number.isInteger(limit) || limit < 1 || limit > 96) throw new Error('Catalog batch limit must be an integer from 1 to 96');
-  if (!Number.isInteger(concurrency) || concurrency < 1 || concurrency > 6) throw new Error('Catalog verification concurrency must be an integer from 1 to 6');
   const submittedKeys = new Set(submissions.map((item) => item.key));
   const known = new Map((previous.results || []).flatMap((row) =>
     row?.candidate?.key && (row.candidate.origin !== 'submission' || submittedKeys.has(row.candidate.key)) ? [[row.candidate.key, row]] : []));
@@ -245,13 +242,22 @@ export async function runIntake({
   }
   const due = [...candidates.values()].filter((candidate) => {
     const last = known.get(candidate.key);
+    if (last?.retryAt && Date.parse(last.retryAt) > now) return false;
     if (!last || (candidate.origin === 'submission' && JSON.stringify(last.candidate) !== JSON.stringify(candidate))) return true;
     if (candidate.discoveredManifest && candidate.discoveredManifest !== last.candidate.discoveredManifest) return true;
-    return now - Date.parse(last.checkedAt) >= (last.status === 'deferred' ? 6 : 7 * 24) * hours;
+    return last.retryAt ? Date.parse(last.retryAt) <= now : now - Date.parse(last.checkedAt) >= (last.status === 'deferred' ? 6 : 7 * 24) * hours;
   }).sort((a, b) => {
     const prior = (b.origin === 'submission') - (a.origin === 'submission');
     return prior || (Date.parse(known.get(a.key)?.checkedAt) || 0) - (Date.parse(known.get(b.key)?.checkedAt) || 0);
   });
+  const throughput = planIntake({ previous, backlog: due.length, limit, concurrency, budgetMs });
+  limit = throughput.batchLimit;
+  concurrency = throughput.concurrency;
+  const startedAt = clock();
+  if (Date.parse(previous.throughput?.retryAt) > now) {
+    throughput.stopReason = 'rate-limited';
+    throughput.retryAt = previous.throughput.retryAt;
+  }
   const selected = new Set();
   const take = (items, count) => {
     for (const candidate of items.filter((item) => !selected.has(item)).slice(0, Math.min(count, limit - selected.size))) {
@@ -271,14 +277,25 @@ export async function runIntake({
   let next = 0;
   async function verifyBatchEntries() {
     while (next < batch.length) {
+      if (throughput.stopReason) break;
+      if (clock() - startedAt >= throughput.budgetMs) { throughput.stopReason = 'time-budget'; break; }
       const index = next++;
-      verified[index] = await verify(batch[index]);
+      const start = clock();
+      const result = await verify(batch[index]);
+      verified[index] = { ...result, elapsedMs: Math.max(0, clock() - start) };
+      if (result.reasonCode === 'rate-limited') {
+        const retry = retryDetails(result, now);
+        verified[index] = { ...verified[index], ...retry };
+        throughput.stopReason = 'rate-limited';
+        if (!throughput.retryAt || retry.retryAt > throughput.retryAt) throughput.retryAt = retry.retryAt;
+      }
     }
   }
   await Promise.all(Array.from({ length: Math.min(batch.length, concurrency) }, verifyBatchEntries));
 
-  const report = batch.map((candidate, index) => {
+  const report = batch.flatMap((candidate, index) => {
     const result = verified[index];
+    if (!result) return [];
     if (!verificationStatuses.includes(result?.status)) {
       throw new Error(`Invalid verification result for ${candidate.key}`);
     }
@@ -289,17 +306,38 @@ export async function runIntake({
     const lastItem = known.get(candidate.key)?.item;
     const item = result.status === 'accepted' ? result.item :
       result.status === 'deferred' && verifiedCatalogCommit(lastItem) ? lastItem : undefined;
-    const entry = { candidate, checkedAt, status: result.status, reason: result.reason, item };
+    const retryAt = result.retryAt || (result.status === 'deferred' ? new Date(now + 6 * hours).toISOString() : undefined);
+    const reasonCode = result.reasonCode || result.status;
+    const commitSha = result.status === 'accepted' ? verifiedCatalogCommit(result.item) : result.commitSha;
+    const entry = { candidate, checkedAt, status: result.status, reason: result.reason, reasonCode,
+      elapsedMs: result.elapsedMs, retryAt, evidence: result.evidence, commitSha, item };
     known.set(candidate.key, entry);
     pending.delete(candidate.key);
-    return {
+    return [{
       url: candidate.url, subdir: candidate.subdir, origin: candidate.origin, status: result.status, reason: result.reason,
       discoveredManifest: candidate.discoveredManifest,
-      commitSha: result.status === 'accepted' ? verifiedCatalogCommit(result.item) : undefined
-    };
+      checkedAt, reasonCode, elapsedMs: result.elapsedMs, retryAt, evidence: result.evidence, commitSha
+    }];
   });
-  const results = [...known.values()].filter((row) => verifiedCatalogCommit(row.item) || now - Date.parse(row.checkedAt) < 21 * 24 * hours);
-  return { results, pending: [...pending.values()], report, accepted: results.map((row) => row.item).filter(verifiedCatalogCommit) };
+  const results = [...known.values()].filter((row) => verifiedCatalogCommit(row.item) ||
+    ['review-required', 'deferred'].includes(row.status) || now - Date.parse(row.checkedAt) < 21 * 24 * hours);
+  throughput.elapsedMs = Math.max(0, clock() - startedAt);
+  throughput.checked = report.length;
+  throughput.backlog = due.length - report.length;
+  return { results, pending: [...pending.values()], report, throughput, unresolved: unresolvedIntakeResults(results),
+    accepted: results.map((row) => row.item).filter(verifiedCatalogCommit) };
+}
+
+export function unresolvedIntakeResults(results, limit = 96) {
+  if (!Number.isSafeInteger(limit) || limit < 0) throw new Error('Invalid unresolved report limit');
+  const rows = results.filter((row) => ['review-required', 'deferred'].includes(row.status))
+    .sort((a, b) => Date.parse(b.checkedAt) - Date.parse(a.checkedAt));
+  return { total: rows.length, reviewRequired: rows.filter((row) => row.status === 'review-required').length,
+    deferred: rows.filter((row) => row.status === 'deferred').length, truncated: rows.length > limit,
+    items: rows.slice(0, limit).map((row) => ({ url: row.candidate.url, subdir: row.candidate.subdir,
+      origin: row.candidate.origin, status: row.status, checkedAt: row.checkedAt, reason: row.reason,
+      reasonCode: row.reasonCode, elapsedMs: row.elapsedMs, retryAt: row.retryAt,
+      evidence: row.evidence, commitSha: row.commitSha || verifiedCatalogCommit(row.item) || undefined })) };
 }
 
 async function previousResults(fetchImpl) {
@@ -307,6 +345,11 @@ async function previousResults(fetchImpl) {
     const state = await directJson(releaseUrl + '/verified-intake.json', { fetchImpl, maxBytes: maxStateBytes });
     if (state?.version !== 1 || !Array.isArray(state.results) || (state.pending && !Array.isArray(state.pending))) {
       throw new Error('Invalid published intake state');
+    }
+    if (state.throughput && (typeof state.throughput !== 'object' ||
+        ![null, 'time-budget', 'rate-limited'].includes(state.throughput.stopReason) ||
+        (state.throughput.retryAt !== null && !Number.isFinite(Date.parse(state.throughput.retryAt))))) {
+      throw new Error('Invalid published throughput state');
     }
     function restore(input) {
       if (!['submission', 'github-topic', 'dsh-market'].includes(input?.origin)) throw new Error('Invalid stored candidate origin');
@@ -316,13 +359,17 @@ async function previousResults(fetchImpl) {
     }
     return {
       baselineMetadata: state.baselineMetadata,
+      metadataRefresh: state.metadataRefresh,
       discovery: state.discovery,
+      throughput: state.throughput,
       pending: (state.pending || []).map(restore),
       results: state.results.map((row) => {
         const candidate = restore(row.candidate);
         if (!Number.isFinite(Date.parse(row.checkedAt)) || !verificationStatuses.includes(row.status)) {
           throw new Error('Invalid stored candidate verification');
         }
+        if ((row.elapsedMs !== undefined && (!Number.isFinite(row.elapsedMs) || row.elapsedMs < 0)) ||
+            (row.retryAt !== undefined && !Number.isFinite(Date.parse(row.retryAt)))) throw new Error('Invalid stored verification timing');
         if (row.item && (!verifiedCatalogCommit(row.item) || row.item.repo?.url !== candidate.url ||
             (row.item.repo?.subdir || '') !== candidate.subdir || (candidate.ref && row.item.repo?.defaultBranch !== candidate.ref))) {
           throw new Error('Stored verification references a different package');
@@ -360,7 +407,7 @@ async function writeArtifacts(outDir, catalog, refState, report) {
   await Promise.all(Object.entries(files).map(([name, data]) => fs.writeFile(path.join(outDir, name), data)));
 }
 
-function intakeSummary(catalog, attempts, pending, discovery) {
+function intakeSummary(catalog, attempts, pending, discovery, throughput, unresolved) {
   const count = (status) => attempts.filter((attempt) => attempt.status === status).length;
   return {
     version: 1,
@@ -374,7 +421,10 @@ function intakeSummary(catalog, attempts, pending, discovery) {
     verifiedTotal: catalog.items.filter(verifiedCatalogCommit).length,
     dshProbes: discovery.metrics.dshProbes,
     dshCandidates: discovery.metrics.dshCandidates,
-    discoveryWarnings: discovery.warnings.length
+    discoveryWarnings: discovery.warnings.length,
+    attempts: attempts.slice(0, 96),
+    batch: throughput,
+    unresolved
   };
 }
 
@@ -405,12 +455,14 @@ async function main(args) {
   }
   const outputDir = args[0];
   if (!outputDir) throw new Error('Pass an output directory or --lint');
-  const limit = Number(process.env.AGY_CATALOG_BATCH_SIZE || 64);
-  const concurrency = Number(process.env.AGY_CATALOG_CONCURRENCY || 4);
+  const limit = process.env.AGY_CATALOG_BATCH_SIZE ? Number(process.env.AGY_CATALOG_BATCH_SIZE) : undefined;
+  const concurrency = process.env.AGY_CATALOG_CONCURRENCY ? Number(process.env.AGY_CATALOG_CONCURRENCY) : undefined;
+  const budgetMs = process.env.AGY_CATALOG_BUDGET_MS ? Number(process.env.AGY_CATALOG_BUDGET_MS) : undefined;
   const base = JSON.parse(await fs.readFile(path.join(registry, 'data', 'catalog.json'), 'utf8'));
   const previous = await previousResults();
   const maxDshCandidates = Math.min(64, Math.max(0, verificationBacklogSoftLimit - (previous.pending?.length ?? 0)));
-  const discovery = await discoverCandidates({ token, previous: previous.discovery, maxDshCandidates });
+  const discovery = await discoverCandidates({ token, previous: previous.discovery, maxDshCandidates,
+    verificationBacklog: previous.pending?.length ?? 0 });
   for (const warning of discovery.warnings) console.warn('[catalog] Discovery:', warning);
   console.info('[catalog] Discovery summary', JSON.stringify(discovery.metrics));
   const verify = async (candidate) => {
@@ -422,15 +474,19 @@ async function main(args) {
     }));
     return result;
   };
-  const { results, pending, report, accepted } = await runIntake({
-    submissions, discovered: discovery.candidates, previous, limit, concurrency, verify
+  const { results, pending, report, accepted, throughput, unresolved } = await runIntake({
+    submissions, discovered: discovery.candidates,
+    previous: discovery.state.retryAt ? { ...previous, throughput: { ...previous.throughput,
+      stopReason: 'rate-limited', retryAt: discovery.state.retryAt } } : previous,
+    limit, concurrency, budgetMs, verify
   });
-  const { baseline, metadata, refreshed } = await refreshBaselineMetadata(base, previous.baselineMetadata, token);
-  const catalog = mergeCatalog(baseline, accepted);
-  catalog.intake = intakeSummary(catalog, report, pending.length, discovery);
-  await writeArtifacts(outputDir, catalog, { version: 1, results, pending, baselineMetadata: metadata, discovery: discovery.state }, {
-    ...catalog.intake, attempts: report, discovery: discovery.metrics, concurrency, batchLimit: limit,
-    baselineRepositoriesRefreshed: refreshed, warnings: discovery.warnings
+  const { catalog, metadata, state: metadataRefresh, refreshed, report: metadataReport } = await refreshPublishedMetadata(
+    mergeCatalog(base, accepted), previous, token);
+  catalog.intake = intakeSummary(catalog, report, pending.length, discovery, throughput, unresolved);
+  await writeArtifacts(outputDir, catalog, { version: 1, results, pending, throughput, baselineMetadata: metadata, metadataRefresh, discovery: discovery.state }, {
+    ...catalog.intake, unresolved: unresolvedIntakeResults(results, Number.MAX_SAFE_INTEGER),
+    attempts: report, discovery: discovery.metrics, concurrency: throughput.concurrency, batchLimit: throughput.batchLimit,
+    baselineRepositoriesRefreshed: refreshed, metadata: metadataReport, warnings: discovery.warnings
   });
   console.log(`[catalog] Built ${catalog.itemCount} entries, ${catalog.intake.verifiedTotal} with verified installs, ${report.length} checked this run, ${pending.length} queued`);
 }

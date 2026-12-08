@@ -7,6 +7,10 @@ on:
       - 'packages/registry/submissions/**'
       - 'packages/registry/scripts/catalog-intake*.mjs'
       - 'packages/registry/scripts/catalog-discovery.mjs'
+      - 'packages/registry/scripts/catalog-metadata.mjs'
+      - 'packages/registry/scripts/catalog-throughput.mjs'
+      - 'packages/registry/scripts/catalog-compatibility.mjs'
+      - 'packages/shared/src/**'
       - 'packages/registry/data/catalog.json'
       - '.github/workflows/sync-catalog.yml'
   schedule:

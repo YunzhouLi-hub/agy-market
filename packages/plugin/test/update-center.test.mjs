@@ -165,7 +165,9 @@ test('catalog updates verify the recorded branch even if catalog release metadat
     if (url === `https://codeload.github.com/org/example-catalog/tar.gz/${liveSha}`) {
       return new Response(createTarGzBuffer([{ path: 'example/SKILL.md', content }]));
     }
-    if (url === `${api}/releases/latest`) return Response.json({ name: 'Example release' });
+    if (url === `${api}/commits?sha=${liveSha}&per_page=10`) return Response.json([
+      { sha: liveSha, commit: { message: 'Example target change' } }
+    ]);
     throw new Error(`Unexpected request ${url}`);
   };
   const prepared = await installPrepare({ source: id, expectedUpdateTarget: adoptedUpdate.targetKey, fetchImpl: installFetch });

@@ -1,6 +1,7 @@
-import { PLUGIN_DOMAINS, isRepositorySubdir } from '../../shared/src/index.mjs';
+import { PLUGIN_DOMAINS, isRepositorySubdir, normalizeCatalogAuthorMetadata } from '../../shared/src/index.mjs';
 import { resolvePackageCommit } from '../../plugin/server/github-package.mjs';
 import { fetchWithFallback } from '../../plugin/server/network.mjs';
+import { retryDetails, observeRateLimits, planDiscovery } from './catalog-throughput.mjs';
 
 const discoveryTopics = ['antigravity-plugin', 'antigravity-plugins', 'agy-plugin', 'antigravity-sidecar', 'antigravity'];
 const dshCatalog = 'https://awesome-dsh-plugin.com/plugins.json';
@@ -10,7 +11,6 @@ const maxPending = maxProbes * 4;
 const maxFailures = 3;
 const maxTreeRequests = 4;
 const maxRootsPerProbe = 8;
-const concurrency = 4;
 const gitSha = /^[a-f0-9]{40}$/;
 const nonProductionDirectories = new Set(['node_modules', 'vendor', 'test', 'tests', '__tests__', 'fixture', 'fixtures', 'testdata']);
 
@@ -57,18 +57,20 @@ export function normalizeCandidate(input, origin = 'submission') {
   if (domain && !PLUGIN_DOMAINS.some((entry) => entry.id !== 'all' && entry.id === domain)) throw new Error('Unknown plugin category');
   return {
     key: JSON.stringify([url.toLowerCase(), ref, subdir]), origin, url, owner, name, ref, subdir, domain, summary,
+    ...normalizeCatalogAuthorMetadata(input, { owner, name, url, defaultBranch: ref || 'main', subdir }),
     ...(origin === 'dsh-market' && manifests.has(input.discoveredManifest) ? { discoveredManifest: input.discoveredManifest } : {}),
     displayName: { en: plainText(input.displayName?.en, 90), 'zh-CN': plainText(input.displayName?.['zh-CN'], 90) },
     stars: Number.isSafeInteger(input.stars) && input.stars >= 0 ? input.stars : 0
   };
 }
 
-export async function directJson(url, { token, fetchImpl, maxBytes, timeoutMs = 20000 } = {}) {
-  return (await fetchWithFallback(url, {
-    expect: 'json', directOnly: true, timeoutMs, maxBytes, fetchImpl,
+export async function directJson(url, { token, fetchImpl, signal, maxBytes, timeoutMs = 20000 } = {}) {
+  const observation = observeRateLimits(fetchImpl);
+  try { return (await fetchWithFallback(url, {
+    expect: 'json', directOnly: true, timeoutMs, maxBytes, fetchImpl: observation.fetchImpl, signal,
     redirectOrigins: ['https://release-assets.githubusercontent.com'],
     headers: token ? { Authorization: `Bearer ${token}` } : {}
-  })).data;
+  })).data; } catch (error) { if (observation.retryAt) error.retryAt = observation.retryAt; throw error; }
 }
 
 const sourceKey = (candidate, ref = candidate.ref) => JSON.stringify([candidate.url.toLowerCase(), ref]);
@@ -124,7 +126,9 @@ function readDiscoveryState(previous) {
     seen.add(entry.key);
     return { key: entry.key, failures: entry.failures, frames: entry.frames.map((frame) => ({ ...frame })) };
   });
-  return { version: 1, cursor: previous.cursor, preferFresh: previous.preferFresh ?? false, pending };
+  if (previous.retryAt !== undefined && previous.retryAt !== null && !Number.isFinite(Date.parse(previous.retryAt))) throw new Error('Invalid discovery retry time');
+  return { version: 1, cursor: previous.cursor, preferFresh: previous.preferFresh ?? false, pending,
+    retryAt: previous.retryAt || null, stopReason: previous.stopReason || null, throughput: previous.throughput };
 }
 
 function structuralRoots(entries, prefix, scopes) {
@@ -147,7 +151,7 @@ function structuralRoots(entries, prefix, scopes) {
   }
   return [...rootFiles].flatMap(([root, files]) => {
     const [, file] = readKind(files);
-    return file && (!['plugin.json', 'sidecar.json'].includes(file) || files.has('README.md')) ? [[root, file]] : [];
+    return file ? [[root, file]] : [];
   }).sort(([a], [b]) => compare(a, b));
 }
 
@@ -271,11 +275,16 @@ async function probeDshSources(sources, state, limits, options, metrics, warning
   const candidates = [];
   const repositoryRequests = new Map();
   while (work.length && candidates.length < limits.candidates) {
+    if (options.clock() >= options.deadline) { state.stopReason = 'time-budget'; break; }
     const remaining = limits.candidates - candidates.length;
-    const batch = work.splice(0, Math.min(concurrency, remaining));
+    const batch = work.splice(0, Math.min(options.concurrency, remaining));
     const take = Math.min(maxRootsPerProbe, Math.floor(remaining / batch.length));
-    const outcomes = await Promise.allSettled(batch.map((key) => probeDshSource(sources.get(key),
-      (pending.get(key)?.frames || []).map((frame) => ({ ...frame })), take, sources, repositoryRequests, options)));
+    const outcomes = await Promise.allSettled(batch.map(async (key) => {
+      const started = options.clock();
+      try { return await probeDshSource(sources.get(key),
+        (pending.get(key)?.frames || []).map((frame) => ({ ...frame })), take, sources, repositoryRequests, options); }
+      finally { metrics.dshProbeTotalMs += Math.max(0, options.clock() - started); }
+    }));
     let rateLimited = false;
     for (const [index, outcome] of outcomes.entries()) {
       const key = batch[index];
@@ -309,10 +318,15 @@ async function probeDshSources(sources, state, limits, options, metrics, warning
       const directory = failedFrame?.path ? ` at ${failedFrame.path}` : '';
       warnings.push(`DSH probe ${key}${directory}: ${reason}`);
       rateLimited ||= status === 403 || status === 429;
+      if ([403, 429].includes(status)) {
+        state.stopReason = 'rate-limited';
+        const retryAt = retryDetails(error, options.now).retryAt;
+        if (!state.retryAt || retryAt > state.retryAt) state.retryAt = retryAt;
+      }
       if (unavailable) metrics.dshUnavailable += 1;
       else metrics.dshDeferred += 1;
-      if (!unavailable && failures < maxFailures) {
-        pending.set(key, { key, frames: hit.frames, failures });
+      if (!unavailable && ([403, 429].includes(status) || failures < maxFailures)) {
+        pending.set(key, { key, frames: hit.frames, failures: [403, 429].includes(status) ? previous?.failures || 0 : failures });
       } else if (hit.failedTree && hit.frames.length > 1) {
         warnings.push(`DSH probe ${key} will revisit ${failedFrame.path} on the next repository rotation`);
         pending.set(key, { key, frames: hit.frames.slice(0, -1), failures: 0 });
@@ -324,18 +338,49 @@ async function probeDshSources(sources, state, limits, options, metrics, warning
   return candidates;
 }
 
-export async function discoverCandidates({ token, fetchImpl, previous,
-  maxDshRepositories = token ? maxProbes : 12, maxDshCandidates = maxCandidates } = {}) {
+export async function discoverCandidates({ token, fetchImpl, previous, now = Date.now(), clock = Date.now, budgetMs = 5 * 60 * 1000,
+  maxDshRepositories = token ? maxProbes : 12, maxDshCandidates = maxCandidates, verificationBacklog = 0 } = {}) {
   for (const [limit, max, name] of [[maxDshRepositories, maxProbes, 'repository'], [maxDshCandidates, maxCandidates, 'candidate']]) {
     if (!Number.isSafeInteger(limit) || limit < 0 || limit > max) throw new Error(`Invalid DSH discovery ${name} limit`);
   }
   const state = readDiscoveryState(previous);
+  if (!Number.isSafeInteger(budgetMs) || budgetMs < 1000 || budgetMs > 10 * 60 * 1000) throw new Error('Invalid discovery time budget');
+  const startedAt = clock();
+  const deadline = startedAt + budgetMs;
+  const plan = planDiscovery({ previous: state.throughput, token, backlog: verificationBacklog, budgetMs,
+    probeLimit: maxDshRepositories, candidateLimit: maxDshCandidates });
   const found = new Map();
   const warnings = [];
   const metrics = { dshRows: 0, dshSources: 0, dshInvalidRows: 0, dshProbes: 0, dshCompleted: 0,
-    dshDeferred: 0, dshUnavailable: 0, dshAliases: 0, dshCandidates: 0, dshPending: 0, githubTopicCandidates: 0 };
+    dshDeferred: 0, dshUnavailable: 0, dshAliases: 0, dshCandidates: 0, dshPending: 0, githubTopicCandidates: 0, dshProbeTotalMs: 0 };
+  const finish = () => {
+    const measured = metrics.dshProbes && metrics.dshProbeTotalMs > 0 ? metrics.dshProbeTotalMs / metrics.dshProbes : null;
+    const averageProbeMs = measured ? Math.ceil(plan.averageProbeMs ? (plan.averageProbeMs + measured) / 2 : measured) : plan.averageProbeMs;
+    state.throughput = { ...plan, averageProbeMs, elapsedMs: Math.max(0, clock() - startedAt), probed: metrics.dshProbes,
+      stopReason: state.stopReason, retryAt: state.retryAt };
+    metrics.dshPending = state.pending.length;
+    metrics.throughput = state.throughput;
+    return { candidates: [...found.values()], warnings, state, metrics };
+  };
+  if (Date.parse(state.retryAt) > now) {
+    warnings.push('Discovery deferred until ' + state.retryAt);
+    return finish();
+  }
+  state.retryAt = null;
+  state.stopReason = null;
+
+  const headroom = Math.max(0, 700 - verificationBacklog);
+  if (!headroom) {
+    warnings.push('Discovery paused: verification backlog has reached 700 candidates');
+    return finish();
+  }
+  // Topic discovery shares the backlog budget with structural discovery. Reserve
+  // the planned structural quota instead of allowing topic results to fill it.
+  const topicLimit = Math.min(125, Math.max(0, headroom - plan.candidateLimit));
 
   for (const topic of discoveryTopics) {
+    if (found.size >= topicLimit) break;
+    if (clock() >= deadline) { state.stopReason = 'time-budget'; break; }
     try {
       const q = encodeURIComponent(`topic:${topic} fork:false archived:false is:public`);
       const { items } = await directJson(`https://api.github.com/search/repositories?q=${q}&sort=updated&order=desc&per_page=25`, {
@@ -343,6 +388,7 @@ export async function discoverCandidates({ token, fetchImpl, previous,
       });
       if (!Array.isArray(items)) throw new Error('GitHub did not return repository search results');
       for (const item of items) {
+        if (found.size >= topicLimit) break;
         try {
           const candidate = normalizeCandidate({ url: item.html_url, summary: { en: item.description }, stars: item.stargazers_count }, 'github-topic');
           found.set(candidate.key, candidate);
@@ -352,11 +398,20 @@ export async function discoverCandidates({ token, fetchImpl, previous,
       }
     } catch (error) {
       warnings.push(`GitHub topic ${topic}: ${error.message}`);
+      if ([403, 429].includes(error.httpStatus)) {
+        state.stopReason = 'rate-limited';
+        state.retryAt = retryDetails(error, now).retryAt;
+        break;
+      }
     }
   }
   metrics.githubTopicCandidates = found.size;
   let plugins;
   try {
+    if (state.retryAt || state.stopReason === 'time-budget') {
+      metrics.dshPending = state.pending.length;
+      return finish();
+    }
     const data = await directJson(dshCatalog, { fetchImpl, maxBytes: 48 * 1024 * 1024 });
     if (!Array.isArray(data?.plugins) || (data.count !== undefined && data.count !== data.plugins.length)) {
       throw new Error('DSH did not return a complete plugin list');
@@ -369,11 +424,10 @@ export async function discoverCandidates({ token, fetchImpl, previous,
     metrics.dshRows = plugins.length;
     const sources = dshSources(plugins, metrics, warnings);
     metrics.dshSources = sources.size;
-    const candidates = await probeDshSources(sources, state, { probes: maxDshRepositories, candidates: maxDshCandidates },
-      { token, fetchImpl }, metrics, warnings);
+    const candidates = await probeDshSources(sources, state, { probes: plan.probeLimit, candidates: plan.candidateLimit },
+      { token, fetchImpl, now, clock, deadline, concurrency: plan.concurrency }, metrics, warnings);
     metrics.dshCandidates = candidates.length;
     for (const candidate of candidates) found.set(candidate.key, candidate);
   }
-  metrics.dshPending = state.pending.length;
-  return { candidates: [...found.values()], warnings, state, metrics };
+  return finish();
 }

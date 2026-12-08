@@ -6,9 +6,10 @@ import { buildActivationGuide, listInstalledExtensions, validateWithAgyCli } fro
 import { restorePatchSnapshot, stagePatchSnapshot } from './backup.mjs';
 import { getCatalog } from './catalog.mjs';
 import { convertIfNeeded } from './converter.mjs';
-import { prepareExtensionUpdate, reconcileExtensionUpdate, withExtensionInstallLease } from './extension-update.mjs';
+import { prepareExtensionUpdate, reconcileExtensionUpdate, retainExtensionBackups, withExtensionInstallLease } from './extension-update.mjs';
+import { planExtensionFiles } from './extension-files.mjs';
 import { readPackageTree, resolvePackageCommit, tryDownloadPackageFiles, verifyPackageFiles } from './github-package.mjs';
-import { marketUpdatePackageDigest as packageDigest } from './market-update-worker.mjs';
+import { marketUpdatePackageDigest as packageDigest, marketUpdatePackageInventory } from './market-update-worker.mjs';
 import { fetchWithFallback } from './network.mjs';
 import { INVALID_PLUGIN_MANIFEST, readAntigravityPluginManifest } from './plugin-manifest.mjs';
 import { detectExtensionStructure, scanDirectory } from './scanner.mjs';
@@ -27,7 +28,7 @@ import { checkOfficialMarketRelease, fetchWhatChanged, OFFICIAL_MARKET_REPOSITOR
 import { isUpdateSkipped, updateTargetKey } from './update-policy.mjs';
 
 const pendingJobs = new Map();
-const INSTALL_JOB_FORMAT = 4;
+const INSTALL_JOB_FORMAT = 5;
 const officialMarketRepository = OFFICIAL_MARKET_REPOSITORY.toLowerCase();
 let activeInstallJob = null;
 let installStateQueue = Promise.resolve();
@@ -305,14 +306,23 @@ export async function installPrepare({
   checkForUpdate = false,
   archiveBuffer = null, // optional pre-fetched buffer for tests/offline
   fetchImpl,
-  validateHostCli = true
+  validateHostCli = true,
+  signal,
+  onProgress,
+  jobId = `job_${Date.now()}_${crypto.randomBytes(4).toString('hex')}`
 }) {
+  if (typeof jobId !== 'string' || !/^job_[a-z0-9_]+$/i.test(jobId)) throw new Error('Invalid install job ID');
+  const checkpoint = async (phase, progress = {}) => {
+    signal?.throwIfAborted();
+    await onProgress?.({ phase, receivedBytes: 0, totalBytes: null, ...progress });
+    signal?.throwIfAborted();
+  };
+  await checkpoint('resolving');
   if (expectedUpdateTarget !== '' && (typeof expectedUpdateTarget !== 'string' || !/^[a-f0-9]{64}$/.test(expectedUpdateTarget))) {
     throw new Error('更新目标无效，请重新检查更新');
   }
   const p = await ensureMarketDirs();
-  if (isDirectOfficialMarketRoot(source)) return { officialRelease: await checkOfficialMarketRelease({ fetchImpl }) };
-  const jobId = `job_${Date.now()}_${crypto.randomBytes(4).toString('hex')}`;
+  if (isDirectOfficialMarketRoot(source)) return { officialRelease: await checkOfficialMarketRelease({ fetchImpl, signal }) };
   const jobRoot = path.join(p.tmpDir, jobId);
   const extractedDir = path.join(jobRoot, 'extracted');
 
@@ -397,7 +407,7 @@ export async function installPrepare({
 
     if (!sourceMeta.subdir &&
         (`${sourceMeta.owner}/${sourceMeta.repoName}`).toLowerCase() === officialMarketRepository) {
-      return { officialRelease: await checkOfficialMarketRelease({ fetchImpl }) };
+      return { officialRelease: await checkOfficialMarketRelease({ fetchImpl, signal }) };
     }
 
     if (!isRepositorySubdir(sourceMeta.subdir)) {
@@ -416,7 +426,7 @@ export async function installPrepare({
     if (!archiveBuffer) {
       commit = await resolvePackageCommit(
         verifiedCommit ? { ...sourceMeta, branch: verifiedCommit } : sourceMeta,
-        { token: settings.githubToken, fetchImpl, useDefaultBranch }
+        { token: settings.githubToken, fetchImpl, useDefaultBranch, signal }
       );
       if (verifiedCommit && commit.sha !== verifiedCommit) throw new Error('安装来源与目录核验的提交不一致');
       if (!verifiedCommit) sourceMeta.branch = commit.branch;
@@ -431,15 +441,21 @@ export async function installPrepare({
           return { latestInstalledVersion: version };
         }
       }
+      await checkpoint('reading-tree');
       files = await readPackageTree(commit, sourceMeta.subdir);
-      downloadedViaFastSubdir = await tryDownloadPackageFiles(sourceMeta, commit, files, stagingDir, fetchImpl);
+      await checkpoint('downloading');
+      downloadedViaFastSubdir = await tryDownloadPackageFiles(sourceMeta, commit, files, stagingDir, fetchImpl, {
+        signal, onProgress: (progress) => checkpoint('downloading', progress)
+      });
     }
     if (!downloadedViaFastSubdir) {
       await fs.rm(extractedDir, { recursive: true, force: true });
       const tarball = archiveBuffer || (await fetchWithFallback(
         `https://codeload.github.com/${sourceMeta.owner}/${sourceMeta.repoName}/tar.gz/${commit.sha}`,
-        { expect: 'archive', timeoutMs: sourceMeta.subdir ? 35000 : 20000, directOnly: true, fetchImpl }
+        { expect: 'archive', timeoutMs: sourceMeta.subdir ? 35000 : 20000, directOnly: true, fetchImpl, signal,
+          onProgress: (progress) => checkpoint('downloading', progress) }
       )).buffer;
+      await checkpoint('extracting');
       await safeExtractArchive(tarball, extractedDir, {
         stripComponents: 1,
         subdir: sourceMeta.subdir || ''
@@ -454,6 +470,7 @@ export async function installPrepare({
         throw new Error(`仓库中未找到指定子目录: ${sourceMeta.subdir}${hint}`);
       }
     }
+    await checkpoint('verifying');
     if (files) {
       const { restoredLineEndings } = await verifyPackageFiles(stagingDir, files, {
         allowArchiveCrlf: !downloadedViaFastSubdir
@@ -461,8 +478,11 @@ export async function installPrepare({
       console.error(`[agy-market] verified package job=${jobId} commit=${commit.sha} files=${files.size} restoredLineEndings=${restoredLineEndings}`);
     }
 
+    await checkpoint('scanning');
     const preScan = await scanDirectory(stagingDir, { forcePatchHighRisk, forInstall: true });
+    await checkpoint('converting');
     const conversionReport = await convertIfNeeded(stagingDir, preScan.sourceFormat);
+    await checkpoint('scanning');
     const scanReport = conversionReport
       ? await scanDirectory(stagingDir, { forcePatchHighRisk })
       : preScan;
@@ -479,12 +499,14 @@ export async function installPrepare({
     const blockInstallScripts = settings.blockInstallScripts !== false;
     scanReport.blockInstallScripts = blockInstallScripts;
 
+    await checkpoint('validating');
     const hostValidation =
       validateHostCli && scanReport.detectedType === 'plugin'
         ? await validateWithAgyCli(stagingDir)
         : { ran: false, valid: null, output: '' };
 
     const state = await loadInstalledState();
+    await checkpoint('comparing');
     const existing = Object.hasOwn(state.records || {}, sourceMeta.id) ? state.records[sourceMeta.id] : null;
     let { dirName, targetPath } = await resolveTargetDir(
       scanReport.detectedType,
@@ -501,6 +523,16 @@ export async function installPrepare({
     const existingRecord = installedOwner(state, sourceMeta, targetPath);
     const targetExistsOnDisk = await targetDirectoryExists(targetPath);
     const hasUnmanagedConflict = !existingRecord && targetExistsOnDisk;
+    const packageInventory = await marketUpdatePackageInventory(stagingDir);
+    if (blockInstallScripts) {
+      for (const relative of scanReport.capabilities?.installScripts || []) {
+        packageInventory.files[relative + '.blocked'] = packageInventory.files[relative];
+        delete packageInventory.files[relative];
+      }
+    }
+    const localFiles = targetExistsOnDisk
+      ? await planExtensionFiles(targetPath, packageInventory, existingRecord?.packageInventory)
+      : null;
     const baselineReport = targetExistsOnDisk ? await scanDirectory(targetPath, { forcePatchHighRisk }) : null;
     // Older adoption records used the plugins directory type even for native MCP or Skill layouts.
     const matchesLegacyAdoption = isAdoptedRecord(existingRecord) && existingRecord.type === 'plugin' &&
@@ -530,8 +562,12 @@ export async function installPrepare({
     if (commit && isAlreadyInstalled) {
       whatChanged = await fetchWhatChanged(sourceMeta.owner, sourceMeta.repoName, {
         branch: commit.sha,
+        currentCommitSha,
+        targetCommitSha: commit.sha,
+        targetTag: !sourceMeta.subdir && catalogMatch?.latest?.commitSha === commit.sha ? catalogMatch.latest.tag || '' : '',
         token: settings.githubToken,
-        fetchImpl
+        fetchImpl,
+        signal
       });
     }
 
@@ -556,7 +592,7 @@ export async function installPrepare({
 
     const riskDiff = computeRiskDiff(scanReport, baselineReport);
     const requiresManualReview = isAlreadyInstalled &&
-      (installedManifestInvalid || !baselineReport || compareRiskLevel(scanReport.riskLevel, baselineReport.riskLevel) > 0 ||
+      (localFiles?.requiresReview || installedManifestInvalid || !baselineReport || compareRiskLevel(scanReport.riskLevel, baselineReport.riskLevel) > 0 ||
         scanReport.requiresCoverageReview ||
         Object.values(riskDiff.addedCapabilities).some((entries) => entries.length > 0));
     if (updateStatus === 'up-to-date' && requiresManualReview) updateStatus = 'reinstall';
@@ -583,6 +619,7 @@ export async function installPrepare({
       stagingDigest: await packageDigest(stagingDir),
       sourceMeta,
       conversionReport,
+      localFiles,
       scanReport,
       hostValidation,
       blockInstallScripts,
@@ -593,6 +630,7 @@ export async function installPrepare({
       matchesLegacyAdoption,
       createdAt: Date.now()
     };
+    await checkpoint('prepared');
     await fs.writeFile(path.join(jobRoot, '.job.json'), JSON.stringify(job), { encoding: 'utf8', mode: 0o600, flag: 'wx' });
     pendingJobs.set(jobId, job);
 
@@ -605,6 +643,7 @@ export async function installPrepare({
       hasUnmanagedConflict,
       updateComparison,
       conversionReport,
+      localFiles,
       hostValidation,
       topLevelEntries,
       scanReport
@@ -613,7 +652,9 @@ export async function installPrepare({
     if (err.code === 'AGY_WORKSPACE_ROOT') {
       console.error(`[agy-market] rejected workspace root job=${jobId} code=${err.code}`);
     }
-    await fs.rm(jobRoot, { recursive: true, force: true }).catch(() => {});
+    await fs.rm(jobRoot, { recursive: true, force: true }).catch((cleanupError) => {
+      console.error('[agy-market] preparation cleanup failed', { jobId, error: cleanupError.message });
+    });
     throw err;
   }
 }
@@ -646,6 +687,32 @@ export function installCommit(args) {
   return withInstallStateLock(() => commitPreparedInstall(args));
 }
 
+export async function validateInstallCommit({ jobId, acceptRisk = false, acceptCoverageReview = false,
+  acceptUpdateReview = false, conflictPolicy = 'abort', verifyStaging = false }) {
+  const job = await loadPendingJob(jobId);
+  if (!job) throw new Error('安装任务不存在、已过期或需要按新校验流程重新扫描');
+  if (job.expectedUpdateTarget && await isUpdateSkipped(job.sourceMeta.id, job.expectedUpdateTarget)) {
+    throw new Error('该更新已跳过，请先恢复提醒后再更新');
+  }
+  if (job.scanReport.requiresExplicitRiskAck && acceptRisk !== true) {
+    throw new Error('高风险扩展必须勾选明确风险确认（acceptRisk=true）后方可安装');
+  }
+  if (job.scanReport.requiresCoverageReview && acceptCoverageReview !== true) {
+    throw new Error('扫描覆盖有限，请打开安全体检并确认未检查的内容后继续');
+  }
+  if (!['abort', 'backup-and-overwrite'].includes(conflictPolicy)) throw new Error('无效的安装冲突策略');
+  if (job.hasUnmanagedConflict && conflictPolicy !== 'backup-and-overwrite') {
+    throw new Error('目标目录已存在手动安装的扩展，请选择备份后覆盖或取消安装');
+  }
+  if (job.updateComparison?.requiresManualReview && acceptUpdateReview !== true) {
+    throw new Error('风险、扫描覆盖、启动声明或本地文件保留需要审核，请打开安全体检确认更新');
+  }
+  if (verifyStaging && await packageDigest(job.stagingDir) !== job.stagingDigest) {
+    throw new Error('安装暂存完整性校验失败，请重新下载并扫描');
+  }
+  return job;
+}
+
 async function commitPreparedInstall({
   jobId,
   acceptRisk = false,
@@ -654,23 +721,7 @@ async function commitPreparedInstall({
   conflictPolicy = 'abort', // 'abort' | 'backup-and-overwrite'
   snapshotPaths = []
 }) {
-  const job = await loadPendingJob(jobId);
-  if (!job) {
-    throw new Error('安装任务不存在、已过期或需要按新校验流程重新扫描');
-  }
-  if (job.expectedUpdateTarget && await isUpdateSkipped(job.sourceMeta.id, job.expectedUpdateTarget)) {
-    throw new Error('该更新已跳过，请先恢复提醒后再更新');
-  }
-
-  if (job.scanReport.requiresExplicitRiskAck && acceptRisk !== true) {
-    throw new Error('高风险扩展必须勾选明确风险确认（acceptRisk=true）后方可安装');
-  }
-  if (job.scanReport.requiresCoverageReview && acceptCoverageReview !== true) {
-    throw new Error('扫描覆盖有限，请打开安全体检并确认未检查的内容后继续');
-  }
-  if (job.updateComparison?.requiresManualReview && acceptUpdateReview !== true) {
-    throw new Error('风险、扫描覆盖或启动声明有变化，请打开安全体检确认更新');
-  }
+  const job = await validateInstallCommit({ jobId, acceptRisk, acceptCoverageReview, acceptUpdateReview, conflictPolicy });
 
   activeInstallJob = jobId;
   const stageCommitDir = path.join(job.jobRoot, 'commit-stage');
@@ -696,6 +747,9 @@ async function commitPreparedInstall({
     const preflightExists = await targetDirectoryExists(job.targetPath);
     await reconcileExtensionUpdate(job.targetPath, preflightState.records);
     requireConflictApproval(!preflightOwner && preflightExists);
+    if (job.updateComparison?.requiresManualReview && acceptUpdateReview !== true) {
+      throw new Error('风险、扫描覆盖、启动声明或本地文件保留需要审核，请打开安全体检确认更新');
+    }
 
     cleanupPath = job.jobRoot;
     await fs.rm(stageCommitDir, { recursive: true, force: true });
@@ -738,10 +792,12 @@ async function commitPreparedInstall({
       throw new Error('本地扩展的结构已变更，请重新扫描');
     }
     await fs.mkdir(path.dirname(job.targetPath), { recursive: true });
+    const packageInventory = await marketUpdatePackageInventory(stageCommitDir);
     if (targetExists) {
       updatingExisting = true;
       extensionUpdate = await prepareExtensionUpdate({
-        targetPath: job.targetPath, source: stageCommitDir, jobId, extensionId: job.sourceMeta.id, rename: renameWithRetry
+        targetPath: job.targetPath, source: stageCommitDir, jobId, extensionId: job.sourceMeta.id, rename: renameWithRetry,
+        previousInventory: owner?.packageInventory, previousRecord: owner, localFiles: job.localFiles
       });
       await extensionUpdate.apply();
     } else {
@@ -786,22 +842,30 @@ async function commitPreparedInstall({
       convertedFrom: job.conversionReport?.sourceFormat || null,
       lastScanRisk: job.scanReport.riskLevel,
       installedCapabilities,
+      packageInventory,
       snapshotId: createdSnapshotId || state.records[job.sourceMeta.id]?.snapshotId || null,
       ...(owner?.adoptedAt ? { adoptedAt: owner.adoptedAt } : {}),
       installedAt: state.records[job.sourceMeta.id]?.installedAt || now,
       updatedAt: now,
+      lastInstallJobId: jobId,
       ...(extensionUpdate ? { lastUpdateJobId: jobId } : {})
     };
     await saveInstalledState(state);
     stateCommitted = true;
 
-    if (extensionUpdate) backupExistingPath = await extensionUpdate.commit();
+    if (extensionUpdate) {
+      backupExistingPath = await extensionUpdate.commit(state.records[job.sourceMeta.id]);
+      await retainExtensionBackups(job.targetPath, job.sourceMeta.id);
+    }
 
-    const activationGuide = await buildActivationGuide(
-      job.scanReport.detectedType,
-      job.installDirName,
-      job.targetPath
-    );
+    let activationGuide;
+    try {
+      activationGuide = await buildActivationGuide(job.scanReport.detectedType, job.installDirName, job.targetPath);
+    } catch (error) {
+      console.error('[agy-market] installed extension inspection failed', { jobId, targetPath: job.targetPath, error: error.message });
+      activationGuide = { mode: 'inspection-failed', status: 'inspection-failed',
+        message: '扩展文件已安装，加载状态检查失败：' + error.message, error: error.message };
+    }
     if (backupExistingPath) activationGuide.backupPath = backupExistingPath;
     if (quarantinedScripts.length > 0) {
       activationGuide.mode = 'manual-patch';

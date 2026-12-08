@@ -8,7 +8,7 @@
 
 21,400+ 扩展索引、行为推荐扇形区、已有扩展一键纳管、安装前静态体检、快照回滚与多路加速
 
-[![Version](https://img.shields.io/badge/Version-v0.1.22-3b82f6?style=flat-square)](packages/plugin/plugin.json)
+[![Version](https://img.shields.io/badge/Version-v0.1.23-3b82f6?style=flat-square)](packages/plugin/plugin.json)
 [![CI](https://github.com/YunzhouLi-hub/agy-market/actions/workflows/ci.yml/badge.svg?style=flat-square)](https://github.com/YunzhouLi-hub/agy-market/actions/workflows/ci.yml)
 [![License](https://img.shields.io/badge/License-MIT-10b981?style=flat-square)](LICENSE)
 [![Catalog](https://img.shields.io/badge/Catalog-21%2C400%2B-0ea5e9?style=flat-square)](packages/registry/sources.json)
@@ -82,9 +82,15 @@
 3. **统一生命周期**：纳管扩展可以查看详情、导出备份及卸载。在扩展卡片点击 **「确认来源」**，核对仓库、分支和子目录后开启更新。旧版纳管记录也需确认一次。
 4. **接入其他本机 Agent 的扩展**：默认列表显示 Antigravity 全局扩展。点击 **「扫描本机扩展」**，勾选兼容项后点 **「接入所选」**。Skill 和原生插件用 Antigravity 的全局发现清单引用原目录，独立 MCP 只新增连接定义。重名、格式不兼容或含凭据的条目会提示处理原因。
 
-在 **「更新与诊断」** 中，使用 **「检查 AGY Market 版本」** 查询市场本身的正式版。扩展更新支持逐项扫描、批量更新和跳过指定版本或提交。启用 **「设置与备份」** 中的自动检查后，市场打开约 30 秒时首次检查，此后每 6 小时检查并提醒。批量更新逐项执行安装前体检，需人工确认的扩展保留在列表中。
+在 **「更新与诊断」** 中，使用 **「检查 AGY Market 版本」** 查询市场本身的正式版。扩展更新支持逐项扫描、批量更新和跳过指定版本或提交。在 **「已安装」** 页开启自动检查后，后台约 30 秒后首次检查，此后按设置的 1、3、6、12 或 24 小时周期检查。AGY Market 的 MCP 服务运行期间，关闭市场页面仍会检查；退出 Antigravity 或停止 MCP 后不运行，服务恢复后继续持久化的调度。此功能默认关闭，只提醒，不自动安装扩展。页面显示上次成功、下次检查及失败原因，提醒的已读状态按安装记录与目标版本保存。批量更新逐项执行安装前体检，需人工确认的扩展保留在列表中。检查失败保留已知更新，重新核验成功后才恢复该项更新操作。
 
-全局安装的 AGY Market 支持在版本检查结果中点击 **「下载并安装更新」**。安装包通过官方 SHA-256 校验后会等待当前服务退出。看到安装包已校验后，完全退出 Antigravity，稍候再打开即可加载新版。安装结果显示在「更新与诊断」，旧版本备份和安装日志位于插件目录旁的 `.agy-market-self-update`。也可以在 **「设置与备份」** 中单独打开 **「自动安装 AGY Market 正式版」**，在新的正式版发布时自动下载并等待退出后安装。此开关默认关闭。
+普通扩展在下载前创建持久安装任务。**「安装任务」** 可查看真实传输字节、下载/校验/扫描/安装阶段及失败原因；总大小未知时不显示虚构百分比。「稍后查看」或关闭页面会保留后台任务，「取消任务」会停止下载。重新打开页面可继续查看待确认报告，失败或中断后可重新扫描。落盘事务开始后不能取消，以保证完整安装或回滚。服务重启会恢复任务记录，未完成的下载标记为中断，不会自动继续安装。
+
+安装完成会分别显示文件落盘结果与宿主加载状态。入口文件检查和 `agy plugin validate` 通过仅表示包校验通过；当前宿主接口没有提供运行成功回执，因此显示 **「宿主加载：未确认」**。市场不为检测加载状态而执行第三方插件或 MCP 服务；实际启动错误仍需查看 Antigravity 对应服务日志。
+
+社区扩展更新会先备份旧版，再保留根目录 `config.json`、`.env`/`.env.*`（不含 example/sample/template）以及 `data/` 下的文件。安装包之外的额外文件也会保留，并列出供用户确认。本地修改过的程序文件或新版包与本地文件冲突时，会停止并显示冲突路径。旧安装没有文件归属记录时，同名程序文件仍会更新，额外文件须确认后保留；完整旧版备份存于扩展目录旁的 `.agy-extension-updates`。
+
+全局安装的 AGY Market 支持在版本检查结果中点击 **「下载并安装更新」**。安装包通过官方 SHA-256 校验后，后台保留 MCP 连接、等待在途请求完成，再切换到新版运行进程。更新成功后市场页面自动加载新版，无需重启 Antigravity 或手动刷新 MCP。安装或页面加载失败会显示具体状态，支持按提示重试。旧版本备份和安装日志位于插件目录旁的 `.agy-market-self-update`。也可以在 **「设置与备份」** 中单独打开 **「自动安装 AGY Market 正式版」**，自动下载并安装新的正式版；此开关默认关闭。
 
 ---
 
@@ -94,7 +100,7 @@
 
 ### 版本与环境要求
 
-- **当前版本**：`v0.1.22`
+- **当前版本**：`v0.1.23`
 - **Node.js**：`>= 18.18.0`（推荐 `20+`，构建产物**零外部运行依赖**，不含 `node_modules`）
 - **支持平台**：`Windows` / `macOS` / `Linux`
 
@@ -116,8 +122,8 @@ npm run install:local
 ```
 
 脚本会将独立可运行的插件包与内置种子目录复制到 `~/.gemini/config/plugins/agy-market/`（支持 Windows 目录占用下的就地热更新）：
-- 首次安装后 Antigravity 会自动发现并加载插件；
-- 若更新了本地服务端或界面，在 Antigravity 的「自定义扩展 / MCP Servers」中刷新一次 `agy-market_agy-market`（或重启客户端）即可生效。
+- 首次安装后在 Antigravity 的「自定义扩展 / 已安装」中确认插件是否出现。文件落盘和静态校验通过不等于宿主已加载；没有运行回执时，市场显示“加载状态未确认”。
+- 通过市场内的正式版自更新时，MCP supervisor 保持连接，校验安装包并切换运行进程，页面随后自动加载新版。手动覆盖开发构建时需要重新加载对应 MCP 服务；两种更新方式的验收流程见下方。
 
 ---
 
@@ -126,7 +132,9 @@ npm run install:local
 ## 配置说明
 
 - **下载线路**：README 与图标可按「设置与备份」中的顺序使用代理和镜像。云端索引通过 HTTPS 直连下载。安装通过 GitHub 直连固定提交并逐文件核对 Git 对象哈希。
-- **社区索引同步**：日常浏览使用离线或缓存索引。投稿合入后和每 6 小时的定时任务都会独立运行安装核验并更新 `catalog-latest`。每批默认最多核验 64 项，同时运行 4 个隔离的核验任务。可在市场页查看收录进度或筛选已核验条目。
+- **社区索引同步**：日常浏览使用离线或缓存索引。投稿合入后和每 6 小时的定时任务都会独立运行安装核验并更新 `catalog-latest`。核验从每批 64 项、4 个隔离任务开始，按耗时、积压和限流调整，最多 96 项、6 个任务。发现也按历史耗时调整，积压达到 700 项时暂停新增发现。市场页显示本批统计、失败原因、重试时间以及跨批次保留的待复核项目；完整明细可通过官方核验报告查看。
+- **目录信息刷新**：仓库信息使用持久游标覆盖全目录，优先照顾近期更新及过期项目。卡片显示信息来源和时间；刷新失败保留上次成功信息并显示原因。Star 等统计可刷新，已核验安装仍固定在通过校验的提交。
+- **功能介绍与兼容依据**：作者可投稿功能说明、截图和兼容要求；目录从核验提交的 README 提取安全预览。没有 Antigravity 关键词的项目也能凭清单和实际入口进入核验。页面区分作者声明与静态安装证据；静态核验通过不等同于已在宿主运行。
 - **功能分类与卡片**：发现插件按界面、用量、模型、会话、记忆、开发、网页、多媒体、文档、集成、远程、安全和工作流分类。卡片展示已知版本、作者提供的截图及兼容性依据，未发布版本的项目显示分支。
 - **DSH Market 兼容扩展**：在相应分区搜索 `dsh-market` 可找到从 [DSH Market](https://dshmarket.com/) 精选的原生插件、可适配插件和独立 Skills。目录定时检查清单与子目录，安装前仍校验 GitHub 提交并生成安全体检报告。
 
@@ -136,13 +144,43 @@ npm run install:local
 - **WebDAV 备份**：填写最终的 HTTPS 文件地址，将用户名和密码填入各自的字段。每次请求限时 15 秒，上传和下载的备份上限为 4 MiB。服务器返回重定向时，需要改填最终地址。
 - **插件投稿**：通过 [社区投稿目录](./packages/registry/submissions/README.md) 添加一个 JSON 文件并提交 PR。CI 核验固定 GitHub 提交并在临时目录试装。自动发现也走同一安装流程，验证通过后才加入公开目录。
 
+## 任务、分组与版本回退
+
+- 「更新与诊断」集中显示安装任务、市场自更新状态和当前保留的扩展更新/回退备份。可重新打开安装任务查看、取消或重试；提交文件期间不可取消。任务摘要保留近期 50 个完成任务和全部进行中任务，备份历史不是永久审计记录。
+- 「已安装」中的管理入口可以保存个人分组、备注，并按分组筛选。信息单独保存在市场配置目录，普通版本更新保留；安装路径或实际来源变化时不沿用旧备注。当前连接没有经过验证的宿主启停接口，页面提供宿主手动操作位置，不显示虚假的启停开关。
+- 回退先预览版本与本地文件保留列表，再明确确认。预览有效期 30 分钟，提交前重新核对当前安装、备份、暂存摘要及归属。回退保留当前配置、数据和额外文件，不恢复已删除的旧数据；程序文件被修改或发生路径冲突时停止并报错。缺少历史文件清单的旧备份只能人工恢复。
+- 「设置与备份」可以将每个扩展的备份保留数设为 1–20，默认 3。下次成功更新或回退后清理超额且已验证的完成备份；有效回退预览、未恢复事务及损坏备份不会自动删除，因此遇到这些情况可能暂时超出上限。
+- 「导出诊断报告」下载本地 JSON，包含版本、任务阶段、包校验问题代码、线路种类与冷却状态。只导出允许的字段，不包含备注、配置、凭据、本地路径或原始错误文本。包校验失败与宿主加载回执分别记录；不能获得宿主回执时保持未确认。详细错误仍需在本机任务页面和标准错误日志排查。
+
+## 安装与自更新验收
+
+安装依赖后运行：
+
+```bash
+npm run test:acceptance
+npm run build
+npm run validate
+```
+
+`test:acceptance` 使用临时配置目录、测试安装包、回环 HTTP 和隔离 Node 子进程，覆盖下载进度、取消后重试、重开任务、配置保留、备份回退、摘要拒绝、Windows 文件占用恢复、同一 MCP 连接切换新版和页面自动刷新。它不修改日常安装目录，不执行第三方插件，且不等同于真实 Antigravity 交互验收。Windows 需要允许子进程、回环端口和 junction 的运行环境；检查测试输出中的失败或跳过项目。
+
+可重复构建的宿主测试包见 [隔离夹具说明](scripts/acceptance/README.md)，实际操作结果和已知限制见 [宿主验收记录](docs/HOST-ACCEPTANCE.md)。诊断和备份文件下载需要宿主提供 `downloadFile` 能力；当前实测 Antigravity 未提供此能力，页面会明确报错，不将下载请求当作文件已保存。
+
+真实宿主验收请使用独立插件 ID、独立安装目录和 `AGY_MARKET_HOME_OVERRIDE` 配置目录的测试包，避免覆盖日常版：
+
+1. 打开测试市场，记录其界面版本与 MCP 服务版本。安装一个受控样例，核对下载、体检确认、任务重开和完成回执；没有宿主运行回执时应显示未确认。
+2. 升级样例后修改 `config.json` 和 `data/` 中的测试文件，在管理入口预览并回退，核对旧程序版本恢复、当前配置/数据保留，且任务历史显示回退。再改变程序文件或备份，确认回退明确拒绝覆盖。
+3. 在隔离测试发布源提供目标市场包及匹配校验摘要，从旧版点击下载更新。保持 Antigravity 和 MCP 连接，不按 Ctrl+R，确认运行版本切换，页面自动显示新版，之后仍能读取目录和任务。测试源只能用于隔离包；正式更新继续使用受限的官方发布端点。
+4. 分别模拟下载停滞、摘要不匹配和文件替换失败，确认取消/重试可用，旧版仍可使用或明确报告恢复路径；不把“安装包已校验”当成“新版已加载”。
+5. 导出诊断报告，检查版本、阶段和错误代码准确，报告中无本机路径、个人备注或测试凭据。保存测试版本、操作步骤、结果及日志；未完成这些步骤时不得声称真实宿主验收通过。
+
 ---
 
 ## English Overview
 
 > Full standalone English documentation: **[README.en.md](./README.en.md)**
 
-**AGY Market** (`v0.1.22`) is an in-app community extension marketplace for **Google Antigravity** built on the SEP-1865 MCP Apps protocol with zero external runtime dependencies.
+**AGY Market** (`v0.1.23`) is an in-app community extension marketplace for **Google Antigravity** built on the SEP-1865 MCP Apps protocol with zero external runtime dependencies.
 
 - **Obsidian Liquid-Glass UI**: Supports full left sidebar (`global`), right auxiliary pane (`aux_pane`), and `/find-plugin` inline chat cards with Dark/Light themes and EN/中文 switching.
 - **Behavior-Driven Fan Recommendations & Sticky Pagination**: Local 0-token recommendation fan with 2s hover-dwell zoom extract, collapsible header, sticky top search/filter bar, and bottom-pinned `20 / 50 / 100` pagination.

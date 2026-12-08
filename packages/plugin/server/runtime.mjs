@@ -37,7 +37,16 @@ import {
   uninstallItem
 } from './installer.mjs';
 import { connectLocalExtensions, listAntigravityExtensions, scanLocalExtensions } from './local-extensions.mjs';
+import {
+  startInstallTask, getInstallTask, listInstallTasks, cancelInstallTask, retryInstallTask, commitInstallTask,
+  initializeInstallTasks, shutdownInstallTasks, getProtectedInstallJobIds
+} from './install-tasks.mjs';
 import { cancelMarketSelfUpdate, getMarketUpdateStatus, stageMarketSelfUpdate } from './market-self-update.mjs';
+import { listExtensionBackups, prepareExtensionRollback, commitExtensionRollback } from './extension-history.mjs';
+import {
+  getManagementOverview, getExtensionAnnotations, setExtensionAnnotation,
+  buildDiagnosticReport, getHostManagementCapabilities
+} from './management.mjs';
 import {
   clearMarketCaches,
   getNetworkDiagnostics,
@@ -47,17 +56,24 @@ import {
 } from './network.mjs';
 import { parseWebDavUrl } from './outbound.mjs';
 import { atomicWriteJson, cleanupStaleTmpDirs, DEFAULT_SETTINGS, getMarketPaths, loadSettings, publicSettings, readJsonSafe, saveSettings, UPDATE_CHECK_INTERVAL_HOURS } from './state.mjs';
-import { checkOfficialMarketRelease, checkUpdates, planBatchUpdates } from './updater.mjs';
+import { checkOfficialMarketRelease, planBatchUpdates } from './updater.mjs';
 import { setUpdateSkipped } from './update-policy.mjs';
+import {
+  acknowledgeUpdateNotifications, checkUpdatesWithSchedule, getUpdateScheduleStatus,
+  refreshUpdateSchedule, startUpdateScheduler, stopUpdateScheduler
+} from './update-scheduler.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
+// Capture the loaded package version once; an in-place update must not make an
+// old runtime claim it is already running the newly written package.
+const RUNTIME_VERSION = JSON.parse(await fs.readFile(new URL('../plugin.json', import.meta.url), 'utf8')).version;
+if (typeof RUNTIME_VERSION !== 'string' || !/^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/.test(RUNTIME_VERSION)) {
+  throw new Error('AGY Market runtime manifest has no valid version');
+}
 const APP_HTML_PATH = process.env.AGY_MARKET_APP_HTML
   ? path.resolve(process.env.AGY_MARKET_APP_HTML)
   : path.resolve(__dirname, '../web/dist/app.html');
-const { version: MARKET_VERSION } = JSON.parse(await fs.readFile(new URL('../plugin.json', import.meta.url), 'utf8'));
-if (typeof MARKET_VERSION !== 'string' || !/^\d+\.\d+\.\d+$/.test(MARKET_VERSION)) {
-  throw new Error('Invalid AGY Market plugin version');
-}
+const MARKET_VERSION = RUNTIME_VERSION;
 const UI_RESOURCE_URI = 'ui://market/v' + MARKET_VERSION + '/app.html';
 const MARKET_UI_URI_PATTERN = /^ui:\/\/market\/(?:v\d+\.\d+\.\d+\/)?app\.html$/;
 const MARKET_PAGES = ['plugins', 'themes', 'skills-mcp', 'installed', 'saved', 'updates', 'settings'];
@@ -295,6 +311,77 @@ export const TOOL_DEFINITIONS = [
     _meta: { ui: { visibility: ['app'] } }
   },
   {
+    name: 'install_task_start',
+    description: '先记录安装任务，再下载和扫描扩展（App-only）',
+    inputSchema: { type: 'object', required: ['source'], properties: {
+      source: { type: 'string' }, expectedUpdateTarget: { type: 'string' }, checkForUpdate: { type: 'boolean' }
+    } },
+    _meta: { ui: { visibility: ['app'] } }
+  },
+  ...[
+    ['management_overview', '读取任务中心、更新历史与管理能力'],
+    ['extension_annotations', '读取扩展分组和个人备注'],
+    ['host_management_capabilities', '读取当前连接可用的宿主管理能力'],
+    ['diagnostics_export', '生成脱敏诊断报告，不向外部发送']
+  ].map(([name, description]) => ({
+    name, description: description + '（App-only）',
+    inputSchema: { type: 'object', additionalProperties: false, properties: {} },
+    _meta: { ui: { visibility: ['app'] } }
+  })),
+  {
+    name: 'extension_annotation_set',
+    description: '保存市场内的扩展分组与个人备注（App-only）',
+    inputSchema: { type: 'object', additionalProperties: false, required: ['id', 'group', 'note'], properties: {
+      id: { type: 'string', minLength: 1, maxLength: 512 },
+      group: { type: 'string', maxLength: 64 }, note: { type: 'string', maxLength: 2000 }
+    } },
+    _meta: { ui: { visibility: ['app'] } }
+  },
+  {
+    name: 'extension_backups',
+    description: '列出指定扩展的版本备份与可回退状态（App-only）',
+    inputSchema: { type: 'object', additionalProperties: false, required: ['id'], properties: { id: { type: 'string' } } },
+    _meta: { ui: { visibility: ['app'] } }
+  },
+  {
+    name: 'extension_rollback_prepare',
+    description: '核验备份并生成保留本地文件的回退预览（App-only）',
+    inputSchema: { type: 'object', additionalProperties: false, required: ['id', 'backupId'], properties: {
+      id: { type: 'string' }, backupId: { type: 'string' }
+    } },
+    _meta: { ui: { visibility: ['app'] } }
+  },
+  {
+    name: 'extension_rollback_commit',
+    description: '确认回退预览后事务性恢复旧版，保留当前数据（App-only）',
+    inputSchema: { type: 'object', additionalProperties: false, required: ['rollbackId', 'acceptRollbackReview'], properties: {
+      rollbackId: { type: 'string' }, acceptRollbackReview: { type: 'boolean', const: true }
+    } },
+    _meta: { ui: { visibility: ['app'] } }
+  },
+  ...['status', 'cancel', 'retry'].map((action) => ({
+    name: 'install_task_' + action,
+    description: ({ status: '读取安装进度及结果', cancel: '停止下载并取消待确认任务', retry: '创建新任务重新扫描' })[action] + '（App-only）',
+    inputSchema: { type: 'object', required: ['taskId'], properties: { taskId: { type: 'string' } } },
+    _meta: { ui: { visibility: ['app'] } }
+  })),
+  {
+    name: 'install_task_list',
+    description: '读取可恢复的安装任务和最近结果（App-only）',
+    inputSchema: { type: 'object', properties: {} },
+    _meta: { ui: { visibility: ['app'] } }
+  },
+  {
+    name: 'install_task_commit',
+    description: '确认体检后在后台落盘安装，返回可查询任务（App-only）',
+    inputSchema: { type: 'object', required: ['taskId'], properties: {
+      taskId: { type: 'string' }, acceptRisk: { type: 'boolean' }, acceptCoverageReview: { type: 'boolean' },
+      acceptUpdateReview: { type: 'boolean' }, conflictPolicy: { type: 'string', enum: ['abort', 'backup-and-overwrite'] },
+      snapshotPaths: { type: 'array', items: { type: 'string' } }
+    } },
+    _meta: { ui: { visibility: ['app'] } }
+  },
+  {
     name: 'install_prepare',
     description: '下载扩展并执行静态安全扫描，AGY Market 官方仓库地址用于检查正式版本（App-only）',
     inputSchema: {
@@ -398,6 +485,21 @@ export const TOOL_DEFINITIONS = [
         refreshCatalog: { type: 'boolean' },
         automatic: { type: 'boolean' }
       }
+    },
+    _meta: { ui: { visibility: ['app'] } }
+  },
+  {
+    name: 'updates_schedule_status',
+    description: '读取后台扩展更新检查时间、结果和持久提醒，不发起网络检查（App-only）',
+    inputSchema: { type: 'object', properties: {}, additionalProperties: false },
+    _meta: { ui: { visibility: ['app'] } }
+  },
+  {
+    name: 'updates_acknowledge',
+    description: '将指定安装与目标版本的扩展更新提醒标为已读（App-only）',
+    inputSchema: {
+      type: 'object', required: ['keys'], additionalProperties: false,
+      properties: { keys: { type: 'array', maxItems: 1000, items: { type: 'string', minLength: 1, maxLength: 2000 } } }
     },
     _meta: { ui: { visibility: ['app'] } }
   },
@@ -540,6 +642,7 @@ export const TOOL_DEFINITIONS = [
         autoCheckUpdates: { type: 'boolean' },
         updateCheckIntervalHours: { type: 'integer', enum: UPDATE_CHECK_INTERVAL_HOURS },
         autoInstallMarketUpdates: { type: 'boolean' },
+        backupRetentionCount: { type: 'integer', minimum: 1, maximum: 20 },
         routeOrder: { type: 'array', items: { type: 'string' } },
         githubToken: { type: 'string' },
         gistId: { type: 'string' },
@@ -588,6 +691,14 @@ function detectNormalizedPlatform() {
 
 export async function handleToolCall(name, args = {}) {
   switch (name) {
+    case 'management_overview': return getManagementOverview();
+    case 'extension_annotations': return getExtensionAnnotations();
+    case 'extension_annotation_set': return setExtensionAnnotation(args);
+    case 'host_management_capabilities': return getHostManagementCapabilities();
+    case 'diagnostics_export': return buildDiagnosticReport();
+    case 'extension_backups': return listExtensionBackups(args);
+    case 'extension_rollback_prepare': return prepareExtensionRollback(args);
+    case 'extension_rollback_commit': return commitExtensionRollback(args);
     case 'open_market': {
       const { catalog, source, syncedAt } = await getCatalog({ preferLocal: true });
       return {
@@ -725,6 +836,18 @@ export async function handleToolCall(name, args = {}) {
         adoptAll: Boolean(args.adoptAll),
         confirmedSource: args.confirmedSource
       });
+    case 'install_task_start':
+      return startInstallTask({ source: args.source, expectedUpdateTarget: args.expectedUpdateTarget, checkForUpdate: args.checkForUpdate });
+    case 'install_task_status':
+      return getInstallTask(args.taskId);
+    case 'install_task_list':
+      return listInstallTasks();
+    case 'install_task_cancel':
+      return cancelInstallTask(args.taskId);
+    case 'install_task_retry':
+      return retryInstallTask(args.taskId);
+    case 'install_task_commit':
+      return commitInstallTask(args);
     case 'install_prepare':
       return installPrepare({ source: args.source, expectedUpdateTarget: args.expectedUpdateTarget,
         checkForUpdate: args.checkForUpdate === true });
@@ -738,19 +861,12 @@ export async function handleToolCall(name, args = {}) {
         restoreSnapshot: Boolean(args.restoreSnapshot),
         forceRestore: args.forceRestore === true
       });
-    case 'updates_check': {
-      if (args.automatic !== true || args.ids || args.includeChangelog) {
-        return checkUpdates({ ids: args.ids || null, includeChangelog: args.includeChangelog === true, refreshCatalog: args.refreshCatalog === true });
-      }
-      const { installedFile } = getMarketPaths();
-      const stamp = await fs.stat(installedFile).then(({ mtimeMs }) => mtimeMs).catch((error) => {
-        if (error.code === 'ENOENT') return 0;
-        throw error;
-      });
-      const { updateCheckIntervalHours } = await loadSettings();
-      const intervalMs = (updateCheckIntervalHours || 6) * 60 * 60_000;
-      return runAutomaticCheck('extensions', JSON.stringify([installedFile, stamp, intervalMs]), intervalMs, () => checkUpdates());
-    }
+    case 'updates_check':
+      return checkUpdatesWithSchedule({ ids: args.ids || null, includeChangelog: args.includeChangelog === true, refreshCatalog: args.refreshCatalog === true });
+    case 'updates_schedule_status':
+      return getUpdateScheduleStatus();
+    case 'updates_acknowledge':
+      return acknowledgeUpdateNotifications(args.keys);
     case 'market_update_check':
       return args.automatic === true
         ? runAutomaticCheck('market', getMarketPaths().root, 6 * 60 * 60_000, checkOfficialMarketRelease)
@@ -818,6 +934,7 @@ export async function handleToolCall(name, args = {}) {
           catalogUrl: DEFAULT_SETTINGS.catalogUrl
         });
         resetNetworkRoutes();
+        await refreshUpdateSchedule();
         return publicSettings(saved);
       }
       const patch = Object.fromEntries(
@@ -828,6 +945,10 @@ export async function handleToolCall(name, args = {}) {
       }
       if (patch.autoCheckUpdates !== undefined && typeof patch.autoCheckUpdates !== 'boolean') {
         throw new Error('autoCheckUpdates must be a boolean');
+      }
+      if (patch.backupRetentionCount !== undefined && (!Number.isInteger(patch.backupRetentionCount) ||
+          patch.backupRetentionCount < 1 || patch.backupRetentionCount > 20)) {
+        throw new Error('backupRetentionCount must be an integer from 1 to 20');
       }
       if (patch.githubToken !== undefined) {
         if (typeof patch.githubToken !== 'string' || /\s/.test(patch.githubToken.trim())) {
@@ -866,10 +987,12 @@ export async function handleToolCall(name, args = {}) {
       if (patch.webdavUser !== undefined) patch.webdavUser = String(patch.webdavUser).trim();
       const saved = await saveSettings(patch);
       if (['proxyPrefix', 'routeOrder', 'mirrors'].some((key) => Object.hasOwn(patch, key))) resetNetworkRoutes();
+      await refreshUpdateSchedule();
       return publicSettings(saved);
     }
     case 'backup_apply_preferences': {
       const result = await applyBackupPreferences(args.manifest);
+      if (result.applied) await refreshUpdateSchedule();
       return result.applied ? { ...result, settings: publicSettings(result.settings) } : result;
     }
     case 'diagnostics_info': {
@@ -989,8 +1112,15 @@ export async function handleRpcMessage(msg) {
 }
 
 export function startStdioServer() {
-  cleanupStaleTmpDirs().catch((error) => console.error('[agy-market:mcp] Could not clear stale temporary files', error));
+  initializeInstallTasks()
+    .then(async () => cleanupStaleTmpDirs({ protectedJobIds: await getProtectedInstallJobIds() }))
+    .catch((error) => console.error('[agy-market:mcp] Could not recover install tasks or clear stale temporary files', error));
+  startUpdateScheduler().catch((error) => console.error('[agy-market:mcp] Could not initialize background update checks', error));
   const rl = readline.createInterface({ input: process.stdin, terminal: false });
+  rl.once('close', stopUpdateScheduler);
+  rl.once('close', () => {
+    shutdownInstallTasks().catch((error) => console.error('[agy-market:mcp] Could not persist interrupted install tasks', error));
+  });
   rl.on('line', async (line) => {
     const trimmed = line.trim();
     if (!trimmed) return;

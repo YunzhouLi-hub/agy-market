@@ -168,12 +168,12 @@ export async function readResponseBuffer(response, maxBytes, onProgress) {
   const report = (receivedBytes) => onProgress?.({
     receivedBytes, totalBytes: receivedBytes <= totalBytes ? totalBytes : null
   });
-  report(0);
+  await report(0);
   if (!response.body) {
     if (!response.arrayBuffer) return Buffer.alloc(0);
     const buffer = Buffer.from(await response.arrayBuffer());
     if (buffer.length > maxBytes) throw oversized();
-    report(buffer.length);
+    await report(buffer.length);
     return buffer;
   }
 
@@ -184,7 +184,7 @@ export async function readResponseBuffer(response, maxBytes, onProgress) {
     size += buffer.length;
     if (size > maxBytes) throw oversized();
     chunks.push(buffer);
-    report(size);
+    await report(size);
   }
   return Buffer.concat(chunks, size);
 }

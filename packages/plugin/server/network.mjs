@@ -188,13 +188,13 @@ async function readRoute(candidate, { expect, deadline, headers, signal, fetchIm
       throw Object.assign(new Error(`HTTP ${response.status}`), { httpStatus: response.status });
     }
     const contentType = response.headers?.get?.('content-type') || '';
-    const buffer = await readResponseBuffer(response, maxBytes, (progress) => {
+    const buffer = await readResponseBuffer(response, maxBytes, async (progress) => {
       clearTimeout(timer);
       const remaining = deadline - Date.now();
       timer = remaining > RESPONSE_IDLE_TIMEOUT_MS
         ? abortAfter(RESPONSE_IDLE_TIMEOUT_MS, 'AGY_RESPONSE_IDLE_TIMEOUT')
         : abortAfter(remaining, 'AGY_RESPONSE_TIMEOUT');
-      onProgress?.(progress);
+      await onProgress?.(progress);
     });
     requestSignal.throwIfAborted();
 

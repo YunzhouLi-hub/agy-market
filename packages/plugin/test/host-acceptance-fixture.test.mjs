@@ -1,0 +1,141 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import readline from 'node:readline';
+import { spawn, execFile } from 'node:child_process';
+import { promisify } from 'node:util';
+import { createHash } from 'node:crypto';
+import { once } from 'node:events';
+import { setTimeout as delay } from 'node:timers/promises';
+import test from 'node:test';
+import { buildHostFixture, validateHostToolNames } from '../../../scripts/acceptance/build-host-fixture.mjs';
+import { extensionFixture } from '../../../scripts/acceptance/fixture-data.mjs';
+
+test('host acceptance fixture uses real package hashes, isolated transport, and production lifecycle', { timeout: 120000 }, async (t) => {
+  const output = await fs.mkdtemp(path.join(os.tmpdir(), 'agy-host-acceptance-'));
+  let child;
+  let exited;
+  t.after(async () => {
+    if (child) {
+      child.stdin.end();
+      const stopped = await Promise.race([exited.then(() => true), delay(3000).then(() => false)]);
+      if (!stopped) {
+        const entries = (await fs.readFile(path.join(output, 'trace.jsonl'), 'utf8')).trim().split('\n').map(JSON.parse);
+        for (const pid of new Set(entries.filter((entry) => entry.event === 'process-start').map((entry) => entry.pid))) {
+          try { process.kill(pid); } catch (error) { if (error.code !== 'ESRCH') throw error; }
+        }
+        await exited;
+      }
+    }
+    await fs.rm(output, { recursive: true, force: true });
+  });
+  const fixture = await buildHostFixture(output);
+  const sourceManifest = JSON.parse(await fs.readFile(new URL('../plugin.json', import.meta.url), 'utf8'));
+  assert.equal(fixture.sourceVersion, sourceManifest.version);
+  assert.equal(fixture.wrapperName, 'agy-p5-20261208');
+  assert.throws(() => validateHostToolNames('agy-market-acceptance-20261208'), /invalid host MCP tool names/);
+  assert.throws(() => validateHostToolNames('invalid.wrapper'), /invalid host MCP tool names/);
+  await assert.rejects(buildHostFixture(output), /refusing to overwrite/);
+  await assert.rejects(buildHostFixture('relative-output'), /absolute/);
+  const wrapper = JSON.parse(await fs.readFile(path.join(fixture.wrapperRoot, 'mcp_config.json')));
+  assert.equal(wrapper.mcpServers['agy-market'].args[0], fixture.args[0]);
+  assert.equal(wrapper.mcpServers['agy-market'].env.AGY_MARKET_HOME_OVERRIDE, fixture.home);
+  const archive = await fs.readFile(path.join(output, 'release', 'agy-market-v0.1.19.zip'));
+  assert.equal(createHash('sha256').update(archive).digest('hex'), fixture.releaseSha256);
+  for (const [root, version] of [[fixture.runningRoot, '0.1.18'], [path.join(output, 'release', 'agy-market'), '0.1.19']]) {
+    assert.equal(JSON.parse(await fs.readFile(path.join(root, 'plugin.json'))).version, version);
+    assert.equal(JSON.parse(await fs.readFile(path.join(root, 'package.json'))).version, version);
+    assert.match(await fs.readFile(path.join(root, 'web', 'dist', 'app.html'), 'utf8'), new RegExp(`name="agy-market-version" content="${version.replaceAll('.', '\\.')}"`));
+  }
+  const env = { ...process.env, ...fixture.env };
+  const probe = await promisify(execFile)(process.execPath, ['--input-type=module', '-e', `
+    import assert from 'node:assert/strict';
+    import https from 'node:https';
+    import dns from 'node:dns/promises';
+    import net from 'node:net';
+    await assert.rejects(fetch('https://example.com/private?token=secret'), { code: 'AGY_ACCEPTANCE_NETWORK_BLOCKED' });
+    await assert.rejects(dns.lookup('example.com'), { code: 'AGY_ACCEPTANCE_NETWORK_BLOCKED' });
+    assert.throws(() => net.connect(443, 'example.com'), { code: 'AGY_ACCEPTANCE_NETWORK_BLOCKED' });
+    const socket = new net.Socket();
+    try {
+      assert.throws(() => socket.connect(443, 'example.com'), { code: 'AGY_ACCEPTANCE_NETWORK_BLOCKED' });
+      assert.equal(socket.connecting, false);
+      assert.equal(socket.remoteAddress, undefined);
+    } finally { socket.destroy(); }
+    await new Promise((resolve, reject) => https.get('https://example.com/').on('error', (error) => {
+      try { assert.equal(error.code, 'AGY_ACCEPTANCE_NETWORK_BLOCKED'); resolve(); } catch (failure) { reject(failure); }
+    }));
+    console.log('isolated');
+  `], { env, windowsHide: true });
+  assert.equal(probe.stdout.trim(), 'isolated');
+  assert.ok(!probe.stderr.includes('token=secret'));
+
+  child = spawn(fixture.command, fixture.args, { env, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true });
+  let stderr = '';
+  child.stderr.setEncoding('utf8').on('data', (chunk) => { stderr += chunk; });
+  exited = once(child, 'exit');
+  const lines = readline.createInterface({ input: child.stdout });
+  const waiting = new Map();
+  let nextId = 0;
+  lines.on('line', (line) => {
+    const message = JSON.parse(line);
+    const pending = waiting.get(message.id);
+    if (!pending) return;
+    waiting.delete(message.id);
+    clearTimeout(pending.timer);
+    if (message.error || message.result?.isError) pending.reject(new Error(JSON.stringify(message) + '\n' + stderr));
+    else pending.resolve(message.result);
+  });
+  child.on('exit', () => {
+    for (const pending of waiting.values()) { clearTimeout(pending.timer); pending.reject(new Error('Fixture MCP exited: ' + stderr)); }
+    waiting.clear();
+  });
+  const rpc = (method, params = {}) => new Promise((resolve, reject) => {
+    const id = ++nextId;
+    const timer = setTimeout(() => { waiting.delete(id); reject(new Error(`RPC timeout: ${method}\n${stderr}`)); }, 20000);
+    waiting.set(id, { resolve, reject, timer });
+    child.stdin.write(JSON.stringify({ jsonrpc: '2.0', id, method, params }) + '\n');
+  });
+  const tool = async (name, args = {}) => (await rpc('tools/call', { name, arguments: args })).structuredContent;
+  assert.equal((await rpc('initialize')).serverInfo.version, '0.1.18');
+  const registeredTools = (await rpc('tools/list')).tools;
+  assert.deepEqual(fixture.hostToolNames, registeredTools.map(({ name }) => `mcp_${fixture.wrapperName}_agy-market_${name}`));
+  assert.ok(fixture.hostToolNames.every((name) => /^[a-zA-Z0-9_-]{1,64}$/.test(name)));
+  const catalog = await tool('catalog_list');
+  assert.ok(JSON.stringify(catalog).includes(fixture.fixtureId));
+  const prepared = await tool('install_prepare', { source: fixture.fixtureId });
+  const first = await tool('install_commit', { jobId: prepared.jobId, acceptRisk: true, acceptCoverageReview: true });
+  assert.equal(first.success, true);
+  assert.equal(JSON.parse(await fs.readFile(path.join(first.targetPath, 'plugin.json'))).version, '1.0.0');
+  await fs.writeFile(path.join(first.targetPath, 'config.json'), '{"local":true}\n');
+  await fs.writeFile(path.join(first.targetPath, 'data', 'state.txt'), 'local data\n');
+  await fs.writeFile(path.join(output, 'control.json'), '{"extensionVersion":2}\n');
+  const secondPrepared = await tool('install_prepare', { source: fixture.fixtureId, checkForUpdate: true });
+  await tool('install_commit', { jobId: secondPrepared.jobId, acceptRisk: true, acceptCoverageReview: true, acceptUpdateReview: true });
+  assert.equal(JSON.parse(await fs.readFile(path.join(first.targetPath, 'plugin.json'))).version, '2.0.0');
+  const backups = await tool('extension_backups', { id: fixture.fixtureId });
+  const review = await tool('extension_rollback_prepare', { id: fixture.fixtureId, backupId: backups.backups[0].backupId });
+  await tool('extension_rollback_commit', { rollbackId: review.rollbackId, acceptRollbackReview: true });
+  assert.equal(JSON.parse(await fs.readFile(path.join(first.targetPath, 'plugin.json'))).version, '1.0.0');
+  assert.equal(await fs.readFile(path.join(first.targetPath, 'config.json'), 'utf8'), '{"local":true}\n');
+  assert.equal(await fs.readFile(path.join(first.targetPath, 'data', 'state.txt'), 'utf8'), 'local data\n');
+  assert.equal((await tool('market_update_check')).latestVersion, '0.1.19');
+  const staged = await tool('market_update_stage', { expectedVersion: '0.1.19' });
+  assert.equal(staged.version, '0.1.19');
+  let status;
+  const deadline = Date.now() + 30000;
+  do { status = await tool('market_update_status'); if (status.status !== 'installed') await delay(50); } while (status.status !== 'installed' && Date.now() < deadline);
+  assert.equal(status.status, 'installed', JSON.stringify(status) + '\n' + stderr);
+  assert.equal((await rpc('initialize')).serverInfo.version, '0.1.19');
+  const trace = (await fs.readFile(path.join(output, 'trace.jsonl'), 'utf8')).trim().split('\n').map(JSON.parse);
+  const runtimes = trace.filter((entry) => entry.event === 'process-start' && entry.role === 'runtime');
+  assert.deepEqual(runtimes.map((entry) => entry.version), ['0.1.18', '0.1.19']);
+  assert.ok(runtimes.every((entry) => entry.ppid === child.pid));
+  assert.ok(trace.some((entry) => entry.event === 'process-start' && entry.role === 'worker'));
+  const blockedRequests = trace.filter((entry) => entry.event === 'blocked-network');
+  assert.equal(blockedRequests.length, 5);
+  assert.ok(blockedRequests.some((entry) => entry.kind === 'socket' &&
+    entry.inputSha256 === createHash('sha256').update('Socket.prototype.connect').digest('hex')));
+  assert.ok(trace.some((entry) => entry.url?.includes(extensionFixture(2).commit.sha)));
+});

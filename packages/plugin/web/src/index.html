@@ -234,6 +234,8 @@
           </div>
         </div>
         <div class="cat-pills" id="installed-subfilters"></div>
+        <label class="personal-group-filter"><span data-i18n="personalGroup">个人分组</span><select id="installed-personal-group" class="mini-select"><option value="">全部个人分组</option></select></label>
+        <div id="management-annotations-error" role="alert" class="scan-box danger" hidden></div>
         <details id="installed-update-check" class="installed-update-check">
           <summary data-i18n="installedUpdateCheckTitle">更新检查</summary>
           <div class="installed-update-check-content">
@@ -251,8 +253,9 @@
               <button type="button" id="btn-check-installed-updates" class="btn" data-i18n="installedCheckNow">立即检查</button>
               <button type="button" id="btn-view-installed-updates" class="btn hidden" data-i18n="installedViewUpdates">查看更新</button>
             </div>
-            <div class="installed-update-check-note" data-i18n="installedUpdateHint">默认关闭。开启后在市场打开时定期检查，只提醒，安装由你确认。</div>
+            <div class="installed-update-check-note" data-i18n="installedUpdateHint">默认关闭。开启后由后台定期检查；关闭市场页面后仍继续，退出 MCP 服务后暂停。只提醒，安装由你确认。</div>
             <div id="installed-update-check-status" class="installed-update-check-note" role="status"></div>
+            <div id="installed-update-schedule-status" class="installed-update-check-note" role="status"></div>
             <div id="installed-update-check-error" class="installed-update-check-error" role="alert" hidden></div>
           </div>
         </details>
@@ -282,6 +285,7 @@
             <div><dt data-i18n="catalogIntakeVerified">目录已核验</dt><dd data-intake-field="verifiedTotal"></dd></div>
           </dl>
           <p id="catalog-intake-discovery" class="hidden"></p>
+          <div id="catalog-intake-attempts"></div>
         </section>
 
         <!-- 4-Card KPI Row (Discover Plugins overview) -->
@@ -349,11 +353,27 @@
           </div>
         </section>
 
+        <section id="install-tasks-panel" class="glass-slab panel-card hidden" aria-label="安装任务">
+          <details id="install-tasks-details">
+            <summary id="install-tasks-heading">安装任务</summary>
+            <p id="install-tasks-note" style="font-size:12px;">关闭页面后任务继续；需要安装确认的任务会等待你返回。</p>
+            <div id="install-tasks-error" role="alert" class="scan-box danger hidden"></div>
+            <div id="install-tasks-list" style="display:grid;gap:8px;max-height:280px;overflow:auto;"></div>
+            <button id="btn-refresh-install-tasks" class="btn" style="margin-top:8px;">刷新任务</button>
+          </details>
+        </section>
+
         <!-- Main Dynamic Grid -->
         <section id="catalog-grid" class="market-grid"></section>
 
       <!-- Updates & Diagnostics / Settings & Backup Containers -->
       <section id="view-updates" class="panel-stack hidden">
+        <div class="glass-slab panel-card" id="management-center">
+          <div class="panel-row"><strong data-i18n="managementTitle">任务与历史</strong><button id="btn-refresh-management" class="btn" data-i18n="refreshManagement">刷新任务中心</button></div>
+          <p data-i18n="managementHint">安装任务、市场自更新和操作历史集中查看。回滚前会重新核验备份并等待确认。</p>
+          <div id="management-error" role="alert" class="scan-box danger" hidden></div>
+          <div id="management-history" class="management-list" role="status"></div>
+        </div>
         <div class="glass-slab panel-card">
           <div class="panel-row">
             <strong>AGY Market</strong>
@@ -377,6 +397,7 @@
             <strong data-i18n="diagTitle">本机服务、网络熔断与缓存诊断</strong>
             <div style="display:flex;gap:6px;flex-wrap:wrap;">
               <button type="button" id="btn-refresh-diag" class="btn" style="padding:3px 10px;" data-i18n="btnRefreshDiag">刷新状态</button>
+              <button type="button" id="btn-export-diagnostics" class="btn" data-i18n="exportDiagnostics">下载诊断 JSON</button>
               <button type="button" id="btn-refresh-catalog" class="btn catalog-refresh-btn" style="padding:3px 10px;">
                 <span data-icon="RefreshCw" aria-hidden="true"></span>
                 <span data-i18n="btnRefreshCatalog">刷新市场目录</span>
@@ -385,6 +406,7 @@
               <button type="button" id="btn-clear-all-cache" class="btn" style="padding:3px 10px;" data-i18n="btnClearAllCache">清全量缓存并重建</button>
             </div>
           </div>
+          <div id="diagnostics-error" role="alert" class="scan-box danger" hidden></div>
           <div class="panel-row">
             <span data-i18n="diagBackendLabel">扩展市场后台服务</span>
             <span id="diag-mcp-status" style="color:var(--emerald-bright);font-size:11.5px;">● 已连接 · 本地极速运行（0 Token）</span>
@@ -462,6 +484,9 @@
               <span data-icon="Download"></span>
               <span data-i18n="backupTitle">备份导出与 Dry-Run 恢复</span>
             </div>
+            <label for="setting-backup-retention" data-i18n="backupRetention">每个扩展保留备份数（1–20）</label>
+            <div class="management-actions"><input id="setting-backup-retention" class="field-input" type="number" min="1" max="20" step="1" value="3" /><button id="btn-save-backup-retention" class="btn" data-i18n="saveBackupRetention">保存保留数量</button></div>
+            <div id="backup-retention-status" role="status"></div>
             <div style="display:flex;gap:8px;flex-wrap:wrap;">
               <button id="btn-export-backup" class="btn" data-i18n="btnExportBackup">导出 JSON 清单</button>
               <button id="btn-download-backup" class="btn" data-i18n="btnDownloadBackup">下载 .json 文件</button>
@@ -470,6 +495,7 @@
               <input id="backup-file-input" type="file" accept=".json,application/json" style="display:none;" />
             </div>
             <textarea id="backup-json" class="field-textarea" style="min-height:130px;" data-i18n-placeholder="backupPlaceholder" placeholder="导出结果将显示在此处；也可粘贴备份 JSON 执行 Dry-Run 差异预览..."></textarea>
+            <div id="backup-download-error" role="alert" hidden></div>
             <div id="dryrun-result" style="font-size:11.5px;color:var(--text-2);display:flex;flex-wrap:wrap;align-items:center;gap:8px;"></div>
           </div>
 
@@ -598,6 +624,9 @@
       </div>
       <p id="detail-summary" style="margin:0;font-size:12px;color:var(--text-2);"></p>
       <p id="detail-compatibility" class="card-compatibility"></p>
+      <p id="detail-evidence" class="card-compatibility"></p>
+      <p id="detail-metadata-time" class="card-compatibility"></p>
+      <p id="detail-preview" class="catalog-readme-preview"></p>
       <div id="detail-screenshots"></div>
       <div style="display:flex;flex-wrap:wrap;align-items:center;gap:8px;">
         <button id="btn-detail-open-url" class="btn" data-i18n="btnOpenGithub">打开 GitHub</button>
@@ -624,10 +653,15 @@
         <div class="scan-progress-track"><div class="scan-progress-bar"></div></div>
       </div>
       <div id="scan-error" class="scan-box danger hidden" style="font-size:12px;word-break:break-word;"></div>
+      <div id="scan-task-progress" class="scan-box info hidden" role="status">
+        <div id="scan-task-stage"></div>
+        <progress id="scan-task-bytes" max="100" style="width:100%;accent-color:var(--emerald);"></progress>
+      </div>
       <div id="scan-summary" style="font-size:11px;font-family:var(--font-mono);color:var(--text-3);word-break:break-all;"></div>
       <div style="display:flex;flex-direction:column;gap:8px;overflow-y:auto;max-height:48vh;">
         <div id="scan-version-card" class="scan-box info hidden" style="display:flex;flex-direction:column;gap:6px;"></div>
         <div id="scan-conversion" class="scan-box info hidden"></div>
+        <div id="scan-local-files" class="scan-box info hidden"></div>
         <div id="scan-capabilities" class="scan-box hidden"></div>
         <div id="scan-conflict" class="scan-box warn hidden" style="display:flex;flex-direction:column;gap:6px;">
           <strong data-i18n="conflictTitle">检测到同名手动安装目录冲突</strong>
@@ -653,6 +687,8 @@
         <span id="coverage-ack-text"></span>
       </label>
       <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:4px;">
+        <button id="btn-scan-background" class="btn hidden">稍后查看</button>
+        <button id="btn-scan-task-retry" class="btn hidden">重新扫描</button>
         <button id="btn-scan-cancel" class="btn" data-i18n="btnCancel">取消</button>
         <button id="btn-scan-confirm" class="btn btn-emerald" data-i18n="btnConfirmInstall">确认落盘安装</button>
       </div>
@@ -709,6 +745,8 @@
     <div class="glass-slab modal-sheet narrow">
       <strong style="font-size:14.5px;" data-i18n="activationTitle">安装完成 · 生效引导</strong>
       <div id="activation-message" style="font-size:12.5px;color:var(--text-2);line-height:1.6;"></div>
+      <div id="activation-status" role="status" style="font-size:12px;white-space:pre-wrap;"></div>
+      <div id="activation-warning" class="scan-box warn" role="alert" hidden></div>
       <div id="activation-backup" hidden style="font-size:12px;color:var(--text-2);overflow-wrap:anywhere;"></div>
       <div id="activation-uri-row" class="hidden" style="align-items:center;justify-content:space-between;gap:8px;padding:8px 10px;border-radius:10px;background:var(--surface-2);border:1px solid var(--border);">
         <code id="activation-uri" style="font-size:11.5px;font-family:var(--font-mono);word-break:break-all;"></code>
@@ -721,6 +759,22 @@
   </dialog>
 
   <!-- Sandbox-safe Confirm Modal -->
+  <dialog id="extension-management-modal" class="native-modal" aria-labelledby="extension-management-title">
+    <div class="glass-slab modal-sheet management-sheet">
+      <div class="panel-row"><h2 id="extension-management-title"></h2><button id="btn-close-management" class="btn" data-i18n="managementClose">关闭</button></div>
+      <div id="extension-management-error" class="scan-box danger" role="alert" hidden></div>
+      <label for="extension-personal-group" data-i18n="personalGroup">个人分组</label>
+      <input id="extension-personal-group" class="field-input" maxlength="64" />
+      <label for="extension-personal-note" data-i18n="personalNote">个人备注</label>
+      <textarea id="extension-personal-note" class="field-textarea" maxlength="2000"></textarea>
+      <button id="btn-save-annotation" class="btn" data-i18n="saveAnnotation">保存分组与备注</button>
+      <div id="extension-host-control" class="scan-box"></div>
+      <h3 data-i18n="extensionBackups">可恢复备份</h3>
+      <div id="extension-backups" class="management-list"></div>
+      <div id="extension-management-receipt" class="scan-box" role="status" hidden></div>
+    </div>
+  </dialog>
+
   <dialog id="confirm-modal" class="native-modal">
     <div class="glass-slab modal-sheet narrow">
       <strong id="confirm-title" style="font-size:14.5px;">确认操作</strong>
@@ -784,9 +838,14 @@
       let currentInstalledGroup = 'plugins';
       let inspectedInstalledId = null;
       const installedViews = {
-        plugins: { filter: 'all', page: 1 },
-        'skills-mcp': { filter: 'all', page: 1 }
+        plugins: { filter: 'all', page: 1, personalGroup: '' },
+        'skills-mcp': { filter: 'all', page: 1, personalGroup: '' }
       };
+      let extensionAnnotations = {};
+      let managementOverview = null;
+      let managementExtensionId = null;
+      let managementBusy = false;
+      let managementOpenSequence = 0;
       const ALLOWED_PAGE_SIZES = [20, 50, 100];
       let currentPageSize = (() => {
         try {
@@ -901,7 +960,11 @@
           tabSkillsMcp: 'Skills & MCP',
           tabInstalled: '已安装',
           tabSaved: '我的收藏',
-          tabUpdates: '更新与诊断',
+          tabUpdates: '任务、更新与诊断',
+          managementTitle: '任务与历史', managementHint: '安装任务、市场自更新和操作历史集中查看。回滚前会重新核验备份并等待确认。',
+          refreshManagement: '刷新任务中心', personalGroup: '个人分组', personalNote: '个人备注', saveAnnotation: '保存分组与备注',
+          managementClose: '关闭', extensionBackups: '可恢复备份', exportDiagnostics: '下载诊断 JSON',
+          backupRetention: '每个扩展保留备份数（1–20）', saveBackupRetention: '保存保留数量',
           tabSettings: '设置与备份',
           hostWorkspace: '宿主工作区',
           kpiPlugins: '社区插件库',
@@ -941,7 +1004,7 @@
           filterAllStatus: '全部状态',
           catalogVerifiedOnly: '仅已核验',
           catalogVerifiedBadge: '安装已核验',
-          catalogVerifiedHint: '目录记录了固定提交的安装核验结果',
+          catalogVerifiedHint: '固定提交通过静态检查与隔离落盘核验；未运行第三方代码，宿主实际加载尚未确认',
           catalogVerifiedUnsupported: '当前后台服务不支持已核验筛选。请刷新 AGY Market 扩展服务后重试。',
           catalogVerifiedEmpty: '当前分区或筛选条件下暂无通过安装核验的条目。',
           catalogIntakeTitle: '社区目录核验',
@@ -1053,9 +1116,13 @@
           installedCheckNow: '立即检查',
           installedViewUpdates: '查看更新',
           installedConfigureUpdates: '前往已安装设置',
-          installedUpdateHint: '默认关闭。开启后在市场打开时定期检查，只提醒，安装由你确认。',
+          installedUpdateHint: '默认关闭。开启后由后台定期检查；关闭市场页面后仍继续，退出 MCP 服务后暂停。只提醒，安装由你确认。',
           installedUpdateChecking: '正在检查已安装扩展…',
-          installedUpdateUnchecked: '本次打开后尚未检查',
+          installedUpdateUnchecked: '尚无已保存的检查结果',
+          installedUpdateSchedule: '后台上次成功 {last} · 下次检查 {next}',
+          installedUpdateNever: '尚无',
+          installedUpdateDisabled: '已关闭自动检查',
+          installedUpdateStatusFailed: '无法读取后台检查状态',
           installedUpdateSummary: '最近检查 {date} · 已检查 {checked} 项 · {updates} 项可更新',
           installedUpdatePartial: '{failed} 项检查失败',
           installedUpdateCatalogWarning: '远程目录刷新失败，结果包含本地目录数据。',
@@ -1113,7 +1180,11 @@
           tabSkillsMcp: 'Skills & MCP',
           tabInstalled: 'Installed',
           tabSaved: 'Favorites',
-          tabUpdates: 'Updates',
+          tabUpdates: 'Tasks & Updates',
+          managementTitle: 'Tasks & history', managementHint: 'Review installation tasks, market updates and operation history. Rollback verifies the backup and waits for your confirmation.',
+          refreshManagement: 'Refresh task center', personalGroup: 'Personal group', personalNote: 'Personal note', saveAnnotation: 'Save group & note',
+          managementClose: 'Close', extensionBackups: 'Restore backups', exportDiagnostics: 'Download diagnostics JSON',
+          backupRetention: 'Backups retained per extension (1–20)', saveBackupRetention: 'Save retention',
           tabSettings: 'Settings & Backup',
           hostWorkspace: 'Host Workspace',
           kpiPlugins: 'Plugin Library',
@@ -1153,7 +1224,7 @@
           filterAllStatus: 'All Status',
           catalogVerifiedOnly: 'Verified only',
           catalogVerifiedBadge: 'Install verified',
-          catalogVerifiedHint: 'The catalog records an install verification for the pinned commit',
+          catalogVerifiedHint: 'Pinned commit passed static checks and isolated installation; third-party code was not run and host loading is unconfirmed',
           catalogVerifiedUnsupported: 'This server version does not support verified-only browsing. Refresh the AGY Market extension service and try again.',
           catalogVerifiedEmpty: 'No install-verified items match the current filters.',
           catalogIntakeTitle: 'Community catalog verification',
@@ -1265,9 +1336,13 @@
           installedCheckNow: 'Check now',
           installedViewUpdates: 'View updates',
           installedConfigureUpdates: 'Configure in Installed',
-          installedUpdateHint: 'Off by default. When enabled, checks run while the market is open and notify you. You confirm each installation.',
+          installedUpdateHint: 'Off by default. Background checks continue after closing the market page and pause when the MCP service exits. You confirm each installation.',
           installedUpdateChecking: 'Checking installed extensions…',
-          installedUpdateUnchecked: 'No checks since the market opened',
+          installedUpdateUnchecked: 'No saved check results yet',
+          installedUpdateSchedule: 'Last background success {last} · Next check {next}',
+          installedUpdateNever: 'None yet',
+          installedUpdateDisabled: 'Automatic checks are off',
+          installedUpdateStatusFailed: 'Could not read background check status',
           installedUpdateSummary: 'Last checked {date} · {checked} checked · {updates} available',
           installedUpdatePartial: '{failed} checks failed',
           installedUpdateCatalogWarning: 'The remote catalog could not be refreshed. Results include local data.',
@@ -1353,6 +1428,7 @@
         renderRuntimeStrip();
         setMarketUpdateState(marketUpdateState);
         renderCatalogIntake();
+        if (managementOverview) renderManagementCenter(managementOverview);
         if (selectedItem) selectItem(selectedItem, false);
         if (localImportState) renderLocalImport(localImportState);
       }
@@ -1458,6 +1534,11 @@
       function humanizeError(errOrMsg, retryInstall = false) {
         const raw = String(errOrMsg?.message || errOrMsg || '').trim();
         const enMode = lang === 'en';
+        if (errOrMsg?.code === 'AGY_HOST_DOWNLOAD_UNSUPPORTED') return enMode
+          ? 'The current host does not support file downloads. The file cannot be saved.'
+          : '当前宿主不支持文件下载，无法保存文件。';
+        if (errOrMsg?.code === 'AGY_HOST_DOWNLOAD_DECLINED') return enMode
+          ? 'The download was cancelled or rejected by the host.' : '下载已取消或被宿主拒绝。';
         if (!raw) return enMode ? 'Something went wrong. Please try again.' : '操作未能完成，请稍后重试。';
         const low = raw.toLowerCase();
         if (raw.includes('AGY_EXTENSION_UPDATE_RECOVERY_REQUIRED')) {
@@ -1535,15 +1616,6 @@
           .replace(/https?:\/\/[^\s)]+/g, (u) => u.slice(0, 48) + (u.length > 48 ? '...' : ''))
           .replace(/\b(Error:|ENOENT|EPERM|EBUSY|EACCES|EXDEV|ETIMEDOUT):?\s*/gi, '')
           .trim();
-      }
-
-      async function discardBlockedBatchInstall(jobId, error) {
-        if (!jobId || !isInstallTargetBusy(error)) return;
-        try {
-          await callAppTool('install_cancel', { jobId });
-        } catch (cancelError) {
-          console.error('[agy-market] blocked batch install cleanup failed', jobId, cancelError);
-        }
       }
 
       function syncBodyModalState() {
@@ -2150,6 +2222,7 @@
       function cardCompatibility(item) {
         const en = lang === 'en';
         const requirement = item.compatibilityRequirement?.[lang];
+        if (requirement) return requirement;
         if (item.compatibility === 'native-manifest') {
           const label = en ? 'Antigravity plugin manifest' : 'Antigravity 插件清单';
           return requirement ? `${label} · ${requirement}` : label;
@@ -2164,6 +2237,21 @@
           return en ? 'Requires conversion and a pre-install scan' : '需要跨平台适配与安装前扫描';
         }
         return en ? 'Antigravity compatibility checked at install' : '安装前检查 Antigravity 适配性';
+      }
+
+      function catalogMetadataTime(item) {
+        const meta = item.metadataProvenance;
+        const en = lang === 'en';
+        const checked = meta?.fetchedAt && Number.isFinite(Date.parse(meta.fetchedAt))
+          ? new Date(meta.fetchedAt).toLocaleString(lang) : (en ? 'Unknown' : '未知');
+        const source = meta?.source || (en ? 'legacy snapshot' : '历史快照');
+        return `${en ? 'Metadata' : '元数据'}: ${checked} · ${source}${meta?.status === 'failed' ? ` · ${en ? 'Refresh failed' : '刷新失败'}: ${meta.error?.message || (en ? 'See sync report' : '查看同步报告')}` : ''}`;
+      }
+
+      function catalogVerificationBasis(item) {
+        if (!item.verifiedCommit) return lang === 'en' ? 'No pinned installation verification; host loading unconfirmed' : '无固定提交安装核验记录；宿主实际加载未确认';
+        const time = item.verifiedInstall?.checkedAt;
+        return `${t('catalogVerifiedHint')} · ${item.verifiedCommit.slice(0, 12)}${time ? ` · ${new Date(time).toLocaleString(lang)}` : ''}`;
       }
 
       const catalogCardLayout = new ResizeObserver((entries) => {
@@ -2236,7 +2324,7 @@
         const url = image.dataset.catalogImage;
         try {
           const result = await callAppTool('asset_proxy', { url }, { background: true });
-          if (!isImageDataUri(result?.dataUri)) throw new Error('Image unavailable');
+          if (typeof result?.dataUri !== 'string' || !/^data:image\/(?:png|jpeg|gif|webp|avif);base64,/.test(result.dataUri)) throw new Error('Screenshot must be a raster image');
           if (!image.isConnected) return false;
           image.src = result.dataUri;
           await image.decode();
@@ -2397,9 +2485,11 @@
               <span class="card-version" data-card-version="${escapeHtml(item.id)}">${escapeHtml(cardVersion(item))}</span>
               ${stars > 0 ? `<span>·</span><span style="color:var(--text);">★ ${formatStars(stars)}</span>` : ''}
             </div>
-            <p class="card-desc">${escapeHtml(desc)}</p>
+            <p class="card-desc">${escapeHtml(item.functionDescription?.[lang] || desc)}</p>
             ${catalogScreenshots(item, true)}
             <p class="card-compatibility">${escapeHtml(cardCompatibility(item))}</p>
+            <p class="card-compatibility">${escapeHtml(catalogMetadataTime(item))}</p>
+            ${item.verifiedCommit ? `<p class="card-compatibility">${escapeHtml(catalogVerificationBasis(item))}</p>` : ''}
             <div class="card-foot">
               <div class="tag-pills">
                 <span class="pill-tag"><span class="dot-ind dot-${risk}"></span>${escapeHtml(riskLabel)}</span>
@@ -2802,6 +2892,7 @@
         }
         const groupItems = groups[currentInstalledGroup];
         const view = installedViews[currentInstalledGroup];
+        renderPersonalGroupFilter(groupItems, view);
         const pending = groupItems.filter((item) => !item.managed && !item.linked && item.existsOnDisk !== false);
         const adoptLabel = enMode ? `Adopt This Group (${pending.length})` : `接入本组全部 (${pending.length})`;
         const adoptingLabel = enMode ? 'Scanning & adopting...' : '正在体检并接入...';
@@ -2838,9 +2929,10 @@
         });
 
         let filtered = filters.find((filter) => filter.id === view.filter).items;
+        filtered = filterPersonalAnnotations(filtered, view.personalGroup);
         if (q) {
           filtered = filtered.filter((i) =>
-            `${i.displayName || ''} ${i.installDirName || ''} ${i.targetPath || ''} ${i.summary || ''}`.toLowerCase().includes(q)
+            `${i.displayName || ''} ${i.installDirName || ''} ${i.targetPath || ''} ${i.summary || ''} ${extensionAnnotations[i.id]?.group || ''} ${extensionAnnotations[i.id]?.note || ''}`.toLowerCase().includes(q)
           );
         }
 
@@ -2886,6 +2978,7 @@
             const pseudo = toPseudoCatalogItem(item);
             const iconKey = pseudo.id || item.id;
             const actionButtons = [];
+            actionButtons.push(`<button class="btn" data-manage-extension="${escapeHtml(item.id)}">${enMode ? 'Manage' : '管理'}</button>`);
             if (!item.managed && !item.linked) {
               actionButtons.push(`<button class="btn btn-emerald" style="padding:3px 9px;font-size:11px;" data-adopt-id="${escapeHtml(item.id)}">${enMode ? 'Adopt' : '接入管理'}</button>`);
             }
@@ -2924,6 +3017,7 @@
                 ${item.hostEnabled === false ? `<span>·</span><span style="color:var(--med);">${enMode ? 'Disabled' : '宿主已停用'}</span>` : ''}
               </div>
               <p class="card-desc">${escapeHtml(item.summary || item.sourceLocation || item.targetPath)}</p>
+              ${extensionAnnotations[item.id]?.group || extensionAnnotations[item.id]?.note ? `<p class="personal-annotation">${escapeHtml([extensionAnnotations[item.id]?.group, extensionAnnotations[item.id]?.note].filter(Boolean).join(' · '))}</p>` : ''}
               <div class="card-foot">
                 <span style="font-size:10.5px;color:var(--text-3);font-family:var(--font-mono);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:180px;" title="${escapeHtml(item.targetPath)}">${escapeHtml(item.sourceLocation || item.targetPath)}</span>
                 <div style="display:flex;align-items:center;gap:5px;">
@@ -2937,6 +3031,7 @@
           .join('');
 
         hydrateVisibleIcons(pageSlice.map((inst) => toPseudoCatalogItem(inst))).catch(() => {});
+        grid.querySelectorAll('[data-manage-extension]').forEach((button) => button.addEventListener('click', () => openExtensionManagement(button.dataset.manageExtension)));
 
         grid.querySelectorAll('[data-inst-card]').forEach((card) => {
           card.addEventListener('click', (e) => {
@@ -3300,6 +3395,30 @@
         }
         discovery.textContent = discoveryLabels.join(' · ');
         discovery.classList.toggle('hidden', discoveryLabels.length === 0);
+        const attempts = document.getElementById('catalog-intake-attempts');
+        if (attempts) {
+          attempts.innerHTML = available ? catalogIntakeAttempts(summary) : '';
+          attempts.querySelectorAll('[data-intake-source]').forEach((button) => {
+            button.onclick = async () => {
+              try { await Bridge.openExternalLink(button.dataset.intakeSource, { browserFallback: false }); }
+              catch (error) { console.error('[agy-market:catalog] Intake source open failed', error); button.textContent = humanizeError(error); }
+            };
+          });
+        }
+      }
+
+      function catalogIntakeAttempts(summary) {
+        const en = lang === 'en';
+        const attempts = summary.attempts || [];
+        const batch = summary.batch;
+        const throughput = batch ? `<p>${escapeHtml(en ? 'Batch' : '批次')} ${escapeHtml(batch.batchLimit ?? '—')} · ${escapeHtml(en ? 'Workers' : '并发')} ${escapeHtml(batch.concurrency ?? '—')} · ${escapeHtml(en ? 'Backlog' : '积压')} ${escapeHtml(batch.backlog ?? '—')} · ${escapeHtml(batch.stopReason || '')}</p>` : '';
+        const labels = en ? { accepted: 'Accepted', rejected: 'Rejected', 'review-required': 'Needs review', deferred: 'Retry scheduled' }
+          : { accepted: '通过', rejected: '未通过', 'review-required': '待人工复核', deferred: '等待重试' };
+        const renderRows = (rows, title, total = rows.length) => rows.length ? `<details><summary>${escapeHtml(title)} (${total})</summary><ul class="catalog-attempts">${rows.slice(0, 96).map((attempt) =>
+          `<li><button class="btn" data-intake-source="${escapeHtml(attempt.url)}">${escapeHtml(attempt.url.replace('https://github.com/', '') + (attempt.subdir ? '/' + attempt.subdir : ''))}</button> <strong>${escapeHtml(labels[attempt.status] || attempt.status)}</strong><p>${escapeHtml(attempt.reason || attempt.reasonCode || '')}</p>${attempt.checkedAt ? `<p>${en ? 'Last checked' : '上次核验'}: ${escapeHtml(new Date(attempt.checkedAt).toLocaleString(lang))}</p>` : ''}${attempt.retryAt ? `<p>${en ? 'Next retry' : '下次重试'}: ${escapeHtml(new Date(attempt.retryAt).toLocaleString(lang))}</p>` : ''}${attempt.status === 'review-required' || attempt.status === 'rejected' ? `<p>${en ? 'Review the source, fix the reported issue, then resubmit using the submission link above.' : '打开源仓库核对问题，修复后通过上方投稿入口重新提交。'}</p>` : ''}</li>`).join('')}</ul>${total > rows.length ? `<p>${en ? 'Showing the latest 96 results. Open the official verification report above for all unresolved items.' : '显示最近 96 项；其余待处理项目可在上方官方核验报告查看。'}</p>` : ''}</details>` : '';
+        const unresolved = summary.unresolved;
+        return throughput + renderRows(attempts, en ? 'This batch: results and retry times' : '本批次结果与重试时间') +
+          (unresolved?.total ? renderRows(unresolved.items, en ? 'Still awaiting review or retry' : '仍待复核或重试', unresolved.total) : '');
       }
 
       function setCatalogRefreshPending(pending) {
@@ -3394,6 +3513,20 @@
         return catalogRefresh;
       }
 
+      function invalidateChangedUpdateResults(items) {
+        if (!lastUpdateResults) return;
+        const fingerprints = new Map(items.filter((item) => item.managed && item.existsOnDisk !== false).map((item) => [item.id, item.installationFingerprint]));
+        const keep = (item) => item.installationFingerprint && fingerprints.get(item.id) === item.installationFingerprint;
+        const updates = lastUpdateResults.updates.filter(keep);
+        const ids = new Set(updates.map((item) => item.id));
+        const failedChecks = (lastUpdateResults.failedChecks || []).filter(keep);
+        const safeIds = lastUpdateResults.batchPlan.safeIds.filter((id) => ids.has(id));
+        lastUpdateResults = { ...lastUpdateResults, updates, updateCount: updates.length, failedChecks,
+          failedCount: failedChecks.length, skippedUpdates: (lastUpdateResults.skippedUpdates || []).filter(keep),
+          batchPlan: { ...lastUpdateResults.batchPlan, safeIds, pausedCount: updates.length - safeIds.length } };
+        renderUpdateResults(lastUpdateResults);
+      }
+
       async function loadInstalled() {
         const seq = ++installedLoadSeq;
         const res = await callAppTool('installed_list', {});
@@ -3407,6 +3540,7 @@
         }));
         document.getElementById('installed-warnings').classList.toggle('hidden', warnings.length === 0);
         installedItems = (res.items || []).filter((item) => !item.isSelfHost);
+        invalidateChangedUpdateResults(installedItems);
         managedIds = new Set(installedItems.filter((i) => i.managed).map((i) => i.id));
         const ids = new Set();
         const nativeIds = new Set();
@@ -3432,7 +3566,7 @@
               'skills-mcp': ['Skills & MCP', 'MCP Tools & Skills · Compatibility Checked at Install'],
               installed: ['Installed Extensions', 'Antigravity Global'],
               saved: ['Favorites', 'Your Saved Extensions & Tools'],
-              updates: ['Updates & Diagnostics', 'Local Check First · Permission Guard'],
+              updates: ['Tasks, Updates & Diagnostics', 'Install progress · Operation history · Restore backups'],
               settings: ['Settings & Backup', 'Download Mirrors · Cloud Sync · Snapshots']
             }
           : {
@@ -3441,7 +3575,7 @@
               'skills-mcp': ['Skills & MCP', '工具与对话技能 · 安装前检查适配性'],
               installed: ['已安装管理', 'Antigravity 全局扩展'],
               saved: ['我的收藏', '你收藏的常用插件与扩展工具'],
-              updates: ['更新与诊断', '优先本地比对 · 权限变更提醒'],
+              updates: ['任务、更新与诊断', '安装进度 · 操作历史 · 备份恢复'],
               settings: ['设置与备份', '网络下载加速 · 云同步 · 原文件快照']
             };
         const [h, s] = metaMap[currentPage] || metaMap.plugins;
@@ -3509,12 +3643,12 @@
         if (page === 'installed') {
           await Promise.all([
             Date.now() - installedLoadedAt > 60_000 && loadInstalled(),
+            loadExtensionAnnotations(),
             !updateCheckSettingsLoaded && loadSettingsUI().catch(() => null)
           ]);
           if (currentPage === 'installed') renderInstalledGrid();
         } else if (page === 'updates') {
-          document.getElementById('updates-bell-dot').classList.add('hidden');
-          await loadDiagnostics();
+          await Promise.all([loadDiagnostics(), refreshUpdateScheduleUI({ acknowledge: true }), refreshInstallTaskList(), refreshManagementCenter()]);
         } else if (page === 'settings') {
           await Promise.all([loadSettingsUI(), loadSnapshots()]);
         }
@@ -4067,8 +4201,11 @@
         verified.classList.toggle('hidden', !item.verifiedCommit);
         verified.title = t('catalogVerifiedHint');
         document.getElementById('detail-summary').textContent =
-          cleanText(item.summary?.[lang] || item.summary?.['zh-CN'] || '');
+          cleanText(item.functionDescription?.[lang] || item.summary?.[lang] || item.summary?.['zh-CN'] || '');
         document.getElementById('detail-compatibility').textContent = cardCompatibility(item);
+        document.getElementById('detail-evidence').textContent = catalogVerificationBasis(item);
+        document.getElementById('detail-metadata-time').textContent = catalogMetadataTime(item);
+        document.getElementById('detail-preview').textContent = item.readmePreview?.text || '';
         const screenshots = document.getElementById('detail-screenshots');
         screenshots.innerHTML = catalogScreenshots(item);
         const readmeEl = document.getElementById('detail-readme');
@@ -4090,6 +4227,113 @@
       }
 
       let prepareSeq = 0;
+      let activeInstallTaskId = null;
+      let activeInstallTaskStatus = null;
+      let pendingInstallTaskStart = null;
+      let installTaskListTimer = null;
+      let installTaskListRequest = null;
+
+      function renderInstallTaskState(task) {
+        activeInstallTaskStatus = task.status;
+        const progress = Bridge.installTaskProgress(task, lang);
+        const busy = ['queued', 'preparing', 'installing'].includes(task.status);
+        document.getElementById('scan-task-progress').classList.remove('hidden');
+        document.getElementById('scan-task-stage').textContent = progress.text;
+        const bar = document.getElementById('scan-task-bytes');
+        bar.hidden = !busy;
+        if (progress.percent === null) bar.removeAttribute('value');
+        else bar.value = progress.percent;
+        document.getElementById('btn-scan-background').classList.remove('hidden');
+        document.getElementById('btn-scan-background').textContent = lang === 'en' ? 'View later' : '稍后查看';
+        const cancel = document.getElementById('btn-scan-cancel');
+        cancel.disabled = task.status === 'installing';
+        cancel.textContent = lang === 'en' ? 'Cancel Task' : '取消任务';
+        const retry = document.getElementById('btn-scan-task-retry');
+        retry.classList.toggle('hidden', !['failed', 'interrupted', 'cancelled'].includes(task.status));
+        retry.textContent = lang === 'en' ? 'Scan Again' : '重新扫描';
+      }
+
+      async function refreshInstallTaskList() {
+        if (installTaskListRequest) return installTaskListRequest;
+        clearTimeout(installTaskListTimer);
+        installTaskListRequest = (async () => {
+          const panel = document.getElementById('install-tasks-panel');
+          const errorBox = document.getElementById('install-tasks-error');
+          try {
+            const response = await callAppTool('install_task_list');
+            if (!Array.isArray(response.tasks)) throw new Error('Invalid install task list');
+            const tasks = response.tasks;
+            panel.classList.toggle('hidden', tasks.length === 0);
+            errorBox.classList.add('hidden');
+            const pending = tasks.filter((task) => ['queued', 'preparing', 'awaiting-confirmation', 'installing'].includes(task.status));
+            document.getElementById('install-tasks-heading').textContent = lang === 'en'
+              ? `Install tasks · ${pending.length} pending` : `安装任务 · ${pending.length} 项待完成`;
+            document.getElementById('install-tasks-note').textContent = lang === 'en'
+              ? 'Closing the page keeps tasks running. Installation waits for your confirmation.'
+              : '关闭页面后任务继续；需要安装确认的任务会等待你返回。';
+            document.getElementById('btn-refresh-install-tasks').textContent = lang === 'en' ? 'Refresh tasks' : '刷新任务';
+            const list = document.getElementById('install-tasks-list');
+            list.innerHTML = tasks.map((task) => `<div class="scan-box" style="display:flex;gap:8px;align-items:center;">
+              <div style="min-width:0;flex:1;overflow-wrap:anywhere;"><strong>${escapeHtml(task.options?.source || task.taskId)}</strong>
+              <div>${escapeHtml(Bridge.installTaskProgress(task, lang).text)}</div>
+              ${task.error ? `<div style="color:var(--high);">${escapeHtml(task.error.message || task.error)}</div>` : ''}
+              ${task.completionWarning ? `<div style="color:var(--med);">${escapeHtml(task.completionWarning.message || task.completionWarning)}</div>` : ''}</div>
+              <button class="btn" data-install-task="${escapeHtml(task.taskId)}">${lang === 'en' ? 'View' : '查看'}</button></div>`).join('');
+            list.querySelectorAll('[data-install-task]').forEach((button) => button.addEventListener('click', () => {
+              const task = tasks.find((item) => item.taskId === button.dataset.installTask);
+              startInstallPrepare(task.options.source, task.options.expectedUpdateTarget, { ...task.options, taskId: task.taskId });
+            }));
+            if (pending.some((task) => task.status !== 'awaiting-confirmation')) {
+              installTaskListTimer = setTimeout(refreshInstallTaskList, 2500);
+            }
+          } catch (error) {
+            console.error('[agy-market:install-tasks] Could not read task list', error);
+            panel.classList.remove('hidden');
+            document.getElementById('install-tasks-details').open = true;
+            errorBox.classList.remove('hidden');
+            errorBox.textContent = humanizeError(error);
+          }
+        })().finally(() => { installTaskListRequest = null; });
+        return installTaskListRequest;
+      }
+
+      async function prepareInstallTask(args, { taskId, seq } = {}) {
+        const pending = taskId ? callAppTool('install_task_status', { taskId }) : callAppTool('install_task_start', args);
+        if (seq !== undefined && seq === prepareSeq) pendingInstallTaskStart = pending;
+        let task;
+        try { task = await pending; }
+        finally { if (pendingInstallTaskStart === pending) pendingInstallTaskStart = null; }
+        if (seq === prepareSeq) activeInstallTaskId = task.taskId;
+        refreshInstallTaskList();
+        const result = await Bridge.waitForInstallTask(task, {
+          readTask: (id) => callAppTool('install_task_status', { taskId: id }),
+          isCurrent: () => seq === undefined || (seq === prepareSeq && document.getElementById('scan-modal').open),
+          onStatus: (state) => { if (seq !== undefined && seq === prepareSeq) renderInstallTaskState(state); }
+        });
+        if (!result) return null;
+        if (result.status === 'installed') return {
+          installedResult: { ...result.result, completionWarning: result.completionWarning }, taskId: result.taskId
+        };
+        if (!result.result) throw new Error('Install task completed without a result');
+        return { ...result.result, taskId: result.taskId, taskError: result.error };
+      }
+
+      async function commitPreparedTask(prep, confirmation, { seq } = {}) {
+        const task = await callAppTool('install_task_commit', { taskId: prep.taskId, ...confirmation });
+        refreshInstallTaskList();
+        try {
+          const done = await Bridge.waitForInstallTask(task, {
+            readTask: (taskId) => callAppTool('install_task_status', { taskId }),
+            isCurrent: () => seq === undefined || (seq === prepareSeq && document.getElementById('scan-modal').open),
+            onStatus: (state) => { if (seq !== undefined && seq === prepareSeq) renderInstallTaskState(state); }
+          });
+          if (!done) return null;
+          if (done.status !== 'installed' || !done.result?.success) {
+            throw Object.assign(new Error(done.error?.message || 'Installation has not completed'), { task: done });
+          }
+          return { ...done.result, completionWarning: done.completionWarning };
+        } finally { refreshInstallTaskList(); }
+      }
 
       function setScanModalState({ loading = false, loadingText = '', error = '', allowConfirm = true, retry = false } = {}) {
         const loadEl = document.getElementById('scan-loading');
@@ -4531,8 +4775,20 @@
         close.focus();
       }
 
-      async function startInstallPrepare(source, expectedUpdateTarget, { checkForUpdate = false } = {}) {
-        if (linkedIds.has(source)) {
+      function renderLocalFilePlan(plan) {
+        const box = document.getElementById('scan-local-files');
+        box.classList.toggle('hidden', !plan);
+        box.innerHTML = '';
+        if (!plan) return;
+        const en = lang === 'en';
+        box.innerHTML = `<strong>${en ? 'Local files to keep' : '将保留的本地文件'} · ${plan.preserved.length}</strong>
+          ${plan.legacy ? `<p>${en ? 'This older installation has no package file record. Matching program files will be updated; extra files will be kept. Review the list before continuing.' : '旧安装没有包文件归属记录。同名程序文件将更新，额外文件将保留，请核对后继续。'}</p>` : ''}
+          <ul style="max-height:160px;overflow:auto;word-break:break-all;">${plan.preserved.map((file) => `<li>${escapeHtml(file.path)}</li>`).join('')}</ul>
+          ${plan.requiresReview ? `<label><input type="checkbox" id="local-files-ack" /> ${en ? 'I reviewed and want to keep these extra files.' : '我已核对并同意保留这些额外文件。'}</label>` : ''}`;
+      }
+
+      async function startInstallPrepare(source, expectedUpdateTarget, { checkForUpdate = false, taskId } = {}) {
+        if (!taskId && linkedIds.has(source)) {
           showToast(t('localImportConnected'));
           return;
         }
@@ -4540,6 +4796,13 @@
         if (knownItem) recordBehavior({ item: knownItem, weight: 4 });
         const seq = ++prepareSeq;
         activeJob = null;
+        activeInstallTaskId = taskId || null;
+        activeInstallTaskStatus = null;
+        pendingInstallTaskStart = null;
+        document.getElementById('scan-task-progress').classList.add('hidden');
+        document.getElementById('btn-scan-background').classList.add('hidden');
+        document.getElementById('btn-scan-task-retry').classList.add('hidden');
+        document.getElementById('btn-scan-cancel').disabled = false;
         document.getElementById('scan-title').textContent = lang === 'en'
           ? `Preparing Scan: ${source}`
           : `安全体检准备：${source}`;
@@ -4552,6 +4815,7 @@
           verElReset.innerHTML = '';
         }
         document.getElementById('scan-conversion').classList.add('hidden');
+        renderLocalFilePlan(null);
         document.getElementById('scan-capabilities').classList.add('hidden');
         document.getElementById('scan-conflict').classList.add('hidden');
         document.getElementById('scan-snapshot-row').classList.add('hidden');
@@ -4581,14 +4845,18 @@
             const [officialRelease] = await Promise.all([callAppTool('market_update_check'), loadMarketUpdateStatus()]);
             prep = { officialRelease };
           } else {
-            prep = await callAppTool('install_prepare', {
+            prep = await prepareInstallTask({
               source,
               ...(expectedUpdateTarget ? { expectedUpdateTarget } : {}),
               ...(checkForUpdate ? { checkForUpdate } : {})
-            });
+            }, { taskId, seq });
           }
-          if (seq !== prepareSeq || !document.getElementById('scan-modal').open) {
-            if (prep?.jobId) callAppTool('install_cancel', { jobId: prep.jobId }).catch(() => {});
+          if (!prep || seq !== prepareSeq || !document.getElementById('scan-modal').open) return;
+          if (prep.installedResult) {
+            closeModal('scan-modal');
+            showActivationModal({ ...prep.installedResult.activationGuide, completionWarning: prep.installedResult.completionWarning });
+            await loadInstalled();
+            renderCurrentView();
             return;
           }
           if (prep.officialRelease) {
@@ -4597,10 +4865,13 @@
           }
           if (prep.latestInstalledVersion) {
             renderLatestInstalledVersion(prep.latestInstalledVersion);
+            document.getElementById('btn-scan-background').classList.add('hidden');
+            activeInstallTaskId = null;
             return;
           }
           activeJob = prep;
-          setScanModalState({ loading: false, allowConfirm: true });
+          renderLocalFilePlan(prep.localFiles);
+          setScanModalState({ loading: false, allowConfirm: true, error: prep.taskError?.message || '' });
           const report = prep.scanReport;
           document.getElementById('scan-title').textContent = `${lang === 'en' ? 'Security Scan' : '安全体检'}：${prep.installDirName}`;
           const risk = report.riskLevel;
@@ -4660,7 +4931,7 @@
                 <div><span style="color:var(--text-3);">${enMode ? 'Latest' : '远端最新版本'}：</span><strong style="color:var(--emerald-bright);">${escapeHtml(tgtVerText)}</strong>${tgtSha ? ` <span style="color:var(--text-3);">(${escapeHtml(tgtSha)})</span>` : ''}</div>
               </div>
               ${statusSub ? `<div style="font-size:11px;color:var(--text-2);">${escapeHtml(statusSub)}</div>` : ''}
-              ${uc.whatChanged?.summary ? `<div style="font-size:11px;color:var(--text-2);background:rgba(0,0,0,0.12);padding:6px 9px;border-radius:7px;max-height:92px;overflow-y:auto;white-space:pre-wrap;font-family:var(--font-mono);"><strong style="font-family:inherit;">${escapeHtml(uc.whatChanged.title || (enMode ? 'Recent Changes' : '最近更新内容'))}：</strong>\n${escapeHtml(uc.whatChanged.summary)}</div>` : ''}
+              ${uc.whatChanged?.summary ? `<div style="font-size:11px;color:var(--text-2);background:rgba(0,0,0,0.12);padding:6px 9px;border-radius:7px;max-height:92px;overflow-y:auto;white-space:pre-wrap;font-family:var(--font-mono);"><strong style="font-family:inherit;">${escapeHtml(uc.whatChanged.title || (enMode ? 'Recent Changes' : '最近更新内容'))}：</strong>\n${escapeHtml(uc.whatChanged.summary)}${uc.whatChanged.warning ? `\n${escapeHtml(uc.whatChanged.warning)}` : ""}${uc.whatChanged.truncated ? `\n${enMode ? "Comparison is truncated" : "对比内容已截断"}` : ""}</div>` : ''}
             `;
             verEl.classList.remove('hidden');
           } else if (verEl) {
@@ -4738,22 +5009,35 @@
             prep.detectedType !== 'patch' && !report.findings?.some((finding) => finding.ruleId === 'POLICY_PATCH'));
         } catch (err) {
           if (seq === prepareSeq) {
+            if (activeInstallTaskId) {
+              document.getElementById('btn-scan-task-retry').classList.remove('hidden');
+              document.getElementById('btn-scan-task-retry').textContent = lang === 'en' ? 'Review / Retry Task' : '查看 / 重试任务';
+            }
             setScanModalState({
               loading: false,
               allowConfirm: false,
               error: `${lang === 'en' ? 'Scan failed' : '下载/扫描未完成'}：${humanizeError(err)}`
             });
           }
+        } finally {
+          refreshInstallTaskList();
         }
       }
 
       function showActivationModal(guide) {
         if (!guide) return;
-        if ((guide.mode === 'auto-loaded' || guide.mode === 'next-turn') && !guide.customizationUri && !guide.backupPath) {
-          showToast(guide.message || (lang === 'en' ? 'Installed and auto-loaded by Antigravity.' : '已安装完成并由 Antigravity 自动加载。'));
-          return;
-        }
         document.getElementById('activation-message').textContent = guide.message || '操作已完成。';
+        const warning = document.getElementById('activation-warning');
+        warning.hidden = !guide.completionWarning;
+        warning.textContent = guide.completionWarning ? (lang === 'en' ? 'Installed with a recovery warning: ' : '文件已落盘，恢复过程中有告警：') +
+          (guide.completionWarning.message || guide.completionWarning) : '';
+        const status = document.getElementById('activation-status');
+        status.textContent = guide.hostLoad ? [
+          guide.installedOnDisk ? (lang === 'en' ? 'Files: installed' : '文件：已落盘') : (lang === 'en' ? 'Files: check required' : '文件：需要检查'),
+          lang === 'en' ? 'Host loading: unconfirmed (no runtime receipt)' : '宿主加载：未确认（尚无运行回执）',
+          ...(guide.packageValidation?.issues || []).map((issue) => typeof issue === 'string' ? issue : issue.message || JSON.stringify(issue)),
+          guide.checkedAt ? (lang === 'en' ? 'Checked: ' : '核对时间：') + new Date(guide.checkedAt).toLocaleString() : ''
+        ].filter(Boolean).join('\n') : '';
         const backup = document.getElementById('activation-backup');
         backup.hidden = !guide.backupPath;
         backup.textContent = guide.backupPath ? (lang === 'en' ? 'Previous version backup: ' : '旧版备份：') + guide.backupPath : '';
@@ -4843,6 +5127,182 @@
         });
       }
 
+      function filterPersonalAnnotations(items, group) {
+        return group ? items.filter((item) => (extensionAnnotations[item.id]?.group || '') === group) : items;
+      }
+
+      function renderPersonalGroupFilter(items, view) {
+        const select = document.getElementById('installed-personal-group');
+        const groups = [...new Set(items.map((item) => extensionAnnotations[item.id]?.group).filter(Boolean))].sort();
+        if (view.personalGroup && !groups.includes(view.personalGroup)) view.personalGroup = '';
+        select.innerHTML = `<option value="">${lang === 'en' ? 'All personal groups' : '全部个人分组'}</option>` +
+          groups.map((group) => `<option value="${escapeHtml(group)}">${escapeHtml(group)}</option>`).join('');
+        select.value = view.personalGroup || '';
+      }
+
+      function acceptExtensionAnnotations(response) {
+        if (!Array.isArray(response?.annotations)) throw new Error('Invalid extension annotations response');
+        extensionAnnotations = Object.fromEntries(response.annotations.map((item) => [item.id, item]));
+      }
+
+      async function loadExtensionAnnotations() {
+        const errorBox = document.getElementById('management-annotations-error');
+        try {
+          acceptExtensionAnnotations(await callAppTool('extension_annotations', {}));
+          errorBox.hidden = true;
+        } catch (error) {
+          console.error('[agy-market:management] Annotation read failed', error);
+          errorBox.textContent = humanizeError(error);
+          errorBox.hidden = false;
+        }
+      }
+
+      function managementStatus(status) {
+        const names = { queued: ['等待中', 'Queued'], preparing: ['准备中', 'Preparing'], installing: ['安装中', 'Installing'],
+          'awaiting-confirmation': ['等待确认', 'Awaiting confirmation'], installed: ['已安装', 'Installed'],
+          failed: ['失败', 'Failed'], interrupted: ['已中断', 'Interrupted'], cancelled: ['已取消', 'Cancelled'],
+          applying: ['正在替换', 'Applying'], 'rolled-back': ['已回滚', 'Rolled back'], completed: ['已完成', 'Completed'], idle: ['空闲', 'Idle'] };
+        return names[status]?.[lang === 'en' ? 1 : 0] || status || (lang === 'en' ? 'Unknown' : '未知');
+      }
+
+      function renderManagementCenter(overview) {
+        const list = document.getElementById('management-history');
+        const en = lang === 'en';
+        const tasks = overview.tasks;
+        const history = overview.history;
+        list.innerHTML = tasks.map((task) => `<article class="management-entry">
+          <strong>${escapeHtml(task.extensionId || (task.source === 'market-self-update' ? 'AGY Market' : task.id))}</strong>
+          <span>${escapeHtml(managementStatus(task.status))} · ${escapeHtml(task.phase || '')}</span>
+          ${task.error ? `<div class="management-failure">${escapeHtml(task.error.message || task.error)}</div>` : ''}
+          ${task.source === 'extension-install' ? `<button class="btn" data-management-task="${escapeHtml(task.id)}">${en ? 'View / resume task' : '查看 / 继续任务'}</button>` : ''}
+          ${task.source === 'market-self-update' ? `<button class="btn" data-management-self-update>${en ? 'View market update' : '查看市场更新'}</button>` : ''}
+        </article>`).join('') + `<h3>${en ? 'Backup history' : '备份历史'}</h3>` + history.map((entry) => `<article class="management-entry">
+          <strong>${escapeHtml(entry.extensionId || entry.id || '')}</strong>
+          <span>${escapeHtml(entry.version || '')} · ${escapeHtml(entry.createdAt || '')} · ${escapeHtml(entry.operation || '')}</span>
+          ${entry.unavailableReason ? `<div>${escapeHtml(entry.unavailableReason)}</div>` : ''}
+          <button class="btn" data-history-extension="${escapeHtml(entry.extensionId || entry.id || '')}">${en ? 'Review backups' : '查看备份'}</button>
+        </article>`).join('') + (!history.length ? `<p>${en ? 'No backup history yet.' : '暂无备份历史。'}</p>` : '');
+        list.querySelectorAll('[data-management-task]').forEach((button) => button.addEventListener('click', async () => {
+          button.disabled = true;
+          try {
+            const task = await callAppTool('install_task_status', { taskId: button.dataset.managementTask });
+            await startInstallPrepare(task.options.source, task.options.expectedUpdateTarget, { ...task.options, taskId: task.taskId });
+          } catch (error) { showManagementError('management-error', error); }
+          finally { button.disabled = false; }
+        }));
+        list.querySelectorAll('[data-management-self-update]').forEach((button) => button.addEventListener('click', () => startInstallPrepare(officialMarketUrl)));
+        list.querySelectorAll('[data-history-extension]').forEach((button) => button.addEventListener('click', () => openExtensionManagement(button.dataset.historyExtension)));
+        const failures = Object.entries(overview.components || {}).filter(([, value]) => value.status === 'error');
+        const errorBox = document.getElementById('management-error');
+        errorBox.hidden = failures.length === 0;
+        errorBox.textContent = failures.flatMap(([name, value]) => [
+          `${name}: ${value.error?.message || value.error}`,
+          ...(Array.isArray(value.errors) ? value.errors.map((entry) =>
+            `${entry.extensionId || name}${entry.backupId ? ' · ' + entry.backupId : ''}: ${entry.error?.message || entry.error}`) : [])
+        ]).join('\n');
+      }
+
+      function showManagementError(elementId, error) {
+        console.error('[agy-market:management]', error);
+        const box = document.getElementById(elementId);
+        box.textContent = humanizeError(error);
+        box.hidden = false;
+      }
+
+      async function refreshManagementCenter() {
+        try {
+          const overview = await callAppTool('management_overview', {});
+          if (!Array.isArray(overview?.tasks) || !Array.isArray(overview?.history)) throw new Error('Invalid management overview');
+          managementOverview = overview;
+          renderManagementCenter(overview);
+        } catch (error) { showManagementError('management-error', error); }
+      }
+
+      async function openExtensionManagement(id) {
+        if (managementBusy) return;
+        const seq = ++managementOpenSequence;
+        managementExtensionId = id;
+        const item = installedItems.find((entry) => entry.id === id);
+        document.getElementById('extension-management-title').textContent = item?.displayName || id;
+        document.getElementById('extension-management-error').hidden = true;
+        document.getElementById('extension-management-receipt').hidden = true;
+        document.getElementById('extension-personal-group').value = extensionAnnotations[id]?.group || '';
+        document.getElementById('extension-personal-note').value = extensionAnnotations[id]?.note || '';
+        for (const control of ['btn-save-annotation', 'extension-personal-group', 'extension-personal-note']) document.getElementById(control).disabled = true;
+        document.getElementById('extension-backups').textContent = lang === 'en' ? 'Loading backups…' : '正在读取备份…';
+        document.getElementById('extension-host-control').textContent = lang === 'en' ? 'Checking host capabilities…' : '正在读取宿主能力…';
+        openModal('extension-management-modal');
+        const results = await Promise.allSettled([callAppTool('extension_backups', { id }), callAppTool('management_overview', {}), callAppTool('extension_annotations', {})]);
+        if (seq !== managementOpenSequence) return;
+        const errors = results.filter((result) => result.status === 'rejected').map((result) => humanizeError(result.reason));
+        if (errors.length) showManagementError('extension-management-error', new Error(errors.join('\n')));
+        if (results[0].status === 'fulfilled') {
+          try { renderExtensionBackups(results[0].value, id); }
+          catch (error) { showManagementError('extension-management-error', error); }
+        } else document.getElementById('extension-backups').textContent = lang === 'en' ? 'Backups unavailable.' : '备份读取失败。';
+        const capability = results[1].status === 'fulfilled' ? results[1].value.hostManagement : null;
+        document.getElementById('extension-host-control').textContent = capability
+          ? [lang === 'en' ? 'Host enable / disable' : '宿主启停', capability.reason, capability.manualPath].filter(Boolean).join('\n')
+          : (lang === 'en' ? 'Host capabilities unavailable. Manage extensions in the host settings.' : '宿主能力读取失败，请在宿主设置中管理扩展。');
+        if (results[2].status === 'fulfilled') {
+          try {
+            acceptExtensionAnnotations(results[2].value);
+            document.getElementById('extension-personal-group').value = extensionAnnotations[id]?.group || '';
+            document.getElementById('extension-personal-note').value = extensionAnnotations[id]?.note || '';
+            for (const control of ['btn-save-annotation', 'extension-personal-group', 'extension-personal-note']) document.getElementById(control).disabled = false;
+          } catch (error) { showManagementError('extension-management-error', error); }
+        }
+      }
+
+      function renderExtensionBackups(response, id) {
+        if (!Array.isArray(response?.backups)) throw new Error('Invalid extension backup list');
+        const list = document.getElementById('extension-backups');
+        list.innerHTML = response.backups.map((backup) => `<article class="management-entry">
+          <strong>${escapeHtml(backup.version || (lang === 'en' ? 'Unknown version' : '未知版本'))}</strong>
+          <span>${escapeHtml(backup.createdAt || '')} · ${escapeHtml(backup.operation || '')}</span>
+          <div>${escapeHtml(backup.unavailableReason || '')}</div>
+          <button class="btn" data-rollback-backup="${escapeHtml(backup.backupId)}" ${backup.canRollback === true ? '' : 'disabled'}>${lang === 'en' ? 'Review rollback' : '预览回滚'}</button>
+        </article>`).join('') || `<p>${lang === 'en' ? 'No retained backups.' : '暂无保留的备份。'}</p>`;
+        list.querySelectorAll('[data-rollback-backup]').forEach((button) => button.addEventListener('click', () => reviewExtensionRollback(id, button.dataset.rollbackBackup)));
+      }
+
+      function rollbackConfirmationText(preview) {
+        const en = lang === 'en';
+        const files = (preview.localFiles?.preserved || []).map((file) => file.path).join('\n');
+        return [en ? 'Replace this extension with the verified backup?' : '将此扩展替换为已核验的备份？',
+          `${preview.id}: ${preview.currentVersion || '?'} → ${preview.previousVersion || '?'}`,
+          en ? 'The current version will be backed up. Host loading remains unconfirmed.' : '当前版本会先备份。宿主加载状态仍需单独确认。',
+          preview.localFiles?.legacy ? (en ? 'Legacy receipt: historical local program changes cannot be identified.' : '旧安装记录无法追溯历史程序文件修改。') : '',
+          files ? `${en ? 'Local files preserved:' : '将保留本地文件：'}\n${files}` : '',
+          `${en ? 'Review expires:' : '确认有效期至：'} ${preview.expiresAt}`].filter(Boolean).join('\n\n');
+      }
+
+      async function reviewExtensionRollback(id, backupId) {
+        if (managementBusy) return;
+        managementBusy = true;
+        document.getElementById('extension-management-error').hidden = true;
+        document.getElementById('extension-management-receipt').hidden = true;
+        try {
+          const preview = await callAppTool('extension_rollback_prepare', { id, backupId });
+          if (!preview?.rollbackId || preview.id !== id || preview.backupId !== backupId || preview.risk?.requiresConfirmation !== true) throw new Error('Invalid rollback preview');
+          if (!await showConfirm(rollbackConfirmationText(preview), lang === 'en' ? 'Confirm extension rollback' : '确认扩展回滚')) return;
+          const receipt = await callAppTool('extension_rollback_commit', { rollbackId: preview.rollbackId, acceptRollbackReview: true });
+          if (receipt?.status !== 'rolled-back' || receipt.id !== id) throw new Error('Invalid rollback receipt');
+          const box = document.getElementById('extension-management-receipt');
+          box.hidden = false;
+          box.textContent = `${lang === 'en' ? 'Rollback complete' : '回滚完成'} · ${receipt.version}\n${receipt.targetPath}\n${lang === 'en' ? 'Previous version backup:' : '操作前备份：'} ${receipt.backupExistingPath}`;
+          await loadInstalled();
+          renderCurrentView();
+          renderExtensionBackups(await callAppTool('extension_backups', { id }), id);
+          await refreshManagementCenter();
+        } catch (error) { showManagementError('extension-management-error', error); }
+        finally { managementBusy = false; }
+      }
+
+      async function downloadManagementJson(value, filename) {
+        await Bridge.downloadJsonFile(value, filename);
+      }
+
       async function loadDiagnostics() {
         const enMode = lang === 'en';
         try {
@@ -4882,8 +5342,9 @@
               ? `Icons: ${d.cache.assetFiles} files (${assetMb} / ${maxMb} MiB) · Catalog cache: ${catMb} MiB`
               : `图标代理：${d.cache.assetFiles} 项（${assetMb} / ${maxMb} MiB）· 本地目录缓存：${catMb} MiB`;
           }
-        } catch {
-          // ignore non-fatal diagnostics read failure
+          document.getElementById('diagnostics-error').hidden = true;
+        } catch (error) {
+          showManagementError('diagnostics-error', error);
         }
       }
 
@@ -4910,6 +5371,7 @@
           throw error;
         }
         document.getElementById('setting-proxy').value = s.proxyPrefix || '';
+        document.getElementById('setting-backup-retention').value = s.backupRetentionCount ?? 3;
         const routeOrderEl = document.getElementById('setting-route-order');
         if (routeOrderEl && Array.isArray(s.routeOrder) && s.routeOrder.length > 0) {
           const joined = s.routeOrder.join(',');
@@ -4956,7 +5418,11 @@
       let updateCheckPending = null;
       let batchUpdateRunning = false;
       let skipUpdatePending = false;
-      let extensionUpdateTimer = null;
+      let updateSchedulePollTimer = null;
+      let updateSchedulePending = null;
+      let updateScheduleState = null;
+      let updateScheduleError = '';
+      let updateScheduleUIStarted = false;
       let marketUpdateTimer = null;
       let automaticExtensionCheck = false;
       let automaticMarketInstall = false;
@@ -4965,7 +5431,7 @@
       let updateCheckSettingsSaving = false;
       let updateCheckSettingsError = '';
       let updateCheckError = '';
-      const notifiedUpdateTargets = new Set();
+      const shownUpdateNotifications = new Set();
       const manualReviewTargets = new Set();
 
       async function checkAutomaticMarketUpdate() {
@@ -4998,9 +5464,9 @@
         toggle.disabled = !updateCheckSettingsLoaded || updateCheckSettingsSaving;
         interval.disabled = toggle.disabled;
         interval.value = String(updateCheckIntervalHours);
-        const checking = updateCheckPending !== null;
+        const checking = updateCheckPending !== null || updateScheduleState?.running === true;
         document.getElementById('btn-check-installed-updates').disabled = checking || batchUpdateRunning || skipUpdatePending;
-        document.getElementById('btn-view-installed-updates').classList.toggle('hidden', checking || !lastUpdateResults?.updates.length);
+        document.getElementById('btn-view-installed-updates').classList.toggle('hidden', !lastUpdateResults?.updates.length);
         const status = document.getElementById('installed-update-check-status');
         if (checking) {
           status.textContent = t('installedUpdateChecking');
@@ -5014,10 +5480,16 @@
         } else {
           status.textContent = t('installedUpdateUnchecked');
         }
+        const formatTime = (value) => value && Number.isFinite(Date.parse(value)) ? new Date(value).toLocaleString(lang) : t('installedUpdateNever');
+        document.getElementById('installed-update-schedule-status').textContent = updateScheduleState
+          ? t('installedUpdateSchedule').replace('{last}', formatTime(updateScheduleState.lastSuccessAt))
+            .replace('{next}', updateScheduleState.enabled ? formatTime(updateScheduleState.nextCheckAt) : t('installedUpdateDisabled')) : '';
         const error = document.getElementById('installed-update-check-error');
+        const checkFailure = updateCheckError || updateScheduleState?.lastError || '';
         error.textContent = [
           updateCheckSettingsError && `${t('installedUpdateSettingsFailed')} · ${updateCheckSettingsError}`,
-          updateCheckError && `${t('installedUpdateCheckFailed')} · ${updateCheckError}`
+          checkFailure && `${t('installedUpdateCheckFailed')} · ${checkFailure}`,
+          updateScheduleError && `${t('installedUpdateStatusFailed')} · ${updateScheduleError}`
         ].filter(Boolean).join(' · ');
         error.hidden = !error.textContent;
       }
@@ -5033,6 +5505,7 @@
             throw new Error(lang === 'en' ? 'The service did not confirm the setting' : '后台未确认设置');
           }
           scheduleAutomaticUpdates(settings);
+          await refreshUpdateScheduleUI({ acknowledge: currentPage === 'updates', force: true });
         } catch (error) {
           updateCheckSettingsError = humanizeError(error);
           console.error('[agy-market:updates] Could not save update check settings', error);
@@ -5042,36 +5515,17 @@
         }
       }
 
-      function scheduleExtensionUpdateCheck(delay = updateCheckIntervalHours * 60 * 60 * 1000) {
-        clearTimeout(extensionUpdateTimer);
-        extensionUpdateTimer = null;
-        if (!automaticExtensionCheck || updateCheckIntervalHours === null) return;
-        extensionUpdateTimer = setTimeout(() => {
-          extensionUpdateTimer = null;
-          if (!managedIds.size || batchUpdateRunning || skipUpdatePending) {
-            scheduleExtensionUpdateCheck();
-            return;
-          }
-          runUpdatesCheck({ silent: true, notify: true });
-        }, delay);
-      }
-
       function scheduleAutomaticUpdates(settings) {
         const interval = settings.updateCheckIntervalHours === undefined ? 6 : settings.updateCheckIntervalHours;
         const options = document.getElementById('installed-update-interval').options;
         const validInterval = Number.isInteger(interval) && [...options].some((option) => option.value === String(interval));
         const nextInterval = validInterval ? interval : null;
-        const wasEnabled = automaticExtensionCheck;
-        const changed = updateCheckIntervalHours !== nextInterval;
         automaticExtensionCheck = settings.autoCheckUpdates === true;
         updateCheckIntervalHours = nextInterval;
         automaticMarketInstall = settings.autoInstallMarketUpdates === true;
         updateCheckSettingsLoaded = true;
         updateCheckSettingsError = validInterval ? '' : (lang === 'en' ? 'Select a valid check interval' : '请选择有效的检查周期');
         if (!validInterval) console.error('[agy-market:updates] Invalid updateCheckIntervalHours in settings');
-        if (wasEnabled !== automaticExtensionCheck || changed) {
-          scheduleExtensionUpdateCheck(automaticExtensionCheck && !wasEnabled ? 30 * 1000 : undefined);
-        }
         if (!automaticExtensionCheck && !automaticMarketInstall) {
           clearTimeout(marketUpdateTimer);
           marketUpdateTimer = null;
@@ -5085,20 +5539,96 @@
         renderInstalledUpdateCheck();
       }
 
-      function runUpdatesCheck({ silent = false, notify = false, automatic = notify } = {}) {
+      function applyUpdateScheduleStatus(state) {
+        if (!state || !Array.isArray(state.notifications) || typeof state.running !== 'boolean' ||
+            typeof state.enabled !== 'boolean' || !Number.isInteger(state.unreadCount)) {
+          throw new Error('Invalid updates_schedule_status response');
+        }
+        const previousError = updateCheckError;
+        updateScheduleState = state;
+        updateScheduleError = '';
+        // Persisted results already mark failed items; successful peers remain eligible for review.
+        updateCheckError = state.lastResult ? '' : state.lastError || '';
+        if (!updateCheckSettingsSaving) {
+          automaticExtensionCheck = state.enabled;
+          updateCheckIntervalHours = state.intervalHours;
+        }
+        if (!batchUpdateRunning && !skipUpdatePending && (!state.running || !updateCheckPending) && state.lastResult) {
+          const changed = JSON.stringify(lastUpdateResults) !== JSON.stringify(state.lastResult) || previousError !== updateCheckError;
+          lastUpdateResults = state.lastResult;
+          if (changed) {
+            renderUpdateResults(lastUpdateResults);
+            if (currentPage === 'installed') renderInstalledGrid();
+          }
+        }
+        if (state.lastError) document.getElementById('updates-status').textContent = `${t('installedUpdateCheckFailed')} · ${state.lastError}`;
+        const unread = state.notifications.filter((item) => !item.acknowledgedAt);
+        document.getElementById('updates-bell-dot').classList.toggle('hidden', unread.length === 0);
+        const unseen = unread.filter((item) => !shownUpdateNotifications.has(item.key));
+        if (currentPage !== 'updates' && unseen.length) {
+          showToast(lang === 'en'
+            ? `${unseen.length} extension update(s) available. Open Updates & Diagnostics.`
+            : `有 ${unseen.length} 项扩展可更新，点击「更新与诊断」查看。`);
+          unseen.forEach((item) => shownUpdateNotifications.add(item.key));
+        }
+        document.getElementById('btn-check-updates').disabled = state.running || updateCheckPending !== null || batchUpdateRunning;
+        renderInstalledUpdateCheck();
+      }
+
+      function refreshUpdateScheduleUI({ acknowledge = false, force = false } = {}) {
+        if (updateSchedulePending) {
+          return acknowledge || force ? updateSchedulePending.then(() => refreshUpdateScheduleUI({ acknowledge, force })) : updateSchedulePending;
+        }
+        updateSchedulePending = (async () => {
+          let state = await callAppTool('updates_schedule_status', {});
+          applyUpdateScheduleStatus(state);
+          if (acknowledge) {
+            const keys = state.notifications.filter((item) => !item.acknowledgedAt).map((item) => item.key);
+            if (keys.length) {
+              state = await callAppTool('updates_acknowledge', { keys });
+              applyUpdateScheduleStatus(state);
+            }
+          }
+          return state;
+        })().catch((error) => {
+          updateScheduleError = humanizeError(error);
+          document.getElementById('updates-status').textContent = `${t('installedUpdateStatusFailed')} · ${updateScheduleError}`;
+          renderInstalledUpdateCheck();
+          console.error('[agy-market:updates] Could not read or acknowledge background checks', error);
+          throw error;
+        }).finally(() => { updateSchedulePending = null; });
+        return updateSchedulePending;
+      }
+
+      async function initializeUpdateScheduleUI() {
+        if (updateScheduleUIStarted) return;
+        updateScheduleUIStarted = true;
+        const poll = async () => {
+          try { await refreshUpdateScheduleUI({ acknowledge: currentPage === 'updates' }); }
+          catch (error) { console.error('[agy-market:updates] Background status polling failed; retrying', error); }
+          finally { if (updateScheduleUIStarted) updateSchedulePollTimer = setTimeout(poll, 15000); }
+        };
+        window.addEventListener('pagehide', () => {
+          updateScheduleUIStarted = false;
+          clearTimeout(updateSchedulePollTimer);
+          updateSchedulePollTimer = null;
+        }, { once: true });
+        await poll();
+      }
+
+      function runUpdatesCheck({ silent = false } = {}) {
         if (updateCheckPending) return updateCheckPending;
         if (batchUpdateRunning || skipUpdatePending) return Promise.resolve();
         updateCheckError = '';
-        updateCheckPending = fetchUpdateResults({ silent, notify, automatic }).finally(() => {
+        updateCheckPending = fetchUpdateResults({ silent }).finally(() => {
           updateCheckPending = null;
-          scheduleExtensionUpdateCheck();
           renderInstalledUpdateCheck();
         });
         renderInstalledUpdateCheck();
         return updateCheckPending;
       }
 
-      async function fetchUpdateResults({ silent, notify, automatic }) {
+      async function fetchUpdateResults({ silent }) {
         const status = document.getElementById('updates-status');
         const button = document.getElementById('btn-check-updates');
         const enMode = lang === 'en';
@@ -5107,50 +5637,39 @@
         status.removeAttribute('data-i18n');
         if (!silent) status.textContent = enMode ? 'Checking installed extensions…' : '正在检查已安装扩展…';
         try {
-          const res = await callAppTool('updates_check', { refreshCatalog: !automatic, automatic });
-          renderUpdateResults(res, { notify: notify && automaticExtensionCheck });
+          const res = await callAppTool('updates_check', { refreshCatalog: true });
+          renderUpdateResults(res);
           lastUpdateResults = res;
           if (currentPage === 'installed') renderInstalledGrid();
         } catch (error) {
           const message = humanizeError(error);
           updateCheckError = message;
+          if (lastUpdateResults) renderUpdateResults(lastUpdateResults);
           status.textContent = enMode ? `Could not check for updates. ${message}` : `检查更新失败。${message}`;
           console.error('[agy-market:updates] Update check failed', error);
         } finally {
           button.disabled = batchUpdateRunning;
           status.setAttribute('aria-busy', 'false');
+          try { await refreshUpdateScheduleUI({ acknowledge: currentPage === 'updates', force: true }); }
+          catch (error) { console.error('[agy-market:updates] Could not refresh saved check state', error); }
         }
       }
 
-      function renderUpdateResults(res, { notify = false } = {}) {
+      function renderUpdateResults(res) {
         if (!Array.isArray(res?.updates)) throw new Error('Invalid updates_check response: missing update list');
         const box = document.getElementById('updates-list');
         const status = document.getElementById('updates-status');
         const enMode = lang === 'en';
-        const bellDot = document.getElementById('updates-bell-dot');
         const plan = res.batchPlan;
         if (!Array.isArray(plan?.safeIds) || !Number.isInteger(plan.pausedCount) || !Number.isInteger(plan.concurrencyLimit)) {
           throw new Error('Invalid updates_check response: missing batch plan');
         }
         const safeIds = new Set(plan.safeIds);
-        const safeQueue = res.updates.filter((item) => safeIds.has(item.id) && !manualReviewTargets.has(item.targetKey));
+        const safeQueue = res.updates.filter((item) => !updateCheckError && !item.checkFailed && safeIds.has(item.id) && !manualReviewTargets.has(item.targetKey));
         const pausedCount = res.updates.length - safeQueue.length;
         const skipped = res.skippedUpdates || [];
         updatableIds = new Set(res.updates.map((u) => u.id));
         document.getElementById('cnt-updates').textContent = String(res.updates.length);
-        const newTargets = res.updates.filter((u) => !notifiedUpdateTargets.has(u.id + ':' + u.targetKey));
-        if (notify || currentPage === 'updates') {
-          for (const u of res.updates) notifiedUpdateTargets.add(u.id + ':' + u.targetKey);
-        }
-        if (currentPage === 'updates' || res.updates.length === 0) bellDot.classList.add('hidden');
-        else if (notify && newTargets.length > 0) bellDot.classList.remove('hidden');
-        if (notify && currentPage !== 'updates' && newTargets.length > 0) {
-          showToast(
-            enMode
-              ? `${newTargets.length} extension update(s) available. Open Updates & Diagnostics.`
-              : `有 ${newTargets.length} 项扩展可更新，点击「更新与诊断」查看。`
-          );
-        }
         status.removeAttribute('data-i18n');
         const checked = enMode
           ? `Checked ${res.checkedCount || 0} managed extensions. ${res.updates.length} available.`
@@ -5162,6 +5681,11 @@
         ].filter(Boolean).join(' ');
         const skippedOpen = Boolean(box.querySelector('details')?.open);
         box.innerHTML = `
+          ${(res.failedChecks || []).length ? `<div class="scan-box warn">
+            <strong>${enMode ? 'Some checks failed; previous results are retained' : '部分检查失败，已保留上次结果'}</strong>
+            <ul>${res.failedChecks.map((item) => `<li><strong>${escapeHtml(item.name)}</strong> · ${escapeHtml(item.error)}<br />${enMode ? 'Last successful check' : '上次成功检查'}：${escapeHtml(item.lastSuccessAt ? new Date(item.lastSuccessAt).toLocaleString(lang) : (enMode ? 'None' : '尚无'))}</li>`).join('')}</ul>
+            <button class="btn" id="btn-retry-update-checks">${enMode ? 'Retry Checks' : '重新检查'}</button>
+          </div>` : ''}
           ${res.updates.length ? `<div style="display:flex;align-items:center;justify-content:space-between;gap:10px;padding-bottom:10px;border-bottom:1px solid var(--border);flex-wrap:wrap;">
             <strong>${enMode ? `Available for batch: ${safeQueue.length} · Manual review: ${pausedCount}` : `可批量更新 ${safeQueue.length} 项，需单独确认 ${pausedCount} 项`}</strong>
             ${safeQueue.length > 0 ? `<button id="btn-run-safe-updates" class="btn btn-emerald">${enMode ? `Update Safe Queue (${safeQueue.length})` : `一键更新 (${safeQueue.length})`}</button>` : ''}
@@ -5173,6 +5697,7 @@
                   <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
                     <strong>${escapeHtml(u.name)}</strong>
                     <span style="font-size:11px;color:var(--text-3);">${escapeHtml(u.currentVersion)} → ${escapeHtml(u.latestVersion)}</span>
+                    ${u.checkFailed ? `<span class="pill-tag">${enMode ? 'Previous result · Recheck required' : '上次结果 · 待重新核验'}</span>` : ''}
                     ${u.previousRisk && u.latestRiskHint && u.previousRisk !== u.latestRiskHint ? `<span class="pill-tag">${enMode ? 'Risk changed' : '风险变动'}：${escapeHtml(friendlyRiskWord(u.previousRisk))} → ${escapeHtml(friendlyRiskWord(u.latestRiskHint))}</span>` : ''}
                     ${Array.isArray(u.addedCapabilities) && u.addedCapabilities.length > 0 ? `<span class="pill-tag"><span class="dot-ind dot-high"></span>${enMode ? 'New permissions' : '新增能力'}：${escapeHtml(u.addedCapabilities.map(friendlyCapLabel).join('、'))}</span>` : ''}
                     ${Array.isArray(u.latestCapabilities) && u.latestCapabilities.length > 0 ? `<span class="pill-tag">${escapeHtml(u.latestCapabilities.slice(0, 3).map(friendlyCapLabel).join(' · '))}</span>` : ''}
@@ -5181,11 +5706,11 @@
                     ${safeIds.has(u.id) && manualReviewTargets.has(u.targetKey) ? `<span class="pill-tag">${enMode ? 'Review required after scan' : '扫描后需单独确认'}</span>` : ''}
                   </div>
                   <div style="display:flex;gap:6px;flex-wrap:wrap;">
-                    <button class="btn" data-update-id="${escapeHtml(u.id)}">${enMode ? 'Scan & Update' : '扫描并更新'}</button>
+                    <button class="btn" data-update-id="${escapeHtml(u.id)}"${u.checkFailed || updateCheckError ? ' disabled' : ''}>${enMode ? 'Scan & Update' : '扫描并更新'}</button>
                     <button class="btn" data-skip-update="${escapeHtml(u.id)}">${enMode ? 'Skip This Update' : '跳过本次更新'}</button>
                   </div>
                 </div>
-                ${u.whatChanged?.summary ? `<div style="font-size:11px;font-family:var(--font-mono);color:var(--text-3);">${escapeHtml(u.whatChanged.summary.slice(0, 240))}</div>` : ''}
+                ${u.whatChanged?.summary ? `<div style="font-size:11px;font-family:var(--font-mono);color:var(--text-3);">${escapeHtml(u.whatChanged.title || "")} · ${escapeHtml(u.whatChanged.summary.slice(0, 240))}${u.whatChanged.warning ? ` · ${escapeHtml(u.whatChanged.warning)}` : ""}${u.whatChanged.truncated ? ` · ${enMode ? "Comparison is truncated" : "对比内容已截断"}` : ""}</div>` : ''}
               </div>
             `).join('')}
           </div>` : ''}
@@ -5197,10 +5722,13 @@
             </div>`).join('')}
           </details>` : ''}
         `;
+        document.getElementById('btn-retry-update-checks')?.addEventListener('click', () => runUpdatesCheck());
         box.querySelectorAll('[data-update-id]').forEach((btn) => {
           const update = res.updates.find((u) => u.id === btn.dataset.updateId);
           btn.addEventListener('click', () => {
-            if (!batchUpdateRunning) startInstallPrepare(update.id, update.targetKey, { checkForUpdate: true });
+            if (!batchUpdateRunning && !updateCheckPending && !update.checkFailed && !updateCheckError) {
+              startInstallPrepare(update.id, update.targetKey, { checkForUpdate: true });
+            }
           });
         });
         for (const btn of box.querySelectorAll('[data-skip-update], [data-unskip-update]')) {
@@ -5230,22 +5758,21 @@
                   batchBtn.textContent = enMode
                     ? `Updating (${doneCount}/${safeQueue.length})...`
                     : `正在更新 (${doneCount}/${safeQueue.length})...`;
-                  prep = await callAppTool('install_prepare', { source: item.id, expectedUpdateTarget: item.targetKey });
+                  prep = await prepareInstallTask({ source: item.id, expectedUpdateTarget: item.targetKey });
                   if (prep.officialRelease) {
                     if (prep.officialRelease.status !== 'up-to-date') reviewQueue.push(item);
                     continue;
                   }
                   if (prep.hasUnmanagedConflict || prep.scanReport?.requiresExplicitRiskAck ||
                       prep.scanReport?.requiresCoverageReview || prep.updateComparison?.requiresManualReview) {
-                    await callAppTool('install_cancel', { jobId: prep.jobId });
+                    await callAppTool('install_task_cancel', { taskId: prep.taskId });
                     manualReviewTargets.add(item.targetKey);
                     reviewQueue.push(item);
                     continue;
                   }
-                  await callAppTool('install_commit', { jobId: prep.jobId, acceptRisk: false, conflictPolicy: 'abort' });
+                  await commitPreparedTask(prep, { acceptRisk: false, conflictPolicy: 'abort' });
                   doneCount += 1;
                 } catch (err) {
-                  await discardBlockedBatchInstall(prep?.jobId, err);
                   failedCount += 1;
                   showToast(`${item.name} ${enMode ? 'update failed' : '更新失败'}：${humanizeError(err)}`, 'error');
                 }
@@ -5288,7 +5815,7 @@
             skippedUpdates.push(update);
           } else {
             updates.push(update);
-            if (!update.riskEscalated && update.latestRiskHint !== 'high') safeIds.add(update.id);
+            if (!update.checkFailed && !update.riskEscalated && update.latestRiskHint !== 'high') safeIds.add(update.id);
           }
           lastUpdateResults = {
             ...lastUpdateResults, updates, skippedUpdates,
@@ -5333,14 +5860,14 @@
               runBtn.textContent = enMode ? `Restoring (${i + 1}/${pendingItems.length})...` : `恢复中 (${i + 1}/${pendingItems.length})...`;
               let prep;
               try {
-                prep = await callAppTool('install_prepare', { source });
+                prep = await prepareInstallTask({ source });
                 if (prep.officialRelease?.status === 'up-to-date') {
                   skipped += 1;
                   continue;
                 }
                 if (prep.officialRelease || prep.scanReport?.requiresExplicitRiskAck || prep.scanReport?.requiresCoverageReview ||
                     prep.updateComparison?.requiresManualReview || prep.hasUnmanagedConflict) {
-                  if (prep.jobId) await callAppTool('install_cancel', { jobId: prep.jobId }).catch(() => {});
+                  if (prep.taskId) await callAppTool('install_task_cancel', { taskId: prep.taskId });
                   const go = await showConfirm(
                     enMode ? `${item.id} requires review before restore. Open security scan?` : `恢复项 ${item.id} 需要人工确认。是否打开体检报告？`,
                     enMode ? 'Backup Restore Security Check' : '备份恢复安全拦截'
@@ -5352,10 +5879,9 @@
                   skipped += 1;
                   continue;
                 }
-                await callAppTool('install_commit', { jobId: prep.jobId, acceptRisk: false, conflictPolicy: 'abort' });
+                await commitPreparedTask(prep, { acceptRisk: false, conflictPolicy: 'abort' });
                 ok += 1;
               } catch (err) {
-                await discardBlockedBatchInstall(prep?.jobId, err);
                 showToast(`${enMode ? 'Restore failed' : '恢复失败'} ${item.id}：${humanizeError(err)}`, 'error');
               }
             }
@@ -5637,12 +6163,40 @@
         startInstallPrepare(url);
       });
 
+      document.getElementById('btn-refresh-install-tasks').addEventListener('click', refreshInstallTaskList);
+      document.getElementById('btn-scan-background').addEventListener('click', () => closeModal('scan-modal'));
+      document.getElementById('btn-scan-task-retry').addEventListener('click', async () => {
+        const button = document.getElementById('btn-scan-task-retry');
+        button.disabled = true;
+        try {
+          let task = await callAppTool('install_task_status', { taskId: activeInstallTaskId });
+          if (['failed', 'interrupted', 'cancelled'].includes(task.status)) {
+            task = await callAppTool('install_task_retry', { taskId: task.taskId });
+          }
+          await startInstallPrepare(task.options.source, task.options.expectedUpdateTarget, { ...task.options, taskId: task.taskId });
+        } catch (error) {
+          setScanModalState({ allowConfirm: false, error: humanizeError(error) });
+        } finally { button.disabled = false; }
+      });
       document.getElementById('btn-scan-cancel').addEventListener('click', async () => {
-        prepareSeq += 1;
-        setScanModalState({ loading: false, error: '', allowConfirm: true });
-        if (activeJob) await callAppTool('install_cancel', { jobId: activeJob.jobId }).catch(() => {});
-        activeJob = null;
-        closeModal('scan-modal');
+        const button = document.getElementById('btn-scan-cancel');
+        const pending = pendingInstallTaskStart;
+        const cancellingTaskId = activeInstallTaskId;
+        const seq = ++prepareSeq;
+        button.disabled = true;
+        try {
+          const taskId = cancellingTaskId || (pending ? (await pending).taskId : null);
+          if (seq === prepareSeq) activeInstallTaskId = taskId;
+          if (taskId) await callAppTool('install_task_cancel', { taskId });
+          if (seq !== prepareSeq) return;
+          activeJob = null;
+          activeInstallTaskId = null;
+          closeModal('scan-modal');
+          refreshInstallTaskList();
+        } catch (error) {
+          if (seq !== prepareSeq) return;
+          setScanModalState({ allowConfirm: false, error: humanizeError(error) });
+        } finally { if (seq === prepareSeq) button.disabled = false; }
       });
       document.getElementById('btn-scan-confirm').addEventListener('click', async () => {
         if (!activeJob) {
@@ -5651,6 +6205,11 @@
         }
         const acceptRisk = document.getElementById('high-risk-ack').checked;
         const acceptCoverageReview = document.getElementById('coverage-ack').checked;
+        if (activeJob.localFiles?.requiresReview && !document.getElementById('local-files-ack')?.checked) {
+          setScanModalState({ loading: false, allowConfirm: true,
+            error: lang === 'en' ? 'Review and confirm the local files to keep first.' : '请先核对并确认要保留的本地文件。' });
+          return;
+        }
         if (activeJob.scanReport.requiresCoverageReview && !acceptCoverageReview) {
           const error = lang === 'en' ? 'Review and acknowledge the scan coverage limits first.' : '请先查看并确认扫描覆盖限制。';
           setScanModalState({ loading: false, allowConfirm: true, error });
@@ -5671,6 +6230,8 @@
           if (!confirmedReinstall) return;
         }
         const conflictPolicy = activeJob.hasUnmanagedConflict ? document.getElementById('conflict-policy').value : 'abort';
+        const committingJob = activeJob;
+        const seq = prepareSeq;
         const cancelBtn = document.getElementById('btn-scan-cancel');
         cancelBtn.disabled = true;
         setScanModalState({
@@ -5683,33 +6244,35 @@
         try {
           const rawSnap = document.getElementById('scan-snapshot-paths').value.trim();
           const snapshotPaths = rawSnap ? rawSnap.split(/[\r\n,]+/).map((s) => s.trim()).filter(Boolean) : [];
-          const res = await callAppTool('install_commit', {
-            jobId: activeJob.jobId,
+          const res = await commitPreparedTask(committingJob, {
             acceptRisk,
             acceptCoverageReview,
             acceptUpdateReview: activeJob.updateComparison?.requiresManualReview === true,
             conflictPolicy,
             snapshotPaths
-          });
+          }, { seq });
+          if (!res || seq !== prepareSeq || !document.getElementById('scan-modal').open) return;
           setScanModalState({ loading: false, allowConfirm: true });
           closeModal('scan-modal');
           activeJob = null;
           if (res.snapshotId) showToast(`已创建安装前快照：${res.snapshotId}`);
-          showActivationModal(res.activationGuide);
+          showActivationModal({ ...res.activationGuide, completionWarning: res.completionWarning });
           await loadInstalled();
           renderCurrentView();
           if (lastUpdateResults) runUpdatesCheck({ silent: true });
           if (selectedItem) selectItem(selectedItem, false);
         } catch (err) {
+          if (seq !== prepareSeq || !document.getElementById('scan-modal').open) return;
           const retry = isInstallTargetBusy(err);
+          document.getElementById('btn-scan-task-retry').classList.toggle('hidden', err.task?.status === 'awaiting-confirmation');
           setScanModalState({
             loading: false,
-            allowConfirm: true,
+            allowConfirm: !err.task || err.task.status === 'awaiting-confirmation',
             retry,
             error: `${lang === 'en' ? 'Installation failed' : '安装未能完成'}：${humanizeError(err, retry)}`
           });
         } finally {
-          cancelBtn.disabled = false;
+          if (seq === prepareSeq) cancelBtn.disabled = false;
         }
       });
 
@@ -5720,6 +6283,57 @@
       });
       document.getElementById('btn-activation-ok').addEventListener('click', () => closeModal('activation-modal'));
 
+      document.getElementById('installed-personal-group').addEventListener('change', (event) => {
+        const view = installedViews[currentInstalledGroup];
+        view.personalGroup = event.currentTarget.value;
+        view.page = 1;
+        renderInstalledGrid();
+      });
+      document.getElementById('btn-close-management').addEventListener('click', () => closeModal('extension-management-modal'));
+      document.getElementById('btn-refresh-management').addEventListener('click', () => Promise.all([refreshInstallTaskList(), refreshManagementCenter()]));
+      document.getElementById('btn-save-annotation').addEventListener('click', async (event) => {
+        const button = event.currentTarget;
+        const id = managementExtensionId;
+        button.disabled = true;
+        try {
+          acceptExtensionAnnotations(await callAppTool('extension_annotation_set', {
+            id, group: document.getElementById('extension-personal-group').value.trim(), note: document.getElementById('extension-personal-note').value
+          }));
+          document.getElementById('extension-management-error').hidden = true;
+          if (currentPage === 'installed') renderInstalledGrid();
+          showToast(lang === 'en' ? 'Group and note saved.' : '分组与备注已保存。');
+        } catch (error) { showManagementError('extension-management-error', error); }
+        finally { button.disabled = false; }
+      });
+      document.getElementById('btn-save-backup-retention').addEventListener('click', async (event) => {
+        const button = event.currentTarget;
+        const status = document.getElementById('backup-retention-status');
+        button.disabled = true;
+        try {
+          const count = Number(document.getElementById('setting-backup-retention').value);
+          if (!Number.isInteger(count) || count < 1 || count > 20) throw new Error(lang === 'en' ? 'Enter an integer from 1 to 20.' : '请输入 1 到 20 的整数。');
+          const saved = await callAppTool('settings_set', { backupRetentionCount: count });
+          if (saved.backupRetentionCount !== count) throw new Error('Backup retention was not saved');
+          status.textContent = lang === 'en' ? `Saved: retain ${count} backups per extension.` : `已保存：每个扩展保留 ${count} 个备份。`;
+          status.setAttribute('role', 'status');
+        } catch (error) {
+          console.error('[agy-market:management] Retention save failed', error);
+          status.textContent = humanizeError(error);
+          status.setAttribute('role', 'alert');
+        } finally { button.disabled = false; }
+      });
+      document.getElementById('btn-export-diagnostics').addEventListener('click', async (event) => {
+        const button = event.currentTarget;
+        button.disabled = true;
+        try {
+          const result = await callAppTool('diagnostics_export', {});
+          if (!result?.report || typeof result.filename !== 'string') throw new Error('Invalid diagnostics export');
+          await downloadManagementJson(result.report, result.filename);
+          document.getElementById('diagnostics-error').hidden = true;
+          showToast(lang === 'en' ? 'The host accepted the diagnostics download request.' : '宿主已接收诊断 JSON 下载请求。');
+        } catch (error) { showManagementError('diagnostics-error', error); }
+        finally { button.disabled = false; }
+      });
       document.getElementById('btn-refresh-diag').addEventListener('click', () => loadDiagnostics());
       document.getElementById('btn-refresh-catalog').addEventListener('click', () => refreshMarketCatalog({ announceSuccess: true }));
       document.getElementById('btn-clear-asset-cache').addEventListener('click', async () => {
@@ -5828,20 +6442,17 @@
         const manifest = await callAppTool('backup_export', {});
         document.getElementById('backup-json').value = JSON.stringify(manifest, null, 2);
       });
-      document.getElementById('btn-download-backup').addEventListener('click', async () => {
-        const manifest = await callAppTool('backup_export', {});
-        const jsonText = JSON.stringify(manifest, null, 2);
-        document.getElementById('backup-json').value = jsonText;
-        const blob = new Blob([jsonText], { type: 'application/json' });
-        const url = URL.createObjectURL(blob);
-        const a = document.createElement('a');
-        a.href = url;
-        a.download = `agy-market-backup-${new Date().toISOString().slice(0, 10)}.json`;
-        document.body.appendChild(a);
-        a.click();
-        a.remove();
-        setTimeout(() => URL.revokeObjectURL(url), 1000);
-        showToast(lang === 'en' ? 'Downloaded backup JSON file.' : '已导出下载 agy-market 备份文件');
+      document.getElementById('btn-download-backup').addEventListener('click', async (event) => {
+        const button = event.currentTarget;
+        button.disabled = true;
+        try {
+          const manifest = await callAppTool('backup_export', {});
+          document.getElementById('backup-json').value = JSON.stringify(manifest, null, 2);
+          await downloadManagementJson(manifest, `agy-market-backup-${new Date().toISOString().slice(0, 10)}.json`);
+          document.getElementById('backup-download-error').hidden = true;
+          showToast(lang === 'en' ? 'The host accepted the backup download request.' : '宿主已接收备份 JSON 下载请求。');
+        } catch (error) { showManagementError('backup-download-error', error); }
+        finally { button.disabled = false; }
       });
       document.getElementById('btn-upload-backup').addEventListener('click', () => {
         document.getElementById('backup-file-input').click();
@@ -5946,7 +6557,8 @@
             callAppTool('host_env_info', {}).catch(() => null),
             settingsRequest,
             loadInstalled().catch(() => null),
-            loadMarketUpdateStatus()
+            loadMarketUpdateStatus(),
+            loadExtensionAnnotations()
           ]);
           const restored = (await positionRequest)?.view;
           marketViewReady = true;
@@ -5971,6 +6583,7 @@
           }
           if (document.body.classList.contains('inline-mode-body')) return;
           renderCurrentView();
+          await Promise.all([refreshInstallTaskList(), initializeUpdateScheduleUI()]);
           if (selectedItem) selectItem(selectedItem, false);
           loadDiagnostics().catch(() => {});
           if (hostPlatform !== 'browser' && initialCatalog?.source !== 'preview-seed') {

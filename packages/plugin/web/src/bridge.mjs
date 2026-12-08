@@ -34,6 +34,7 @@ import Terminal from 'lucide/dist/esm/icons/terminal.mjs';
 import Trash2 from 'lucide/dist/esm/icons/trash.mjs';
 import Upload from 'lucide/dist/esm/icons/upload.mjs';
 import X from 'lucide/dist/esm/icons/x.mjs';
+export { waitForInstallTask, installTaskProgress } from './install-task-client.mjs';
 
 const ICON_MAP = {
   Activity,
@@ -109,6 +110,15 @@ function mockFallback(name) {
     };
   }
   if (name === 'installed_list') return { items: [] };
+  if (name === 'management_overview') return { available: false, tasks: [], history: [], errors: [{ component: 'host', error: '预览模式未连接 Antigravity MCP 服务。' }] };
+  if (name === 'extension_annotations') return { annotations: [], groups: [] };
+  if (name === 'host_management_capabilities') return { supported: false, reason: '预览模式未连接宿主', manualPath: 'Antigravity → 自定义扩展 → 已安装' };
+  if (['extension_annotation_set', 'extension_backups', 'extension_rollback_prepare', 'extension_rollback_commit', 'diagnostics_export'].includes(name)) {
+    throw new Error('请在 Antigravity 中连接 AGY Market 后使用扩展管理功能。');
+  }
+  if (name === 'install_task_list') return { tasks: [] };
+  if (name === 'updates_schedule_status') return { enabled: false, intervalHours: 6, running: false, notifications: [], unreadCount: 0 };
+  if (name.startsWith('install_task_')) throw new Error('请在 Antigravity 中连接 AGY Market 后安装扩展。');
   if (name === 'market_update_status') return { status: 'unsupported' };
   if (name === 'market_update_check') return {
     status: 'unavailable', releaseUrl: 'https://github.com/YunzhouLi-hub/agy-market/releases'
@@ -245,6 +255,28 @@ export async function openExternalLink(url, { browserFallback = true } = {}) {
   }
   if (!browserFallback) throw new Error('The host link service is unavailable');
   window.open(url, '_blank', 'noopener,noreferrer');
+}
+
+export async function downloadJsonFile(value, filename) {
+  if (typeof filename !== 'string' || !/^[a-zA-Z0-9_-][a-zA-Z0-9_.-]{0,120}\.json$/.test(filename)) {
+    throw new Error('Invalid JSON download filename');
+  }
+  const text = JSON.stringify(value, null, 2);
+  if (typeof text !== 'string') throw new Error('Invalid JSON download content');
+  await initBridge({ onToolResult: toolResultListener, onToolInput: toolInputListener });
+  if (!connected || !appInstance?.getHostCapabilities?.()?.downloadFile || typeof appInstance.downloadFile !== 'function') {
+    throw Object.assign(new Error('The host does not support file downloads; the file cannot be saved.'), { code: 'AGY_HOST_DOWNLOAD_UNSUPPORTED' });
+  }
+  console.info('[agy-market:download] Requesting host download', { filename });
+  const result = await appInstance.downloadFile({ contents: [{ type: 'resource', resource: {
+    uri: 'file:///' + encodeURIComponent(filename), mimeType: 'application/json', text
+  } }] });
+  if (!result || typeof result !== 'object') throw new Error('Invalid host download response');
+  if (result.isError) {
+    throw Object.assign(new Error('The download was cancelled or rejected by the host.'), { code: 'AGY_HOST_DOWNLOAD_DECLINED' });
+  }
+  // The protocol acknowledges the request, not a local filesystem write.
+  console.info('[agy-market:download] Host accepted download request', { filename });
 }
 
 export function canSendMessage() {

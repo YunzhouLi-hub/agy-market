@@ -5,8 +5,9 @@ import path from 'node:path';
 import { promisify } from 'node:util';
 import { sanitizeDirName } from '../../shared/src/index.mjs';
 import { getCatalog } from './catalog.mjs';
-import { readAntigravityPluginManifest } from './plugin-manifest.mjs';
+import { INVALID_PLUGIN_MANIFEST, readAntigravityPluginManifest } from './plugin-manifest.mjs';
 import { isMarketExtension } from './update-policy.mjs';
+import { installationFingerprint } from './update-results.mjs';
 import { detectExtensionStructure } from './scanner.mjs';
 import { EXTENSION_UPDATE_STORAGE_DIR, getMarketPaths, hasConfirmedAdoptedSource, isAdoptedRecord, loadInstalledState, UNINSTALL_STAGING_PREFIX } from './state.mjs';
 
@@ -23,8 +24,10 @@ export async function probeAgyCli() {
   try {
     const { stdout } = await execFileAsync('agy', ['--version'], { timeout: 3000 });
     cachedCliProbe = { available: true, version: stdout.trim() };
-  } catch {
-    cachedCliProbe = { available: false, version: '' };
+  } catch (error) {
+    cachedCliProbe = { available: false, version: '',
+      reason: error.code === 'ENOENT' ? 'cli-not-found' : 'cli-probe-failed',
+      output: String(error.stderr || error.message || '') };
   }
   return cachedCliProbe;
 }
@@ -32,7 +35,7 @@ export async function probeAgyCli() {
 export async function validateWithAgyCli(targetDir) {
   const cli = await probeAgyCli();
   if (!cli.available) {
-    return { ran: false, valid: null, output: '' };
+    return { ran: false, valid: null, output: cli.output, reason: cli.reason };
   }
   try {
     const { stdout, stderr } = await execFileAsync('agy', ['plugin', 'validate', targetDir], {
@@ -308,8 +311,10 @@ export async function listInstalledExtensions({ includeSharedSkills = true } = {
     const isSelfHost = isMarketExtension({ ...diskItem, source: managed?.source });
 
     if (managed) {
+      const { packageInventory, ...installedInfo } = managed;
       merged.push({
-        ...managed,
+        ...installedInfo,
+        installationFingerprint: installationFingerprint(managed),
         installedType: installedRecordType(managed, diskItem.installedType),
         sourceLocation: diskItem.sourceLocation,
         managed: true,
@@ -357,8 +362,10 @@ export async function listInstalledExtensions({ includeSharedSkills = true } = {
 
   for (const [resolved, record] of managedByPath.entries()) {
     if (!seenPaths.has(resolved)) {
+      const { packageInventory, ...installedInfo } = record;
       merged.push({
-        ...record,
+        ...installedInfo,
+        installationFingerprint: installationFingerprint(record),
         installedType: installedRecordType(record),
         isSelfHost: isMarketExtension(record),
         managed: true,
@@ -370,39 +377,136 @@ export async function listInstalledExtensions({ includeSharedSkills = true } = {
   return merged;
 }
 
-export async function buildActivationGuide(type, installDirName, targetPath) {
+async function activationFile(targetPath, relativePath, issues, { required = false, json = false } = {}) {
+  let text;
+  try {
+    text = await fs.readFile(path.join(targetPath, relativePath), 'utf8');
+  } catch (error) {
+    if (error.code !== 'ENOENT') throw error;
+    if (required) issues.push({ code: 'MISSING_ENTRY', file: relativePath, message: `缺少入口文件：${relativePath}` });
+    return null;
+  }
+  if (!json) return text;
+  try {
+    const data = JSON.parse(text);
+    if (data && typeof data === 'object' && !Array.isArray(data)) return data;
+  } catch (error) {
+    if (!(error instanceof SyntaxError)) throw error;
+  }
+  issues.push({ code: 'INVALID_CONFIG', file: relativePath, message: `配置格式错误：${relativePath}` });
+  return null;
+}
+
+async function inspectDeclaredCommand(targetPath, config, file, issues) {
+  // Only inspect an explicit package-root executable or a direct interpreter entry.
+  // Other arguments can be optional data/output paths; PATH commands and npx/uv
+  // packages are resolved by the host, so their absence here is not a load failure.
+  if (!config || typeof config !== 'object' || Array.isArray(config) ||
+      (Object.hasOwn(config, 'command') && typeof config.command !== 'string') ||
+      (Object.hasOwn(config, 'args') && (!Array.isArray(config.args) || config.args.some((arg) => typeof arg !== 'string')))) {
+    issues.push({ code: 'INVALID_CONFIG', file, message: `${file} 中的启动配置格式错误` });
+    return;
+  }
+  const command = config.command || '';
+  const entries = [command];
+  if (/^(?:node(?:\.exe)?|nodejs|python(?:3)?(?:\.exe)?)$/i.test(path.basename(command))) entries.push(config.args?.[0]);
+  for (const directEntry of new Set(entries)) {
+    if (typeof directEntry !== 'string' || !/^\$\{PLUGIN_ROOT\}[\\/]/.test(directEntry)) continue;
+    const entry = directEntry.slice('${PLUGIN_ROOT}/'.length);
+    if (/[${}]/.test(entry)) continue;
+    const resolved = path.resolve(targetPath, entry);
+    const relative = path.relative(path.resolve(targetPath), resolved);
+    if (!relative || relative === '..' || relative.startsWith(`..${path.sep}`) || path.isAbsolute(relative)) {
+      issues.push({ code: 'INVALID_ENTRY', file, message: `${file} 的入口不在扩展目录内` });
+      continue;
+    }
+    try {
+      const stat = await fs.stat(resolved);
+      if (stat.isFile()) continue;
+    } catch (error) {
+      if (error.code !== 'ENOENT' && error.code !== 'ENOTDIR') throw error;
+    }
+    issues.push({ code: 'MISSING_ENTRY', file, entry, message: `${file} 声明的入口文件不存在：${entry}` });
+  }
+}
+
+async function inspectActivationFiles(type, targetPath) {
+  const issues = [];
+  let installedOnDisk = false;
+  try {
+    installedOnDisk = (await fs.stat(targetPath)).isDirectory();
+  } catch (error) {
+    if (error.code !== 'ENOENT' && error.code !== 'ENOTDIR') throw error;
+  }
+  if (!installedOnDisk) {
+    issues.push({ code: 'MISSING_INSTALLATION', file: targetPath, message: '安装目录不存在或不是目录' });
+    return { installedOnDisk, issues };
+  }
+  if (type === 'patch') return { installedOnDisk, issues };
   if (type === 'skill') {
-    return {
-      mode: 'next-turn',
-      message: '独立 Skill 已安装完成，Antigravity 下一轮对话即可自动加载使用。',
-      customizationUri: ''
-    };
+    await activationFile(targetPath, 'SKILL.md', issues, { required: true });
+    return { installedOnDisk, issues };
   }
-  if (type === 'patch') {
-    return {
-      mode: 'manual-patch',
-      message: `补丁源码已保存至 ${targetPath}，市场不会自动执行安装脚本，请审阅后再手动决定。`,
-      customizationUri: ''
-    };
+  try {
+    const manifest = await readAntigravityPluginManifest(targetPath);
+    if (!manifest && type === 'plugin') {
+      issues.push({ code: 'MISSING_ENTRY', message: '缺少插件清单：.antigravity-plugin/plugin.json 或 plugin.json' });
+    }
+  } catch (error) {
+    if (error.code !== INVALID_PLUGIN_MANIFEST) throw error;
+    issues.push({ code: 'INVALID_MANIFEST', message: error.message });
   }
+  const mcp = await activationFile(targetPath, 'mcp_config.json', issues, { json: true, required: type === 'mcp' });
+  if (mcp) {
+    if (!mcp.mcpServers || typeof mcp.mcpServers !== 'object' || Array.isArray(mcp.mcpServers)) {
+      issues.push({ code: 'INVALID_CONFIG', file: 'mcp_config.json', message: 'mcp_config.json 缺少有效的 mcpServers 对象' });
+    } else {
+      for (const config of Object.values(mcp.mcpServers)) {
+        await inspectDeclaredCommand(targetPath, config, 'mcp_config.json', issues);
+      }
+    }
+  }
+  const sidecar = await activationFile(targetPath, 'sidecar.json', issues, { json: true, required: type === 'sidecar' });
+  if (sidecar) await inspectDeclaredCommand(targetPath, sidecar, 'sidecar.json', issues);
+  return { installedOnDisk, issues };
+}
 
-  const validation = await validateWithAgyCli(targetPath);
-  const customizationUri = `customization://${installDirName}`;
-  if (validation.ran) {
-    return {
-      mode: validation.valid ? 'auto-loaded' : 'cli-validated',
-      validated: validation.valid,
-      validationOutput: validation.output,
-      customizationUri: validation.valid ? '' : customizationUri,
-      message: validation.valid
-        ? `已安装并通过 agy plugin validate 校验，Antigravity 会自动加载生效。`
-        : `插件已落盘，但 agy plugin validate 返回提示：${validation.output}`
-    };
+export async function buildActivationGuide(type, installDirName, targetPath, options = {}) {
+  const { installedOnDisk, issues } = await inspectActivationFiles(type, targetPath);
+  const validation = installedOnDisk && type !== 'skill' && type !== 'patch'
+    ? await (options.validateWithAgyCli || validateWithAgyCli)(targetPath)
+    : { ran: false, valid: null, output: '' };
+  if (validation.ran && !validation.valid) {
+    issues.push({ code: 'CLI_VALIDATION_FAILED', message: `agy plugin validate 校验失败：${validation.output}` });
   }
-
-  return {
-    mode: 'auto-loaded',
-    customizationUri: '',
-    message: `已安装至 ${targetPath}，Antigravity 会自动识别并加载（若包含 MCP 服务或未立即显示，可刷新 MCP Servers 或检查「自定义扩展」）。`
+  const invalid = issues.length > 0;
+  const guide = {
+    mode: invalid ? 'validation-failed' : type === 'patch' ? 'manual-patch' : 'waiting-host',
+    status: invalid ? 'package-invalid' : type === 'patch' ? 'installed-on-disk' : 'unconfirmed',
+    installedOnDisk,
+    // GetAllPlugins reports enabled state, not a running-process receipt. The CLI
+    // validates files only. Neither source can establish loaded or startup-failed.
+    hostLoad: { status: 'unconfirmed', reason: 'no-host-receipt' },
+    packageValidation: { status: invalid ? 'failed' : validation.ran ? 'passed' : 'unavailable', issues, cli: validation },
+    validated: validation.ran ? validation.valid : null,
+    validationOutput: validation.output,
+    checkedAt: new Date().toISOString(),
+    customizationUri: type === 'skill' || type === 'patch' ? '' : `customization://${installDirName}`,
+    message: ''
   };
+  if (invalid) {
+    guide.message = `${installedOnDisk ? '文件已落盘' : '未找到安装目录'}，包校验发现问题：${issues.map((issue) => issue.message).join('；')}。宿主加载状态未确认；包校验结果不代表 MCP 启动结果。`;
+  } else if (type === 'patch') {
+    guide.message = `补丁源码已保存至 ${targetPath}，市场不会自动执行安装脚本，请审阅后再手动决定。`;
+  } else if (type === 'skill') {
+    guide.message = '独立 Skill 文件已落盘，宿主加载状态未确认。可在下一轮对话中检查 Skill 是否可用。';
+  } else {
+    const cliMessage = validation.ran ? '已通过 agy plugin validate 静态校验。'
+      : validation.reason === 'cli-probe-failed' ? `agy CLI 探测失败：${validation.output}。`
+        : '未运行 agy plugin validate。';
+    guide.message = `已安装至 ${targetPath}。${cliMessage}宿主加载状态未确认，请在「自定义扩展」或 MCP Servers 中核对；若宿主报告启动错误，请查看对应服务日志。`;
+  }
+  console.error('[agy-market:activation]', JSON.stringify({ type, installDirName, targetPath,
+    status: guide.status, installedOnDisk, validationRan: validation.ran, issues, checkedAt: guide.checkedAt }));
+  return guide;
 }

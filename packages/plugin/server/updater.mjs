@@ -4,6 +4,7 @@ import { getCatalog } from './catalog.mjs';
 import { fetchWithFallback } from './network.mjs';
 import { hasConfirmedAdoptedSource, isAdoptedRecord, loadInstalledState, loadSettings } from './state.mjs';
 import { isMarketExtension, isUpdateSkipped, OFFICIAL_MARKET_REPOSITORY, updateTargetKey } from './update-policy.mjs';
+import { installationFingerprint, withUpdateResults } from './update-results.mjs';
 
 export { OFFICIAL_MARKET_REPOSITORY };
 
@@ -49,47 +50,74 @@ function githubRepoApi(owner, repo) {
   return `https://api.github.com/repos/${owner}/${repo}`;
 }
 
-export async function fetchWhatChanged(owner, repo, { branch = 'main', token = '', fetchImpl } = {}) {
+export async function fetchWhatChanged(owner, repo, {
+  branch = 'main', currentCommitSha = '', targetCommitSha = '', targetTag = '', token = '', fetchImpl, signal
+} = {}) {
   const headers = { Accept: 'application/vnd.github+json' };
   if (token) headers.Authorization = `Bearer ${token}`;
   const api = githubRepoApi(owner, repo);
-  const request = { expect: 'json', timeoutMs: 8000, directOnly: true, maxBytes: 4 * 1024 * 1024, headers, fetchImpl };
+  const request = { expect: 'json', timeoutMs: 8000, directOnly: true, maxBytes: 4 * 1024 * 1024, headers, fetchImpl, signal };
 
+  const fullSha = /^[a-f0-9]{40}$/;
+  const warnings = [];
   try {
-    const { data } = await fetchWithFallback(`${api}/releases/latest`, request);
-    if (data?.body || data?.name) {
-      return {
-        source: 'release',
-        title: data.name || data.tag_name || '',
-        summary: String(data.body || '').slice(0, 1200)
-      };
+    let target = targetCommitSha;
+    if (target && !fullSha.test(target)) throw new Error('Invalid changelog target commit');
+    if (currentCommitSha && !fullSha.test(currentCommitSha)) throw new Error('Invalid changelog base commit');
+    if (!target) {
+      const { data } = await fetchWithFallback(`${api}/commits/${encodeURIComponent(branch)}`, request);
+      if (!fullSha.test(data?.sha || '')) throw new Error('Changelog target did not resolve to an immutable commit');
+      target = data.sha;
     }
-  } catch (error) {
-    if (error.httpStatus !== 404) console.warn(`[agy-market:updates] Latest release lookup failed: ${error.message}`);
-  }
-
-  try {
-    const { data } = await fetchWithFallback(
-      `${api}/commits?sha=${encodeURIComponent(branch)}&per_page=10`,
-      request
-    );
-    if (Array.isArray(data)) {
-      return {
-        source: 'commits',
-        title: `最近 ${data.length} 条提交`,
-        summary: data
-          .map((c) => `- ${String(c.sha || '').slice(0, 7)} ${String(c.commit?.message || '').split('\n')[0]}`)
-          .join('\n')
-      };
+    if (currentCommitSha === target) {
+      return { source: 'commits', title: '已是目标提交', summary: '', targetCommitSha: target, currentCommitSha };
     }
+    // A release may describe another branch or an older stable version. Only use
+    // its notes after resolving that exact tag to the package being installed.
+    if (targetTag) {
+      try {
+        const { data: release } = await fetchWithFallback(`${api}/releases/tags/${encodeURIComponent(targetTag)}`, request);
+        if (release?.tag_name !== targetTag || release.draft !== false) throw new Error('Release metadata does not match the requested tag');
+        const { data: tagged } = await fetchWithFallback(`${api}/commits/${encodeURIComponent(targetTag)}`, request);
+        if (tagged?.sha !== target) throw new Error('Release tag does not point to the update target');
+        return { source: 'release', title: String(release.name || targetTag).slice(0, 200),
+          summary: String(release.body || '').slice(0, 1200), targetCommitSha: target, targetTag };
+      } catch (error) {
+        signal?.throwIfAborted();
+        if (error.httpStatus !== 404) {
+          warnings.push(error.message);
+          console.warn('[agy-market:updates] Target release notes unavailable:', { target, targetTag, error: error.message });
+        }
+      }
+    }
+    const url = currentCommitSha
+      ? `${api}/compare/${currentCommitSha}...${target}?per_page=10`
+      : `${api}/commits?sha=${target}&per_page=10`;
+    const { data } = await fetchWithFallback(url, request);
+    const commits = currentCommitSha ? data?.commits : data;
+    if (!Array.isArray(commits) || commits.some((commit) => !fullSha.test(commit?.sha || '') || typeof commit.commit?.message !== 'string') ||
+        (currentCommitSha && (data.base_commit?.sha !== currentCommitSha || !['ahead', 'behind', 'diverged', 'identical'].includes(data.status))) ||
+        (!currentCommitSha && commits[0]?.sha !== target)) throw new Error('Unexpected target commit history');
+    const total = currentCommitSha ? data.total_commits : commits.length;
+    if (!Number.isSafeInteger(total) || total < commits.length) throw new Error('Unexpected commit range size');
+    return {
+      source: currentCommitSha ? 'compare' : 'commits',
+      title: currentCommitSha ? `${currentCommitSha.slice(0, 7)} → ${target.slice(0, 7)}（${total} 条提交）` : `目标 ${target.slice(0, 7)} 的最近提交`,
+      summary: commits.slice(0, 10).map((commit) => `- ${commit.sha.slice(0, 7)} ${commit.commit.message.split('\n')[0].slice(0, 200)}`).join('\n'),
+      targetCommitSha: target, currentCommitSha, truncated: total > 10, warning: warnings.join('; ')
+    };
   } catch (error) {
-    console.warn(`[agy-market:updates] Recent commits lookup failed: ${error.message}`);
+    signal?.throwIfAborted();
+    console.warn('[agy-market:updates] Target changelog unavailable:', { owner, repo, currentCommitSha, targetCommitSha, error: error.message });
+    return { source: 'unavailable', title: '目标更新说明暂不可用', summary: error.message, error: error.message, currentCommitSha, targetCommitSha };
   }
-
-  return { source: 'none', title: '', summary: '' };
 }
 
-export async function checkUpdates({ ids = null, includeChangelog = false, refreshCatalog = false, fetchImpl } = {}) {
+export function checkUpdates(options = {}) {
+  return withUpdateResults((entries) => checkUpdateRecords(options, entries));
+}
+
+async function checkUpdateRecords({ ids = null, includeChangelog = false, refreshCatalog = false, fetchImpl }, entries) {
   const state = await loadInstalledState();
   const settings = await loadSettings();
   let catalogResult = await getCatalog({ preferLocal: true, fetchImpl });
@@ -104,6 +132,8 @@ export async function checkUpdates({ ids = null, includeChangelog = false, refre
   );
 
   const updates = new Array(records.length);
+  const failures = new Array(records.length);
+  const fingerprints = records.map(installationFingerprint);
   let failedCount = 0;
   const fullSha = /^[a-f0-9]{40}$/;
   const releaseVersion = /^v?\d+\.\d+\.\d+(?:[-+][\da-z.+-]+)?$/i;
@@ -165,13 +195,18 @@ export async function checkUpdates({ ids = null, includeChangelog = false, refre
     const prevCaps = Array.isArray(rec.installedCapabilities) ? rec.installedCapabilities : null;
     const addedCapabilities = prevCaps ? nextCaps.filter((capability) => !prevCaps.includes(capability)) : [];
     const elevatedByCap = addedCapabilities.some((capability) => ['hooks', 'mcp', 'sidecar', 'install-script', 'patch'].includes(capability));
-    const whatChanged = live
-      ? { source: 'commits', title: '最新提交', summary: String(live.commit?.message || '').slice(0, 1200) }
-      : includeChangelog && remote
-        ? await fetchWhatChanged(remote.repo.owner, remote.repo.name, { branch, token: settings.githubToken, fetchImpl })
+    const whatChanged = includeChangelog && repoUrl && fetchImpl !== null
+        ? await fetchWhatChanged(parseGitHubUrl(repoUrl).owner, parseGitHubUrl(repoUrl).name, {
+          branch, currentCommitSha: currentSha, targetCommitSha: latestSha,
+          targetTag: !subdir && latestSha === catalogSha ? remote?.latest?.tag || '' : '',
+          token: settings.githubToken, fetchImpl
+        })
+      : live
+        ? { source: 'commits', title: `目标提交 ${latestSha.slice(0, 7)}`, summary: String(live.commit?.message || '').slice(0, 1200), targetCommitSha: latestSha }
         : { source: 'deferred', title: '', summary: '' };
     return {
       id: rec.id, name: remote?.displayName?.['zh-CN'] || remote?.name || rec.installDirName,
+      installationFingerprint: installationFingerprint(rec),
       currentVersion: currentVersion || currentSha.slice(0, 7),
       latestVersion: releaseVersion.test(latestVersion) ? latestVersion : latestSha.slice(0, 7),
       targetKey: updateTargetKey({ repoUrl, branch, subdir }, latestSha, latestVersion),
@@ -185,23 +220,40 @@ export async function checkUpdates({ ids = null, includeChangelog = false, refre
   await Promise.all(Array.from({ length: Math.min(4, records.length) }, async () => {
     while (nextRecord < records.length) {
       const index = nextRecord++;
+      const record = records[index];
+      const fingerprint = fingerprints[index];
+      if (entries.get(record.id)?.fingerprint !== fingerprint) entries.delete(record.id);
       try {
-        updates[index] = await checkRecord(records[index]);
+        updates[index] = await checkRecord(record);
+        entries.set(record.id, { fingerprint, checkedAt: new Date().toISOString(), update: updates[index] });
       } catch (error) {
         failedCount += 1;
-        if (failedCount <= 4) console.warn('[agy-market:updates] Version lookup failed', records[index].id, error.message);
+        const last = entries.get(record.id);
+        failures[index] = {
+          id: record.id, name: record.installDirName || record.id,
+          installationFingerprint: fingerprint,
+          error: error.message, lastSuccessAt: last?.checkedAt || '', retainedUpdate: Boolean(last?.update)
+        };
+        if (last?.update) updates[index] = { ...last.update, checkFailed: true, lastConfirmedAt: last.checkedAt };
+        console.warn('[agy-market:updates] Version lookup failed', record.id, {
+          reason: error.message, retainedUpdate: Boolean(last?.update), lastSuccessAt: last?.checkedAt || ''
+        });
       }
     }
   }));
   if (failedCount > 4) console.warn('[agy-market:updates] Failed version lookups:', failedCount);
-  const found = updates.filter(Boolean);
+  const current = (await loadInstalledState()).records || {};
+  const stillInstalled = (index) => fingerprints[index] === installationFingerprint(current[records[index].id]);
+  const found = updates.filter((item, index) => item && stillInstalled(index));
+  const failedChecks = failures.filter((item, index) => item && stillInstalled(index));
   const skipped = await Promise.all(found.map((item) => isUpdateSkipped(item.id, item.targetKey)));
   const available = found.filter((_, index) => !skipped[index]);
   const { concurrencyLimit, safeQueue, pausedForReview } = planBatchUpdates(available);
   return {
     checkedAt: new Date().toISOString(),
     checkedCount: records.length,
-    failedCount,
+    failedCount: failedChecks.length,
+    failedChecks,
     catalogWarning: catalogResult.staleWarning || '',
     updateCount: available.length,
     updates: available,
@@ -221,10 +273,10 @@ export function planBatchUpdates(updates = []) {
   const safeQueue = [];
   const pausedForReview = [];
   for (const item of updates) {
-    if (item.riskEscalated || item.latestRiskHint === 'high') {
+    if (item.checkFailed || item.riskEscalated || item.latestRiskHint === 'high') {
       pausedForReview.push({
         ...item,
-        pauseReason: item.riskEscalated
+        pauseReason: item.checkFailed ? '本次检查失败，保留上次结果；重新检查成功后才可批量更新' : item.riskEscalated
           ? `风险等级上升（${item.previousRisk} → ${item.latestRiskHint}），已自动暂停等待人工确认`
           : '高风险扩展不参与静默批量更新，需人工确认'
       });

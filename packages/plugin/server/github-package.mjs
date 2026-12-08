@@ -21,13 +21,14 @@ function packageApiBase(owner, repo) {
   return `https://api.github.com/repos/${owner}/${repo}`;
 }
 
-export async function resolvePackageCommit(source, { token, fetchImpl, useDefaultBranch }) {
+export async function resolvePackageCommit(source, { token, fetchImpl, useDefaultBranch, signal }) {
   const apiBase = packageApiBase(source.owner, source.repoName);
   const request = {
     expect: 'json',
     headers: { Accept: 'application/vnd.github+json', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
     directOnly: true,
-    fetchImpl
+    fetchImpl,
+    signal
   };
   const branch = useDefaultBranch
     ? (await fetchWithFallback(apiBase, request)).data?.default_branch
@@ -84,21 +85,27 @@ export async function readPackageTree(commit, subdir) {
   return files;
 }
 
-export async function tryDownloadPackageFiles(source, commit, files, stagingDir, fetchImpl) {
+export async function tryDownloadPackageFiles(source, commit, files, stagingDir, fetchImpl, { signal, onProgress } = {}) {
   if (!source.subdir || files.size > FAST_FILE_LIMIT ||
       [...files.values()].reduce((total, entry) => total + entry.size, 0) > FAST_TOTAL_LIMIT) {
     return false;
   }
+  const totalBytes = [...files.values()].reduce((total, entry) => total + entry.size, 0);
+  let downloadedBytes = 0;
   for (const [relative, entry] of files) {
+    signal?.throwIfAborted();
     const filePath = `${source.subdir}/${relative}`.split('/').map(encodeURIComponent).join('/');
     let bytes;
     try {
       const response = await fetchWithFallback(
         `https://raw.githubusercontent.com/${source.owner}/${source.repoName}/${commit.sha}/${filePath}`,
-        { expect: 'binary', timeoutMs: 10000, directOnly: true, maxBytes: Math.max(1, entry.size), fetchImpl }
+        { expect: 'binary', timeoutMs: 10000, directOnly: true, maxBytes: Math.max(1, entry.size), fetchImpl, signal,
+          onProgress: (progress) => onProgress?.({ receivedBytes: downloadedBytes + progress.receivedBytes, totalBytes }) }
       );
       bytes = response.buffer;
     } catch (err) {
+      signal?.throwIfAborted();
+      if (err.name === 'AbortError') throw err;
       if (isTransientNetworkError(err) || err.code === 'AGY_RESPONSE_TIMEOUT') {
         console.warn('[agy-market:network] Raw file download interrupted; trying the pinned archive',
           commit.sha.slice(0, 12), err.code || err.httpStatus);
@@ -119,9 +126,12 @@ export async function tryDownloadPackageFiles(source, commit, files, stagingDir,
       }
       bytes = Buffer.from(data.content, 'base64');
     }
+    signal?.throwIfAborted();
     const destination = path.join(stagingDir, ...relative.split('/'));
     await fs.mkdir(path.dirname(destination), { recursive: true });
     await fs.writeFile(destination, bytes, { flag: 'wx' });
+    downloadedBytes += bytes.length;
+    await onProgress?.({ receivedBytes: downloadedBytes, totalBytes });
   }
   return true;
 }
