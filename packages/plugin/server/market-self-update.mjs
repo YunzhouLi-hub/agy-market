@@ -77,6 +77,11 @@ async function readStatus(paths) {
       : status === 'queued' && state.ready === true && !!worker;
     return { status, version, jobId, canCancel, ...(progress ? { progress } : {}) };
   }
+  // The worker publishes its result before atomically retiring the job directory.
+  // A reader may have captured queued state just before that retirement.
+  const completed = await readMarketUpdateJson(paths.resultFile);
+  if (jobId && completed?.jobId === jobId && completed.version === version &&
+      ['cancelled', 'installed', 'failed'].includes(completed.status)) return completed;
   const verified = await inspectAbandonedFileUpdate(paths, state);
   if (verified) return verified;
   return {
