@@ -6,6 +6,7 @@ import vm from 'node:vm';
 const html = await fs.readFile(new URL('../web/src/index.html', import.meta.url), 'utf8');
 function element() {
   return { value: '', hidden: false, textContent: '', innerHTML: '', disabled: false, listeners: {},
+    closest() { return this; },
     querySelectorAll() { return []; }, setAttribute(name, value) { this[name] = value; },
     addEventListener(name, fn) { this.listeners[name] = fn; } };
 }
@@ -17,7 +18,8 @@ function harness(extra = {}) {
   };
   const context = {
     lang: 'en', managementBusy: false, managementOpenSequence: 0, managementExtensionId: 'demo', currentPage: 'installed', openModal() {},
-    extensionAnnotations: {}, installedItems: [], installedViews: { plugins: {} }, currentInstalledGroup: 'plugins',
+    extensionAnnotations: {}, personalGroups: [], installedItems: [], installedViews: { plugins: {} }, currentInstalledGroup: 'plugins',
+    t: (key) => key, Bridge: { iconSvg() { return '<svg></svg>'; } },
     document: { getElementById: get }, console: { error() {} }, humanizeError: (error) => error.message,
     escapeHtml: (value) => String(value ?? '').replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('"', '&quot;'),
     renderInstalledGrid() {}, renderCurrentView() {}, showToast() {}, loadInstalled: async () => {}, ...extra
@@ -31,9 +33,10 @@ function harness(extra = {}) {
 
 test('personal group filtering uses persisted annotations without changing extension types', () => {
   const { context } = harness();
-  context.acceptExtensionAnnotations({ annotations: [{ id: 'plugin', group: 'Work', note: 'notes' }, { id: 'skill', group: 'Work' }] });
+  context.acceptExtensionAnnotations({ groups: ['Work', 'Empty'], annotations: [{ id: 'plugin', group: 'Work', note: 'notes' }, { id: 'skill', group: 'Work' }] });
   const plugins = [{ id: 'plugin', type: 'plugin' }, { id: 'other', type: 'plugin' }];
   assert.deepEqual(context.filterPersonalAnnotations(plugins, 'Work'), [plugins[0]]);
+  assert.deepEqual(context.filterPersonalAnnotations(plugins, null), [plugins[1]]);
   assert.equal(context.filterPersonalAnnotations(plugins, ''), plugins);
   assert.throws(() => context.acceptExtensionAnnotations({}), /Invalid/);
 });
@@ -65,8 +68,8 @@ test('partial management errors are visible while successful history remains vis
 test('unsupported host management shows reason and manual path without an invented toggle', async () => {
   const { context, get } = harness({ callAppTool: async (name) => {
     if (name === 'extension_backups') return { backups: [] };
-    if (name === 'extension_annotations') return { annotations: [{ id: 'demo', group: 'Work', note: '<note>' }] };
-    return { hostManagement: { supported: false, reason: 'Read-only API', manualPath: 'Customizations > Installed' } };
+    if (name === 'extension_annotations') return { groups: ['Work'], annotations: [{ id: 'demo', group: 'Work', note: '<note>' }] };
+    return { supported: false, reason: 'Read-only API', manualPath: 'Customizations > Installed' };
   } });
   await context.openExtensionManagement('demo');
   assert.match(get('extension-host-control').textContent, /Read-only API/);
@@ -80,7 +83,7 @@ test('unreadable annotations keep editing disabled rather than overwriting unkno
   const { context, get } = harness({ callAppTool: async (name) => {
     if (name === 'extension_backups') return { backups: [] };
     if (name === 'extension_annotations') throw new Error('annotations unreadable');
-    return { hostManagement: { supported: false, reason: 'Read-only API' } };
+    return { supported: false, reason: 'Read-only API' };
   } });
   await context.openExtensionManagement('demo');
   assert.equal(get('btn-save-annotation').disabled, true);

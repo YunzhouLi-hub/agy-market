@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { listInstalledExtensions } from './agy-bridge.mjs';
+import { listAntigravityExtensions } from './local-extensions.mjs';
 import { listInstallTasks } from './install-tasks.mjs';
 import { getMarketUpdateStatus } from './market-self-update.mjs';
 import { getNetworkDiagnostics } from './network.mjs';
@@ -50,6 +50,9 @@ function validateInventory(items) {
 
 function validateAnnotations(state) {
   if (!object(state) || state.version !== 1 || !object(state.entries)) throw new Error('扩展分组备注记录损坏');
+  if (state.groups !== undefined && (!Array.isArray(state.groups) ||
+      state.groups.some((group) => typeof group !== 'string' || !group.trim() || checkedText(group, 64, '分组') !== group.trim()) ||
+      new Set(state.groups).size !== state.groups.length)) throw new Error('扩展分组记录损坏');
   for (const [identity, entry] of Object.entries(state.entries)) {
     if (!/^[a-f0-9]{64}$/.test(identity) || !object(entry) || entry.identity !== identity ||
         !Number.isFinite(Date.parse(entry.updatedAt))) throw new Error('扩展分组备注记录损坏');
@@ -58,6 +61,10 @@ function validateAnnotations(state) {
     checkedText(entry.note, 2000, '备注');
   }
   return state;
+}
+
+function annotationGroups(state) {
+  return new Set([...(state.groups || []), ...Object.values(state.entries).map((entry) => entry.group).filter(Boolean)]);
 }
 
 export function getHostManagementCapabilities() {
@@ -120,7 +127,7 @@ function diagnosticActivation(guide) {
 }
 
 export function createManagementService({
-  paths = ensureMarketDirs, inventory = listInstalledExtensions, installTasks = listInstallTasks,
+  paths = ensureMarketDirs, inventory = async () => (await listAntigravityExtensions()).items, installTasks = listInstallTasks,
   selfUpdate = getMarketUpdateStatus, network = getNetworkDiagnostics,
   history = async () => (await import('./extension-history.mjs')).listExtensionHistory(),
   version = async () => JSON.parse(await fs.readFile(new URL('../package.json', import.meta.url), 'utf8')).version,
@@ -150,7 +157,7 @@ export function createManagementService({
       const entry = state.entries[annotationIdentity(item)];
       return entry ? [{ id: item.id, group: entry.group, note: entry.note, updatedAt: entry.updatedAt }] : [];
     });
-    return { annotations, groups: [...new Set(annotations.map((entry) => entry.group).filter(Boolean))].sort() };
+    return { annotations, groups: [...annotationGroups(state)].sort() };
   }
 
   async function getExtensionAnnotations() {
@@ -159,24 +166,16 @@ export function createManagementService({
     return annotationResult(state, validateInventory(items));
   }
 
-  async function setExtensionAnnotation({ id, group = '', note = '' } = {}) {
-    checkedId(id);
-    group = checkedText(group, 64, '分组').trim();
-    note = checkedText(note, 2000, '备注');
+  async function updateAnnotations(change) {
     const store = await annotationStore();
     const write = () => withStateLease('extension-annotations', async () => {
       const [state, items] = await Promise.all([readAnnotations(store.file), inventory()]);
       validateInventory(items);
-      const item = items.find((entry) => entry.id === id && entry.existsOnDisk !== false);
-      if (!item) throw new Error('扩展不存在或已卸载，请刷新已安装列表');
-      const identity = annotationIdentity(item);
-      // Prune obsolete identities only on an explicit annotation write.
-      const current = new Set(items.filter((entry) => entry.existsOnDisk !== false).map(annotationIdentity));
-      for (const key of Object.keys(state.entries)) if (!current.has(key)) delete state.entries[key];
-      if (!group && !note) delete state.entries[identity];
-      else state.entries[identity] = { identity, id, group, note, updatedAt: now() };
+      const groups = annotationGroups(state);
+      const audit = change(state, items, groups);
+      state.groups = [...groups].sort();
       await writeJson(store.file, state);
-      console.error('[agy-market:management] Annotation saved', { identity, hasGroup: Boolean(group), hasNote: Boolean(note) });
+      console.error('[agy-market:management] Personal organization saved', audit);
       return annotationResult(state, items);
     }, { root: store.root });
     const previous = pendingWrites.get(store.file);
@@ -184,6 +183,51 @@ export function createManagementService({
     pendingWrites.set(store.file, pending);
     try { return await pending; }
     finally { if (pendingWrites.get(store.file) === pending) pendingWrites.delete(store.file); }
+  }
+
+  async function setExtensionAnnotation({ id, group = '', note = '', requireExistingGroup = false } = {}) {
+    checkedId(id);
+    group = checkedText(group, 64, '分组').trim();
+    note = checkedText(note, 2000, '备注');
+    return updateAnnotations((state, items, groups) => {
+      if (group && requireExistingGroup && !groups.has(group)) throw new Error('分组已不存在，请刷新分组列表');
+      const item = items.find((entry) => entry.id === id && entry.existsOnDisk !== false);
+      if (!item) throw new Error('扩展不存在或已卸载，请刷新已安装列表');
+      const identity = annotationIdentity(item);
+      const current = new Set(items.filter((entry) => entry.existsOnDisk !== false).map(annotationIdentity));
+      for (const key of Object.keys(state.entries)) if (!current.has(key)) delete state.entries[key];
+      if (!group && !note) delete state.entries[identity];
+      else state.entries[identity] = { identity, id, group, note, updatedAt: now() };
+      if (group) groups.add(group);
+      return { action: 'annotate', identity, hasGroup: Boolean(group), hasNote: Boolean(note) };
+    });
+  }
+
+  async function changeExtensionGroup({ action, name, newName } = {}) {
+    if (!['create', 'rename', 'delete'].includes(action)) throw new Error('无效的分组操作');
+    name = checkedText(name, 64, '分组').trim();
+    const destination = action === 'rename' ? checkedText(newName, 64, '分组').trim() : '';
+    if (!name || (action === 'rename' && !destination)) throw new Error('请输入分组名称');
+    return updateAnnotations((state, _items, groups) => {
+      if (action === 'create') {
+        if (groups.has(name)) throw new Error('分组已存在');
+        groups.add(name);
+        return { action };
+      }
+      if (!groups.has(name)) throw new Error('分组已不存在，请刷新分组列表');
+      if (destination === name) return { action, changed: 0 };
+      if (destination && groups.has(destination)) throw new Error('分组已存在');
+      groups.delete(name);
+      if (destination) groups.add(destination);
+      let changed = 0;
+      for (const [identity, entry] of Object.entries(state.entries)) {
+        if (entry.group !== name) continue;
+        if (destination || entry.note) state.entries[identity] = { ...entry, group: destination, updatedAt: now() };
+        else delete state.entries[identity];
+        changed += 1;
+      }
+      return { action, changed };
+    });
   }
 
   async function getManagementOverview() {
@@ -253,7 +297,7 @@ export function createManagementService({
     return { filename: `agy-market-diagnostics-${generatedAt.replace(/[:.]/g, '-')}.json`, report };
   }
 
-  return { getManagementOverview, getExtensionAnnotations, setExtensionAnnotation, buildDiagnosticReport };
+  return { getManagementOverview, getExtensionAnnotations, setExtensionAnnotation, changeExtensionGroup, buildDiagnosticReport };
 }
 
-export const { getManagementOverview, getExtensionAnnotations, setExtensionAnnotation, buildDiagnosticReport } = createManagementService();
+export const { getManagementOverview, getExtensionAnnotations, setExtensionAnnotation, changeExtensionGroup, buildDiagnosticReport } = createManagementService();

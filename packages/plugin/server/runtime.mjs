@@ -44,7 +44,7 @@ import {
 import { cancelMarketSelfUpdate, getMarketUpdateStatus, stageMarketSelfUpdate } from './market-self-update.mjs';
 import { listExtensionBackups, prepareExtensionRollback, commitExtensionRollback } from './extension-history.mjs';
 import {
-  getManagementOverview, getExtensionAnnotations, setExtensionAnnotation,
+  getManagementOverview, getExtensionAnnotations, setExtensionAnnotation, changeExtensionGroup,
   buildDiagnosticReport, getHostManagementCapabilities
 } from './management.mjs';
 import {
@@ -333,7 +333,16 @@ export const TOOL_DEFINITIONS = [
     description: '保存市场内的扩展分组与个人备注（App-only）',
     inputSchema: { type: 'object', additionalProperties: false, required: ['id', 'group', 'note'], properties: {
       id: { type: 'string', minLength: 1, maxLength: 512 },
-      group: { type: 'string', maxLength: 64 }, note: { type: 'string', maxLength: 2000 }
+      group: { type: 'string', maxLength: 64 }, note: { type: 'string', maxLength: 2000 }, requireExistingGroup: { type: 'boolean' }
+    } },
+    _meta: { ui: { visibility: ['app'] } }
+  },
+  {
+    name: 'extension_group_change',
+    description: '新建、重命名或删除市场内的个人分组（App-only）',
+    inputSchema: { type: 'object', additionalProperties: false, required: ['action', 'name'], properties: {
+      action: { type: 'string', enum: ['create', 'rename', 'delete'] },
+      name: { type: 'string', minLength: 1, maxLength: 64 }, newName: { type: 'string', minLength: 1, maxLength: 64 }
     } },
     _meta: { ui: { visibility: ['app'] } }
   },
@@ -694,6 +703,7 @@ export async function handleToolCall(name, args = {}) {
     case 'management_overview': return getManagementOverview();
     case 'extension_annotations': return getExtensionAnnotations();
     case 'extension_annotation_set': return setExtensionAnnotation(args);
+    case 'extension_group_change': return changeExtensionGroup(args);
     case 'host_management_capabilities': return getHostManagementCapabilities();
     case 'diagnostics_export': return buildDiagnosticReport();
     case 'extension_backups': return listExtensionBackups(args);

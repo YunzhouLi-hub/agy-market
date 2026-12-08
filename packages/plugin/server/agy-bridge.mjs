@@ -5,6 +5,7 @@ import path from 'node:path';
 import { promisify } from 'node:util';
 import { sanitizeDirName } from '../../shared/src/index.mjs';
 import { getCatalog } from './catalog.mjs';
+import { MARKET_UPDATE_DIR } from './market-update-worker.mjs';
 import { INVALID_PLUGIN_MANIFEST, readAntigravityPluginManifest } from './plugin-manifest.mjs';
 import { isMarketExtension } from './update-policy.mjs';
 import { installationFingerprint } from './update-results.mjs';
@@ -100,7 +101,7 @@ async function scanReadOnlyDir(dirPath, type, sourceLocation) {
   const items = [];
   try {
     const entries = await fs.readdir(dirPath, { withFileTypes: true });
-    const dirEntries = entries.filter((e) => e.isDirectory() && e.name !== EXTENSION_UPDATE_STORAGE_DIR &&
+    const dirEntries = entries.filter((e) => e.isDirectory() && e.name !== EXTENSION_UPDATE_STORAGE_DIR && e.name !== MARKET_UPDATE_DIR &&
       !e.name.startsWith(UNINSTALL_STAGING_PREFIX));
     const parsedList = await Promise.all(
       dirEntries.map(async (entry) => {
@@ -233,8 +234,10 @@ export async function listInstalledExtensions({ includeSharedSkills = true } = {
   const p = getMarketPaths();
   const state = await loadInstalledState();
   const managedByPath = new Map();
+  const selfUpdatePath = normalizePathKey(path.join(p.geminiPluginsDir, MARKET_UPDATE_DIR));
   for (const record of Object.values(state.records || {})) {
-    managedByPath.set(normalizePathKey(record.targetPath), record);
+    const target = normalizePathKey(record.targetPath);
+    if (target !== selfUpdatePath) managedByPath.set(target, record);
   }
 
   const [plugins, skills, agentsSkills, sidecars, patches, hostPlugins, catalogRes] = await Promise.all([

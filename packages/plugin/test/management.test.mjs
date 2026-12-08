@@ -31,8 +31,30 @@ test('annotations support local items, serialize concurrent writes, and persist 
   assert.equal(stored.includes('github.com'), false);
   assert.equal(stored.includes(root), false);
   assert.deepEqual(await fs.readdir(root), ['extension-annotations.json']);
+  const { version, entries } = JSON.parse(stored);
+  await fs.writeFile(path.join(root, 'extension-annotations.json'), JSON.stringify({ version, entries }));
+  assert.deepEqual((await service.getExtensionAnnotations()).groups, ['Work', 'Writing']);
   await service.setExtensionAnnotation({ id: 'one', group: '', note: '' });
   assert.equal((await service.getExtensionAnnotations()).annotations.length, 1);
+});
+
+test('empty groups persist and renaming or deleting them updates members without losing notes', async (t) => {
+  const { service } = await fixture(t);
+  const items = await service.getExtensionAnnotations();
+  assert.deepEqual(items.groups, []);
+  assert.deepEqual((await service.changeExtensionGroup({ action: 'create', name: 'Work' })).groups, ['Work']);
+  assert.deepEqual((await service.getExtensionAnnotations()).groups, ['Work']);
+  await service.setExtensionAnnotation({ id: 'one', group: 'Work', note: 'Keep this note' });
+  await assert.rejects(service.changeExtensionGroup({ action: 'create', name: 'Work' }), /已存在/);
+  const renamed = await service.changeExtensionGroup({ action: 'rename', name: 'Work', newName: 'Team' });
+  assert.deepEqual(renamed.groups, ['Team']);
+  assert.equal(renamed.annotations[0].group, 'Team');
+  const deleted = await service.changeExtensionGroup({ action: 'delete', name: 'Team' });
+  assert.deepEqual(deleted.groups, []);
+  assert.equal(deleted.annotations[0].group, '');
+  assert.equal(deleted.annotations[0].note, 'Keep this note');
+  await assert.rejects(service.setExtensionAnnotation({ id: 'one', group: 'Team', note: '', requireExistingGroup: true }), /已不存在/);
+  assert.deepEqual(await service.getExtensionAnnotations(), deleted);
 });
 
 test('annotations survive updates but cannot attach to a replaced source or path', async (t) => {
