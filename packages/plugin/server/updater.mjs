@@ -50,11 +50,11 @@ function githubRepoApi(owner, repo) {
   return `https://api.github.com/repos/${owner}/${repo}`;
 }
 
-export async function fetchWhatChanged(owner, repo, { branch = 'main', token = '', fetchImpl } = {}) {
+export async function fetchWhatChanged(owner, repo, { branch = 'main', token = '', fetchImpl, signal } = {}) {
   const headers = { Accept: 'application/vnd.github+json' };
   if (token) headers.Authorization = `Bearer ${token}`;
   const api = githubRepoApi(owner, repo);
-  const request = { expect: 'json', timeoutMs: 8000, directOnly: true, maxBytes: 4 * 1024 * 1024, headers, fetchImpl };
+  const request = { expect: 'json', timeoutMs: 8000, directOnly: true, maxBytes: 4 * 1024 * 1024, headers, fetchImpl, signal };
 
   try {
     const { data } = await fetchWithFallback(`${api}/releases/latest`, request);
@@ -66,6 +66,7 @@ export async function fetchWhatChanged(owner, repo, { branch = 'main', token = '
       };
     }
   } catch (error) {
+    signal?.throwIfAborted();
     if (error.httpStatus !== 404) console.warn(`[agy-market:updates] Latest release lookup failed: ${error.message}`);
   }
 
@@ -84,6 +85,7 @@ export async function fetchWhatChanged(owner, repo, { branch = 'main', token = '
       };
     }
   } catch (error) {
+    signal?.throwIfAborted();
     console.warn(`[agy-market:updates] Recent commits lookup failed: ${error.message}`);
   }
 

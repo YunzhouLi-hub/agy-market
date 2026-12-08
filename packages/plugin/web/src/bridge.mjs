@@ -34,6 +34,7 @@ import Terminal from 'lucide/dist/esm/icons/terminal.mjs';
 import Trash2 from 'lucide/dist/esm/icons/trash.mjs';
 import Upload from 'lucide/dist/esm/icons/upload.mjs';
 import X from 'lucide/dist/esm/icons/x.mjs';
+export { waitForInstallTask, installTaskProgress } from './install-task-client.mjs';
 
 const ICON_MAP = {
   Activity,
@@ -109,6 +110,9 @@ function mockFallback(name) {
     };
   }
   if (name === 'installed_list') return { items: [] };
+  if (name === 'install_task_list') return { tasks: [] };
+  if (name === 'updates_schedule_status') return { enabled: false, intervalHours: 6, running: false, notifications: [], unreadCount: 0 };
+  if (name.startsWith('install_task_')) throw new Error('请在 Antigravity 中连接 AGY Market 后安装扩展。');
   if (name === 'market_update_status') return { status: 'unsupported' };
   if (name === 'market_update_check') return {
     status: 'unavailable', releaseUrl: 'https://github.com/YunzhouLi-hub/agy-market/releases'

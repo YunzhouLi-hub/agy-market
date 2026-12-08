@@ -22,7 +22,7 @@ test('catalog navigation runs while background icon requests are waiting on the 
   }
   const context = vm.createContext({ App, window: { parent: {} } });
   const callTool = vm.runInContext(
-    bridgeSource.replace(/^import\b[^;]+;\r?\n/gm, '').replace(/^export /gm, '')
+    bridgeSource.replace(/^import\b[^;]+;\r?\n/gm, '').replace(/^export\s*\{[^;]+\bfrom\b[^;]+;\r?\n/gm, '').replace(/^export /gm, '')
       .replace(/const ICON_MAP = \{[^}]+\};/, 'const ICON_MAP = {};') + '\ncallTool',
     context
   );

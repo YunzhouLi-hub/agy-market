@@ -23,13 +23,13 @@ export function updateTargetKey({ repoUrl, branch, subdir }, commitSha, version)
   ])).digest('hex');
 }
 
-function skipFile(id, targetKey) {
+function skipFile(id, targetKey, { root = getMarketPaths().root } = {}) {
   const key = crypto.createHash('sha256').update(JSON.stringify([id, targetKey])).digest('hex');
-  return path.join(getMarketPaths().root, 'update-skips', key + '.json');
+  return path.join(root, 'update-skips', key + '.json');
 }
 
-export async function isUpdateSkipped(id, targetKey) {
-  return Boolean(targetKey) && (await readJsonSafe(skipFile(id, targetKey), null))?.targetKey === targetKey;
+export async function isUpdateSkipped(id, targetKey, options) {
+  return Boolean(targetKey) && (await readJsonSafe(skipFile(id, targetKey, options), null))?.targetKey === targetKey;
 }
 
 export async function setUpdateSkipped({ id, targetKey, skip }) {

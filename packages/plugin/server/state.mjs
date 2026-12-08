@@ -165,11 +165,14 @@ export async function saveInstalledState(state) {
 }
 
 export async function cleanupStaleTmpDirs(maxAgeMs = 60 * 60 * 1000) {
+  const protectedJobIds = new Set(typeof maxAgeMs === 'object' ? maxAgeMs.protectedJobIds || [] : []);
+  if (typeof maxAgeMs === 'object') maxAgeMs = maxAgeMs.maxAgeMs ?? 60 * 60 * 1000;
   const p = await ensureMarketDirs();
   const now = Date.now();
   try {
     const entries = await fs.readdir(p.tmpDir, { withFileTypes: true });
     for (const entry of entries) {
+      if (protectedJobIds.has(entry.name)) continue;
       const full = path.join(p.tmpDir, entry.name);
       try {
         const stat = await fs.stat(full);

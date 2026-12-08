@@ -36,6 +36,10 @@ import {
   uninstallItem
 } from './installer.mjs';
 import { connectLocalExtensions, listAntigravityExtensions, scanLocalExtensions } from './local-extensions.mjs';
+import {
+  startInstallTask, getInstallTask, listInstallTasks, cancelInstallTask, retryInstallTask, commitInstallTask,
+  initializeInstallTasks, shutdownInstallTasks, getProtectedInstallJobIds
+} from './install-tasks.mjs';
 import { cancelMarketSelfUpdate, getMarketUpdateStatus, stageMarketSelfUpdate } from './market-self-update.mjs';
 import {
   clearMarketCaches,
@@ -46,8 +50,12 @@ import {
 } from './network.mjs';
 import { parseWebDavUrl } from './outbound.mjs';
 import { cleanupStaleTmpDirs, DEFAULT_SETTINGS, loadSettings, publicSettings, saveSettings, UPDATE_CHECK_INTERVAL_HOURS } from './state.mjs';
-import { checkOfficialMarketRelease, checkUpdates, planBatchUpdates } from './updater.mjs';
+import { checkOfficialMarketRelease, planBatchUpdates } from './updater.mjs';
 import { setUpdateSkipped } from './update-policy.mjs';
+import {
+  acknowledgeUpdateNotifications, checkUpdatesWithSchedule, getUpdateScheduleStatus,
+  refreshUpdateSchedule, startUpdateScheduler, stopUpdateScheduler
+} from './update-scheduler.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const APP_HTML_PATH = process.env.AGY_MARKET_APP_HTML
@@ -220,6 +228,36 @@ export const TOOL_DEFINITIONS = [
     _meta: { ui: { visibility: ['app'] } }
   },
   {
+    name: 'install_task_start',
+    description: '先记录安装任务，再下载和扫描扩展（App-only）',
+    inputSchema: { type: 'object', required: ['source'], properties: {
+      source: { type: 'string' }, expectedUpdateTarget: { type: 'string' }, checkForUpdate: { type: 'boolean' }
+    } },
+    _meta: { ui: { visibility: ['app'] } }
+  },
+  ...['status', 'cancel', 'retry'].map((action) => ({
+    name: 'install_task_' + action,
+    description: ({ status: '读取安装进度及结果', cancel: '停止下载并取消待确认任务', retry: '创建新任务重新扫描' })[action] + '（App-only）',
+    inputSchema: { type: 'object', required: ['taskId'], properties: { taskId: { type: 'string' } } },
+    _meta: { ui: { visibility: ['app'] } }
+  })),
+  {
+    name: 'install_task_list',
+    description: '读取可恢复的安装任务和最近结果（App-only）',
+    inputSchema: { type: 'object', properties: {} },
+    _meta: { ui: { visibility: ['app'] } }
+  },
+  {
+    name: 'install_task_commit',
+    description: '确认体检后在后台落盘安装，返回可查询任务（App-only）',
+    inputSchema: { type: 'object', required: ['taskId'], properties: {
+      taskId: { type: 'string' }, acceptRisk: { type: 'boolean' }, acceptCoverageReview: { type: 'boolean' },
+      acceptUpdateReview: { type: 'boolean' }, conflictPolicy: { type: 'string', enum: ['abort', 'backup-and-overwrite'] },
+      snapshotPaths: { type: 'array', items: { type: 'string' } }
+    } },
+    _meta: { ui: { visibility: ['app'] } }
+  },
+  {
     name: 'install_prepare',
     description: '下载扩展并执行静态安全扫描，AGY Market 官方仓库地址用于检查正式版本（App-only）',
     inputSchema: {
@@ -322,6 +360,21 @@ export const TOOL_DEFINITIONS = [
         includeChangelog: { type: 'boolean' },
         refreshCatalog: { type: 'boolean' }
       }
+    },
+    _meta: { ui: { visibility: ['app'] } }
+  },
+  {
+    name: 'updates_schedule_status',
+    description: '读取后台扩展更新检查时间、结果和持久提醒，不发起网络检查（App-only）',
+    inputSchema: { type: 'object', properties: {}, additionalProperties: false },
+    _meta: { ui: { visibility: ['app'] } }
+  },
+  {
+    name: 'updates_acknowledge',
+    description: '将指定安装与目标版本的扩展更新提醒标为已读（App-only）',
+    inputSchema: {
+      type: 'object', required: ['keys'], additionalProperties: false,
+      properties: { keys: { type: 'array', maxItems: 1000, items: { type: 'string', minLength: 1, maxLength: 2000 } } }
     },
     _meta: { ui: { visibility: ['app'] } }
   },
@@ -625,6 +678,18 @@ export async function handleToolCall(name, args = {}) {
         adoptAll: Boolean(args.adoptAll),
         confirmedSource: args.confirmedSource
       });
+    case 'install_task_start':
+      return startInstallTask({ source: args.source, expectedUpdateTarget: args.expectedUpdateTarget, checkForUpdate: args.checkForUpdate });
+    case 'install_task_status':
+      return getInstallTask(args.taskId);
+    case 'install_task_list':
+      return listInstallTasks();
+    case 'install_task_cancel':
+      return cancelInstallTask(args.taskId);
+    case 'install_task_retry':
+      return retryInstallTask(args.taskId);
+    case 'install_task_commit':
+      return commitInstallTask(args);
     case 'install_prepare':
       return installPrepare({ source: args.source, expectedUpdateTarget: args.expectedUpdateTarget,
         checkForUpdate: args.checkForUpdate === true });
@@ -639,7 +704,11 @@ export async function handleToolCall(name, args = {}) {
         forceRestore: args.forceRestore === true
       });
     case 'updates_check':
-      return checkUpdates({ ids: args.ids || null, includeChangelog: args.includeChangelog === true, refreshCatalog: args.refreshCatalog === true });
+      return checkUpdatesWithSchedule({ ids: args.ids || null, includeChangelog: args.includeChangelog === true, refreshCatalog: args.refreshCatalog === true });
+    case 'updates_schedule_status':
+      return getUpdateScheduleStatus();
+    case 'updates_acknowledge':
+      return acknowledgeUpdateNotifications(args.keys);
     case 'market_update_check':
       return checkOfficialMarketRelease();
     case 'market_update_status':
@@ -700,6 +769,7 @@ export async function handleToolCall(name, args = {}) {
           catalogUrl: DEFAULT_SETTINGS.catalogUrl
         });
         resetNetworkRoutes();
+        await refreshUpdateSchedule();
         return publicSettings(saved);
       }
       const patch = Object.fromEntries(
@@ -748,10 +818,12 @@ export async function handleToolCall(name, args = {}) {
       if (patch.webdavUser !== undefined) patch.webdavUser = String(patch.webdavUser).trim();
       const saved = await saveSettings(patch);
       if (['proxyPrefix', 'routeOrder', 'mirrors'].some((key) => Object.hasOwn(patch, key))) resetNetworkRoutes();
+      await refreshUpdateSchedule();
       return publicSettings(saved);
     }
     case 'backup_apply_preferences': {
       const result = await applyBackupPreferences(args.manifest);
+      if (result.applied) await refreshUpdateSchedule();
       return result.applied ? { ...result, settings: publicSettings(result.settings) } : result;
     }
     case 'diagnostics_info': {
@@ -868,8 +940,15 @@ export async function handleRpcMessage(msg) {
 }
 
 export function startStdioServer() {
-  cleanupStaleTmpDirs().catch((error) => console.error('[agy-market:mcp] Could not clear stale temporary files', error));
+  initializeInstallTasks()
+    .then(async () => cleanupStaleTmpDirs({ protectedJobIds: await getProtectedInstallJobIds() }))
+    .catch((error) => console.error('[agy-market:mcp] Could not recover install tasks or clear stale temporary files', error));
+  startUpdateScheduler().catch((error) => console.error('[agy-market:mcp] Could not initialize background update checks', error));
   const rl = readline.createInterface({ input: process.stdin, terminal: false });
+  rl.once('close', stopUpdateScheduler);
+  rl.once('close', () => {
+    shutdownInstallTasks().catch((error) => console.error('[agy-market:mcp] Could not persist interrupted install tasks', error));
+  });
   rl.on('line', async (line) => {
     const trimmed = line.trim();
     if (!trimmed) return;
