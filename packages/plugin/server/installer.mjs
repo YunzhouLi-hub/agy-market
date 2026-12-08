@@ -562,6 +562,9 @@ export async function installPrepare({
     if (commit && isAlreadyInstalled) {
       whatChanged = await fetchWhatChanged(sourceMeta.owner, sourceMeta.repoName, {
         branch: commit.sha,
+        currentCommitSha,
+        targetCommitSha: commit.sha,
+        targetTag: !sourceMeta.subdir && catalogMatch?.latest?.commitSha === commit.sha ? catalogMatch.latest.tag || '' : '',
         token: settings.githubToken,
         fetchImpl,
         signal

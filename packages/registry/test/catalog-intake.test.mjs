@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import test from 'node:test';
 import { createTarGzBuffer } from '../../plugin/server/tar.mjs';
-import { discoverCandidates, mergeCatalog, normalizeCandidate, runIntake, verifyCandidate } from '../scripts/catalog-intake.mjs';
+import { discoverCandidates, mergeCatalog, normalizeCandidate, runIntake, verifyCandidate, unresolvedIntakeResults } from '../scripts/catalog-intake.mjs';
 
 const submit = (name, extra = {}) => normalizeCandidate({
   url: 'https://github.com/example/' + name, summary: { en: 'Example extension' }, ...extra
@@ -197,7 +197,7 @@ test('batch uses the installer on a commit-verified package and rejects a DSH-on
   assert.match(rejected.reason, /No supported/);
 });
 
-test('a valid native manifest with a non-string display name cannot break publication', async () => {
+test('a native manifest containing only metadata requires review instead of proving compatibility', async () => {
   const manifestPath = '.antigravity-plugin/plugin.json';
   const manifest = Buffer.from(JSON.stringify({ name: 'native-tool', version: '1.0.0', displayName: { en: 'Native Tool' } }));
   const blob = createHash('sha1').update(`blob ${manifest.length}\0`).update(manifest).digest('hex');
@@ -218,7 +218,157 @@ test('a valid native manifest with a non-string display name cannot break public
     }
     throw new Error('Unexpected request: ' + url);
   } });
+  assert.equal(result.status, 'review-required', result.reason);
+  assert.match(result.reason, /No meaningful supported host entry/);
+  assert.equal(result.evidence.hostLoad, 'unconfirmed');
+});
+
+async function verifyFiles(files, name = 'proof-tool', author = {}) {
+  const candidate = submit(name, { branch: 'main', ...author });
+  const contents = Object.entries(files).map(([path, text]) => ({ path, content: Buffer.from(text) }));
+  const tree = 'b'.repeat(40);
+  const api = `https://api.github.com/repos/example/${name}`;
+  return verifyCandidate(candidate, { fetchImpl: async (url) => {
+    if (url === api) return Response.json({ private: false, full_name: `example/${name}` });
+    if (url.startsWith(api + '/commits/')) return Response.json({ sha: commitSha, commit: { tree: { sha: tree } } });
+    if (url === api + '/git/trees/' + tree + '?recursive=1') return Response.json({ sha: tree, truncated: false,
+      tree: contents.map(({ path, content }) => ({ path, type: 'blob', mode: '100644', size: content.length,
+        sha: createHash('sha1').update(`blob ${content.length}\0`).update(content).digest('hex') })) });
+    const raw = `https://raw.githubusercontent.com/example/${name}/${commitSha}/`;
+    if (url.startsWith(raw) && files[url.slice(raw.length)] !== undefined) return new Response(files[url.slice(raw.length)]);
+    if (url === `https://codeload.github.com/example/${name}/tar.gz/${commitSha}`) return new Response(createTarGzBuffer(
+      contents.map(({ path, content }) => ({ path: `${name}-main/${path}`, content }))));
+    throw new Error('Unexpected request ' + url);
+  } });
+}
+
+test('generic native manifest plus a real host entry is verified without README keywords', async () => {
+  const result = await verifyFiles({ 'plugin.json': JSON.stringify({ name: 'proof-tool', displayName: { en: 'Tool' } }),
+    'commands/explain.md': 'Explain the selected code clearly.' });
   assert.equal(result.status, 'accepted', result.reason);
-  assert.deepEqual(result.item.displayName, { en: 'native-tool', 'zh-CN': 'native-tool' });
+  assert.equal(result.item.verifiedInstall.commitSha, commitSha);
+  assert.equal(result.evidence.hostLoad, 'unconfirmed');
+  assert.deepEqual(result.evidence.capabilities, [{ kind: 'command', path: 'commands/explain.md' }]);
   assert.equal(mergeCatalog({ items: [] }, [result.item]).itemCount, 1);
+});
+
+test('convertible plugin uses installer output and reports static capabilities', async () => {
+  const result = await verifyFiles({ '.claude-plugin/plugin.json': JSON.stringify({ name: 'proof-tool' }),
+    'commands/explain.md': 'Explain the selected code.' });
+  assert.equal(result.status, 'accepted', result.reason);
+  assert.equal(result.evidence.sourceManifest, '.claude-plugin/plugin.json');
+  assert.equal(result.evidence.installedManifest, 'plugin.json');
+});
+
+test('unsupported host declarations and missing local entries cannot be accepted', async () => {
+  const unsupported = await verifyFiles({ 'plugin.json': JSON.stringify({ name: 'proof-tool', main: 'extension.js' }),
+    'commands/explain.md': 'Explain the selected code.', 'extension.js': 'export const version = 1;' });
+  assert.equal(unsupported.status, 'review-required', unsupported.reason);
+  assert.match(unsupported.reason, /Unsupported host declaration: main/);
+  const missing = await verifyFiles({ 'sidecar.json': JSON.stringify({ name: 'proof-tool', command: 'node absent.js' }) });
+  assert.equal(missing.status, 'review-required', missing.reason);
+  assert.match(missing.reason, /absent.js/);
+});
+
+test('rate limit stops dispatch, persists retry time and resumes the untouched queue', async () => {
+  const submissions = ['rate', 'queued', 'third'].map((name) => submit(name));
+  const retryAt = new Date(now + 3600000).toISOString();
+  const first = await runIntake({ submissions, discovered: [], now, concurrency: 1,
+    verify: async () => ({ status: 'deferred', reasonCode: 'rate-limited', retryAt, reason: 'HTTP 429' }) });
+  assert.equal(first.report.length, 1);
+  assert.equal(first.throughput.stopReason, 'rate-limited');
+  assert.equal(first.results[0].retryAt, retryAt);
+  assert.deepEqual(first.pending, submissions.slice(1));
+  const paused = await runIntake({ submissions, discovered: [], previous: first, now: now + 1000,
+    verify: async () => assert.fail('No requests during cooldown') });
+  assert.equal(paused.report.length, 0);
+  const resumed = await runIntake({ submissions, discovered: [], previous: paused, now: Date.parse(retryAt),
+    verify: async () => ({ status: 'rejected', reason: 'Unsupported host' }) });
+  assert.equal(resumed.report.length, 3);
+  assert.equal(resumed.pending.length, 0);
+  assert.equal(resumed.throughput.concurrency, 2);
+});
+
+test('adaptive capacity uses observed duration and stops dispatch at the bounded budget', async () => {
+  const submissions = Array.from({ length: 150 }, (_, index) => submit('item-' + index));
+  const previous = { results: [{ candidate: submit('old'), status: 'rejected', checkedAt, elapsedMs: 10000 }] };
+  let time = 0;
+  const fast = await runIntake({ submissions, discovered: [], previous, now, budgetMs: 10000,
+    clock: () => time, verify: async () => { time += 10000; return { status: 'rejected', reason: 'Test' }; } });
+  assert.equal(fast.throughput.concurrency, 6);
+  assert.equal(fast.throughput.batchLimit, 4);
+  assert.equal(fast.throughput.stopReason, 'time-budget');
+  assert.equal(fast.report.length, 1);
+  assert.equal(fast.report[0].elapsedMs, 10000);
+  assert.equal(fast.pending.length, 149);
+});
+
+test('author descriptions survive normalization and merge with verified README preview', async () => {
+  const author = { functionDescription: { en: 'Explain code', 'zh-CN': '解释代码' },
+    compatibilityRequirement: { en: 'Antigravity commands', 'zh-CN': 'Antigravity 命令' } };
+  const result = await verifyFiles({ 'plugin.json': '{"name":"proof-tool"}',
+    'commands/explain.md': 'Explain code', 'README.md': '# Tool\nUseful commands.\n![Preview](shot.png)\n<script>never render</script>' }, 'proof-tool', author);
+  assert.equal(result.status, 'accepted', result.reason);
+  const item = mergeCatalog({ items: [] }, [result.item]).items[0];
+  assert.deepEqual(item.functionDescription, author.functionDescription);
+  assert.deepEqual(item.compatibilityRequirement, author.compatibilityRequirement);
+  assert.equal(item.readmePreview.text, 'Tool Useful commands.');
+  assert.equal(item.readmePreview.screenshots[0], `https://raw.githubusercontent.com/example/proof-tool/${commitSha}/shot.png`);
+  assert.throws(() => submit('bad-author', { functionDescription: { en: 'Missing Chinese' } }), /Invalid author/);
+});
+
+test('static capability proof never bypasses install script review', async () => {
+  const result = await verifyFiles({ 'plugin.json': '{"name":"proof-tool"}',
+    'commands/explain.md': 'Explain code', 'package.json': JSON.stringify({ scripts: { postinstall: 'node install.js' } }),
+    'install.js': 'throw new Error("Must never execute");' });
+  assert.equal(result.status, 'review-required');
+  assert.equal(result.reasonCode, 'safety-review');
+  assert.match(result.reason, /build or install scripts/);
+});
+
+test('rate limit from immutable commit lookup retains GitHub reset time', async () => {
+  const resetSeconds = Math.ceil(Date.now() / 1000) + 7200;
+  const result = await verifyCandidate(submit('limited', { branch: 'main' }), { fetchImpl: async (url) => {
+    if (url.endsWith('/repos/example/limited')) return Response.json({ private: false, full_name: 'example/limited' });
+    return new Response(null, { status: 429, headers: { 'x-ratelimit-reset': String(resetSeconds) } });
+  } });
+  assert.equal(result.status, 'deferred');
+  assert.equal(result.reasonCode, 'rate-limited');
+  assert.equal(result.retryAt, new Date(resetSeconds * 1000).toISOString());
+});
+
+test('resubmitted presentation updates publish while automatic discovery preserves curated copy', () => {
+  const candidate = submit('copy');
+  const baseline = { ...entry(candidate), displayName: { en: 'Curated', 'zh-CN': '人工名称' },
+    summary: { en: 'Curated description', 'zh-CN': '人工简介' } };
+  const updated = { ...entry(candidate), displayName: { en: 'Author title', 'zh-CN': '作者名称' },
+    summary: { en: 'Author description', 'zh-CN': '作者简介' } };
+  const submitted = mergeCatalog({ items: [baseline] }, [{ ...updated, presentationOrigin: 'submission' }]).items[0];
+  assert.deepEqual(submitted.displayName, updated.displayName);
+  assert.deepEqual(submitted.summary, updated.summary);
+  const discovered = mergeCatalog({ items: [baseline] }, [{ ...updated, presentationOrigin: 'dsh-market' }]).items[0];
+  assert.deepEqual(discovered.displayName, baseline.displayName);
+  assert.deepEqual(discovered.summary, baseline.summary);
+});
+
+test('latest unresolved results remain visible across idle cycles with explicit report truncation', async () => {
+  const submissions = Array.from({ length: 101 }, (_, index) => submit('review-' + index));
+  const previous = { results: submissions.map((candidate, index) => ({ candidate, checkedAt,
+    status: index === 0 ? 'deferred' : 'review-required', reason: 'Awaiting evidence', elapsedMs: 100,
+    ...(index === 0 ? { retryAt: new Date(now + 86400000).toISOString() } : {}) })) };
+  const idle = await runIntake({ submissions, discovered: [], previous, now: now + 1000,
+    verify: () => assert.fail('Recent unresolved entries are not due') });
+  assert.equal(idle.report.length, 0);
+  assert.equal(idle.unresolved.total, 101);
+  assert.equal(idle.unresolved.reviewRequired, 100);
+  assert.equal(idle.unresolved.deferred, 1);
+  assert.equal(idle.unresolved.items.length, 96);
+  assert.equal(idle.unresolved.truncated, true);
+  const full = unresolvedIntakeResults(idle.results, Number.MAX_SAFE_INTEGER);
+  assert.equal(full.items.length, 101);
+  assert.equal(full.truncated, false);
+  const later = await runIntake({ submissions, discovered: [], previous: idle, now: now + 30 * 86400000,
+    limit: 1, verify: async () => ({ status: 'accepted', item: entry(submissions[0]) }) });
+  assert.equal(later.results.length, 101);
+  assert.equal(later.unresolved.total, 100);
 });

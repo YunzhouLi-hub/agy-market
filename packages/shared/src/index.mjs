@@ -45,7 +45,9 @@ export function catalogScreenshotUrls(item) {
     if (typeof value !== 'string' || value.length > 1024 || !value.startsWith('https://')) continue;
     let url;
     try { url = new URL(value); } catch { continue; }
-    if (url.username || url.password || url.port) continue;
+    // Existing catalog screenshots use a bounded version cache key. It does not
+    // change the allowed host/path; arbitrary query parameters remain rejected.
+    if (url.username || url.password || url.port || (url.search && !/^\?v=[a-z0-9._-]{1,80}$/i.test(url.search)) || url.hash) continue;
     const rawImage = url.hostname === 'raw.githubusercontent.com' && url.pathname.toLowerCase().startsWith(repoPath)
       && /\.(?:png|jpe?g|webp|gif|avif)$/i.test(url.pathname);
     const attachment = url.hostname === 'github.com' && /^\/user-attachments\/assets\/[\da-f-]{36}$/i.test(url.pathname);
@@ -53,6 +55,54 @@ export function catalogScreenshotUrls(item) {
     if (urls.size === 3) break;
   }
   return [...urls];
+}
+
+// Author-provided catalog fields are validated before publication, never silently repaired.
+export function normalizeCatalogAuthorMetadata(metadata, repo) {
+  const result = {};
+  for (const field of ['functionDescription', 'compatibilityRequirement']) {
+    if (metadata[field] === undefined) continue;
+    const value = metadata[field];
+    if (!value || typeof value !== 'object' || Array.isArray(value) ||
+        ['zh-CN', 'en'].some((locale) => typeof value[locale] !== 'string' || !value[locale].trim() || value[locale].length > 2000)) {
+      throw new Error(`Invalid author ${field}: provide zh-CN and en text (1–2000 characters)`);
+    }
+    result[field] = { 'zh-CN': value['zh-CN'].trim(), en: value.en.trim() };
+  }
+  if (metadata.screenshots !== undefined) {
+    const screenshots = metadata.screenshots;
+    if (!Array.isArray(screenshots) || screenshots.length > 3 || screenshots.some((value) =>
+      catalogScreenshotUrls({ repo, screenshots: [value] }).length !== 1)) {
+      throw new Error('Invalid author screenshots: at most 3 public HTTPS GitHub raster images are allowed');
+    }
+    result.screenshots = catalogScreenshotUrls({ repo, screenshots });
+  }
+  return result;
+}
+
+export function extractCatalogReadmePreview(markdown, repo) {
+  if (typeof markdown !== 'string') throw new Error('README preview requires text');
+  // No HTML is rendered. Strip executable blocks before extracting either text or images.
+  const source = markdown.slice(0, 128 * 1024)
+    .replace(/<(script|style|iframe|object|svg)\b[^>]*>[\s\S]*?(?:<\/\1\s*>|$)/gi, '')
+    .replace(/<!--[\s\S]*?(?:-->|$)/g, '')
+    .replace(/```[\s\S]*?(?:```|$)/g, '');
+  const screenshots = [];
+  const base = `https://raw.githubusercontent.com/${repo.owner}/${repo.name}/${encodeURIComponent(repo.defaultBranch || 'main')}/${repo.subdir ? repo.subdir + '/' : ''}`;
+  const add = (input) => {
+    if (screenshots.length >= 3 || !input || /^(?:data|javascript|file|http):/i.test(input) || input.startsWith('//')) return;
+    let value;
+    try { value = new URL(input, base).href; } catch { return; }
+    const safe = catalogScreenshotUrls({ repo, screenshots: [value] })[0];
+    if (safe && !screenshots.includes(safe)) screenshots.push(safe);
+  };
+  for (const match of source.matchAll(/!\[[^\]\n]*\]\(\s*<?([^\s)>]+)>?(?:\s+"[^"]*")?\s*\)|<img\b[^>]*\bsrc\s*=\s*["']([^"']+)["'][^>]*>/gi)) add(match[1] || match[2]);
+  const text = source.replace(/<[^>]*>/g, ' ')
+    .replace(/!\[[^\]]*\]\([^)]*\)/g, '')
+    .replace(/\[([^\]]+)\]\([^)]*\)/g, '$1')
+    .replace(/^[ \t]*[#>*-]+\s*/gm, '').replace(/[`*_~]/g, '')
+    .replace(/\s+/g, ' ').trim().slice(0, 1200);
+  return { text, screenshots };
 }
 
 const LEGACY_SKILL_REPO = 'sickn33/antigravity-awesome-skills';
@@ -240,6 +290,13 @@ export function validateCatalogItem(item) {
     errors.push('platforms must be a non-empty array');
   }
   if (item.verifiedInstall !== undefined && !verifiedCatalogCommit(item)) errors.push('invalid verified install record');
+  try { normalizeCatalogAuthorMetadata(item, item.repo); } catch (error) { errors.push(error.message); }
+  if (item.readmePreview !== undefined && (!item.readmePreview ||
+      typeof item.readmePreview.text !== 'string' || item.readmePreview.text.length > 1200 ||
+      !Array.isArray(item.readmePreview.screenshots) || item.readmePreview.screenshots.length > 3 ||
+      item.readmePreview.screenshots.some((url) => catalogScreenshotUrls({ repo: item.repo, screenshots: [url] }).length !== 1))) {
+    errors.push('invalid README preview');
+  }
   return errors;
 }
 

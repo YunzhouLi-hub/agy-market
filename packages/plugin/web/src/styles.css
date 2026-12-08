@@ -1118,6 +1118,11 @@ body.aux-sim .aux-nav-bar { display: flex; }
 .card-desc { margin: 0; font-size: 12px; color: var(--text-2); line-height: 1.55; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .card-version { color: var(--text); }
 .card-compatibility { margin: 0; font-size: 11px; color: var(--text-2); }
+.catalog-readme-preview { white-space: pre-wrap; overflow-wrap: anywhere; color: var(--text-2); line-height: 1.6; }
+.catalog-attempts { max-height: 360px; overflow: auto; padding-left: 20px; font-size: 12px; }
+.catalog-attempts li { margin: 12px 0; overflow-wrap: anywhere; }
+.catalog-attempts p { margin: 4px 0; color: var(--text-2); }
+#catalog-intake-attempts summary { cursor: pointer; font-size: 12px; }
 .catalog-screenshots { display: flex; gap: 6px; overflow-x: auto; }
 .catalog-screenshots:empty { display: none; }
 .catalog-screenshots img { flex: 0 0 min(220px, 85%); min-width: 0; height: 105px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface-2); object-fit: contain; }

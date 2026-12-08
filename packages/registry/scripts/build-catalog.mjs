@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 import crypto from 'node:crypto';
+import { applyCatalogMetadata, fetchRepositoryMetadata, refreshCatalogMetadata } from './catalog-metadata.mjs';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -1399,33 +1400,6 @@ async function loadOverrides(dir = OVERRIDES_DIR) {
   return map;
 }
 
-async function fetchRepoMetadataOnce(owner, name, token) {
-  const headers = {
-    'User-Agent': 'agy-market-registry-builder/0.1',
-    Accept: 'application/vnd.github+json'
-  };
-  if (token) headers.Authorization = `Bearer ${token}`;
-
-  const apiUrl = `https://api.github.com/repos/${owner}/${name}`;
-  const res = await fetch(apiUrl, { headers, signal: AbortSignal.timeout(8000) });
-  const remainingRaw = res.headers?.get?.('x-ratelimit-remaining');
-  if (remainingRaw !== null && remainingRaw !== undefined && Number(remainingRaw) < 200) {
-    const rateErr = new Error('GitHub API rate limit reserve reached');
-    rateErr.rateLimited = true;
-    throw rateErr;
-  }
-  if (res.status === 403 || res.status === 429) {
-    const rateErr = new Error('GitHub API rate limit reached');
-    rateErr.rateLimited = true;
-    throw rateErr;
-  }
-  if (res.status === 404) {
-    return { archived: true };
-  }
-  if (!res.ok) return null;
-  return res.json();
-}
-
 const ZH_TOPIC_RULES = [
   [/postgres|mysql|sqlite|mongo|redis|sql\b|database|prisma|supabase|clickhouse/i, '数据库与存储'],
   [/playwright|puppeteer|browser|selenium|crawl|scrape|fetch|firecrawl|exa/i, '浏览器与网页抓取'],
@@ -1474,173 +1448,15 @@ export function synthesizeZhSummary(item) {
   };
 }
 
+// Compatibility export for callers that need a Map; failures are exposed in the report and stderr.
 export async function enrichReposViaGraphQL(repoKeys, token, fetchImpl = fetch) {
-  const resultMap = new Map();
-  if (!token || !Array.isArray(repoKeys) || repoKeys.length === 0) return resultMap;
-
-  const safeKeys = repoKeys.filter((k) => /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(k));
-  const batchSize = 40;
-
-  for (let i = 0; i < safeKeys.length; i += batchSize) {
-    const batch = safeKeys.slice(i, i + batchSize);
-    const fields = batch
-      .map((key, idx) => {
-        const [owner, name] = key.split('/');
-        return `r${idx}: repository(owner: ${JSON.stringify(owner)}, name: ${JSON.stringify(name)}) {
-          defaultBranchRef { name target { oid } }
-          latestRelease { tagName publishedAt }
-          stargazerCount
-          forkCount
-          isArchived
-          pushedAt
-          usesCustomOpenGraphImage
-          openGraphImageUrl
-        }`;
-      })
-      .join('\n');
-
-    const query = `query { rateLimit { remaining } ${fields} }`;
-    try {
-      const res = await fetchImpl('https://api.github.com/graphql', {
-        method: 'POST',
-        headers: {
-          'User-Agent': 'agy-market-registry-builder/0.1',
-          Accept: 'application/vnd.github+json',
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${token}`
-        },
-        body: JSON.stringify({ query }),
-        signal: AbortSignal.timeout(15000)
-      });
-      if (res.status === 403 || res.status === 429) break;
-      if (!res.ok) continue;
-      const json = await res.json();
-      const data = json?.data || {};
-      batch.forEach((key, idx) => {
-        const repoNode = data[`r${idx}`];
-        if (!repoNode) return;
-        resultMap.set(key, {
-          defaultBranch: repoNode.defaultBranchRef?.name || '',
-          commitSha: repoNode.defaultBranchRef?.target?.oid || '',
-          tag: repoNode.latestRelease?.tagName || '',
-          publishedAt: repoNode.latestRelease?.publishedAt || repoNode.pushedAt || '',
-          stars: typeof repoNode.stargazerCount === 'number' ? repoNode.stargazerCount : undefined,
-          forks: typeof repoNode.forkCount === 'number' ? repoNode.forkCount : undefined,
-          archived: Boolean(repoNode.isArchived),
-          customOgImage: repoNode.usesCustomOpenGraphImage ? (repoNode.openGraphImageUrl || '') : ''
-        });
-      });
-      const remaining = data.rateLimit?.remaining;
-      if (typeof remaining === 'number' && remaining < 200) break;
-    } catch {
-      // Stop GraphQL pass gracefully on transient network failure and rely on partial/REST data
-      break;
-    }
+  if (!token || !repoKeys.length) return new Map();
+  const result = await fetchRepositoryMetadata({ repoKeys, token, fetchImpl });
+  result.metadata.report = { errors: Object.fromEntries(result.errors), deferred: result.deferred, stopReason: result.stopReason };
+  if (result.errors.size || result.deferred.length || result.stopReason) {
+    console.warn('[catalog] GitHub GraphQL metadata incomplete', result.metadata.report);
   }
-
-  return resultMap;
-}
-
-/**
- * Deduplicates repo API lookups so a 3,151-skill monorepo only consumes 1 GitHub API call.
- * Uses batched GitHub GraphQL (40 repos/call) when GITHUB_TOKEN is available so thousands of items get commitSha.
- */
-async function enrichUniqueRepos(items, token, concurrency = 10, fetchImpl = fetch) {
-  const weightByKey = new Map();
-  const hasStarsByKey = new Set();
-  for (const item of items) {
-    const key = `${item.repo.owner}/${item.repo.name}`;
-    if ((item.stats?.stars || 0) > 0 && item.featuredWeight < 80) {
-      hasStarsByKey.add(key);
-    }
-    const cur = weightByKey.get(key) ?? -1;
-    if ((item.featuredWeight || 0) > cur) weightByKey.set(key, item.featuredWeight || 0);
-  }
-
-  const allSortedKeys = Array.from(weightByKey.keys())
-    .sort((a, b) => (weightByKey.get(b) || 0) - (weightByKey.get(a) || 0));
-
-  const repoMetaCache = new Map();
-  if (token) {
-    const graphqlKeys = allSortedKeys.slice(0, 1600);
-    const gqlMap = await enrichReposViaGraphQL(graphqlKeys, token, fetchImpl);
-    for (const [k, v] of gqlMap.entries()) {
-      repoMetaCache.set(k, v);
-    }
-  }
-
-  const restCandidates = allSortedKeys
-    .filter((k) => !repoMetaCache.has(k) && (!hasStarsByKey.has(k) || (weightByKey.get(k) || 0) >= 80))
-    .slice(0, token ? 80 : 40);
-
-  let idx = 0;
-  let rateLimited = false;
-
-  async function worker() {
-    while (idx < restCandidates.length && !rateLimited) {
-      const key = restCandidates[idx++];
-      const [owner, name] = key.split('/');
-      try {
-        const meta = await fetchRepoMetadataOnce(owner, name, token);
-        if (meta) {
-          repoMetaCache.set(key, {
-            defaultBranch: meta.default_branch || '',
-            commitSha: '',
-            tag: '',
-            publishedAt: meta.pushed_at || '',
-            stars: typeof meta.stargazers_count === 'number' ? meta.stargazers_count : undefined,
-            forks: typeof meta.forks_count === 'number' ? meta.forks_count : undefined,
-            archived: Boolean(meta.archived),
-            customOgImage: ''
-          });
-        }
-      } catch (err) {
-        if (err.rateLimited) {
-          rateLimited = true;
-          break;
-        }
-      }
-    }
-  }
-
-  if (restCandidates.length > 0) {
-    await Promise.all(Array.from({ length: Math.min(concurrency, restCandidates.length) }, () => worker()));
-  }
-
-  return items.map((item) => {
-    const key = `${item.repo.owner}/${item.repo.name}`;
-    const meta = repoMetaCache.get(key);
-    if (!meta) return item;
-    const reviewed = item.tags?.includes('dsh-market') && item.compatibility;
-    const branch = (reviewed ? item.repo.defaultBranch : meta.defaultBranch) || item.repo.defaultBranch || 'main';
-    const matchingBranch = !meta.defaultBranch || branch === meta.defaultBranch;
-    const nextReadme = item.repo.subdir
-      ? item.readmeUrl
-      : `https://raw.githubusercontent.com/${item.repo.owner}/${item.repo.name}/${branch}/README.md`;
-    const releaseTag = item.repo.subdir || reviewed ? '' : meta.tag;
-    const nextTag = releaseTag || item.latest.tag || '';
-    const nextVersion = /^v?\d+\.\d+\.\d+(?:[-+][\da-z.+-]+)?$/i.test(releaseTag || '')
-      ? releaseTag.replace(/^v/i, '')
-      : item.latest.version;
-    return {
-      ...item,
-      status: meta.archived ? 'archived' : item.status,
-      iconUrl: item.iconUrl || meta.customOgImage || '',
-      stats: {
-        stars: typeof meta.stars === 'number' ? meta.stars : item.stats.stars,
-        forks: typeof meta.forks === 'number' ? meta.forks : item.stats.forks
-      },
-      latest: {
-        ...item.latest,
-        version: nextVersion,
-        tag: nextTag,
-        commitSha: (matchingBranch ? meta.commitSha : '') || item.latest.commitSha || '',
-        publishedAt: meta.publishedAt || item.latest.publishedAt
-      },
-      repo: { ...item.repo, defaultBranch: branch },
-      readmeUrl: nextReadme
-    };
-  });
+  return result.metadata;
 }
 
 const VALID_ICON_EXT_RE = /\.(svg|png|jpe?g|webp|ico)(?:[?#].*)?$/i;
@@ -1895,8 +1711,22 @@ export async function buildCatalog({
   }
 
   let items = removeCatalogAliases(Array.from(deduped.values()));
+  let metadataRefresh;
   if (!offline) {
-    items = await enrichUniqueRepos(items, githubToken, 10, fetchImpl);
+    let previousMetadata = {};
+    const metadataPath = path.join(outDir, 'catalog-metadata.json');
+    try {
+      previousMetadata = JSON.parse(await fs.readFile(metadataPath, 'utf8'));
+      if (!previousMetadata || Array.isArray(previousMetadata) || typeof previousMetadata !== 'object' ||
+          !previousMetadata.metadata || !previousMetadata.state) {
+        throw new Error(`Invalid persisted catalog metadata in ${metadataPath}`);
+      }
+    } catch (error) {
+      if (error.code !== 'ENOENT') throw error;
+    }
+    metadataRefresh = await refreshCatalogMetadata({ items, previousMetadata: previousMetadata.metadata,
+      previousState: previousMetadata.state, token: githubToken, fetchImpl });
+    items = applyCatalogMetadata(items, metadataRefresh.metadata, { updateBranch: true });
     items = await enrichRepoIconsFromRaw(items, 120, fetchImpl);
   }
 
@@ -1946,6 +1776,12 @@ export async function buildCatalog({
   };
 
   await fs.mkdir(outDir, { recursive: true });
+  if (metadataRefresh) {
+    const metadataPath = path.join(outDir, 'catalog-metadata.json');
+    const temporaryPath = `${metadataPath}.${process.pid}.tmp`;
+    await fs.writeFile(temporaryPath, JSON.stringify({ metadata: metadataRefresh.metadata, state: metadataRefresh.state }) + '\n', 'utf8');
+    await fs.rename(temporaryPath, metadataPath);
+  }
   const fullJson = (items.length > 200 ? JSON.stringify(fullCatalog) : JSON.stringify(fullCatalog, null, 2)) + '\n';
   const minJson = JSON.stringify(minCatalog) + '\n';
 

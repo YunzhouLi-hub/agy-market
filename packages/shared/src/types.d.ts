@@ -28,6 +28,32 @@ export interface CatalogItem {
   name: string;
   displayName: LocalizedText;
   summary: LocalizedText;
+  functionDescription?: LocalizedText;
+  compatibilityRequirement?: LocalizedText;
+  compatibility?: 'native-manifest' | 'convertible-manifest' | 'standalone-skill' | 'mcp-config';
+  screenshots?: string[];
+  readmePreview?: { text: string; screenshots: string[] };
+  metadataProvenance?: {
+    source: 'github-graphql' | 'github-rest' | 'legacy-cache';
+    fetchedAt: string;
+    lastAttemptAt: string;
+    status: 'success' | 'failed' | 'cached';
+    error: { code: string; message: string } | null;
+  };
+  verifiedInstall?: {
+    commitSha: string;
+    checkedAt: string;
+    compatibilityEvidence?: {
+      version: 1;
+      method: 'static-install';
+      host: 'antigravity';
+      hostLoad: 'unconfirmed';
+      sourceManifest: string;
+      installedManifest: string;
+      capabilities: Array<{ kind: string; path: string }>;
+      limitations: string[];
+    };
+  };
   category: ExtensionCategory;
   type: ExtensionType;
   sourceFormat: SourceFormat;
@@ -55,11 +81,50 @@ export interface CatalogItem {
   featuredWeight?: number;
 }
 
+export interface CatalogIntakeAttempt {
+  url: string;
+  subdir?: string;
+  origin?: string;
+  status: 'accepted' | 'rejected' | 'review-required' | 'deferred';
+  reason?: string;
+  reasonCode?: string;
+  elapsedMs?: number;
+  checkedAt?: string;
+  retryAt?: string;
+  commitSha?: string;
+  evidence?: NonNullable<CatalogItem['verifiedInstall']>['compatibilityEvidence'];
+}
+
 export interface CatalogDocument {
   schemaVersion: string;
   generatedAt: string;
   itemCount: number;
   items: CatalogItem[];
+  intake?: {
+    version: 1;
+    generatedAt: string;
+    checked: number;
+    accepted: number;
+    rejected: number;
+    reviewRequired: number;
+    deferred: number;
+    pending: number;
+    verifiedTotal: number;
+    dshProbes?: number;
+    dshCandidates?: number;
+    discoveryWarnings?: number;
+    attempts?: CatalogIntakeAttempt[];
+    unresolved?: { total: number; reviewRequired: number; deferred: number; truncated: boolean; items: CatalogIntakeAttempt[] };
+    batch?: {
+      batchLimit: number;
+      concurrency: number;
+      budgetMs: number;
+      averageElapsedMs: number | null;
+      stopReason: string | null;
+      retryAt: string | null;
+      backlog: number;
+    };
+  };
 }
 
 export interface ScanFinding {

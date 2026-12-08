@@ -307,9 +307,13 @@ export function catalogPresentation(item) {
   return {
     catalogDomain: classifyCatalogDomain(item),
     catalogAliases: catalogAliasIds(item),
-    screenshots: catalogScreenshotUrls(item),
+    screenshots: catalogScreenshotUrls({ ...item, screenshots: [...(item.screenshots || []), ...(item.readmePreview?.screenshots || [])] }),
+    functionDescription: item.functionDescription,
+    readmePreview: item.readmePreview ? { text: item.readmePreview.text, screenshots: catalogScreenshotUrls({ ...item, screenshots: item.readmePreview.screenshots }) } : undefined,
+    metadataProvenance: item.metadataProvenance,
     compatibility: item.compatibility,
     compatibilityRequirement: item.compatibilityRequirement,
+    verifiedInstall: item.verifiedInstall,
     verifiedCommit: verifiedCatalogCommit(item)
   };
 }
@@ -332,10 +336,55 @@ export function catalogIntakePresentation(catalog) {
     intake: {
       version: 1,
       generatedAt,
-      ...Object.fromEntries(fields.map((field) => [field, intake[field]]))
+      ...Object.fromEntries(fields.map((field) => [field, intake[field]])),
+      ...(intake.attempts === undefined ? {} : { attempts: presentIntakeAttempts(intake.attempts) }),
+      ...(intake.unresolved === undefined ? {} : { unresolved: presentUnresolvedIntake(intake.unresolved) }),
+      ...(intake.batch === undefined ? {} : { batch: presentIntakeBatch(intake.batch) })
     },
     intakeStatus: 'available'
   };
+}
+
+function presentUnresolvedIntake(unresolved) {
+  if (!unresolved || ['total', 'reviewRequired', 'deferred'].some((key) =>
+    !Number.isSafeInteger(unresolved[key]) || unresolved[key] < 0) ||
+    unresolved.total !== unresolved.reviewRequired + unresolved.deferred ||
+    !Array.isArray(unresolved.items) || unresolved.items.length > 96 || unresolved.items.length > unresolved.total ||
+    unresolved.items.some((item) => !['review-required', 'deferred'].includes(item?.status)) ||
+    unresolved.truncated !== (unresolved.items.length < unresolved.total)) {
+    throw new Error('Invalid unresolved catalog intake results');
+  }
+  return { total: unresolved.total, reviewRequired: unresolved.reviewRequired, deferred: unresolved.deferred,
+    truncated: unresolved.truncated, items: presentIntakeAttempts(unresolved.items) };
+}
+
+function presentIntakeAttempts(attempts) {
+  if (!Array.isArray(attempts)) throw new Error('Invalid catalog intake attempts');
+  return attempts.slice(0, 96).map((entry) => {
+    if (!entry || !/^https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/?$/.test(entry.url) ||
+        !['accepted', 'rejected', 'review-required', 'deferred'].includes(entry.status)) {
+      throw new Error('Invalid catalog intake attempt source or status');
+    }
+    const result = { url: entry.url, status: entry.status };
+    for (const field of ['subdir', 'origin', 'reason', 'reasonCode', 'commitSha']) {
+      if (typeof entry[field] === 'string') result[field] = entry[field].slice(0, field === 'reason' ? 1200 : 512);
+    }
+    if (Number.isFinite(entry.elapsedMs) && entry.elapsedMs >= 0) result.elapsedMs = entry.elapsedMs;
+    if (entry.retryAt && Number.isFinite(Date.parse(entry.retryAt))) result.retryAt = entry.retryAt;
+    if (entry.checkedAt && Number.isFinite(Date.parse(entry.checkedAt))) result.checkedAt = entry.checkedAt;
+    return result;
+  });
+}
+
+function presentIntakeBatch(batch) {
+  if (!batch || typeof batch !== 'object') throw new Error('Invalid catalog intake batch');
+  const result = {};
+  for (const field of ['batchLimit', 'concurrency', 'budgetMs', 'averageElapsedMs', 'backlog']) {
+    if (Number.isFinite(batch[field]) && batch[field] >= 0) result[field] = batch[field];
+  }
+  if (typeof batch.stopReason === 'string') result.stopReason = batch.stopReason.slice(0, 256);
+  if (batch.retryAt && Number.isFinite(Date.parse(batch.retryAt))) result.retryAt = batch.retryAt;
+  return result;
 }
 
 export function computeSectionAndDomainCounts(items) {

@@ -241,6 +241,7 @@
             <div><dt data-i18n="catalogIntakeVerified">目录已核验</dt><dd data-intake-field="verifiedTotal"></dd></div>
           </dl>
           <p id="catalog-intake-discovery" class="hidden"></p>
+          <div id="catalog-intake-attempts"></div>
         </section>
 
         <!-- 4-Card KPI Row (Discover Plugins overview) -->
@@ -606,6 +607,9 @@
       </div>
       <p id="detail-summary" style="margin:0;font-size:12px;color:var(--text-2);"></p>
       <p id="detail-compatibility" class="card-compatibility"></p>
+      <p id="detail-evidence" class="card-compatibility"></p>
+      <p id="detail-metadata-time" class="card-compatibility"></p>
+      <p id="detail-preview" class="catalog-readme-preview"></p>
       <div id="detail-screenshots"></div>
       <div style="display:flex;flex-wrap:wrap;align-items:center;gap:8px;">
         <button id="btn-detail-open-url" class="btn" data-i18n="btnOpenGithub">打开 GitHub</button>
@@ -949,7 +953,7 @@
           filterAllStatus: '全部状态',
           catalogVerifiedOnly: '仅已核验',
           catalogVerifiedBadge: '安装已核验',
-          catalogVerifiedHint: '目录记录了固定提交的安装核验结果',
+          catalogVerifiedHint: '固定提交通过静态检查与隔离落盘核验；未运行第三方代码，宿主实际加载尚未确认',
           catalogVerifiedUnsupported: '当前后台服务不支持已核验筛选。请刷新 AGY Market 扩展服务后重试。',
           catalogVerifiedEmpty: '当前分区或筛选条件下暂无通过安装核验的条目。',
           catalogIntakeTitle: '社区目录核验',
@@ -1164,7 +1168,7 @@
           filterAllStatus: 'All Status',
           catalogVerifiedOnly: 'Verified only',
           catalogVerifiedBadge: 'Install verified',
-          catalogVerifiedHint: 'The catalog records an install verification for the pinned commit',
+          catalogVerifiedHint: 'Pinned commit passed static checks and isolated installation; third-party code was not run and host loading is unconfirmed',
           catalogVerifiedUnsupported: 'This server version does not support verified-only browsing. Refresh the AGY Market extension service and try again.',
           catalogVerifiedEmpty: 'No install-verified items match the current filters.',
           catalogIntakeTitle: 'Community catalog verification',
@@ -2155,6 +2159,7 @@
       function cardCompatibility(item) {
         const en = lang === 'en';
         const requirement = item.compatibilityRequirement?.[lang];
+        if (requirement) return requirement;
         if (item.compatibility === 'native-manifest') {
           const label = en ? 'Antigravity plugin manifest' : 'Antigravity 插件清单';
           return requirement ? `${label} · ${requirement}` : label;
@@ -2169,6 +2174,21 @@
           return en ? 'Requires conversion and a pre-install scan' : '需要跨平台适配与安装前扫描';
         }
         return en ? 'Antigravity compatibility checked at install' : '安装前检查 Antigravity 适配性';
+      }
+
+      function catalogMetadataTime(item) {
+        const meta = item.metadataProvenance;
+        const en = lang === 'en';
+        const checked = meta?.fetchedAt && Number.isFinite(Date.parse(meta.fetchedAt))
+          ? new Date(meta.fetchedAt).toLocaleString(lang) : (en ? 'Unknown' : '未知');
+        const source = meta?.source || (en ? 'legacy snapshot' : '历史快照');
+        return `${en ? 'Metadata' : '元数据'}: ${checked} · ${source}${meta?.status === 'failed' ? ` · ${en ? 'Refresh failed' : '刷新失败'}: ${meta.error?.message || (en ? 'See sync report' : '查看同步报告')}` : ''}`;
+      }
+
+      function catalogVerificationBasis(item) {
+        if (!item.verifiedCommit) return lang === 'en' ? 'No pinned installation verification; host loading unconfirmed' : '无固定提交安装核验记录；宿主实际加载未确认';
+        const time = item.verifiedInstall?.checkedAt;
+        return `${t('catalogVerifiedHint')} · ${item.verifiedCommit.slice(0, 12)}${time ? ` · ${new Date(time).toLocaleString(lang)}` : ''}`;
       }
 
       function catalogScreenshots(item) {
@@ -2189,7 +2209,7 @@
         const url = image.dataset.catalogImage;
         try {
           const result = await callAppTool('asset_proxy', { url }, { background: true });
-          if (!isImageDataUri(result?.dataUri)) throw new Error('Image unavailable');
+          if (typeof result?.dataUri !== 'string' || !/^data:image\/(?:png|jpeg|gif|webp|avif);base64,/.test(result.dataUri)) throw new Error('Screenshot must be a raster image');
           image.onerror = () => image.remove();
           image.src = result.dataUri;
         } catch (error) {
@@ -2346,9 +2366,11 @@
               <span class="card-version" data-card-version="${escapeHtml(item.id)}">${escapeHtml(cardVersion(item))}</span>
               ${stars > 0 ? `<span>·</span><span style="color:var(--text);">★ ${formatStars(stars)}</span>` : ''}
             </div>
-            <p class="card-desc">${escapeHtml(desc)}</p>
+            <p class="card-desc">${escapeHtml(item.functionDescription?.[lang] || desc)}</p>
             ${catalogScreenshots(item)}
             <p class="card-compatibility">${escapeHtml(cardCompatibility(item))}</p>
+            <p class="card-compatibility">${escapeHtml(catalogMetadataTime(item))}</p>
+            ${item.verifiedCommit ? `<p class="card-compatibility">${escapeHtml(catalogVerificationBasis(item))}</p>` : ''}
             <div class="card-foot">
               <div class="tag-pills">
                 <span class="pill-tag"><span class="dot-ind dot-${risk}"></span>${escapeHtml(riskLabel)}</span>
@@ -3230,6 +3252,30 @@
         }
         discovery.textContent = discoveryLabels.join(' · ');
         discovery.classList.toggle('hidden', discoveryLabels.length === 0);
+        const attempts = document.getElementById('catalog-intake-attempts');
+        if (attempts) {
+          attempts.innerHTML = available ? catalogIntakeAttempts(summary) : '';
+          attempts.querySelectorAll('[data-intake-source]').forEach((button) => {
+            button.onclick = async () => {
+              try { await Bridge.openExternalLink(button.dataset.intakeSource, { browserFallback: false }); }
+              catch (error) { console.error('[agy-market:catalog] Intake source open failed', error); button.textContent = humanizeError(error); }
+            };
+          });
+        }
+      }
+
+      function catalogIntakeAttempts(summary) {
+        const en = lang === 'en';
+        const attempts = summary.attempts || [];
+        const batch = summary.batch;
+        const throughput = batch ? `<p>${escapeHtml(en ? 'Batch' : '批次')} ${escapeHtml(batch.batchLimit ?? '—')} · ${escapeHtml(en ? 'Workers' : '并发')} ${escapeHtml(batch.concurrency ?? '—')} · ${escapeHtml(en ? 'Backlog' : '积压')} ${escapeHtml(batch.backlog ?? '—')} · ${escapeHtml(batch.stopReason || '')}</p>` : '';
+        const labels = en ? { accepted: 'Accepted', rejected: 'Rejected', 'review-required': 'Needs review', deferred: 'Retry scheduled' }
+          : { accepted: '通过', rejected: '未通过', 'review-required': '待人工复核', deferred: '等待重试' };
+        const renderRows = (rows, title, total = rows.length) => rows.length ? `<details><summary>${escapeHtml(title)} (${total})</summary><ul class="catalog-attempts">${rows.slice(0, 96).map((attempt) =>
+          `<li><button class="btn" data-intake-source="${escapeHtml(attempt.url)}">${escapeHtml(attempt.url.replace('https://github.com/', '') + (attempt.subdir ? '/' + attempt.subdir : ''))}</button> <strong>${escapeHtml(labels[attempt.status] || attempt.status)}</strong><p>${escapeHtml(attempt.reason || attempt.reasonCode || '')}</p>${attempt.checkedAt ? `<p>${en ? 'Last checked' : '上次核验'}: ${escapeHtml(new Date(attempt.checkedAt).toLocaleString(lang))}</p>` : ''}${attempt.retryAt ? `<p>${en ? 'Next retry' : '下次重试'}: ${escapeHtml(new Date(attempt.retryAt).toLocaleString(lang))}</p>` : ''}${attempt.status === 'review-required' || attempt.status === 'rejected' ? `<p>${en ? 'Review the source, fix the reported issue, then resubmit using the submission link above.' : '打开源仓库核对问题，修复后通过上方投稿入口重新提交。'}</p>` : ''}</li>`).join('')}</ul>${total > rows.length ? `<p>${en ? 'Showing the latest 96 results. Open the official verification report above for all unresolved items.' : '显示最近 96 项；其余待处理项目可在上方官方核验报告查看。'}</p>` : ''}</details>` : '';
+        const unresolved = summary.unresolved;
+        return throughput + renderRows(attempts, en ? 'This batch: results and retry times' : '本批次结果与重试时间') +
+          (unresolved?.total ? renderRows(unresolved.items, en ? 'Still awaiting review or retry' : '仍待复核或重试', unresolved.total) : '');
       }
 
       function setCatalogRefreshPending(pending) {
@@ -3980,8 +4026,11 @@
         verified.classList.toggle('hidden', !item.verifiedCommit);
         verified.title = t('catalogVerifiedHint');
         document.getElementById('detail-summary').textContent =
-          cleanText(item.summary?.[lang] || item.summary?.['zh-CN'] || '');
+          cleanText(item.functionDescription?.[lang] || item.summary?.[lang] || item.summary?.['zh-CN'] || '');
         document.getElementById('detail-compatibility').textContent = cardCompatibility(item);
+        document.getElementById('detail-evidence').textContent = catalogVerificationBasis(item);
+        document.getElementById('detail-metadata-time').textContent = catalogMetadataTime(item);
+        document.getElementById('detail-preview').textContent = item.readmePreview?.text || '';
         const screenshots = document.getElementById('detail-screenshots');
         screenshots.innerHTML = catalogScreenshots(item);
         const readmeEl = document.getElementById('detail-readme');
@@ -4678,7 +4727,7 @@
                 <div><span style="color:var(--text-3);">${enMode ? 'Latest' : '远端最新版本'}：</span><strong style="color:var(--emerald-bright);">${escapeHtml(tgtVerText)}</strong>${tgtSha ? ` <span style="color:var(--text-3);">(${escapeHtml(tgtSha)})</span>` : ''}</div>
               </div>
               ${statusSub ? `<div style="font-size:11px;color:var(--text-2);">${escapeHtml(statusSub)}</div>` : ''}
-              ${uc.whatChanged?.summary ? `<div style="font-size:11px;color:var(--text-2);background:rgba(0,0,0,0.12);padding:6px 9px;border-radius:7px;max-height:92px;overflow-y:auto;white-space:pre-wrap;font-family:var(--font-mono);"><strong style="font-family:inherit;">${escapeHtml(uc.whatChanged.title || (enMode ? 'Recent Changes' : '最近更新内容'))}：</strong>\n${escapeHtml(uc.whatChanged.summary)}</div>` : ''}
+              ${uc.whatChanged?.summary ? `<div style="font-size:11px;color:var(--text-2);background:rgba(0,0,0,0.12);padding:6px 9px;border-radius:7px;max-height:92px;overflow-y:auto;white-space:pre-wrap;font-family:var(--font-mono);"><strong style="font-family:inherit;">${escapeHtml(uc.whatChanged.title || (enMode ? 'Recent Changes' : '最近更新内容'))}：</strong>\n${escapeHtml(uc.whatChanged.summary)}${uc.whatChanged.warning ? `\n${escapeHtml(uc.whatChanged.warning)}` : ""}${uc.whatChanged.truncated ? `\n${enMode ? "Comparison is truncated" : "对比内容已截断"}` : ""}</div>` : ''}
             `;
             verEl.classList.remove('hidden');
           } else if (verEl) {
@@ -5268,7 +5317,7 @@
                     <button class="btn" data-skip-update="${escapeHtml(u.id)}">${enMode ? 'Skip This Update' : '跳过本次更新'}</button>
                   </div>
                 </div>
-                ${u.whatChanged?.summary ? `<div style="font-size:11px;font-family:var(--font-mono);color:var(--text-3);">${escapeHtml(u.whatChanged.summary.slice(0, 240))}</div>` : ''}
+                ${u.whatChanged?.summary ? `<div style="font-size:11px;font-family:var(--font-mono);color:var(--text-3);">${escapeHtml(u.whatChanged.title || "")} · ${escapeHtml(u.whatChanged.summary.slice(0, 240))}${u.whatChanged.warning ? ` · ${escapeHtml(u.whatChanged.warning)}` : ""}${u.whatChanged.truncated ? ` · ${enMode ? "Comparison is truncated" : "对比内容已截断"}` : ""}</div>` : ''}
               </div>
             `).join('')}
           </div>` : ''}

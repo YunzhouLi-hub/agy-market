@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { discoverCandidates } from '../scripts/catalog-discovery.mjs';
+import { planDiscovery } from '../scripts/catalog-throughput.mjs';
 
 const dshCatalog = 'https://awesome-dsh-plugin.com/plugins.json';
 const github = 'https://api.github.com';
@@ -77,6 +78,7 @@ test('discovers scoped and inferred monorepo packages without treating fixtures 
   assert.equal(repositoryRequests, 1);
   assert.equal(treeRequests, 2);
   assert.deepEqual(candidates.map(({ ref, subdir, summary }) => [ref, subdir, summary.en]), [
+    ['', 'dsh-only', ''],
     ['', 'fixtures/explicit', 'An intentionally listed test tool'], ['', 'packages/cursor', ''], ['', 'packages/tool', ''],
     ['release/stable', 'packages/other', '']
   ]);
@@ -100,7 +102,9 @@ test('resumes a capped or truncated tree and preserves progress while discovery 
   assert.deepEqual(first.candidates.map(({ subdir }) => subdir), ['a']);
   assert.equal(first.metrics.dshPending, 1);
   const paused = await discoverCandidates({ fetchImpl, maxDshCandidates: 0, previous: first.state });
-  assert.deepEqual(paused.state, first.state);
+  assert.deepEqual(paused.state.pending, first.state.pending);
+  assert.equal(paused.state.cursor, first.state.cursor);
+  assert.equal(paused.state.throughput.probed, 0);
   assert.equal(paused.metrics.dshProbes, 0);
   const second = await discoverCandidates({ fetchImpl, maxDshCandidates: 1, previous: paused.state });
   assert.deepEqual(second.warnings, []);
@@ -125,10 +129,41 @@ test('logs deferred scans and retries them across runs alongside fresh sources',
   assert.equal(first.metrics.dshPending, 1);
   assert.match(first.warnings[0], /a-retry.*HTTP 429/);
   available = true;
-  const second = await discoverCandidates({ fetchImpl, previous: first.state, maxDshRepositories: 2 });
+  const paused = await discoverCandidates({ fetchImpl: () => assert.fail('No requests during cooldown'), previous: first.state });
+  assert.equal(paused.state.stopReason, 'rate-limited');
+  assert.deepEqual(paused.state.pending, first.state.pending);
+  const second = await discoverCandidates({ fetchImpl, previous: first.state, maxDshRepositories: 4, now: Date.parse(first.state.retryAt) });
   assert.deepEqual(second.warnings, []);
   assert.deepEqual(second.candidates.map(({ name }) => name), ['a-retry', 'z-fresh']);
   assert.equal(second.metrics.dshPending, 0);
+  assert.equal(second.state.throughput.concurrency, 2);
+  assert.equal(second.state.throughput.probeLimit, 2);
+});
+
+test('discovery persists measured probe time and adapts capacity to speed, backlog and throttling', async () => {
+  let elapsed = 0;
+  const fetchImpl = fixture([source('timed')], (name, suffix) => {
+    elapsed += 50;
+    return suffix ? tree([blob('package.json')]) : publicRepo(name);
+  });
+  const first = await discoverCandidates({ token: 'fixture-token', fetchImpl, clock: () => elapsed });
+  assert.equal(first.state.throughput.averageProbeMs, 100);
+  assert.equal(first.state.throughput.probed, 1);
+  const healthy = planDiscovery({ token: 'fixture-token', previous: first.state.throughput, budgetMs: 1000 });
+  assert.equal(healthy.probeLimit, 32);
+  assert.equal(healthy.concurrency, 4);
+  const slow = planDiscovery({ token: 'fixture-token', previous: { ...first.state.throughput, averageProbeMs: 1000 }, budgetMs: 1000 });
+  assert.equal(slow.probeLimit, 3);
+  const pressured = planDiscovery({ token: 'fixture-token', previous: first.state.throughput, backlog: 650 });
+  assert.equal(pressured.concurrency, 2);
+  assert.equal(pressured.candidateLimit, 16);
+  const full = planDiscovery({ token: 'fixture-token', backlog: 700 });
+  assert.equal(full.probeLimit, 0);
+  assert.equal(full.candidateLimit, 0);
+  const resumed = planDiscovery({ token: 'fixture-token', previous: { ...first.state.throughput, stopReason: 'rate-limited' } });
+  assert.equal(resumed.probeLimit, 48);
+  assert.equal(resumed.concurrency, 2);
+  assert.throws(() => planDiscovery({ previous: { ...first.state.throughput, averageProbeMs: -1 } }), /Invalid discovery throughput/);
 });
 
 test('alternates resumed and fresh work when headroom allows only one candidate', async () => {
@@ -188,4 +223,13 @@ test('discovers no structure in private repositories, including explicitly liste
   assert.deepEqual(result.state.pending, []);
   assert.match(result.warnings[0], /private, inactive or noncanonical/);
   assert.doesNotMatch(result.warnings[0], /private-repo|private-path/);
+});
+
+test('full verification backlog pauses topic and structural discovery without advancing the cursor', async () => {
+  const result = await discoverCandidates({ token: 'fixture-token', verificationBacklog: 700,
+    previous: { version: 1, cursor: 'existing', preferFresh: false, pending: [] },
+    fetchImpl: async () => assert.fail('Full backlog must not discover new candidates') });
+  assert.deepEqual(result.candidates, []);
+  assert.equal(result.state.cursor, 'existing');
+  assert.match(result.warnings[0], /backlog/);
 });
