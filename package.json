@@ -21,6 +21,7 @@
     "build:catalog:offline": "node packages/registry/scripts/build-catalog.mjs --offline",
     "install:local": "node scripts/install-local.mjs",
     "test": "node scripts/run-tests.mjs",
+    "test:acceptance": "node --test packages/plugin/test/installer.test.mjs packages/plugin/test/install-progress.test.mjs packages/plugin/test/install-tasks.test.mjs packages/plugin/test/install-task-ui.test.mjs packages/plugin/test/extension-preservation.test.mjs packages/plugin/test/extension-history.test.mjs packages/plugin/test/management.test.mjs packages/plugin/test/management-runtime.test.mjs packages/plugin/test/management-ui.test.mjs packages/plugin/test/market-self-update.test.mjs packages/plugin/test/market-update-ui.test.mjs",
     "validate": "node packages/plugin/scripts/validate-plugin.mjs",
     "validate:submission": "node packages/registry/scripts/validate-submission.mjs"
   },

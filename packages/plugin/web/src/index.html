@@ -332,6 +332,8 @@
             </div>
           </div>
           <div class="cat-pills" id="installed-subfilters"></div>
+          <label class="personal-group-filter"><span data-i18n="personalGroup">个人分组</span><select id="installed-personal-group" class="mini-select"><option value="">全部个人分组</option></select></label>
+          <div id="management-annotations-error" role="alert" class="scan-box danger" hidden></div>
           <div class="installed-update-check" aria-labelledby="installed-update-check-title" role="group">
             <strong id="installed-update-check-title" data-i18n="installedUpdateCheckTitle">更新检查</strong>
             <div class="installed-update-check-controls">
@@ -364,6 +366,12 @@
 
       <!-- Updates & Diagnostics / Settings & Backup Containers -->
       <section id="view-updates" class="panel-stack hidden">
+        <div class="glass-slab panel-card" id="management-center">
+          <div class="panel-row"><strong data-i18n="managementTitle">任务与历史</strong><button id="btn-refresh-management" class="btn" data-i18n="refreshManagement">刷新任务中心</button></div>
+          <p data-i18n="managementHint">安装任务、市场自更新和操作历史集中查看。回滚前会重新核验备份并等待确认。</p>
+          <div id="management-error" role="alert" class="scan-box danger" hidden></div>
+          <div id="management-history" class="management-list" role="status"></div>
+        </div>
         <div class="glass-slab panel-card">
           <div class="panel-row">
             <strong>AGY Market</strong>
@@ -386,6 +394,7 @@
             <strong data-i18n="diagTitle">本机服务、网络熔断与缓存诊断</strong>
             <div style="display:flex;gap:6px;flex-wrap:wrap;">
               <button type="button" id="btn-refresh-diag" class="btn" style="padding:3px 10px;" data-i18n="btnRefreshDiag">刷新状态</button>
+              <button type="button" id="btn-export-diagnostics" class="btn" data-i18n="exportDiagnostics">下载诊断 JSON</button>
               <button type="button" id="btn-refresh-catalog" class="btn catalog-refresh-btn" style="padding:3px 10px;">
                 <span data-icon="RefreshCw" aria-hidden="true"></span>
                 <span data-i18n="btnRefreshCatalog">刷新市场目录</span>
@@ -394,6 +403,7 @@
               <button type="button" id="btn-clear-all-cache" class="btn" style="padding:3px 10px;" data-i18n="btnClearAllCache">清全量缓存并重建</button>
             </div>
           </div>
+          <div id="diagnostics-error" role="alert" class="scan-box danger" hidden></div>
           <div class="panel-row">
             <span data-i18n="diagBackendLabel">扩展市场后台服务</span>
             <span id="diag-mcp-status" style="color:var(--emerald-bright);font-size:11.5px;">● 已连接 · 本地极速运行（0 Token）</span>
@@ -471,6 +481,9 @@
               <span data-icon="Download"></span>
               <span data-i18n="backupTitle">备份导出与 Dry-Run 恢复</span>
             </div>
+            <label for="setting-backup-retention" data-i18n="backupRetention">每个扩展保留备份数（1–20）</label>
+            <div class="management-actions"><input id="setting-backup-retention" class="field-input" type="number" min="1" max="20" step="1" value="3" /><button id="btn-save-backup-retention" class="btn" data-i18n="saveBackupRetention">保存保留数量</button></div>
+            <div id="backup-retention-status" role="status"></div>
             <div style="display:flex;gap:8px;flex-wrap:wrap;">
               <button id="btn-export-backup" class="btn" data-i18n="btnExportBackup">导出 JSON 清单</button>
               <button id="btn-download-backup" class="btn" data-i18n="btnDownloadBackup">下载 .json 文件</button>
@@ -742,6 +755,22 @@
   </dialog>
 
   <!-- Sandbox-safe Confirm Modal -->
+  <dialog id="extension-management-modal" class="native-modal" aria-labelledby="extension-management-title">
+    <div class="glass-slab modal-sheet management-sheet">
+      <div class="panel-row"><h2 id="extension-management-title"></h2><button id="btn-close-management" class="btn" data-i18n="managementClose">关闭</button></div>
+      <div id="extension-management-error" class="scan-box danger" role="alert" hidden></div>
+      <label for="extension-personal-group" data-i18n="personalGroup">个人分组</label>
+      <input id="extension-personal-group" class="field-input" maxlength="64" />
+      <label for="extension-personal-note" data-i18n="personalNote">个人备注</label>
+      <textarea id="extension-personal-note" class="field-textarea" maxlength="2000"></textarea>
+      <button id="btn-save-annotation" class="btn" data-i18n="saveAnnotation">保存分组与备注</button>
+      <div id="extension-host-control" class="scan-box"></div>
+      <h3 data-i18n="extensionBackups">可恢复备份</h3>
+      <div id="extension-backups" class="management-list"></div>
+      <div id="extension-management-receipt" class="scan-box" role="status" hidden></div>
+    </div>
+  </dialog>
+
   <dialog id="confirm-modal" class="native-modal">
     <div class="glass-slab modal-sheet narrow">
       <strong id="confirm-title" style="font-size:14.5px;">确认操作</strong>
@@ -796,9 +825,14 @@
       let currentInstalledGroup = 'plugins';
       let inspectedInstalledId = null;
       const installedViews = {
-        plugins: { filter: 'all', page: 1 },
-        'skills-mcp': { filter: 'all', page: 1 }
+        plugins: { filter: 'all', page: 1, personalGroup: '' },
+        'skills-mcp': { filter: 'all', page: 1, personalGroup: '' }
       };
+      let extensionAnnotations = {};
+      let managementOverview = null;
+      let managementExtensionId = null;
+      let managementBusy = false;
+      let managementOpenSequence = 0;
       const ALLOWED_PAGE_SIZES = [20, 50, 100];
       let currentPageSize = (() => {
         try {
@@ -913,7 +947,11 @@
           tabSkillsMcp: 'Skills & MCP',
           tabInstalled: '已安装',
           tabSaved: '我的收藏',
-          tabUpdates: '更新与诊断',
+          tabUpdates: '任务、更新与诊断',
+          managementTitle: '任务与历史', managementHint: '安装任务、市场自更新和操作历史集中查看。回滚前会重新核验备份并等待确认。',
+          refreshManagement: '刷新任务中心', personalGroup: '个人分组', personalNote: '个人备注', saveAnnotation: '保存分组与备注',
+          managementClose: '关闭', extensionBackups: '可恢复备份', exportDiagnostics: '下载诊断 JSON',
+          backupRetention: '每个扩展保留备份数（1–20）', saveBackupRetention: '保存保留数量',
           tabSettings: '设置与备份',
           hostWorkspace: '宿主工作区',
           kpiPlugins: '社区插件库',
@@ -1128,7 +1166,11 @@
           tabSkillsMcp: 'Skills & MCP',
           tabInstalled: 'Installed',
           tabSaved: 'Favorites',
-          tabUpdates: 'Updates',
+          tabUpdates: 'Tasks & Updates',
+          managementTitle: 'Tasks & history', managementHint: 'Review installation tasks, market updates and operation history. Rollback verifies the backup and waits for your confirmation.',
+          refreshManagement: 'Refresh task center', personalGroup: 'Personal group', personalNote: 'Personal note', saveAnnotation: 'Save group & note',
+          managementClose: 'Close', extensionBackups: 'Restore backups', exportDiagnostics: 'Download diagnostics JSON',
+          backupRetention: 'Backups retained per extension (1–20)', saveBackupRetention: 'Save retention',
           tabSettings: 'Settings & Backup',
           hostWorkspace: 'Host Workspace',
           kpiPlugins: 'Plugin Library',
@@ -1371,6 +1413,7 @@
         renderRuntimeStrip();
         setMarketUpdateState(marketUpdateState);
         renderCatalogIntake();
+        if (managementOverview) renderManagementCenter(managementOverview);
         if (selectedItem) selectItem(selectedItem, false);
         if (localImportState) renderLocalImport(localImportState);
       }
@@ -2770,6 +2813,7 @@
         }
         const groupItems = groups[currentInstalledGroup];
         const view = installedViews[currentInstalledGroup];
+        renderPersonalGroupFilter(groupItems, view);
         const pending = groupItems.filter((item) => !item.managed && !item.linked && item.existsOnDisk !== false);
         const adoptLabel = enMode ? `Adopt This Group (${pending.length})` : `接入本组全部 (${pending.length})`;
         const adoptingLabel = enMode ? 'Scanning & adopting...' : '正在体检并接入...';
@@ -2806,9 +2850,10 @@
         });
 
         let filtered = filters.find((filter) => filter.id === view.filter).items;
+        filtered = filterPersonalAnnotations(filtered, view.personalGroup);
         if (q) {
           filtered = filtered.filter((i) =>
-            `${i.displayName || ''} ${i.installDirName || ''} ${i.targetPath || ''} ${i.summary || ''}`.toLowerCase().includes(q)
+            `${i.displayName || ''} ${i.installDirName || ''} ${i.targetPath || ''} ${i.summary || ''} ${extensionAnnotations[i.id]?.group || ''} ${extensionAnnotations[i.id]?.note || ''}`.toLowerCase().includes(q)
           );
         }
 
@@ -2854,6 +2899,7 @@
             const pseudo = toPseudoCatalogItem(item);
             const iconKey = pseudo.id || item.id;
             const actionButtons = [];
+            actionButtons.push(`<button class="btn" data-manage-extension="${escapeHtml(item.id)}">${enMode ? 'Manage' : '管理'}</button>`);
             if (!item.managed && !item.linked) {
               actionButtons.push(`<button class="btn btn-emerald" style="padding:3px 9px;font-size:11px;" data-adopt-id="${escapeHtml(item.id)}">${enMode ? 'Adopt' : '接入管理'}</button>`);
             }
@@ -2892,6 +2938,7 @@
                 ${item.hostEnabled === false ? `<span>·</span><span style="color:var(--med);">${enMode ? 'Disabled' : '宿主已停用'}</span>` : ''}
               </div>
               <p class="card-desc">${escapeHtml(item.summary || item.sourceLocation || item.targetPath)}</p>
+              ${extensionAnnotations[item.id]?.group || extensionAnnotations[item.id]?.note ? `<p class="personal-annotation">${escapeHtml([extensionAnnotations[item.id]?.group, extensionAnnotations[item.id]?.note].filter(Boolean).join(' · '))}</p>` : ''}
               <div class="card-foot">
                 <span style="font-size:10.5px;color:var(--text-3);font-family:var(--font-mono);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:180px;" title="${escapeHtml(item.targetPath)}">${escapeHtml(item.sourceLocation || item.targetPath)}</span>
                 <div style="display:flex;align-items:center;gap:5px;">
@@ -2905,6 +2952,7 @@
           .join('');
 
         hydrateVisibleIcons(pageSlice.map((inst) => toPseudoCatalogItem(inst))).catch(() => {});
+        grid.querySelectorAll('[data-manage-extension]').forEach((button) => button.addEventListener('click', () => openExtensionManagement(button.dataset.manageExtension)));
 
         grid.querySelectorAll('[data-inst-card]').forEach((card) => {
           card.addEventListener('click', (e) => {
@@ -3409,7 +3457,7 @@
               'skills-mcp': ['Skills & MCP', 'MCP Tools & Skills · Compatibility Checked at Install'],
               installed: ['Installed Extensions', 'Antigravity Global'],
               saved: ['Favorites', 'Your Saved Extensions & Tools'],
-              updates: ['Updates & Diagnostics', 'Local Check First · Permission Guard'],
+              updates: ['Tasks, Updates & Diagnostics', 'Install progress · Operation history · Restore backups'],
               settings: ['Settings & Backup', 'Download Mirrors · Cloud Sync · Snapshots']
             }
           : {
@@ -3418,7 +3466,7 @@
               'skills-mcp': ['Skills & MCP', '工具与对话技能 · 安装前检查适配性'],
               installed: ['已安装管理', 'Antigravity 全局扩展'],
               saved: ['我的收藏', '你收藏的常用插件与扩展工具'],
-              updates: ['更新与诊断', '优先本地比对 · 权限变更提醒'],
+              updates: ['任务、更新与诊断', '安装进度 · 操作历史 · 备份恢复'],
               settings: ['设置与备份', '网络下载加速 · 云同步 · 原文件快照']
             };
         const [h, s] = metaMap[currentPage] || metaMap.plugins;
@@ -3469,11 +3517,12 @@
         if (page === 'installed') {
           await Promise.all([
             loadInstalled(),
+            loadExtensionAnnotations(),
             !updateCheckSettingsLoaded && loadSettingsUI().catch(() => null)
           ]);
           if (currentPage === 'installed') renderInstalledGrid();
         } else if (page === 'updates') {
-          await Promise.all([loadDiagnostics(), refreshUpdateScheduleUI({ acknowledge: true }), refreshInstallTaskList()]);
+          await Promise.all([loadDiagnostics(), refreshUpdateScheduleUI({ acknowledge: true }), refreshInstallTaskList(), refreshManagementCenter()]);
         } else if (page === 'settings') {
           await Promise.all([loadSettingsUI(), loadSnapshots()]);
         } else if (['plugins', 'themes', 'skills-mcp', 'saved'].includes(page)) {
@@ -4923,6 +4972,190 @@
         });
       }
 
+      function filterPersonalAnnotations(items, group) {
+        return group ? items.filter((item) => (extensionAnnotations[item.id]?.group || '') === group) : items;
+      }
+
+      function renderPersonalGroupFilter(items, view) {
+        const select = document.getElementById('installed-personal-group');
+        const groups = [...new Set(items.map((item) => extensionAnnotations[item.id]?.group).filter(Boolean))].sort();
+        if (view.personalGroup && !groups.includes(view.personalGroup)) view.personalGroup = '';
+        select.innerHTML = `<option value="">${lang === 'en' ? 'All personal groups' : '全部个人分组'}</option>` +
+          groups.map((group) => `<option value="${escapeHtml(group)}">${escapeHtml(group)}</option>`).join('');
+        select.value = view.personalGroup || '';
+      }
+
+      function acceptExtensionAnnotations(response) {
+        if (!Array.isArray(response?.annotations)) throw new Error('Invalid extension annotations response');
+        extensionAnnotations = Object.fromEntries(response.annotations.map((item) => [item.id, item]));
+      }
+
+      async function loadExtensionAnnotations() {
+        const errorBox = document.getElementById('management-annotations-error');
+        try {
+          acceptExtensionAnnotations(await callAppTool('extension_annotations', {}));
+          errorBox.hidden = true;
+        } catch (error) {
+          console.error('[agy-market:management] Annotation read failed', error);
+          errorBox.textContent = humanizeError(error);
+          errorBox.hidden = false;
+        }
+      }
+
+      function managementStatus(status) {
+        const names = { queued: ['等待中', 'Queued'], preparing: ['准备中', 'Preparing'], installing: ['安装中', 'Installing'],
+          'awaiting-confirmation': ['等待确认', 'Awaiting confirmation'], installed: ['已安装', 'Installed'],
+          failed: ['失败', 'Failed'], interrupted: ['已中断', 'Interrupted'], cancelled: ['已取消', 'Cancelled'],
+          applying: ['正在替换', 'Applying'], 'rolled-back': ['已回滚', 'Rolled back'], completed: ['已完成', 'Completed'], idle: ['空闲', 'Idle'] };
+        return names[status]?.[lang === 'en' ? 1 : 0] || status || (lang === 'en' ? 'Unknown' : '未知');
+      }
+
+      function renderManagementCenter(overview) {
+        const list = document.getElementById('management-history');
+        const en = lang === 'en';
+        const tasks = overview.tasks;
+        const history = overview.history;
+        list.innerHTML = tasks.map((task) => `<article class="management-entry">
+          <strong>${escapeHtml(task.extensionId || (task.source === 'market-self-update' ? 'AGY Market' : task.id))}</strong>
+          <span>${escapeHtml(managementStatus(task.status))} · ${escapeHtml(task.phase || '')}</span>
+          ${task.error ? `<div class="management-failure">${escapeHtml(task.error.message || task.error)}</div>` : ''}
+          ${task.source === 'extension-install' ? `<button class="btn" data-management-task="${escapeHtml(task.id)}">${en ? 'View / resume task' : '查看 / 继续任务'}</button>` : ''}
+          ${task.source === 'market-self-update' ? `<button class="btn" data-management-self-update>${en ? 'View market update' : '查看市场更新'}</button>` : ''}
+        </article>`).join('') + `<h3>${en ? 'Backup history' : '备份历史'}</h3>` + history.map((entry) => `<article class="management-entry">
+          <strong>${escapeHtml(entry.extensionId || entry.id || '')}</strong>
+          <span>${escapeHtml(entry.version || '')} · ${escapeHtml(entry.createdAt || '')} · ${escapeHtml(entry.operation || '')}</span>
+          ${entry.unavailableReason ? `<div>${escapeHtml(entry.unavailableReason)}</div>` : ''}
+          <button class="btn" data-history-extension="${escapeHtml(entry.extensionId || entry.id || '')}">${en ? 'Review backups' : '查看备份'}</button>
+        </article>`).join('') + (!history.length ? `<p>${en ? 'No backup history yet.' : '暂无备份历史。'}</p>` : '');
+        list.querySelectorAll('[data-management-task]').forEach((button) => button.addEventListener('click', async () => {
+          button.disabled = true;
+          try {
+            const task = await callAppTool('install_task_status', { taskId: button.dataset.managementTask });
+            await startInstallPrepare(task.options.source, task.options.expectedUpdateTarget, { ...task.options, taskId: task.taskId });
+          } catch (error) { showManagementError('management-error', error); }
+          finally { button.disabled = false; }
+        }));
+        list.querySelectorAll('[data-management-self-update]').forEach((button) => button.addEventListener('click', () => startInstallPrepare(officialMarketUrl)));
+        list.querySelectorAll('[data-history-extension]').forEach((button) => button.addEventListener('click', () => openExtensionManagement(button.dataset.historyExtension)));
+        const failures = Object.entries(overview.components || {}).filter(([, value]) => value.status === 'error');
+        const errorBox = document.getElementById('management-error');
+        errorBox.hidden = failures.length === 0;
+        errorBox.textContent = failures.flatMap(([name, value]) => [
+          `${name}: ${value.error?.message || value.error}`,
+          ...(Array.isArray(value.errors) ? value.errors.map((entry) =>
+            `${entry.extensionId || name}${entry.backupId ? ' · ' + entry.backupId : ''}: ${entry.error?.message || entry.error}`) : [])
+        ]).join('\n');
+      }
+
+      function showManagementError(elementId, error) {
+        console.error('[agy-market:management]', error);
+        const box = document.getElementById(elementId);
+        box.textContent = humanizeError(error);
+        box.hidden = false;
+      }
+
+      async function refreshManagementCenter() {
+        try {
+          const overview = await callAppTool('management_overview', {});
+          if (!Array.isArray(overview?.tasks) || !Array.isArray(overview?.history)) throw new Error('Invalid management overview');
+          managementOverview = overview;
+          renderManagementCenter(overview);
+        } catch (error) { showManagementError('management-error', error); }
+      }
+
+      async function openExtensionManagement(id) {
+        if (managementBusy) return;
+        const seq = ++managementOpenSequence;
+        managementExtensionId = id;
+        const item = installedItems.find((entry) => entry.id === id);
+        document.getElementById('extension-management-title').textContent = item?.displayName || id;
+        document.getElementById('extension-management-error').hidden = true;
+        document.getElementById('extension-management-receipt').hidden = true;
+        document.getElementById('extension-personal-group').value = extensionAnnotations[id]?.group || '';
+        document.getElementById('extension-personal-note').value = extensionAnnotations[id]?.note || '';
+        for (const control of ['btn-save-annotation', 'extension-personal-group', 'extension-personal-note']) document.getElementById(control).disabled = true;
+        document.getElementById('extension-backups').textContent = lang === 'en' ? 'Loading backups…' : '正在读取备份…';
+        document.getElementById('extension-host-control').textContent = lang === 'en' ? 'Checking host capabilities…' : '正在读取宿主能力…';
+        openModal('extension-management-modal');
+        const results = await Promise.allSettled([callAppTool('extension_backups', { id }), callAppTool('management_overview', {}), callAppTool('extension_annotations', {})]);
+        if (seq !== managementOpenSequence) return;
+        const errors = results.filter((result) => result.status === 'rejected').map((result) => humanizeError(result.reason));
+        if (errors.length) showManagementError('extension-management-error', new Error(errors.join('\n')));
+        if (results[0].status === 'fulfilled') {
+          try { renderExtensionBackups(results[0].value, id); }
+          catch (error) { showManagementError('extension-management-error', error); }
+        } else document.getElementById('extension-backups').textContent = lang === 'en' ? 'Backups unavailable.' : '备份读取失败。';
+        const capability = results[1].status === 'fulfilled' ? results[1].value.hostManagement : null;
+        document.getElementById('extension-host-control').textContent = capability
+          ? [lang === 'en' ? 'Host enable / disable' : '宿主启停', capability.reason, capability.manualPath].filter(Boolean).join('\n')
+          : (lang === 'en' ? 'Host capabilities unavailable. Manage extensions in the host settings.' : '宿主能力读取失败，请在宿主设置中管理扩展。');
+        if (results[2].status === 'fulfilled') {
+          try {
+            acceptExtensionAnnotations(results[2].value);
+            document.getElementById('extension-personal-group').value = extensionAnnotations[id]?.group || '';
+            document.getElementById('extension-personal-note').value = extensionAnnotations[id]?.note || '';
+            for (const control of ['btn-save-annotation', 'extension-personal-group', 'extension-personal-note']) document.getElementById(control).disabled = false;
+          } catch (error) { showManagementError('extension-management-error', error); }
+        }
+      }
+
+      function renderExtensionBackups(response, id) {
+        if (!Array.isArray(response?.backups)) throw new Error('Invalid extension backup list');
+        const list = document.getElementById('extension-backups');
+        list.innerHTML = response.backups.map((backup) => `<article class="management-entry">
+          <strong>${escapeHtml(backup.version || (lang === 'en' ? 'Unknown version' : '未知版本'))}</strong>
+          <span>${escapeHtml(backup.createdAt || '')} · ${escapeHtml(backup.operation || '')}</span>
+          <div>${escapeHtml(backup.unavailableReason || '')}</div>
+          <button class="btn" data-rollback-backup="${escapeHtml(backup.backupId)}" ${backup.canRollback === true ? '' : 'disabled'}>${lang === 'en' ? 'Review rollback' : '预览回滚'}</button>
+        </article>`).join('') || `<p>${lang === 'en' ? 'No retained backups.' : '暂无保留的备份。'}</p>`;
+        list.querySelectorAll('[data-rollback-backup]').forEach((button) => button.addEventListener('click', () => reviewExtensionRollback(id, button.dataset.rollbackBackup)));
+      }
+
+      function rollbackConfirmationText(preview) {
+        const en = lang === 'en';
+        const files = (preview.localFiles?.preserved || []).map((file) => file.path).join('\n');
+        return [en ? 'Replace this extension with the verified backup?' : '将此扩展替换为已核验的备份？',
+          `${preview.id}: ${preview.currentVersion || '?'} → ${preview.previousVersion || '?'}`,
+          en ? 'The current version will be backed up. Host loading remains unconfirmed.' : '当前版本会先备份。宿主加载状态仍需单独确认。',
+          preview.localFiles?.legacy ? (en ? 'Legacy receipt: historical local program changes cannot be identified.' : '旧安装记录无法追溯历史程序文件修改。') : '',
+          files ? `${en ? 'Local files preserved:' : '将保留本地文件：'}\n${files}` : '',
+          `${en ? 'Review expires:' : '确认有效期至：'} ${preview.expiresAt}`].filter(Boolean).join('\n\n');
+      }
+
+      async function reviewExtensionRollback(id, backupId) {
+        if (managementBusy) return;
+        managementBusy = true;
+        document.getElementById('extension-management-error').hidden = true;
+        document.getElementById('extension-management-receipt').hidden = true;
+        try {
+          const preview = await callAppTool('extension_rollback_prepare', { id, backupId });
+          if (!preview?.rollbackId || preview.id !== id || preview.backupId !== backupId || preview.risk?.requiresConfirmation !== true) throw new Error('Invalid rollback preview');
+          if (!await showConfirm(rollbackConfirmationText(preview), lang === 'en' ? 'Confirm extension rollback' : '确认扩展回滚')) return;
+          const receipt = await callAppTool('extension_rollback_commit', { rollbackId: preview.rollbackId, acceptRollbackReview: true });
+          if (receipt?.status !== 'rolled-back' || receipt.id !== id) throw new Error('Invalid rollback receipt');
+          const box = document.getElementById('extension-management-receipt');
+          box.hidden = false;
+          box.textContent = `${lang === 'en' ? 'Rollback complete' : '回滚完成'} · ${receipt.version}\n${receipt.targetPath}\n${lang === 'en' ? 'Previous version backup:' : '操作前备份：'} ${receipt.backupExistingPath}`;
+          await loadInstalled();
+          renderCurrentView();
+          renderExtensionBackups(await callAppTool('extension_backups', { id }), id);
+          await refreshManagementCenter();
+        } catch (error) { showManagementError('extension-management-error', error); }
+        finally { managementBusy = false; }
+      }
+
+      function downloadManagementJson(value, filename) {
+        const blob = new Blob([JSON.stringify(value, null, 2)], { type: 'application/json' });
+        const url = URL.createObjectURL(blob);
+        const anchor = document.createElement('a');
+        anchor.href = url;
+        anchor.download = filename;
+        document.body.appendChild(anchor);
+        anchor.click();
+        anchor.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+      }
+
       async function loadDiagnostics() {
         const enMode = lang === 'en';
         try {
@@ -4962,8 +5195,9 @@
               ? `Icons: ${d.cache.assetFiles} files (${assetMb} / ${maxMb} MiB) · Catalog cache: ${catMb} MiB`
               : `图标代理：${d.cache.assetFiles} 项（${assetMb} / ${maxMb} MiB）· 本地目录缓存：${catMb} MiB`;
           }
-        } catch {
-          // ignore non-fatal diagnostics read failure
+          document.getElementById('diagnostics-error').hidden = true;
+        } catch (error) {
+          showManagementError('diagnostics-error', error);
         }
       }
 
@@ -4979,6 +5213,7 @@
           throw error;
         }
         document.getElementById('setting-proxy').value = s.proxyPrefix || '';
+        document.getElementById('setting-backup-retention').value = s.backupRetentionCount ?? 3;
         const routeOrderEl = document.getElementById('setting-route-order');
         if (routeOrderEl && Array.isArray(s.routeOrder) && s.routeOrder.length > 0) {
           const joined = s.routeOrder.join(',');
@@ -5890,6 +6125,57 @@
       });
       document.getElementById('btn-activation-ok').addEventListener('click', () => closeModal('activation-modal'));
 
+      document.getElementById('installed-personal-group').addEventListener('change', (event) => {
+        const view = installedViews[currentInstalledGroup];
+        view.personalGroup = event.currentTarget.value;
+        view.page = 1;
+        renderInstalledGrid();
+      });
+      document.getElementById('btn-close-management').addEventListener('click', () => closeModal('extension-management-modal'));
+      document.getElementById('btn-refresh-management').addEventListener('click', () => Promise.all([refreshInstallTaskList(), refreshManagementCenter()]));
+      document.getElementById('btn-save-annotation').addEventListener('click', async (event) => {
+        const button = event.currentTarget;
+        const id = managementExtensionId;
+        button.disabled = true;
+        try {
+          acceptExtensionAnnotations(await callAppTool('extension_annotation_set', {
+            id, group: document.getElementById('extension-personal-group').value.trim(), note: document.getElementById('extension-personal-note').value
+          }));
+          document.getElementById('extension-management-error').hidden = true;
+          if (currentPage === 'installed') renderInstalledGrid();
+          showToast(lang === 'en' ? 'Group and note saved.' : '分组与备注已保存。');
+        } catch (error) { showManagementError('extension-management-error', error); }
+        finally { button.disabled = false; }
+      });
+      document.getElementById('btn-save-backup-retention').addEventListener('click', async (event) => {
+        const button = event.currentTarget;
+        const status = document.getElementById('backup-retention-status');
+        button.disabled = true;
+        try {
+          const count = Number(document.getElementById('setting-backup-retention').value);
+          if (!Number.isInteger(count) || count < 1 || count > 20) throw new Error(lang === 'en' ? 'Enter an integer from 1 to 20.' : '请输入 1 到 20 的整数。');
+          const saved = await callAppTool('settings_set', { backupRetentionCount: count });
+          if (saved.backupRetentionCount !== count) throw new Error('Backup retention was not saved');
+          status.textContent = lang === 'en' ? `Saved: retain ${count} backups per extension.` : `已保存：每个扩展保留 ${count} 个备份。`;
+          status.setAttribute('role', 'status');
+        } catch (error) {
+          console.error('[agy-market:management] Retention save failed', error);
+          status.textContent = humanizeError(error);
+          status.setAttribute('role', 'alert');
+        } finally { button.disabled = false; }
+      });
+      document.getElementById('btn-export-diagnostics').addEventListener('click', async (event) => {
+        const button = event.currentTarget;
+        button.disabled = true;
+        try {
+          const result = await callAppTool('diagnostics_export', {});
+          if (!result?.report || typeof result.filename !== 'string') throw new Error('Invalid diagnostics export');
+          downloadManagementJson(result.report, result.filename);
+          document.getElementById('diagnostics-error').hidden = true;
+          showToast(lang === 'en' ? 'Diagnostics JSON downloaded.' : '诊断 JSON 已下载。');
+        } catch (error) { showManagementError('diagnostics-error', error); }
+        finally { button.disabled = false; }
+      });
       document.getElementById('btn-refresh-diag').addEventListener('click', () => loadDiagnostics());
       document.getElementById('btn-refresh-catalog').addEventListener('click', () => refreshMarketCatalog({ announceSuccess: true }));
       document.getElementById('btn-clear-asset-cache').addEventListener('click', async () => {
@@ -6100,7 +6386,8 @@
             loadSettingsUI().catch(() => null),
             loadInstalled().catch(() => null),
             loadCatalog(false, 1, false),
-            loadMarketUpdateStatus()
+            loadMarketUpdateStatus(),
+            loadExtensionAnnotations()
           ]);
           if (env) {
             hostPlatform = env.platform || '';

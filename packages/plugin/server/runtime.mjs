@@ -41,6 +41,11 @@ import {
   initializeInstallTasks, shutdownInstallTasks, getProtectedInstallJobIds
 } from './install-tasks.mjs';
 import { cancelMarketSelfUpdate, getMarketUpdateStatus, stageMarketSelfUpdate } from './market-self-update.mjs';
+import { listExtensionBackups, prepareExtensionRollback, commitExtensionRollback } from './extension-history.mjs';
+import {
+  getManagementOverview, getExtensionAnnotations, setExtensionAnnotation,
+  buildDiagnosticReport, getHostManagementCapabilities
+} from './management.mjs';
 import {
   clearMarketCaches,
   getNetworkDiagnostics,
@@ -232,6 +237,47 @@ export const TOOL_DEFINITIONS = [
     description: '先记录安装任务，再下载和扫描扩展（App-only）',
     inputSchema: { type: 'object', required: ['source'], properties: {
       source: { type: 'string' }, expectedUpdateTarget: { type: 'string' }, checkForUpdate: { type: 'boolean' }
+    } },
+    _meta: { ui: { visibility: ['app'] } }
+  },
+  ...[
+    ['management_overview', '读取任务中心、更新历史与管理能力'],
+    ['extension_annotations', '读取扩展分组和个人备注'],
+    ['host_management_capabilities', '读取当前连接可用的宿主管理能力'],
+    ['diagnostics_export', '生成脱敏诊断报告，不向外部发送']
+  ].map(([name, description]) => ({
+    name, description: description + '（App-only）',
+    inputSchema: { type: 'object', additionalProperties: false, properties: {} },
+    _meta: { ui: { visibility: ['app'] } }
+  })),
+  {
+    name: 'extension_annotation_set',
+    description: '保存市场内的扩展分组与个人备注（App-only）',
+    inputSchema: { type: 'object', additionalProperties: false, required: ['id', 'group', 'note'], properties: {
+      id: { type: 'string', minLength: 1, maxLength: 512 },
+      group: { type: 'string', maxLength: 64 }, note: { type: 'string', maxLength: 2000 }
+    } },
+    _meta: { ui: { visibility: ['app'] } }
+  },
+  {
+    name: 'extension_backups',
+    description: '列出指定扩展的版本备份与可回退状态（App-only）',
+    inputSchema: { type: 'object', additionalProperties: false, required: ['id'], properties: { id: { type: 'string' } } },
+    _meta: { ui: { visibility: ['app'] } }
+  },
+  {
+    name: 'extension_rollback_prepare',
+    description: '核验备份并生成保留本地文件的回退预览（App-only）',
+    inputSchema: { type: 'object', additionalProperties: false, required: ['id', 'backupId'], properties: {
+      id: { type: 'string' }, backupId: { type: 'string' }
+    } },
+    _meta: { ui: { visibility: ['app'] } }
+  },
+  {
+    name: 'extension_rollback_commit',
+    description: '确认回退预览后事务性恢复旧版，保留当前数据（App-only）',
+    inputSchema: { type: 'object', additionalProperties: false, required: ['rollbackId', 'acceptRollbackReview'], properties: {
+      rollbackId: { type: 'string' }, acceptRollbackReview: { type: 'boolean', const: true }
     } },
     _meta: { ui: { visibility: ['app'] } }
   },
@@ -517,6 +563,7 @@ export const TOOL_DEFINITIONS = [
         autoCheckUpdates: { type: 'boolean' },
         updateCheckIntervalHours: { type: 'integer', enum: UPDATE_CHECK_INTERVAL_HOURS },
         autoInstallMarketUpdates: { type: 'boolean' },
+        backupRetentionCount: { type: 'integer', minimum: 1, maximum: 20 },
         routeOrder: { type: 'array', items: { type: 'string' } },
         githubToken: { type: 'string' },
         gistId: { type: 'string' },
@@ -565,6 +612,14 @@ function detectNormalizedPlatform() {
 
 export async function handleToolCall(name, args = {}) {
   switch (name) {
+    case 'management_overview': return getManagementOverview();
+    case 'extension_annotations': return getExtensionAnnotations();
+    case 'extension_annotation_set': return setExtensionAnnotation(args);
+    case 'host_management_capabilities': return getHostManagementCapabilities();
+    case 'diagnostics_export': return buildDiagnosticReport();
+    case 'extension_backups': return listExtensionBackups(args);
+    case 'extension_rollback_prepare': return prepareExtensionRollback(args);
+    case 'extension_rollback_commit': return commitExtensionRollback(args);
     case 'open_market': {
       const { catalog, source, syncedAt } = await getCatalog({ preferLocal: true });
       return {
@@ -780,6 +835,10 @@ export async function handleToolCall(name, args = {}) {
       }
       if (patch.autoCheckUpdates !== undefined && typeof patch.autoCheckUpdates !== 'boolean') {
         throw new Error('autoCheckUpdates must be a boolean');
+      }
+      if (patch.backupRetentionCount !== undefined && (!Number.isInteger(patch.backupRetentionCount) ||
+          patch.backupRetentionCount < 1 || patch.backupRetentionCount > 20)) {
+        throw new Error('backupRetentionCount must be an integer from 1 to 20');
       }
       if (patch.githubToken !== undefined) {
         if (typeof patch.githubToken !== 'string' || /\s/.test(patch.githubToken.trim())) {

@@ -301,7 +301,8 @@ export function createInstallTaskManager({
     return locked(async (store) => {
       const tasks = await all(store);
       const recent = new Set(tasks.filter((task) => TERMINAL.has(task.status)).slice(0, 50).map((task) => task.taskId));
-      return { tasks: tasks.filter((task) => ACTIVE.has(task.status) || recent.has(task.taskId)).map(({ result, ...task }) => clone(task)) };
+      return { tasks: tasks.filter((task) => ACTIVE.has(task.status) || recent.has(task.taskId)).map(({ result, ...task }) =>
+        clone({ ...task, ...(result?.activationGuide ? { activationGuide: result.activationGuide } : {}) })) };
     });
   }
 

@@ -6,7 +6,7 @@ import { buildActivationGuide, listInstalledExtensions, validateWithAgyCli } fro
 import { restorePatchSnapshot, stagePatchSnapshot } from './backup.mjs';
 import { getCatalog } from './catalog.mjs';
 import { convertIfNeeded } from './converter.mjs';
-import { prepareExtensionUpdate, reconcileExtensionUpdate, withExtensionInstallLease } from './extension-update.mjs';
+import { prepareExtensionUpdate, reconcileExtensionUpdate, retainExtensionBackups, withExtensionInstallLease } from './extension-update.mjs';
 import { planExtensionFiles } from './extension-files.mjs';
 import { readPackageTree, resolvePackageCommit, tryDownloadPackageFiles, verifyPackageFiles } from './github-package.mjs';
 import { marketUpdatePackageDigest as packageDigest, marketUpdatePackageInventory } from './market-update-worker.mjs';
@@ -797,7 +797,7 @@ async function commitPreparedInstall({
       updatingExisting = true;
       extensionUpdate = await prepareExtensionUpdate({
         targetPath: job.targetPath, source: stageCommitDir, jobId, extensionId: job.sourceMeta.id, rename: renameWithRetry,
-        previousInventory: owner?.packageInventory, localFiles: job.localFiles
+        previousInventory: owner?.packageInventory, previousRecord: owner, localFiles: job.localFiles
       });
       await extensionUpdate.apply();
     } else {
@@ -853,7 +853,10 @@ async function commitPreparedInstall({
     await saveInstalledState(state);
     stateCommitted = true;
 
-    if (extensionUpdate) backupExistingPath = await extensionUpdate.commit();
+    if (extensionUpdate) {
+      backupExistingPath = await extensionUpdate.commit(state.records[job.sourceMeta.id]);
+      await retainExtensionBackups(job.targetPath, job.sourceMeta.id);
+    }
 
     let activationGuide;
     try {

@@ -73,6 +73,9 @@ test('persists before preparation, restores confirmation after reopening, protec
   await assert.rejects(reopened.commitInstallTask({ taskId: started.taskId }), /等待确认/);
   const installed = await until(reopened, started.taskId, 'installed');
   assert.equal(installed.result.success, true);
+  const summary = (await reopened.listInstallTasks()).tasks.find((task) => task.taskId === started.taskId);
+  assert.equal(summary.result, undefined);
+  assert.deepEqual(summary.activationGuide, installed.result.activationGuide);
   assert.equal((await loadInstalledState()).records['example__task-fixture'].lastInstallJobId, started.jobId);
   assert.deepEqual(await reopened.getProtectedInstallJobIds(), []);
 });
@@ -382,6 +385,7 @@ test('committed completion errors remain visible in list summaries without runni
   const summary = (await manager.listInstallTasks()).tasks.find((item) => item.taskId === task.taskId);
   assert.equal(summary.result, undefined);
   assert.equal(summary.completionWarning.message, 'completion result unavailable');
+  assert.deepEqual(summary.activationGuide, installed.result.activationGuide);
 });
 
 test('slow commit preflight does not hold the shared lease or block another preparation', async (t) => {

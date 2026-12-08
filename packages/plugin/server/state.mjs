@@ -22,6 +22,7 @@ export function getMarketPaths() {
     settingsFile: path.join(root, 'settings.json'),
     installedFile: path.join(root, 'installed.json'),
     updateResultsFile: path.join(root, 'update-check-results.json'),
+    annotationsFile: path.join(root, 'extension-annotations.json'),
     cacheDir: path.join(root, 'cache'),
     catalogCacheFile: path.join(root, 'cache', 'catalog.json'),
     catalogMetaFile: path.join(root, 'cache', 'catalog.meta.json'),
@@ -48,6 +49,7 @@ export const DEFAULT_SETTINGS = {
   autoCheckUpdates: false,
   updateCheckIntervalHours: 6,
   autoInstallMarketUpdates: false,
+  backupRetentionCount: 3,
   routeOrder: ['proxy', 'direct', 'mirror'],
   proxyPrefix: '',
   mirrors: [

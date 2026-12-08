@@ -110,6 +110,12 @@ function mockFallback(name) {
     };
   }
   if (name === 'installed_list') return { items: [] };
+  if (name === 'management_overview') return { available: false, tasks: [], history: [], errors: [{ component: 'host', error: '预览模式未连接 Antigravity MCP 服务。' }] };
+  if (name === 'extension_annotations') return { annotations: [], groups: [] };
+  if (name === 'host_management_capabilities') return { supported: false, reason: '预览模式未连接宿主', manualPath: 'Antigravity → 自定义扩展 → 已安装' };
+  if (['extension_annotation_set', 'extension_backups', 'extension_rollback_prepare', 'extension_rollback_commit', 'diagnostics_export'].includes(name)) {
+    throw new Error('请在 Antigravity 中连接 AGY Market 后使用扩展管理功能。');
+  }
   if (name === 'install_task_list') return { tasks: [] };
   if (name === 'updates_schedule_status') return { enabled: false, intervalHours: 6, running: false, notifications: [], unreadCount: 0 };
   if (name.startsWith('install_task_')) throw new Error('请在 Antigravity 中连接 AGY Market 后安装扩展。');

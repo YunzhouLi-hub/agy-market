@@ -8,7 +8,8 @@ const leases = {
   'install-task': ['AGY_INSTALL_TASK_BUSY', '扩展安装任务'],
   'extension-install': ['AGY_INSTALL_STATE_BUSY', '扩展安装'],
   'update-check': ['AGY_UPDATE_CHECK_BUSY', '扩展更新检查'],
-  'update-schedule': ['AGY_UPDATE_SCHEDULE_BUSY', '扩展更新调度']
+  'update-schedule': ['AGY_UPDATE_SCHEDULE_BUSY', '扩展更新调度'],
+  'extension-annotations': ['AGY_ANNOTATIONS_BUSY', '扩展分组备注']
 };
 
 // Publish a fully initialized claim atomically; a dead owner is recoverable.

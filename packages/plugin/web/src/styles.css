@@ -1555,3 +1555,14 @@ dialog.native-modal::backdrop { background: rgba(0,0,0,0.74); backdrop-filter: b
   .market-grid { grid-template-columns: 1fr; }
   .panel-grid { grid-template-columns: 1fr; }
 }
+/* Installed personal metadata and the shared task / backup center. */
+.personal-group-filter, .management-actions { display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
+.personal-group-filter { font-size:12px; color:var(--text-2); }
+.personal-annotation { margin:0; font-size:12px; color:var(--text-2); white-space:pre-wrap; overflow-wrap:anywhere; }
+.management-list { display:grid; gap:10px; }
+.management-entry { display:flex; flex-direction:column; align-items:flex-start; gap:6px; padding:12px; border:1px solid var(--border); border-radius:10px; font-size:12px; overflow-wrap:anywhere; }
+.management-entry strong { color:var(--text); }
+.management-failure { color:var(--high); white-space:pre-wrap; }
+.management-sheet { max-width:640px; gap:12px; }
+#extension-host-control, #extension-management-receipt, #management-error { white-space:pre-wrap; overflow-wrap:anywhere; }
+#setting-backup-retention { max-width:100px; }

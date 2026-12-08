@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import { isRepositorySubdir } from '../../shared/src/index.mjs';
 import {
   assertMarketUpdateDir,
   marketUpdatePackageDigest as packageDigest,
@@ -8,12 +9,14 @@ import {
   readMarketUpdateJson,
   replacePackageFiles
 } from './market-update-worker.mjs';
-import { atomicWriteJson, EXTENSION_UPDATE_STORAGE_DIR } from './state.mjs';
+import { atomicWriteJson, EXTENSION_UPDATE_STORAGE_DIR, getMarketPaths, loadSettings } from './state.mjs';
 import { planExtensionFiles, preserveExtensionFiles } from './extension-files.mjs';
 import { withStateLease } from './state-lease.mjs';
 
 const finalOrder = ['SKILL.md', 'mcp_config.json', path.join('.antigravity-plugin', 'plugin.json'), 'plugin.json'];
 const sha256 = /^[a-f0-9]{64}$/;
+const mutableData = (name) => /^(?:config\.json$|\.env(?:\.[^/]+)?$|data\/)/i.test(name) &&
+  !/^\.env\.(?:example|sample|template)$/i.test(name);
 
 async function updateDirectoryPresent(directory) {
   try {
@@ -31,7 +34,7 @@ export async function withExtensionInstallLease(operation) {
   return withStateLease('extension-install', operation);
 }
 
-async function updatePaths(targetPath) {
+export async function extensionUpdatePaths(targetPath) {
   let parent;
   try {
     parent = await fs.realpath(path.dirname(targetPath));
@@ -47,6 +50,17 @@ async function updatePaths(targetPath) {
   return { storage, target, id, root, backup: path.join(root, 'package'), journal: path.join(root, 'update.json') };
 }
 
+// Every recursive removal is bounded to this installation's sibling storage.
+export async function removeExtensionStorageDirectory(storage, directory) {
+  await assertMarketUpdateDir(storage);
+  if (path.dirname(path.resolve(directory)) !== path.resolve(storage)) {
+    throw new Error('扩展备份清理路径超出存储目录');
+  }
+  await assertMarketUpdateDir(directory);
+  await packageDigest(directory); // Reject redirects anywhere in the tree before removal.
+  await fs.rm(directory, { recursive: true });
+}
+
 function trace(phase, paths, jobId, extra = {}) {
   console.error('[agy-market:extension-update]', { phase, jobId, target: paths.target, ...extra });
 }
@@ -59,7 +73,12 @@ function recoveryRequired(paths, jobId, cause) {
   ), { code: 'AGY_EXTENSION_UPDATE_RECOVERY_REQUIRED' });
 }
 
-async function archiveBackup(paths, jobId) {
+async function archiveBackup(paths, jobId, installedRecord) {
+  const state = await readMarketUpdateJson(paths.journal);
+  state.phase = 'completed';
+  state.completedAt ||= new Date().toISOString();
+  if (installedRecord) state.nextRecord = structuredClone(installedRecord);
+  await atomicWriteJson(paths.journal, state);
   const archive = path.join(paths.storage, 'backup-' + paths.id + '-' + jobId);
   await fs.rename(paths.root, archive);
   const backupPath = path.join(archive, 'package');
@@ -67,10 +86,84 @@ async function archiveBackup(paths, jobId) {
   return backupPath;
 }
 
+export async function readExtensionBackupEntries(targetPath, { verifyPackage = true } = {}) {
+  const paths = await extensionUpdatePaths(targetPath);
+  if (!paths || !await updateDirectoryPresent(paths.storage)) return [];
+  const entries = [];
+  for (const entry of await fs.readdir(paths.storage, { withFileTypes: true })) {
+    if (!entry.name.startsWith('backup-' + paths.id + '-') && entry.name !== 'pending-' + paths.id) continue;
+    const root = path.join(paths.storage, entry.name);
+    let journal;
+    let error;
+    try {
+      await assertMarketUpdateDir(root);
+      journal = await readMarketUpdateJson(path.join(root, 'update.json'));
+      if (!journal) throw new Error('备份缺少事务记录');
+      if (verifyPackage) {
+        await assertMarketUpdateDir(path.join(root, 'package'));
+        if (!sha256.test(journal.previousDigest) || await packageDigest(path.join(root, 'package')) !== journal.previousDigest) {
+          throw new Error('备份完整性校验失败');
+        }
+        const inventory = journal.previousRecord?.packageInventory;
+        if (inventory !== undefined) {
+          if (inventory?.version !== 1 || !inventory.files || typeof inventory.files !== 'object' || Array.isArray(inventory.files)) {
+            throw new Error('备份中的历史程序文件清单无效');
+          }
+          const actual = await marketUpdatePackageInventory(path.join(root, 'package'));
+          const seen = new Set();
+          for (const [name, hash] of Object.entries(inventory.files)) {
+            const key = process.platform === 'win32' ? name.toLowerCase() : name;
+            if (!isRepositorySubdir(name) || !sha256.test(hash) || seen.has(key)) throw new Error('备份中的历史文件路径或摘要无效');
+            seen.add(key);
+            if (!mutableData(name) && actual.files[name] !== hash) throw new Error('备份程序文件与历史清单不一致：' + name);
+          }
+        }
+      }
+    } catch (cause) {
+      error = cause.message;
+    }
+    entries.push({ backupId: entry.name, root, paths, journal, error, pending: entry.name.startsWith('pending-') });
+  }
+  return entries.sort((a, b) => String(b.journal?.completedAt || b.journal?.createdAt || '').localeCompare(String(a.journal?.completedAt || a.journal?.createdAt || '')) || b.backupId.localeCompare(a.backupId));
+}
+
+// Must run under the extension-install lease. Unverifiable and recovery backups
+// never qualify for automatic deletion, even when they exceed the configured cap.
+export async function retainExtensionBackups(targetPath, extensionId) {
+  const count = (await loadSettings()).backupRetentionCount ?? 3;
+  if (!Number.isInteger(count) || count < 1 || count > 20) throw new Error('备份保留数量必须为 1 到 20 的整数');
+  const entries = await readExtensionBackupEntries(targetPath);
+  if (entries.some((entry) => entry.pending)) return;
+  const protectedIds = new Set();
+  // Match previewPaths: the configured home may use a Windows 8.3 alias. Only
+  // normalize the trusted market root; redirected preview directories still fail.
+  const reviews = path.join(await fs.realpath(getMarketPaths().root), 'rollback-previews');
+  if (await updateDirectoryPresent(reviews)) {
+    for (const name of await fs.readdir(reviews)) {
+      if (!/^job_rollback_[a-f0-9]{32}$/.test(name)) continue;
+      const root = path.join(reviews, name);
+      await assertMarketUpdateDir(root);
+      const review = await readMarketUpdateJson(path.join(root, 'review.json'));
+      if (review?.id === extensionId && !review.result && review.targetPath === targetPath && Date.parse(review.expiresAt) > Date.now()) {
+        protectedIds.add(review.backupId);
+      }
+    }
+  }
+  const safe = entries.filter(({ journal, error, pending, paths }) => !pending && !error &&
+    journal?.phase === 'completed' && journal.extensionId === extensionId &&
+    journal.targetPath === paths.target && journal.previousRecord?.id === extensionId &&
+    journal.previousRecord?.targetPath === targetPath && journal.previousRecord?.packageInventory);
+  for (const entry of safe.slice(count)) {
+    if (protectedIds.has(entry.backupId)) continue;
+    await removeExtensionStorageDirectory(entry.paths.storage, entry.root);
+    trace('retention-removed', entry.paths, entry.journal.jobId, { backupId: entry.backupId, retentionCount: count });
+  }
+}
+
 // A stopped process may leave a journal after the filesystem or the installed
 // record was changed. Reconcile only states whose package and record agree.
 export async function reconcileExtensionUpdate(targetPath, records = {}) {
-  const paths = await updatePaths(targetPath);
+  const paths = await extensionUpdatePaths(targetPath);
   if (!paths) return;
   if (!await updateDirectoryPresent(paths.storage) || !await updateDirectoryPresent(paths.root)) return;
   const state = await readMarketUpdateJson(paths.journal);
@@ -84,11 +177,11 @@ export async function reconcileExtensionUpdate(targetPath, records = {}) {
   }
   const recorded = Object.hasOwn(records, state.extensionId) && records[state.extensionId]?.lastUpdateJobId === state.jobId;
   if (state.phase === 'backing-up' && !recorded) {
-    await fs.rm(paths.root, { recursive: true });
+    await removeExtensionStorageDirectory(paths.storage, paths.root);
     trace('discarded-incomplete-backup', paths, state.jobId);
     return;
   }
-  if (state.phase !== 'applying' || !sha256.test(state.previousDigest) || !sha256.test(state.nextDigest)) {
+  if (!['applying', 'completed'].includes(state.phase) || !sha256.test(state.previousDigest) || !sha256.test(state.nextDigest)) {
     throw recoveryRequired(paths, state.jobId, new Error('Invalid update phase or checksum'));
   }
   let current;
@@ -102,27 +195,29 @@ export async function reconcileExtensionUpdate(targetPath, records = {}) {
     try {
       await assertMarketUpdateDir(paths.backup);
       if (await packageDigest(paths.backup) !== state.previousDigest) throw new Error('The recorded backup failed verification');
-      await archiveBackup(paths, state.jobId);
+      await archiveBackup(paths, state.jobId, records[state.extensionId]);
     } catch (error) {
       throw recoveryRequired(paths, state.jobId, error);
     }
   } else if (!recorded && current === state.previousDigest) {
-    await fs.rm(paths.root, { recursive: true });
+    await removeExtensionStorageDirectory(paths.storage, paths.root);
     trace('verified-recovered-package', paths, state.jobId);
   } else {
     throw recoveryRequired(paths, state.jobId, new Error('On-disk package and installed record do not agree'));
   }
 }
 
-export async function prepareExtensionUpdate({ targetPath, source, jobId, extensionId, rename, previousInventory, localFiles }) {
-  const paths = await updatePaths(targetPath);
+export async function prepareExtensionUpdate({ targetPath, source, jobId, extensionId, rename = fs.rename, previousInventory, previousRecord, localFiles, operation = 'update' }) {
+  if (!/^job_[a-z0-9_]+$/i.test(jobId)) throw new Error('Invalid extension transaction job ID');
+  const paths = await extensionUpdatePaths(targetPath);
   if (!paths) throw new Error('扩展安装目录在更新前消失，请重新扫描：' + targetPath);
   const staged = await fs.realpath(source);
   await assertMarketUpdateDir(paths.target);
   await fs.mkdir(paths.storage, { recursive: true, mode: 0o700 });
   await assertMarketUpdateDir(paths.storage);
   await fs.mkdir(paths.root, { mode: 0o700 });
-  const state = { jobId, extensionId, phase: 'backing-up' };
+  const state = { jobId, extensionId, phase: 'backing-up', operation, targetPath: paths.target,
+    createdAt: new Date().toISOString(), ...(previousRecord ? { previousRecord: structuredClone(previousRecord) } : {}) };
   try {
     await atomicWriteJson(paths.journal, state);
     trace('backing-up', paths, jobId);
@@ -142,7 +237,7 @@ export async function prepareExtensionUpdate({ targetPath, source, jobId, extens
     state.nextDigest = await packageDigest(staged);
   } catch (error) {
     trace('backup-failed', paths, jobId, { error: error.message });
-    await fs.rm(paths.root, { recursive: true });
+    await removeExtensionStorageDirectory(paths.storage, paths.root);
     throw error;
   }
 
@@ -176,14 +271,14 @@ export async function prepareExtensionUpdate({ targetPath, source, jobId, extens
           throw recoveryRequired(paths, jobId, error);
         }
       }
-      await fs.rm(paths.root, { recursive: true });
+      await removeExtensionStorageDirectory(paths.storage, paths.root);
     },
-    async commit() {
+    async commit(installedRecord) {
       try {
-        return await archiveBackup(paths, jobId);
+        return await archiveBackup(paths, jobId, installedRecord);
       } catch (error) {
         trace('backup-archive-failed', paths, jobId, { backup: paths.backup, error: error.message });
-        return paths.backup;
+        throw error;
       }
     }
   };
