@@ -245,7 +245,9 @@ test('stale preparing ownership is fenced off even when its PID is still alive',
   const manager = fixture.manager({ prepare: async ({ signal }) => {
     entered();
     try { await delay(30000, null, { signal }); } catch { throw signal.reason; }
-  }, pollMs: 100 });
+  // This test explicitly expires the owner. Keep the normal heartbeat from
+  // renewing that synthetic timestamp before the observer checks the fence.
+  }, pollMs: 60000 });
   const task = await manager.startInstallTask({ source });
   await begun;
   await withStateLease('install-task', async () => {
