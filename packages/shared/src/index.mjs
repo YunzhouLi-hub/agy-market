@@ -51,7 +51,9 @@ export function catalogScreenshotUrls(item) {
     const rawImage = url.hostname === 'raw.githubusercontent.com' && url.pathname.toLowerCase().startsWith(repoPath)
       && /\.(?:png|jpe?g|webp|gif|avif)$/i.test(url.pathname);
     const attachment = url.hostname === 'github.com' && /^\/user-attachments\/assets\/[\da-f-]{36}$/i.test(url.pathname);
-    if (rawImage || attachment) urls.add(url.href);
+    const legacyAttachment = url.hostname === 'user-images.githubusercontent.com'
+      && /^\/\d+\/[\da-f-]+\.(?:png|jpe?g|webp|gif|avif)$/i.test(url.pathname);
+    if (rawImage || attachment || legacyAttachment) urls.add(url.href);
     if (urls.size === 3) break;
   }
   return [...urls];
@@ -103,6 +105,61 @@ export function extractCatalogReadmePreview(markdown, repo) {
     .replace(/^[ \t]*[#>*-]+\s*/gm, '').replace(/[`*_~]/g, '')
     .replace(/\s+/g, ' ').trim().slice(0, 1200);
   return { text, screenshots };
+}
+
+const previewDecoration = /(?:^|[\s/._-])(?:badges?|logos?|icons?|avatars?|sponsors?|qr[ _-]?codes?|donate)(?=$|[\s/._-])/i;
+
+export function extractCatalogScreenshots(markdown, item, baseUrl) {
+  const content = String(markdown || '').slice(0, 150_000)
+    .replace(/<!--[\s\S]*?(?:-->|$)/g, '')
+    .replace(/^ {0,3}(`{3,}|~{3,})[^\n]*\n[\s\S]*?(?:^ {0,3}\1[`~]*[ \t]*\r?$|$(?![\s\S]))/gm, '')
+    .replace(/(`+)[^`\n]+?\1/g, '');
+  const references = new Map();
+  const refKey = (value) => value.trim().replace(/\s+/g, ' ').toLowerCase();
+  for (const [, label, bracketed, plain] of content.matchAll(/^ {0,3}\[([^\]\n]+)\]:[ \t]*(?:<([^>\n]+)>|(\S+))/gm)) {
+    const key = refKey(label);
+    if (!references.has(key)) references.set(key, bracketed || plain);
+  }
+
+  const repoPath = '/' + item.repo?.owner + '/' + item.repo?.name + '/';
+  const screenshots = [];
+  for (const [, alt, bracketed, plain, reference, attrs] of content.matchAll(
+    /!\[([^\]\n]*)\](?:\(\s*(?:<([^>\n]+)>|([^\s)]+))(?:\s+["'][^"'\n]*["'])?\s*\)|\[([^\]\n]*)\])?|<img\b([^>]+)>/gi
+  )) {
+    const attributes = new Map();
+    for (const [, name, doubleQuoted, singleQuoted, unquoted] of (attrs || '').matchAll(
+      /(?:^|\s)(src|alt|width|height)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/gi
+    )) {
+      attributes.set(name.toLowerCase(), doubleQuoted ?? singleQuoted ?? unquoted);
+    }
+    const src = attrs ? attributes.get('src') : bracketed || plain || references.get(refKey(reference || alt));
+    const dimensions = [attributes.get('width'), attributes.get('height')];
+    if (!src || src.length > 1024 || dimensions.some((size) => Number(size) > 0 && Number(size) <= 40)) continue;
+    let url;
+    try {
+      const raw = src.trim().replace(/&amp;/g, '&').replace(/\\ /g, ' ');
+      const rootAsset = raw.startsWith('/') && !raw.startsWith('//');
+      const branch = encodeURIComponent(item.repo?.defaultBranch || 'main');
+      url = rootAsset
+        ? new URL('https://raw.githubusercontent.com' + repoPath + branch + raw)
+        : new URL(raw, baseUrl);
+    } catch {
+      continue;
+    }
+    if (url.protocol !== 'https:' || url.username || url.password || url.port) continue;
+    if (url.hostname === 'github.com' && url.pathname.toLowerCase().startsWith(repoPath.toLowerCase())) {
+      const path = url.pathname.slice(repoPath.length);
+      if (/^(?:blob|raw)\//.test(path)) {
+        url = new URL('https://raw.githubusercontent.com' + repoPath + path.replace(/^(?:blob|raw)\//, ''));
+      }
+    }
+    const assetPath = url.pathname.toLowerCase().startsWith(repoPath.toLowerCase())
+      ? url.pathname.slice(repoPath.length).split('/').slice(1).join('/') : url.pathname;
+    if (previewDecoration.test(assetPath + ' ' + (alt || attributes.get('alt') || ''))) continue;
+    url.hash = '';
+    screenshots.push(url.href);
+  }
+  return catalogScreenshotUrls({ ...item, screenshots });
 }
 
 const LEGACY_SKILL_REPO = 'sickn33/antigravity-awesome-skills';

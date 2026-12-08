@@ -374,6 +374,28 @@ test('DSH ingestion checks the reviewed source and keeps the declared subpackage
   await assert.rejects(fetchReviewedDshEntries([{ ...entry, repo: 'Acme/dsh-only' }], fetchImpl), /compatibility check failed.*HTTP 404/);
 });
 
+test('README previews include repository pictures with ordinary filenames, reference links and GitHub blob URLs', () => {
+  const item = { repo: { owner: 'Acme', name: 'widgets' } };
+  const root = 'https://raw.githubusercontent.com/Acme/widgets/main/packages/ui/';
+  const markdown = [
+    '![Logo](assets/logo.png)',
+    '![Home screen][main-ui]',
+    '<img src="https://github.com/Acme/widgets/blob/main/docs/detail.webp?raw=true" alt="Details">',
+    '![Panel](<assets/side panel.png>)',
+    '![Unrelated](https://raw.githubusercontent.com/Other/widgets/main/ui.png)',
+    '[main-ui]: ../../docs/home.png',
+    '<!-- ![Screenshot](assets/unused.png) -->',
+    '~~~md',
+    '![Screenshot](assets/example.png)',
+    '~~~'
+  ].join('\n');
+  assert.deepEqual(extractCatalogScreenshots(markdown, item, root), [
+    'https://raw.githubusercontent.com/Acme/widgets/main/docs/home.png',
+    'https://raw.githubusercontent.com/Acme/widgets/main/docs/detail.webp',
+    root + 'assets/side%20panel.png'
+  ]);
+});
+
 test('online catalog refresh updates a previously collected release and keeps subpackage versions', async (t) => {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'agy-catalog-enrichment-'));
   t.after(() => fs.rm(dir, { recursive: true, force: true }));

@@ -4,7 +4,7 @@ import { applyCatalogMetadata, fetchRepositoryMetadata, refreshCatalogMetadata }
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { CATALOG_SCHEMA_VERSION, catalogScreenshotUrls, CATEGORIES, isRepositorySubdir, migrateRankedCatalogTitles, parseGitHubUrl, removeCatalogAliases, sanitizeDirName, validateCatalog } from '../../shared/src/index.mjs';
+import { CATALOG_SCHEMA_VERSION, catalogScreenshotUrls, CATEGORIES, extractCatalogScreenshots, isRepositorySubdir, migrateRankedCatalogTitles, parseGitHubUrl, removeCatalogAliases, sanitizeDirName, validateCatalog } from '../../shared/src/index.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const REGISTRY_DIR = path.resolve(__dirname, '..');
@@ -1540,21 +1540,7 @@ async function enrichRepoIconsFromRaw(items, limit = 120, fetchImpl = fetch) {
   });
 }
 
-export function extractCatalogScreenshots(markdown, item, rawRoot) {
-  const candidates = [];
-  for (const match of markdown.slice(0, 150_000).matchAll(/!\[([^\]]*)\]\(([^)\s]+)(?:\s+["'][^"']*["'])?\)|<img\b([^>]*)>/gi)) {
-    const src = match[2] || match[3]?.match(/\bsrc\s*=\s*["']([^"']+)["']/i)?.[1];
-    const alt = match[1] || match[3]?.match(/\balt\s*=\s*["']([^"']*)["']/i)?.[1] || '';
-    if (!src || !/screenshot|preview|screen[ _-]?shot|demo|截图|预览|演示/i.test(`${src} ${alt}`)
-        || /shields\.io|badge|logo|avatar|qrcode|sponsor/i.test(src)) continue;
-    try {
-      candidates.push(new URL(src, rawRoot).href);
-    } catch {
-      continue;
-    }
-  }
-  return catalogScreenshotUrls({ ...item, screenshots: candidates });
-}
+export { extractCatalogScreenshots };
 
 async function enrichFeaturedPresentation(items, fetchImpl) {
   const candidates = items

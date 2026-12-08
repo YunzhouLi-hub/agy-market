@@ -20,7 +20,7 @@ test('catalog presentation passes preview images through GitHub raster policy', 
 test('metadata and verification text show stale failures and never assert host loading', () => {
   const metadata = uiFunction('catalogMetadataTime', 'function catalogVerificationBasis(', { lang: 'en' });
   assert.match(metadata({ metadataProvenance: { source: 'github-rest', fetchedAt: '2026-12-01T00:00:00Z', status: 'failed', error: { message: 'Rate limited' } } }), /Refresh failed: Rate limited/);
-  const evidence = uiFunction('catalogVerificationBasis', 'function catalogScreenshots(', { lang: 'en', t: () => 'Static checks; host loading unconfirmed' });
+  const evidence = uiFunction('catalogVerificationBasis', 'const catalogCardLayout', { lang: 'en', t: () => 'Static checks; host loading unconfirmed' });
   assert.match(evidence({ verifiedCommit: 'a'.repeat(40), verifiedInstall: { checkedAt: '2026-12-01T00:00:00Z' } }), /host loading unconfirmed · aaaaaaaaaaaa/);
   assert.match(evidence({}), /No pinned installation verification/);
 });

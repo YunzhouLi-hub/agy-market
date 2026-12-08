@@ -22,6 +22,7 @@ import {
   catalogIntakePresentation,
   catalogPresentation,
   computeSectionAndDomainCounts,
+  fetchCatalogPreviewImages,
   fetchReadme,
   filterCatalogItems,
   getCatalog,
@@ -54,7 +55,7 @@ import {
   resolveItemIconDataUri
 } from './network.mjs';
 import { parseWebDavUrl } from './outbound.mjs';
-import { cleanupStaleTmpDirs, DEFAULT_SETTINGS, loadSettings, publicSettings, saveSettings, UPDATE_CHECK_INTERVAL_HOURS } from './state.mjs';
+import { atomicWriteJson, cleanupStaleTmpDirs, DEFAULT_SETTINGS, getMarketPaths, loadSettings, publicSettings, readJsonSafe, saveSettings, UPDATE_CHECK_INTERVAL_HOURS } from './state.mjs';
 import { checkOfficialMarketRelease, planBatchUpdates } from './updater.mjs';
 import { setUpdateSkipped } from './update-policy.mjs';
 import {
@@ -72,7 +73,48 @@ if (typeof RUNTIME_VERSION !== 'string' || !/^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(
 const APP_HTML_PATH = process.env.AGY_MARKET_APP_HTML
   ? path.resolve(process.env.AGY_MARKET_APP_HTML)
   : path.resolve(__dirname, '../web/dist/app.html');
-const UI_RESOURCE_URI = 'ui://market/app.html';
+const MARKET_VERSION = RUNTIME_VERSION;
+const UI_RESOURCE_URI = 'ui://market/v' + MARKET_VERSION + '/app.html';
+const MARKET_UI_URI_PATTERN = /^ui:\/\/market\/(?:v\d+\.\d+\.\d+\/)?app\.html$/;
+const MARKET_PAGES = ['plugins', 'themes', 'skills-mcp', 'installed', 'saved', 'updates', 'settings'];
+const MARKET_CATEGORIES = new Set([...PLUGIN_DOMAINS.map(({ id }) => id), 'theme', 'patch', 'skill', 'mcp']);
+let pendingViewWrite;
+const automaticChecks = new Map();
+
+function validateMarketView(view) {
+  const { page, category, pageNumber } = view || {};
+  if (!MARKET_PAGES.includes(page) || !MARKET_CATEGORIES.has(category) ||
+      !Number.isSafeInteger(pageNumber) || pageNumber < 1 || pageNumber > 10000) {
+    throw new Error('Invalid AGY Market navigation state');
+  }
+  return { page, category, pageNumber };
+}
+
+function runAutomaticCheck(scope, key, intervalMs, check) {
+  const existing = automaticChecks.get(scope);
+  if (existing?.key === key && existing.until > Date.now()) return existing.result;
+  const entry = { key, until: Infinity };
+  entry.result = Promise.resolve().then(check).then((result) => {
+    const failed = result.status === 'unavailable' || result.failedCount > 0;
+    entry.until = Date.now() + (failed ? 15 * 60_000 : intervalMs);
+    return result;
+  }).catch((error) => {
+    entry.until = Date.now() + 15 * 60_000;
+    throw error;
+  });
+  automaticChecks.set(scope, entry);
+  return entry.result;
+}
+
+async function readRunningMarketUi() {
+  const html = await fs.readFile(APP_HTML_PATH, 'utf8');
+  const marker = /<meta name="agy-market-version" content="([^"]+)"\s*\/?>/.exec(html)?.[1];
+  if (marker !== MARKET_VERSION) {
+    console.error('[agy-market:mcp] Page bundle version mismatch', { running: MARKET_VERSION, page: marker });
+    throw new Error('AGY Market page bundle does not match the running version');
+  }
+  return html;
+}
 
 export const TOOL_DEFINITIONS = [
   {
@@ -99,6 +141,25 @@ export const TOOL_DEFINITIONS = [
         ]
       }
     }
+  },
+  {
+    name: 'market_view_state',
+    description: '保存或恢复本机市场页面位置（App-only）',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        view: {
+          type: 'object',
+          required: ['page', 'category', 'pageNumber'],
+          properties: {
+            page: { type: 'string', enum: MARKET_PAGES },
+            category: { type: 'string', enum: [...MARKET_CATEGORIES] },
+            pageNumber: { type: 'integer', minimum: 1, maximum: 10000 }
+          }
+        }
+      }
+    },
+    _meta: { ui: { visibility: ['app'] } }
   },
   {
     name: 'search_catalog_for_agent',
@@ -133,6 +194,7 @@ export const TOOL_DEFINITIONS = [
       type: 'object',
       properties: {
         forceRefresh: { type: 'boolean' },
+        refreshIfStale: { type: 'boolean' },
         metadataId: { type: 'string', maxLength: 250, description: 'Fetch current GitHub Stars and release tag for one catalog item' },
         query: { type: 'string' },
         section: { type: 'string' },
@@ -150,6 +212,16 @@ export const TOOL_DEFINITIONS = [
         page: { type: 'number' },
         pageSize: { type: 'number' }
       }
+    },
+    _meta: { ui: { visibility: ['app'] } }
+  },
+  {
+    name: 'catalog_preview_images',
+    description: '从目录条目的仓库 README 提取预览图（App-only）',
+    inputSchema: {
+      type: 'object',
+      required: ['id'],
+      properties: { id: { type: 'string', maxLength: 250 } }
     },
     _meta: { ui: { visibility: ['app'] } }
   },
@@ -367,22 +439,22 @@ export const TOOL_DEFINITIONS = [
   {
     name: 'market_update_check',
     description: '检查 AGY Market 自身的官方正式版（App-only）',
-    inputSchema: { type: 'object', properties: {} },
+    inputSchema: { type: 'object', properties: { automatic: { type: 'boolean' } } },
     _meta: { ui: { visibility: ['app'] } }
   },
   {
     name: 'market_update_status',
-    description: '查询 AGY Market 自身更新的安装状态（App-only）',
+    description: '查询 AGY Market 自身更新的安装状态和当前页面版本（App-only）',
     inputSchema: { type: 'object', properties: {} },
     _meta: { ui: { visibility: ['app'] } }
   },
   {
     name: 'market_update_ui',
-    description: '读取已安装更新的 AGY Market 页面（App-only）',
+    description: '读取当前运行版本的 AGY Market 页面（App-only）',
     inputSchema: {
       type: 'object',
-      properties: { jobId: { type: 'string' } },
-      required: ['jobId']
+      properties: { version: { type: 'string' }, jobId: { type: 'string' } },
+      anyOf: [{ required: ['version'] }, { required: ['jobId'] }]
     },
     _meta: { ui: { visibility: ['app'] } }
   },
@@ -410,7 +482,8 @@ export const TOOL_DEFINITIONS = [
       properties: {
         ids: { type: 'array', items: { type: 'string' } },
         includeChangelog: { type: 'boolean' },
-        refreshCatalog: { type: 'boolean' }
+        refreshCatalog: { type: 'boolean' },
+        automatic: { type: 'boolean' }
       }
     },
     _meta: { ui: { visibility: ['app'] } }
@@ -631,14 +704,32 @@ export async function handleToolCall(name, args = {}) {
       return {
         ui: {
           mode: 'market',
-          initialTab: args.tab || 'discover',
-          initialQuery: args.query || '',
-          initialCategory: args.category || 'all'
+          initialTab: args.tab,
+          initialQuery: args.query,
+          initialCategory: args.category
         },
         itemCount: catalog.itemCount,
         source,
         syncedAt
       };
+    }
+    case 'market_view_state': {
+      const file = path.join(getMarketPaths().root, 'market-view.json');
+      if (args.view === undefined) {
+        await pendingViewWrite;
+        const view = await readJsonSafe(file, null);
+        return { view: view === null ? null : validateMarketView(view) };
+      }
+      const view = validateMarketView(args.view);
+      const write = () => atomicWriteJson(file, view);
+      const pending = pendingViewWrite ? pendingViewWrite.then(write, write) : write();
+      pendingViewWrite = pending;
+      try {
+        await pending;
+        return { view };
+      } finally {
+        if (pendingViewWrite === pending) pendingViewWrite = null;
+      }
     }
     case 'search_catalog_for_agent': {
       const { catalog } = await getCatalog({ preferLocal: true });
@@ -681,7 +772,7 @@ export async function handleToolCall(name, args = {}) {
     case 'catalog_list': {
       if (args.metadataId) return getCatalogRepositoryMetadata(args.metadataId);
       const force = Boolean(args.forceRefresh);
-      const res = await getCatalog({ forceRefresh: force, preferLocal: !force });
+      const res = await getCatalog({ forceRefresh: force, preferLocal: !force, refreshIfStale: args.refreshIfStale === true });
       const intake = catalogIntakePresentation(res.catalog);
       if (intake.intakeStatus === 'invalid') {
         console.error('[agy-market:catalog] Invalid intake summary', { source: res.source, generatedAt: res.catalog.generatedAt });
@@ -706,6 +797,7 @@ export async function handleToolCall(name, args = {}) {
         syncedAt: res.syncedAt,
         generatedAt: res.catalog.generatedAt,
         isStale: Boolean(res.isStale),
+        refreshStatus: res.refreshStatus,
         staleWarning: res.staleWarning,
         ...intake,
         verifiedOnly,
@@ -720,6 +812,11 @@ export async function handleToolCall(name, args = {}) {
         pluginDomains: PLUGIN_DOMAINS,
         domainCounts: filteredDomainCounts
       };
+    }
+    case 'catalog_preview_images': {
+      const { catalog } = await getCatalog({ preferLocal: true });
+      const item = catalog.items.find(({ id }) => id === args.id);
+      return { screenshots: await fetchCatalogPreviewImages(item) };
     }
     case 'catalog_readme':
       return fetchReadme(args.readmeUrl);
@@ -771,17 +868,24 @@ export async function handleToolCall(name, args = {}) {
     case 'updates_acknowledge':
       return acknowledgeUpdateNotifications(args.keys);
     case 'market_update_check':
-      return checkOfficialMarketRelease();
+      return args.automatic === true
+        ? runAutomaticCheck('market', getMarketPaths().root, 6 * 60 * 60_000, checkOfficialMarketRelease)
+        : checkOfficialMarketRelease();
     case 'market_update_status':
-      return getMarketUpdateStatus();
+      return { ...await getMarketUpdateStatus(), uiVersion: MARKET_VERSION };
     case 'market_update_ui': {
-      const state = await getMarketUpdateStatus();
-      if (state.status !== 'installed' || !args.jobId || args.jobId !== state.jobId) {
-        throw new Error('The requested AGY Market update is not installed');
+      if (args.version !== undefined) {
+        if (args.version !== MARKET_VERSION) throw new Error('Requested AGY Market UI does not match the running version');
+      } else {
+        // The first in-place refresh clients identify the bundle by update job.
+        const state = await getMarketUpdateStatus();
+        if (state.status !== 'installed' || !args.jobId || args.jobId !== state.jobId || state.version !== MARKET_VERSION) {
+          throw new Error('The requested AGY Market update is not installed');
+        }
       }
-      const html = await fs.readFile(APP_HTML_PATH, 'utf8');
-      console.error('[agy-market:self-update] Serving updated UI', state.version, state.jobId);
-      return { version: state.version, html };
+      const html = await readRunningMarketUi();
+      console.error('[agy-market:self-update] Serving updated UI', MARKET_VERSION, args.jobId || 'version check');
+      return { version: MARKET_VERSION, html };
     }
     case 'market_update_stage':
       return stageMarketSelfUpdate({ expectedVersion: args.expectedVersion, automatic: args.automatic === true });
@@ -926,8 +1030,8 @@ export async function handleRpcMessage(msg) {
         id,
         result: {
           protocolVersion: '2024-11-05',
-          serverInfo: { name: 'agy-market', version: RUNTIME_VERSION },
-          capabilities: { tools: {}, resources: {} }
+          serverInfo: { name: 'agy-market', version: MARKET_VERSION },
+          capabilities: { tools: {}, resources: { listChanged: true } }
         }
       };
     }
@@ -956,17 +1060,20 @@ export async function handleRpcMessage(msg) {
     }
 
     if (method === 'resources/read') {
-      if (params?.uri !== UI_RESOURCE_URI) {
+      if (typeof params?.uri !== 'string' || !MARKET_UI_URI_PATTERN.test(params.uri)) {
         throw new Error(`Resource not found: ${params?.uri}`);
       }
-      const html = await fs.readFile(APP_HTML_PATH, 'utf8');
+      if (params.uri !== UI_RESOURCE_URI) {
+        console.error('[agy-market:mcp] Host requested a cached UI address', params.uri, UI_RESOURCE_URI);
+      }
+      const html = await readRunningMarketUi();
       return {
         jsonrpc: '2.0',
         id,
         result: {
           contents: [
             {
-              uri: UI_RESOURCE_URI,
+              uri: params.uri,
               mimeType: 'text/html;profile=mcp-app',
               text: html,
               _meta: { ui: { prefersBorder: false, csp: { resourceDomains: [] } } }

@@ -75,7 +75,8 @@ export async function buildHostFixture(output) {
   const validation = validateCatalog(catalog);
   if (!validation.valid) throw new Error('Invalid fixture catalog: ' + validation.errors.join('; '));
   const manifest = JSON.parse(await fs.readFile(path.join(pluginSource, 'plugin.json'), 'utf8'));
-  if (manifest.version !== INITIAL_VERSION) throw new Error(`Fixture baseline ${INITIAL_VERSION} differs from source ${manifest.version}; review fixture labels before building`);
+  // Fixture versions model an upgrade and must not depend on the release being tested.
+  if (!/^\d+\.\d+\.\d+$/.test(manifest.version)) throw new Error('Fixture source must have a valid release version');
   for (const dir of ['server', 'assets', 'skills']) await copyTree(path.join(pluginSource, dir), path.join(runningRoot, dir));
   await copyTree(path.join(sourceRoot, 'packages', 'shared', 'src'), path.join(runningRoot, 'vendor', 'shared', 'src'));
   for (const file of await filesIn(path.join(runningRoot, 'server'))) {
@@ -109,7 +110,7 @@ export async function buildHostFixture(output) {
   await writeJson(path.join(home, '.agy-market', 'settings.json'), { routeOrder: ['direct'], proxyPrefix: '', mirrors: [], githubToken: '', autoCheckUpdates: false, autoInstallMarketUpdates: false, catalogUrl: CATALOG_URL });
   await writeJson(path.join(output, 'control.json'), { extensionVersion: 1 });
   const descriptor = { kind: 'agy-isolated-host-acceptance-v1', output, home, runningRoot, wrapperRoot, wrapperName: WRAPPER_NAME,
-    initialVersion: INITIAL_VERSION, targetVersion: TARGET_VERSION, fixtureId: FIXTURE_ID, hostToolNames,
+    sourceVersion: manifest.version, initialVersion: INITIAL_VERSION, targetVersion: TARGET_VERSION, fixtureId: FIXTURE_ID, hostToolNames,
     sourceCommit: execFileSync('git', ['-c', 'safe.directory=' + path.resolve(sourceRoot).replaceAll('\\', '/'), 'rev-parse', 'HEAD'], { cwd: sourceRoot, encoding: 'utf8', windowsHide: true }).trim(),
     sourceIsWorktreeSnapshot: true, releaseSha256: sha256(archive), command: process.execPath, args: [path.join(runningRoot, 'server', 'index.mjs')], env,
     initialInventory: (await filesIn(runningRoot)).map((file) => ({ path: file.path, sha256: sha256(file.content) })),

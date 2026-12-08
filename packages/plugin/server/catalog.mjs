@@ -2,9 +2,9 @@ import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { CATALOG_SCHEMA_VERSION, catalogAliasIds, catalogScreenshotUrls, migrateRankedCatalogTitles, PLUGIN_DOMAINS, removeCatalogAliases, validateCatalog, verifiedCatalogCommit } from '../../shared/src/index.mjs';
+import { CATALOG_SCHEMA_VERSION, catalogAliasIds, catalogScreenshotUrls, extractCatalogScreenshots, migrateRankedCatalogTitles, PLUGIN_DOMAINS, removeCatalogAliases, validateCatalog, verifiedCatalogCommit } from '../../shared/src/index.mjs';
 import { fetchWithFallback } from './network.mjs';
-import { atomicWriteJson, ensureMarketDirs, loadSettings, readJsonSafe } from './state.mjs';
+import { atomicWriteJson, ensureMarketDirs, getMarketPaths, loadSettings, readJsonSafe } from './state.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const BUNDLED_CANDIDATES = [
@@ -17,6 +17,8 @@ let memoryCatalogHome = '';
 let memoryCatalogUrl = '';
 let bundledSeedCache = null;
 const catalogRefreshes = new Map();
+const automaticCatalogAttempts = new Map();
+const readmeCache = new Map();
 const repositoryMetadataCache = new Map();
 const haystackCache = new WeakMap();
 const OFFICIAL_CATALOG_URL = 'https://github.com/YunzhouLi-hub/agy-market/releases/download/catalog-latest/catalog.json';
@@ -40,6 +42,8 @@ export function invalidateCatalogMemoryCache() {
   memoryCatalog = null;
   memoryCatalogHome = '';
   memoryCatalogUrl = '';
+  automaticCatalogAttempts.clear();
+  readmeCache.clear();
 }
 
 export function isCatalogStale(syncedAt, maxAgeMs = CATALOG_STALE_MS) {
@@ -68,7 +72,25 @@ export async function loadBundledSeedCatalog() {
   };
 }
 
-export async function getCatalog({ forceRefresh = false, preferLocal = false, fetchImpl } = {}) {
+export async function getCatalog({ forceRefresh = false, preferLocal = false, refreshIfStale = false, fetchImpl } = {}) {
+  if (refreshIfStale && !forceRefresh) {
+    const local = await getCatalog({ preferLocal: true, fetchImpl });
+    if (!local.isStale) return { ...local, refreshStatus: 'reused' };
+    const key = JSON.stringify([getMarketPaths().root, (await loadSettings()).catalogUrl]);
+    const previous = automaticCatalogAttempts.get(key);
+    if (previous?.request) return previous.request;
+    if (previous?.retryAt > Date.now()) return { ...local, refreshStatus: 'reused' };
+    if (automaticCatalogAttempts.size >= 32) automaticCatalogAttempts.delete(automaticCatalogAttempts.keys().next().value);
+    const attempt = {};
+    attempt.request = getCatalog({ forceRefresh: true, fetchImpl }).then((result) => ({
+      ...result, refreshStatus: result.staleWarning ? 'failed' : 'synced'
+    })).finally(() => {
+      attempt.request = null;
+      attempt.retryAt = Date.now() + 15 * 60_000;
+    });
+    automaticCatalogAttempts.set(key, attempt);
+    return attempt.request;
+  }
   const p = await ensureMarketDirs();
   const settings = await loadSettings();
 
@@ -161,6 +183,7 @@ export async function getCatalog({ forceRefresh = false, preferLocal = false, fe
       };
       memoryCatalogHome = p.root;
       memoryCatalogUrl = settings.catalogUrl;
+      readmeCache.clear();
       console.error('[agy-market:catalog] Index synced', data.itemCount, data.generatedAt);
       return memoryCatalog;
     } catch (err) {
@@ -488,16 +511,52 @@ export function sanitizeReadmeText(markdown) {
     .replace(/\son[a-z]+\s*=\s*(['"]).*?\1/gi, '');
 }
 
+function readRepositoryReadme(readmeUrl, opts) {
+  const key = JSON.stringify([getMarketPaths().root, readmeUrl]);
+  const maxBytes = opts.maxBytes ?? 4 * 1024 * 1024;
+  const existing = readmeCache.get(key);
+  if (!opts.signal && existing?.expiresAt > Date.now() && existing.fetchImpl === opts.fetchImpl &&
+      (existing.maxBytes === maxBytes || (existing.bytes !== undefined && existing.bytes <= maxBytes))) {
+    return existing.request;
+  }
+  const entry = { fetchImpl: opts.fetchImpl, maxBytes, expiresAt: Date.now() + 15 * 60_000 };
+  entry.request = fetchWithFallback(readmeUrl, { expect: 'text', timeoutMs: 10000, ...opts })
+    .then(({ data }) => {
+      entry.bytes = Buffer.byteLength(data, 'utf8');
+      if (entry.bytes > 512 * 1024 && readmeCache.get(key) === entry) readmeCache.delete(key);
+      return sanitizeReadmeText(data);
+    }).catch((error) => {
+      entry.expiresAt = Date.now() + 60_000;
+      throw error;
+    });
+  if (!opts.signal) {
+    if (readmeCache.size >= 32) readmeCache.delete(readmeCache.keys().next().value);
+    readmeCache.set(key, entry);
+  }
+  return entry.request;
+}
+
 export async function fetchReadme(readmeUrl, opts = {}) {
   if (!readmeUrl) return { markdown: '', fallback: true };
   try {
-    const { data } = await fetchWithFallback(readmeUrl, {
-      expect: 'text',
-      timeoutMs: 10000,
-      ...opts
-    });
-    return { markdown: sanitizeReadmeText(data), fallback: false };
-  } catch {
+    return { markdown: await readRepositoryReadme(readmeUrl, opts), fallback: false };
+  } catch (error) {
+    console.warn('[agy-market:catalog] Could not load README', error.message);
     return { markdown: '', fallback: true };
   }
+}
+
+export async function fetchCatalogPreviewImages(item, opts = {}) {
+  const { owner, name } = item?.repo || {};
+  if (!/^[\w.-]+$/.test(owner || '') || !/^[\w.-]+$/.test(name || '') || !item.readmeUrl) return [];
+  const readme = new URL(item.readmeUrl);
+  const prefix = ('/' + owner + '/' + name + '/').toLowerCase();
+  if (readme.origin !== 'https://raw.githubusercontent.com' || readme.username || readme.password ||
+      !readme.pathname.toLowerCase().startsWith(prefix)) return [];
+  const markdown = await readRepositoryReadme(readme.href, {
+    timeoutMs: 7000,
+    maxBytes: 512 * 1024,
+    ...opts
+  });
+  return extractCatalogScreenshots(markdown, item, readme.href);
 }

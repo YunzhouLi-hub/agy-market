@@ -5,7 +5,7 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { convertIfNeeded } from '../server/converter.mjs';
-import { catalogPresentation, classifyCatalogDomain, computeSectionAndDomainCounts, filterCatalogItems, getCatalog, getCatalogRepositoryMetadata, invalidateCatalogMemoryCache } from '../server/catalog.mjs';
+import { catalogPresentation, classifyCatalogDomain, computeSectionAndDomainCounts, fetchCatalogPreviewImages, fetchReadme, filterCatalogItems, getCatalog, getCatalogRepositoryMetadata, invalidateCatalogMemoryCache } from '../server/catalog.mjs';
 import { handleRpcMessage, TOOL_DEFINITIONS } from '../server/index.mjs';
 import { detectExtensionStructure } from '../server/scanner.mjs';
 import { ensureMarketDirs, loadSettings } from '../server/state.mjs';
@@ -83,7 +83,7 @@ test('converter translates Claude Code plugin to Antigravity plugin.json + mcp_c
   }
 });
 
-test('MCP Server enforces app-only tool visibility and serves ui://market/app.html', async () => {
+test('MCP Server enforces app-only visibility and announces a versioned market UI resource', async () => {
   const appOnly = TOOL_DEFINITIONS.filter(
     (t) => JSON.stringify(t._meta?.ui?.visibility) === JSON.stringify(['app'])
   );
@@ -124,6 +124,12 @@ test('MCP Server enforces app-only tool visibility and serves ui://market/app.ht
 
   const listRes = await handleRpcMessage({ jsonrpc: '2.0', id: 0, method: 'resources/list' });
   assert.equal(listRes.result.resources[0].mimeType, 'text/html;profile=mcp-app');
+  const { result: initialized } = await handleRpcMessage({ jsonrpc: '2.0', id: 4, method: 'initialize' });
+  const version = initialized.serverInfo.version;
+  const uiUri = 'ui://market/v' + version + '/app.html';
+  assert.equal(listRes.result.resources[0].uri, uiUri);
+  assert.equal(openMarket._meta.ui.resourceUri, uiUri);
+  assert.equal(initialized.capabilities.resources.listChanged, true);
 
   const pageRes = await handleRpcMessage({
     jsonrpc: '2.0',
@@ -147,6 +153,17 @@ test('MCP Server enforces app-only tool visibility and serves ui://market/app.ht
   assert.match(html, /<meta name="agy-market-version" content="\d+\.\d+\.\d+"\s*\/>/);
   assert.ok(html.includes('ui/initialize'));
   assert.ok(html.includes('glass-slab') && html.includes('workspace-shell'));
+  const versioned = await handleRpcMessage({
+    jsonrpc: '2.0', id: 5, method: 'resources/read', params: { uri: uiUri }
+  });
+  assert.equal(versioned.result.contents[0].uri, uiUri);
+  assert.equal(versioned.result.contents[0].text, html);
+  const previousUri = 'ui://market/v0.1.18/app.html';
+  const previous = await handleRpcMessage({
+    jsonrpc: '2.0', id: 6, method: 'resources/read', params: { uri: previousUri }
+  });
+  assert.equal(previous.result.contents[0].uri, previousUri);
+  assert.equal(previous.result.contents[0].text, html);
 
   const inactive = await handleRpcMessage({
     jsonrpc: '2.0',
@@ -155,6 +172,20 @@ test('MCP Server enforces app-only tool visibility and serves ui://market/app.ht
     params: { name: 'market_update_ui', arguments: { jobId: 'inactive-update' } }
   });
   assert.match(inactive.error.message, /not installed/);
+  const advertised = await handleRpcMessage({
+    jsonrpc: '2.0', id: 7, method: 'tools/call', params: { name: 'market_update_status' }
+  });
+  assert.equal(advertised.result.structuredContent.uiVersion, version);
+  const currentUi = await handleRpcMessage({
+    jsonrpc: '2.0', id: 8, method: 'tools/call',
+    params: { name: 'market_update_ui', arguments: { version } }
+  });
+  assert.deepEqual(currentUi.result.structuredContent, { version, html });
+  const outdatedUi = await handleRpcMessage({
+    jsonrpc: '2.0', id: 9, method: 'tools/call',
+    params: { name: 'market_update_ui', arguments: { version: '0.1.18' } }
+  });
+  assert.match(outdatedUi.error.message, /does not match the running version/);
 });
 
 test('proxyAssetAsDataUri caches valid images and rejects HTML error responses', async () => {
@@ -289,6 +320,7 @@ test('catalog gives card and filter the same category and only accepts repositor
       'https://raw.githubusercontent.com/acme/session-notes/main/screenshots/one.png',
       'https://raw.githubusercontent.com/other/repo/main/screenshots/one.png',
       'https://github.com/user-attachments/assets/12345678-1234-1234-1234-123456789012',
+      'https://user-images.githubusercontent.com/12345/1201234-12345678-1234-1234-1234-123456789012.png',
       'https://raw.githubusercontent.com.example.org/acme/session-notes/main/one.png',
       'https://raw.githubusercontent.com/acme/session-notes/main/unsafe.svg'
     ]
@@ -299,7 +331,77 @@ test('catalog gives card and filter the same category and only accepts repositor
   assert.deepEqual(filterCatalogItems([item, tools], { section: 'plugins', domain: 'conversation' }), [item]);
   const presentation = catalogPresentation(item);
   assert.equal(presentation.catalogDomain, 'conversation');
-  assert.deepEqual(presentation.screenshots, [item.screenshots[0], item.screenshots[2]]);
+  assert.deepEqual(presentation.screenshots, [item.screenshots[0], item.screenshots[2], item.screenshots[3]]);
+});
+
+test('missing catalog previews can be read from the original repository README', async () => {
+  const readmeUrl = 'https://raw.githubusercontent.com/acme/widgets/main/plugins/ui/README.md';
+  const item = { readmeUrl, repo: { owner: 'acme', name: 'widgets', defaultBranch: 'main' }, screenshots: [] };
+  const requests = [];
+  const options = {
+    requireDirect: true,
+    settings: { proxyPrefix: '', mirrors: [] },
+    async fetchImpl(url) {
+      requests.push(url);
+      return new Response('# Widget\n\n![Window](./gallery/main.png)\n![Build status](./build-badge.png)');
+    }
+  };
+  assert.deepEqual(await fetchCatalogPreviewImages(item, options), [
+    'https://raw.githubusercontent.com/acme/widgets/main/plugins/ui/gallery/main.png'
+  ]);
+  assert.deepEqual(await fetchCatalogPreviewImages({ ...item, readmeUrl: readmeUrl.replace('/acme/', '/elsewhere/') }, options), []);
+  assert.match((await fetchReadme(readmeUrl, options)).markdown, /Window/);
+  assert.deepEqual(requests, [readmeUrl]);
+});
+
+test('reopening a stale catalog does not repeat a failed automatic sync, and manual sync still retries', async (t) => {
+  const home = await fs.mkdtemp(path.join(os.tmpdir(), 'agy-catalog-reopen-'));
+  const previous = process.env.AGY_MARKET_HOME_OVERRIDE;
+  process.env.AGY_MARKET_HOME_OVERRIDE = home;
+  t.after(async () => {
+    invalidateCatalogMemoryCache();
+    if (previous === undefined) delete process.env.AGY_MARKET_HOME_OVERRIDE;
+    else process.env.AGY_MARKET_HOME_OVERRIDE = previous;
+    await fs.rm(home, { recursive: true, force: true });
+  });
+  const local = await getCatalog({ preferLocal: true });
+  t.mock.method(Date, 'now', () => Date.parse(local.syncedAt) + 7 * 60 * 60 * 1000);
+  let requests = 0;
+  const fetchImpl = async () => {
+    requests += 1;
+    return new Response('Not found', { status: 404 });
+  };
+  const first = await getCatalog({ refreshIfStale: true, fetchImpl });
+  assert.equal(first.refreshStatus, 'failed');
+  assert.equal(requests, 1);
+  const second = await getCatalog({ refreshIfStale: true, fetchImpl });
+  assert.equal(second.refreshStatus, 'reused');
+  assert.ok(second.staleWarning);
+  assert.equal(requests, 1);
+  await getCatalog({ forceRefresh: true, fetchImpl });
+  assert.equal(requests, 2);
+});
+
+test('the Market navigation state survives restarting the MCP service', async (t) => {
+  const home = await fs.mkdtemp(path.join(os.tmpdir(), 'agy-market-view-'));
+  const previous = process.env.AGY_MARKET_HOME_OVERRIDE;
+  process.env.AGY_MARKET_HOME_OVERRIDE = home;
+  t.after(async () => {
+    if (previous === undefined) delete process.env.AGY_MARKET_HOME_OVERRIDE;
+    else process.env.AGY_MARKET_HOME_OVERRIDE = previous;
+    await fs.rm(home, { recursive: true, force: true });
+  });
+  const request = (name, args = {}, rpc = handleRpcMessage) => rpc({
+    jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args }
+  });
+  const view = { page: 'themes', category: 'patch', pageNumber: 3 };
+  const saved = await request('market_view_state', { view });
+  assert.deepEqual(saved.result?.structuredContent, { view });
+  const { handleRpcMessage: newRuntime } = await import('../server/runtime.mjs?restored-market-view');
+  const reopened = await request('market_view_state', {}, newRuntime);
+  assert.deepEqual(reopened.result.structuredContent, { view });
+  const launch = await request('open_market');
+  assert.equal(launch.result.structuredContent.ui.initialTab, undefined);
 });
 
 test('getCatalog prefers bundled seed over older disk cache', async () => {

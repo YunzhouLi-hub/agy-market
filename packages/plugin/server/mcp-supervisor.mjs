@@ -83,6 +83,7 @@ export async function superviseMcp(entry, finishUpdate) {
       await finishUpdate();
       runtime = openRuntime(entry, onReply);
       write({ jsonrpc: '2.0', method: 'notifications/tools/list_changed' });
+      write({ jsonrpc: '2.0', method: 'notifications/resources/list_changed' });
       return null;
     } catch (error) {
       console.error('[agy-market:self-update] Could not resume MCP after activation', error);

@@ -70,12 +70,14 @@ test('theme tabs update results and pagination together and report failures with
   const context = vm.createContext({
     document: { getElementById: (id) => elements.get(id) },
     currentPage: 'themes', currentSubCat: 'theme', catalogLoadSeq: 0, catalogLoadNotice: null,
+    catalogPageCache: new Map(), rememberMarketPosition() {},
     catalogIntakeState: { status: 'loading' }, renderCatalogIntake() {},
     currentCatalogPage: 4, currentPageSize: 20, installedIds: new Set(), updatableIds: new Set(),
     catalogItems: [{ id: 'old-patch' }], lang: 'en', performance,
     catalogFilteredTotal: 16, catalogTotalPages: 1, recommendPoolCache: [{}],
     selectedItem: null, sectionCounts: {}, domainCounts: {}, pluginCategories: [],
     cardHtml: (item) => item.id, bindCardActions() {}, async hydrateVisibleIcons() {},
+    observeCatalogLayout() {}, screenshotObserver: { disconnect() {} },
     renderPaginationBar: (data) => {
       pagination = data;
       elements.get('pagination-bar').classList.remove('hidden');
@@ -120,20 +122,29 @@ test('theme tabs update results and pagination together and report failures with
   assert.equal(pageBar.classList.contains('hidden'), false);
   assert.equal(inspector.classList.contains('catalog-inspector-hidden'), false);
 
-  for (const [domain, id, filteredCount, totalPages] of [
-    ['theme', 'theme-card', 713, 36],
-    ['all', 'all-card', 729, 37]
-  ]) {
-    context.currentSubCat = domain;
-    const pending = loadCatalog();
-    const request = requests.at(-1);
-    assert.equal(request.args.domain, domain);
-    request.resolve({ items: [{ id }], sectionCounts: {}, filteredCount, totalPages });
-    await pending;
-    assert.equal(grid.innerHTML, id);
-    assert.equal(pagination.totalCount, filteredCount);
-    assert.equal(pagination.totalPages, totalPages);
-  }
+  const beforeThemeReturn = requests.length;
+  context.currentSubCat = 'theme';
+  await loadCatalog();
+  assert.equal(requests.length, beforeThemeReturn);
+  assert.equal(grid.innerHTML, 'theme-card');
+  assert.equal(pagination.totalCount, 713);
+  assert.equal(pagination.totalPages, 36);
+
+  context.currentSubCat = 'all';
+  const all = loadCatalog();
+  assert.equal(requests.at(-1).args.domain, 'all');
+  requests.at(-1).resolve({ items: [{ id: 'all-card' }], sectionCounts: {}, filteredCount: 729, totalPages: 37 });
+  await all;
+  assert.equal(grid.innerHTML, 'all-card');
+  assert.equal(pagination.totalCount, 729);
+
+  const beforeReturning = requests.length;
+  context.currentSubCat = 'patch';
+  const returning = loadCatalog();
+  assert.equal(requests.length, beforeReturning, 'returning to a recently viewed filter uses its cached page');
+  await returning;
+  assert.equal(grid.innerHTML, 'patch-card');
+  assert.equal(pagination.totalCount, 16);
 
   elements.get('verified-filter').checked = true;
   const verified = loadCatalog();

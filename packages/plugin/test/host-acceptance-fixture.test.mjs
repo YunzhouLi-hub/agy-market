@@ -31,6 +31,8 @@ test('host acceptance fixture uses real package hashes, isolated transport, and 
     await fs.rm(output, { recursive: true, force: true });
   });
   const fixture = await buildHostFixture(output);
+  const sourceManifest = JSON.parse(await fs.readFile(new URL('../plugin.json', import.meta.url), 'utf8'));
+  assert.equal(fixture.sourceVersion, sourceManifest.version);
   assert.equal(fixture.wrapperName, 'agy-p5-20261208');
   assert.throws(() => validateHostToolNames('agy-market-acceptance-20261208'), /invalid host MCP tool names/);
   assert.throws(() => validateHostToolNames('invalid.wrapper'), /invalid host MCP tool names/);
