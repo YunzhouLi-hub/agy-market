@@ -204,3 +204,14 @@ export async function verifyPackageFiles(stagingDir, files, { allowArchiveCrlf =
   if (verified !== files.size) throw new Error('GitHub package integrity: downloaded package is missing files');
   return { restoredLineEndings };
 }
+
+// Recovery verifies the installed Git-owned files without rewriting line endings
+// or treating extra local files as part of the Git package.
+export async function verifyInstalledGitFiles(directory, files) {
+  for (const [relative, expected] of files) {
+    const file = path.join(directory, ...relative.split('/'));
+    const stat = await fs.lstat(file);
+    if (!stat.isFile() || stat.isSymbolicLink()) throw new Error('安装程序文件不是普通文件：' + relative);
+    await verifyStagedBlob(file, relative, stat.size, expected, false);
+  }
+}

@@ -65,6 +65,36 @@ test('partial management errors are visible while successful history remains vis
   assert.match(get('management-history').innerHTML, /demo/);
 });
 
+test('backup controls require deletion confirmation and distinguish archive from rollback', async () => {
+  const calls = [];
+  let confirmed = false;
+  const { context, get } = harness({ showConfirm: async () => confirmed, callAppTool: async (name, args) => {
+    calls.push([name, args]);
+    if (name === 'extension_backup_delete') return { ...args, status: 'deleted' };
+    if (name === 'extension_backup_reconcile') return { ...args, status: 'reconciled' };
+    if (name === 'extension_backups') return { backups: [] };
+    if (name === 'management_overview') return { tasks: [], history: [] };
+    throw new Error(name);
+  } });
+  const archive = { backupId: 'archive', backupPath: '/backup/archive', canDelete: true };
+  const pending = { backupId: 'pending', canReconcile: true };
+  const button = element();
+  context.renderExtensionBackups({ backups: [archive, pending] }, 'demo');
+  assert.match(get('extension-backups').innerHTML, /data-delete-backup="archive"/);
+  assert.doesNotMatch(get('extension-backups').innerHTML, /data-delete-backup="pending"/);
+  assert.match(get('extension-backups').innerHTML, /data-reconcile-backup="pending"/);
+  await context.manageExtensionBackup('demo', archive, true, button);
+  assert.equal(calls.length, 0);
+  confirmed = true;
+  await context.manageExtensionBackup('demo', archive, true, button);
+  assert.equal(calls[0][0], 'extension_backup_delete');
+  assert.equal(calls[0][1].confirmDelete, true);
+  assert.match(get('extension-management-receipt').textContent, /Backup deleted/);
+  await context.manageExtensionBackup('demo', pending, false, button);
+  assert.ok(calls.some(([name]) => name === 'extension_backup_reconcile'));
+  assert.match(get('extension-management-receipt').textContent, /previous transaction is closed/);
+});
+
 test('unsupported host management shows reason and manual path without an invented toggle', async () => {
   const { context, get } = harness({ callAppTool: async (name) => {
     if (name === 'extension_backups') return { backups: [] };

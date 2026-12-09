@@ -42,7 +42,7 @@ import {
   initializeInstallTasks, shutdownInstallTasks, getProtectedInstallJobIds
 } from './install-tasks.mjs';
 import { cancelMarketSelfUpdate, getMarketUpdateStatus, stageMarketSelfUpdate } from './market-self-update.mjs';
-import { listExtensionBackups, prepareExtensionRollback, commitExtensionRollback } from './extension-history.mjs';
+import { listExtensionBackups, deleteExtensionBackup, reconcileExtensionBackup, prepareExtensionRollback, commitExtensionRollback } from './extension-history.mjs';
 import {
   getManagementOverview, getExtensionAnnotations, setExtensionAnnotation, changeExtensionGroup,
   buildDiagnosticReport, getHostManagementCapabilities
@@ -350,6 +350,22 @@ export const TOOL_DEFINITIONS = [
     name: 'extension_backups',
     description: '列出指定扩展的版本备份与可回退状态（App-only）',
     inputSchema: { type: 'object', additionalProperties: false, required: ['id'], properties: { id: { type: 'string' } } },
+    _meta: { ui: { visibility: ['app'] } }
+  },
+  {
+    name: 'extension_backup_delete',
+    description: '确认后删除一个已归档的扩展备份（App-only）',
+    inputSchema: { type: 'object', additionalProperties: false, required: ['id', 'backupId', 'confirmDelete'], properties: {
+      id: { type: 'string' }, backupId: { type: 'string' }, confirmDelete: { type: 'boolean', const: true }
+    } },
+    _meta: { ui: { visibility: ['app'] } }
+  },
+  {
+    name: 'extension_backup_reconcile',
+    description: '核对已落盘程序并结束已提交的待归档扩展事务（App-only）',
+    inputSchema: { type: 'object', additionalProperties: false, required: ['id', 'backupId'], properties: {
+      id: { type: 'string' }, backupId: { type: 'string' }
+    } },
     _meta: { ui: { visibility: ['app'] } }
   },
   {
@@ -707,6 +723,8 @@ export async function handleToolCall(name, args = {}) {
     case 'host_management_capabilities': return getHostManagementCapabilities();
     case 'diagnostics_export': return buildDiagnosticReport();
     case 'extension_backups': return listExtensionBackups(args);
+    case 'extension_backup_delete': return deleteExtensionBackup(args);
+    case 'extension_backup_reconcile': return reconcileExtensionBackup(args);
     case 'extension_rollback_prepare': return prepareExtensionRollback(args);
     case 'extension_rollback_commit': return commitExtensionRollback(args);
     case 'open_market': {

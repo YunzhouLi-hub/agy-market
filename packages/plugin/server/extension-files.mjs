@@ -4,7 +4,7 @@ import { isRepositorySubdir } from '../../shared/src/index.mjs';
 import { marketUpdatePackageInventory } from './market-update-worker.mjs';
 
 const key = (name) => process.platform === 'win32' ? name.toLowerCase() : name;
-const mutableData = (name) => /^(?:config\.json$|\.env(?:\.[^/]+)?$|data\/)/i.test(name) &&
+export const isMutableExtensionFile = (name) => /^(?:config\.json$|\.env(?:\.[^/]+)?$|data\/)/i.test(name) &&
   !/^\.env\.(?:example|sample|template)$/i.test(name);
 
 function inventoryMap(inventory) {
@@ -36,7 +36,7 @@ export async function planExtensionFiles(target, incomingInventory, previousInve
   for (const [name, file] of current) {
     const next = incoming.get(name);
     const old = previous?.get(name);
-    const preserve = mutableData(name);
+    const preserve = isMutableExtensionFile(name);
     if (!preserve && old) {
       if (file.hash !== old.hash && file.hash !== next?.hash) {
         conflicts.push(file.name);
@@ -66,7 +66,7 @@ export async function planExtensionFiles(target, incomingInventory, previousInve
   return {
     preserved,
     legacy: previous === null,
-    requiresReview: previous === null ? preserved.length > 0 : preserved.some((file) => !mutableData(file.path))
+    requiresReview: previous === null ? preserved.length > 0 : preserved.some((file) => !isMutableExtensionFile(file.path))
   };
 }
 

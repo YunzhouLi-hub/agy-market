@@ -6,7 +6,7 @@ import { atomicWriteJson, ensureMarketDirs, getMarketPaths, loadInstalledState, 
 import { assertMarketUpdateDir, marketUpdatePackageDigest as packageDigest,
   marketUpdatePackageInventory, readMarketUpdateJson } from './market-update-worker.mjs';
 import { extensionUpdatePaths, prepareExtensionUpdate, readExtensionBackupEntries, reconcileExtensionUpdate,
-  removeExtensionStorageDirectory, retainExtensionBackups, withExtensionInstallLease } from './extension-update.mjs';
+  protectedExtensionBackupIds, removeExtensionStorageDirectory, retainExtensionBackups, withExtensionInstallLease } from './extension-update.mjs';
 import { planExtensionFiles } from './extension-files.mjs';
 
 const fingerprint = (record) => createHash('sha256').update(JSON.stringify(record)).digest('hex');
@@ -16,6 +16,7 @@ const samePath = (left, right) => process.platform === 'win32'
 const mutableData = (name) => /^(?:config\.json$|\.env(?:\.[^/]+)?$|data\/)/i.test(name) &&
   !/^\.env\.(?:example|sample|template)$/i.test(name);
 const trace = (phase, data) => console.error('[agy-market:extension-rollback]', { phase, ...data });
+const archiveId = /^backup-[a-f0-9]{24}-job_[a-z0-9_]+$/i;
 
 async function assertOwnedTarget(targetPath) {
   const market = getMarketPaths();
@@ -61,7 +62,7 @@ function unavailable(entry, record) {
 }
 
 async function selectedBackup(record, backupId) {
-  if (typeof backupId !== 'string' || !/^backup-[a-f0-9]{24}-job_[a-z0-9_]+$/i.test(backupId)) {
+  if (typeof backupId !== 'string' || !archiveId.test(backupId)) {
     throw new Error('无效的扩展备份编号');
   }
   const entry = (await readExtensionBackupEntries(record.targetPath)).find((item) => item.backupId === backupId);
@@ -71,20 +72,69 @@ async function selectedBackup(record, backupId) {
   return entry;
 }
 
+function backupDeletionReason(entry, record, protectedIds) {
+  if (entry.pending) return '待恢复事务的备份不能删除';
+  if (protectedIds.has(entry.backupId)) return '备份正在被有效的回退预览使用';
+  const journal = entry.journal;
+  if (!archiveId.test(entry.backupId) || !journal || !['applying', 'completed'].includes(journal.phase) ||
+      journal.extensionId !== record.id || entry.backupId !== `backup-${entry.paths.id}-${journal.jobId}` ||
+      (journal.targetPath !== undefined && journal.targetPath !== entry.paths.target)) return '无法核对备份归属';
+  return '';
+}
+
 export async function listExtensionBackups({ id }) {
   return withExtensionInstallLease(async () => {
     const state = await loadInstalledState();
     const record = await ownerFor(id, state);
     const entries = await readExtensionBackupEntries(record.targetPath);
+    const protectedIds = entries.some((entry) => !entry.pending) ? await protectedExtensionBackupIds(record.targetPath, id) : new Set();
     return { id, retentionCount: (await loadSettings()).backupRetentionCount ?? 3,
       backups: entries.map((entry) => {
         const reason = unavailable(entry, record);
+        const deleteReason = backupDeletionReason(entry, record, protectedIds);
         return { backupId: entry.backupId, createdAt: entry.journal?.completedAt || entry.journal?.createdAt || null,
           version: entry.journal?.previousRecord?.source?.installedVersion || '',
           source: entry.journal?.previousRecord?.source || null, targetPath: record.targetPath, backupPath: path.join(entry.root, 'package'),
-          operation: entry.journal?.operation || 'update', canRollback: !reason,
+          operation: entry.journal?.operation || 'update', canRollback: !reason, canDelete: !deleteReason, deleteReason,
+          canReconcile: entry.pending && !entry.error && entry.journal?.extensionId === id &&
+            ['applying', 'completed'].includes(entry.journal.phase) && entry.journal.jobId === record.lastUpdateJobId,
           status: entry.pending ? 'recovery-required' : reason ? 'unavailable' : 'completed', unavailableReason: reason };
       }) };
+  });
+}
+
+export async function deleteExtensionBackup({ id, backupId, confirmDelete }) {
+  if (confirmDelete !== true) throw new Error('请先确认永久删除该备份');
+  if (typeof backupId !== 'string' || !archiveId.test(backupId)) throw new Error('只能删除已归档的扩展备份');
+  return withExtensionInstallLease(async () => {
+    const record = await ownerFor(id, await loadInstalledState());
+    const entries = await readExtensionBackupEntries(record.targetPath, { verifyPackage: false });
+    const backup = entries.find((entry) => entry.backupId === backupId);
+    if (!backup) throw new Error('扩展备份已不存在，请刷新备份列表');
+    const reason = backupDeletionReason(backup, record, await protectedExtensionBackupIds(record.targetPath, id));
+    if (reason) throw new Error('无法删除备份：' + reason);
+    try {
+      await removeExtensionStorageDirectory(backup.paths.storage, backup.root);
+      trace('backup-deleted', { id, backupId });
+      return { id, backupId, status: 'deleted' };
+    } catch (error) {
+      trace('backup-delete-failed', { id, backupId, error: error.message });
+      throw error;
+    }
+  });
+}
+
+export async function reconcileExtensionBackup({ id, backupId }) {
+  return withExtensionInstallLease(async () => {
+    const state = await loadInstalledState();
+    const record = await ownerFor(id, state);
+    const entries = await readExtensionBackupEntries(record.targetPath, { verifyPackage: false });
+    const backup = entries.find((entry) => entry.pending && entry.backupId === backupId);
+    if (!backup?.journal || backup.journal.extensionId !== id || backup.journal.jobId !== record.lastUpdateJobId ||
+        !['applying', 'completed'].includes(backup.journal.phase)) throw new Error('没有可核对并归档的已提交事务');
+    const result = await reconcileExtensionUpdate(record.targetPath, state.records);
+    if (result?.status !== 'reconciled') throw new Error('待恢复事务已变化，请刷新备份列表');
+    return { id, backupId, ...result };
   });
 }
 

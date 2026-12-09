@@ -663,6 +663,7 @@
         <div class="scan-progress-track"><div class="scan-progress-bar"></div></div>
       </div>
       <div id="scan-error" class="scan-box danger hidden" style="font-size:12px;word-break:break-word;"></div>
+      <button type="button" id="btn-scan-review-backup" class="btn hidden" data-i18n="reviewRecoveryBackup">查看恢复备份</button>
       <div id="scan-task-progress" class="scan-box info hidden" role="status">
         <div id="scan-task-stage"></div>
         <progress id="scan-task-bytes" max="100" style="width:100%;accent-color:var(--emerald);"></progress>
@@ -1015,6 +1016,7 @@
           personalGroupCancel: '取消', allPersonalGroups: '全部个人分组', ungroupedExtensions: '未分组', noPersonalGroups: '暂无个人分组。',
           extensionOrganization: '分组与备注', extensionHostStatus: '宿主启停与本地路径',
           managementClose: '关闭', extensionBackups: '可恢复备份', exportDiagnostics: '下载诊断 JSON',
+          reviewRecoveryBackup: '查看恢复备份', deleteExtensionBackup: '删除备份', reconcileExtensionBackup: '核对并结束上次更新',
           backupRetention: '每个扩展保留备份数（1–20）', saveBackupRetention: '保存保留数量',
           tabSettings: '设置与备份',
           hostWorkspace: '宿主工作区',
@@ -1238,6 +1240,7 @@
           personalGroupCancel: 'Cancel', allPersonalGroups: 'All personal groups', ungroupedExtensions: 'Ungrouped', noPersonalGroups: 'No personal groups yet.',
           extensionOrganization: 'Group and note', extensionHostStatus: 'Host controls and local path',
           managementClose: 'Close', extensionBackups: 'Restore backups', exportDiagnostics: 'Download diagnostics JSON',
+          reviewRecoveryBackup: 'Review recovery backup', deleteExtensionBackup: 'Delete backup', reconcileExtensionBackup: 'Verify and finish previous update',
           backupRetention: 'Backups retained per extension (1–20)', saveBackupRetention: 'Save retention',
           tabSettings: 'Settings & Backup',
           hostWorkspace: 'Host Workspace',
@@ -4389,13 +4392,16 @@
         } finally { refreshInstallTaskList(); }
       }
 
-      function setScanModalState({ loading = false, loadingText = '', error = '', allowConfirm = true, retry = false } = {}) {
+      function setScanModalState({ loading = false, loadingText = '', error = '', allowConfirm = true, retry = false, recoveryId = '' } = {}) {
         const loadEl = document.getElementById('scan-loading');
         loadEl.classList.toggle('hidden', !loading);
         if (loadingText) document.getElementById('scan-loading-text').textContent = loadingText;
         const errEl = document.getElementById('scan-error');
         errEl.classList.toggle('hidden', !error);
         errEl.textContent = error || '';
+        const review = document.getElementById('btn-scan-review-backup');
+        review.classList.toggle('hidden', !recoveryId);
+        review.onclick = recoveryId ? () => { void openExtensionManagement(recoveryId); } : null;
         const confirmBtn = document.getElementById('btn-scan-confirm');
         confirmBtn.disabled = !allowConfirm || loading;
         confirmBtn.textContent = loading && loadingText.includes('落盘')
@@ -4925,7 +4931,8 @@
           }
           activeJob = prep;
           renderLocalFilePlan(prep.localFiles);
-          setScanModalState({ loading: false, allowConfirm: true, error: prep.taskError?.message || '' });
+          const recoveryId = prep.taskError?.code === 'AGY_EXTENSION_UPDATE_RECOVERY_REQUIRED' ? prep.id : '';
+          setScanModalState({ loading: false, allowConfirm: !recoveryId, error: prep.taskError?.message || '', recoveryId });
           const report = prep.scanReport;
           document.getElementById('scan-title').textContent = `${lang === 'en' ? 'Security Scan' : '安全体检'}：${prep.installDirName}`;
           const risk = report.riskLevel;
@@ -5425,11 +5432,52 @@
         const list = document.getElementById('extension-backups');
         list.innerHTML = response.backups.map((backup) => `<article class="management-entry">
           <strong>${escapeHtml(backup.version || (lang === 'en' ? 'Unknown version' : '未知版本'))}</strong>
-          <span>${escapeHtml(backup.createdAt || '')} · ${escapeHtml(backup.operation || '')}</span>
-          <div>${escapeHtml(backup.unavailableReason || '')}</div>
-          <button class="btn" data-rollback-backup="${escapeHtml(backup.backupId)}" ${backup.canRollback === true ? '' : 'disabled'}>${lang === 'en' ? 'Review rollback' : '预览回滚'}</button>
+          <span>${escapeHtml([backup.createdAt, backup.operation, backup.status && managementStatus(backup.status)].filter(Boolean).join(' · '))}</span>
+          ${backup.unavailableReason ? `<div>${escapeHtml(backup.unavailableReason)}</div>` : ''}
+          ${backup.deleteReason && backup.status !== 'recovery-required' ? `<div>${escapeHtml(backup.deleteReason)}</div>` : ''}
+          <div class="management-actions">
+            <button type="button" class="btn" data-rollback-backup="${escapeHtml(backup.backupId)}" ${backup.canRollback === true ? '' : 'disabled'}>${lang === 'en' ? 'Review rollback' : '预览回滚'}</button>
+            ${backup.canDelete === true ? `<button type="button" class="btn btn-danger" data-delete-backup="${escapeHtml(backup.backupId)}">${escapeHtml(t('deleteExtensionBackup'))}</button>` : ''}
+            ${backup.canReconcile === true ? `<button type="button" class="btn btn-emerald" data-reconcile-backup="${escapeHtml(backup.backupId)}">${escapeHtml(t('reconcileExtensionBackup'))}</button>` : ''}
+          </div>
         </article>`).join('') || `<p>${lang === 'en' ? 'No retained backups.' : '暂无保留的备份。'}</p>`;
         list.querySelectorAll('[data-rollback-backup]').forEach((button) => button.addEventListener('click', () => reviewExtensionRollback(id, button.dataset.rollbackBackup)));
+        for (const button of list.querySelectorAll('[data-delete-backup], [data-reconcile-backup]')) {
+          button.addEventListener('click', () => {
+            const backup = response.backups.find(({ backupId }) => backupId === (button.dataset.deleteBackup || button.dataset.reconcileBackup));
+            void manageExtensionBackup(id, backup, Boolean(button.dataset.deleteBackup), button);
+          });
+        }
+      }
+
+      async function manageExtensionBackup(id, backup, deleting, button) {
+        if (managementBusy) return;
+        managementBusy = button.disabled = true;
+        const label = button.textContent;
+        const receiptBox = document.getElementById('extension-management-receipt');
+        receiptBox.hidden = true;
+        document.getElementById('extension-management-error').hidden = true;
+        try {
+          if (deleting && !await showConfirm(lang === 'en'
+            ? `Permanently delete this backup? You will lose the option to restore it.\n\n${backup.backupPath}`
+            : `永久删除这份备份后将无法用它回退。\n\n${backup.backupPath}`, t('deleteExtensionBackup'))) return;
+          button.textContent = deleting ? (lang === 'en' ? 'Deleting…' : '正在删除…') : (lang === 'en' ? 'Verifying…' : '正在核对…');
+          const args = { id, backupId: backup.backupId };
+          const result = deleting
+            ? await callAppTool('extension_backup_delete', { ...args, confirmDelete: true })
+            : await callAppTool('extension_backup_reconcile', args);
+          if (result?.id !== id || result.backupId !== args.backupId || result.status !== (deleting ? 'deleted' : 'reconciled')) {
+            throw new Error('Invalid extension backup management receipt');
+          }
+          receiptBox.textContent = deleting ? (lang === 'en' ? 'Backup deleted.' : '备份已删除。')
+            : (lang === 'en' ? 'Installed files verified. The previous transaction is closed. You can scan again.' : '已核对当前程序文件并归档备份，可以重新扫描更新。');
+          receiptBox.hidden = false;
+          await Promise.all([callAppTool('extension_backups', { id }).then((list) => renderExtensionBackups(list, id)), refreshManagementCenter()]);
+        } catch (error) { showManagementError('extension-management-error', error); }
+        finally {
+          button.textContent = label;
+          managementBusy = button.disabled = false;
+        }
       }
 
       function rollbackConfirmationText(preview) {
@@ -6430,11 +6478,13 @@
         } catch (err) {
           if (seq !== prepareSeq || !document.getElementById('scan-modal').open) return;
           const retry = isInstallTargetBusy(err);
+          const recoveryId = (err.task?.error?.code || err.code) === 'AGY_EXTENSION_UPDATE_RECOVERY_REQUIRED' ? committingJob.id : '';
           document.getElementById('btn-scan-task-retry').classList.toggle('hidden', err.task?.status === 'awaiting-confirmation');
           setScanModalState({
             loading: false,
-            allowConfirm: !err.task || err.task.status === 'awaiting-confirmation',
+            allowConfirm: !recoveryId && (!err.task || err.task.status === 'awaiting-confirmation'),
             retry,
+            recoveryId,
             error: `${lang === 'en' ? 'Installation failed' : '安装未能完成'}：${humanizeError(err, retry)}`
           });
         } finally {
