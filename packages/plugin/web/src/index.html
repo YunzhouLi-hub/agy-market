@@ -1599,10 +1599,12 @@
         if (!raw) return enMode ? 'Something went wrong. Please try again.' : '操作未能完成，请稍后重试。';
         const low = raw.toLowerCase();
         if (raw.includes('AGY_EXTENSION_UPDATE_RECOVERY_REQUIRED')) {
-          const backup = raw.split('备份目录：').at(-1);
-          return enMode
-            ? `The previous update could not be restored automatically. Restore the verified backup before retrying: ${backup}`
-            : `上一次更新未能自动恢复。请先还原已校验的备份，再重新扫描。备份目录：${backup}`;
+          const fields = raw.match(/(?:原因：([\s\S]+?)\s*)?备份目录：([\s\S]+)$/);
+          if (!fields) return raw.replace(/^AGY_EXTENSION_UPDATE_RECOVERY_REQUIRED:\s*/, '');
+          const [, cause, backup] = fields;
+          return [enMode ? 'The previous update still needs verification. Review its backup.' : '上一次更新尚未完成核对，请查看恢复备份。',
+            cause && (enMode ? 'Reason: ' : '原因：') + cause,
+            (enMode ? 'Backup folder: ' : '备份目录：') + backup].filter(Boolean).join('\n');
         }
         if (isInstallTargetBusy(errOrMsg)) {
           const file = raw.match(/AGY_INSTALL_TARGET_BUSY: file=([^\r\n]+)/)?.[1];
