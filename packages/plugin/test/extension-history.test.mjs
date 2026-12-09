@@ -93,7 +93,7 @@ test('legacy and tampered backups remain visible but cannot be restored automati
   await install('2.0.0');
   const backup = await latest(first.id);
   const paths = await extensionUpdatePaths(first.targetPath);
-  const journalPath = path.join(paths.storage, backup.backupId, 'update.json');
+  const journalPath = path.join(paths.storage, backup.backupId, 'archive.json');
   const journal = JSON.parse(await fs.readFile(journalPath));
   delete journal.previousRecord;
   await fs.writeFile(journalPath, JSON.stringify(journal));
@@ -201,7 +201,13 @@ test('a legacy committed transaction rechecks its pinned program after local fil
   state.records[first.id] = legacy;
   await saveInstalledState(state);
   const paths = await extensionUpdatePaths(first.targetPath);
+  const jobPaths = await extensionUpdatePaths(first.targetPath, jobId);
+  await fs.rename(jobPaths.root, paths.root);
   const journal = JSON.parse(await fs.readFile(paths.journal));
+  // v0.1.26 already wrote this receipt before Windows rejected directory rename.
+  journal.phase = 'completed';
+  journal.completedAt = '2026-12-09T03:00:17.846Z';
+  journal.nextRecord = legacy;
   delete journal.targetPath;
   await fs.writeFile(paths.journal, JSON.stringify(journal));
   await fs.writeFile(path.join(first.targetPath, '.runtime-cache'), 'runtime state');
@@ -217,10 +223,21 @@ test('a legacy committed transaction rechecks its pinned program after local fil
   await fs.writeFile(path.join(first.targetPath, 'program.txt'), 'new');
   const result = await reconcileExtensionUpdate(first.targetPath, state.records, { fetchImpl });
   assert.equal(result.evidence, 'pinned-git-tree');
+  assert.equal(result.backupPath, paths.backup);
   assert.equal(await fs.readFile(path.join(first.targetPath, '.runtime-cache'), 'utf8'), 'runtime state');
   assert.equal(await fs.readFile(path.join(first.targetPath, 'program.txt'), 'utf8'), 'new');
   assert.deepEqual((await loadInstalledState()).records[first.id], legacy);
-  assert.equal((await latest(first.id)).canDelete, true);
+  const archived = await latest(first.id);
+  assert.equal(archived.canDelete, true);
+  assert.equal(archived.canReconcile, false);
+  const next = await install('2.0.0');
+  assert.equal(await fs.readFile(path.join(next.targetPath, 'program.txt'), 'utf8'), 'program-2.0.0');
+  const backups = (await listExtensionBackups({ id: first.id })).backups;
+  assert.equal(backups.length, 2);
+  assert.ok(backups.some((backup) => backup.backupId.startsWith('txn-')));
+  assert.ok(backups.some((backup) => backup.backupId === archived.backupId && backup.canDelete));
+  await deleteExtensionBackup({ id: first.id, backupId: archived.backupId, confirmDelete: true });
+  assert.equal((await listExtensionBackups({ id: first.id })).backups.length, 1);
 });
 
 test('confirmed deletion removes only its archived backup and protects active rollback previews', async (t) => {
@@ -237,12 +254,17 @@ test('confirmed deletion removes only its archived backup and protects active ro
   const previewFile = path.join(getMarketPaths().root, 'rollback-previews', review.rollbackId, 'review.json');
   const receipt = JSON.parse(await fs.readFile(previewFile));
   await fs.writeFile(previewFile, JSON.stringify({ ...receipt, expiresAt: new Date(0).toISOString() }));
-  const journalPath = path.join(path.dirname(backup.backupPath), 'update.json');
+  const root = path.dirname(backup.backupPath);
+  const journalPath = path.join(root, 'archive.json');
   const journal = JSON.parse(await fs.readFile(journalPath));
   // Older versions archived by renaming the transaction with its applying phase intact.
   delete journal.targetPath;
   delete journal.previousRecord;
-  await fs.writeFile(journalPath, JSON.stringify({ ...journal, phase: 'applying' }));
+  await fs.writeFile(path.join(root, 'update.json'), JSON.stringify({ ...journal, phase: 'applying' }));
+  await fs.unlink(journalPath);
+  const paths = await extensionUpdatePaths(first.targetPath);
+  args.backupId = `backup-${paths.id}-${journal.jobId}`;
+  await fs.rename(path.dirname(backup.backupPath), path.join(paths.storage, args.backupId));
   assert.equal((await latest(first.id)).canRollback, false);
   assert.equal((await latest(first.id)).canDelete, true);
   assert.deepEqual(await deleteExtensionBackup({ ...args, confirmDelete: true }), { ...args, status: 'deleted' });
@@ -263,10 +285,11 @@ test('history reads metadata only and exposes unreadable journals separately', a
   assert.equal(metadata.entries[0].status, 'completed');
   assert.equal(metadata.errors.length, 0);
   assert.equal((await latest(first.id)).canRollback, false);
-  await fs.writeFile(path.join(paths.storage, backup.backupId, 'update.json'), '{broken');
+  await fs.writeFile(path.join(paths.storage, backup.backupId, 'archive.json'), '{broken');
   const broken = await listExtensionHistory();
   assert.equal(broken.entries[0].status, 'unavailable');
   assert.equal(broken.errors[0].extensionId, first.id);
+  await reconcileExtensionUpdate(first.targetPath, (await loadInstalledState()).records);
 });
 
 test('backup directory redirects cannot be restored or recursively cleaned', async (t) => {

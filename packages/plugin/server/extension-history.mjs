@@ -16,7 +16,7 @@ const samePath = (left, right) => process.platform === 'win32'
 const mutableData = (name) => /^(?:config\.json$|\.env(?:\.[^/]+)?$|data\/)/i.test(name) &&
   !/^\.env\.(?:example|sample|template)$/i.test(name);
 const trace = (phase, data) => console.error('[agy-market:extension-rollback]', { phase, ...data });
-const archiveId = /^backup-[a-f0-9]{24}-job_[a-z0-9_]+$/i;
+const archiveId = /^(?:(?:backup|txn)-[a-f0-9]{24}-job_[a-z0-9_]+|pending-[a-f0-9]{24})$/i;
 
 async function assertOwnedTarget(targetPath) {
   const market = getMarketPaths();
@@ -76,8 +76,11 @@ function backupDeletionReason(entry, record, protectedIds) {
   if (entry.pending) return '待恢复事务的备份不能删除';
   if (protectedIds.has(entry.backupId)) return '备份正在被有效的回退预览使用';
   const journal = entry.journal;
+  const expectedName = entry.backupId.startsWith('backup-')
+    ? entry.backupId === `backup-${entry.paths.id}-${journal?.jobId}`
+    : entry.backupId === `pending-${entry.paths.id}` || entry.backupId === `txn-${entry.paths.id}-${journal?.jobId}`;
   if (!archiveId.test(entry.backupId) || !journal || !['applying', 'completed'].includes(journal.phase) ||
-      journal.extensionId !== record.id || entry.backupId !== `backup-${entry.paths.id}-${journal.jobId}` ||
+      journal.extensionId !== record.id || !expectedName ||
       (journal.targetPath !== undefined && journal.targetPath !== entry.paths.target)) return '无法核对备份归属';
   return '';
 }

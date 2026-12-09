@@ -16,6 +16,7 @@ import { withStateLease } from './state-lease.mjs';
 
 const finalOrder = ['SKILL.md', 'mcp_config.json', path.join('.antigravity-plugin', 'plugin.json'), 'plugin.json'];
 const sha256 = /^[a-f0-9]{64}$/;
+const jobIdPattern = /^job_[a-z0-9_]+$/i;
 const normalizedPath = (value) => process.platform === 'win32' ? path.resolve(value).toLowerCase() : path.resolve(value);
 
 async function updateDirectoryPresent(directory) {
@@ -34,7 +35,13 @@ export async function withExtensionInstallLease(operation) {
   return withStateLease('extension-install', operation);
 }
 
-export async function extensionUpdatePaths(targetPath) {
+function withTransactionRoot(paths, name) {
+  const root = path.join(paths.storage, name);
+  return { ...paths, root, backup: path.join(root, 'package'), journal: path.join(root, 'update.json'), archive: path.join(root, 'archive.json') };
+}
+
+export async function extensionUpdatePaths(targetPath, jobId) {
+  if (jobId !== undefined && !jobIdPattern.test(jobId)) throw new Error('Invalid extension transaction job ID');
   let parent;
   try {
     parent = await fs.realpath(path.dirname(targetPath));
@@ -46,8 +53,7 @@ export async function extensionUpdatePaths(targetPath) {
   const key = process.platform === 'win32' ? target.toLowerCase() : target;
   const id = createHash('sha256').update(key).digest('hex').slice(0, 24);
   const storage = path.join(parent, EXTENSION_UPDATE_STORAGE_DIR);
-  const root = path.join(storage, 'pending-' + id);
-  return { storage, target, id, root, backup: path.join(root, 'package'), journal: path.join(root, 'update.json') };
+  return withTransactionRoot({ storage, target, id }, jobId ? `txn-${id}-${jobId}` : `pending-${id}`);
 }
 
 // Every recursive removal is bounded to this installation's sibling storage.
@@ -76,33 +82,61 @@ function recoveryRequired(paths, jobId, cause) {
 
 async function archiveBackup(paths, jobId, installedRecord) {
   const state = await readMarketUpdateJson(paths.journal);
+  if (state?.jobId !== jobId || installedRecord?.lastUpdateJobId !== jobId || installedRecord?.id !== state.extensionId) {
+    throw new Error('备份事务与已提交的安装记录不一致');
+  }
   state.phase = 'completed';
+  state.targetPath = paths.target;
   state.completedAt ||= new Date().toISOString();
-  if (installedRecord) state.nextRecord = structuredClone(installedRecord);
-  await atomicWriteJson(paths.journal, state);
-  const archive = path.join(paths.storage, 'backup-' + paths.id + '-' + jobId);
-  await fs.rename(paths.root, archive);
-  const backupPath = path.join(archive, 'package');
-  trace('committed', paths, jobId, { backup: backupPath });
-  return backupPath;
+  state.nextRecord = structuredClone(installedRecord);
+  // A Windows process may keep files in this directory open. Finalize the
+  // journal atomically and leave the verified backup at its original path.
+  await atomicWriteJson(paths.archive, state);
+  trace('committed', paths, jobId, { backup: paths.backup, archivedInPlace: true });
+  return paths.backup;
 }
 
-export async function readExtensionBackupEntries(targetPath, { verifyPackage = true } = {}) {
+export async function readExtensionBackupEntries(targetPath, { verifyPackage = true, onlyTransactions = false } = {}) {
   const paths = await extensionUpdatePaths(targetPath);
   if (!paths || !await updateDirectoryPresent(paths.storage)) return [];
   const entries = [];
   for (const entry of await fs.readdir(paths.storage, { withFileTypes: true })) {
-    if (!entry.name.startsWith('backup-' + paths.id + '-') && entry.name !== 'pending-' + paths.id) continue;
-    const root = path.join(paths.storage, entry.name);
+    const legacyPending = entry.name === `pending-${paths.id}`;
+    const transaction = entry.name.startsWith(`txn-${paths.id}-`) && jobIdPattern.test(entry.name.slice(`txn-${paths.id}-`.length));
+    const legacyArchive = entry.name.startsWith(`backup-${paths.id}-`);
+    if (!legacyPending && !transaction && (!legacyArchive || onlyTransactions)) continue;
+    const entryPaths = withTransactionRoot(paths, entry.name);
+    const { root, backup, journal: journalPath } = entryPaths;
+    let pending = !legacyArchive;
     let journal;
     let error;
     try {
       await assertMarketUpdateDir(root);
-      journal = await readMarketUpdateJson(path.join(root, 'update.json'));
+      if (pending) {
+        const receipt = await fs.lstat(entryPaths.archive).catch((cause) => {
+          if (cause.code === 'ENOENT') return null;
+          throw cause;
+        });
+        if (receipt) {
+          if (!receipt.isFile() || receipt.isSymbolicLink()) throw new Error('归档回执不是普通文件');
+          // A separate atomic receipt distinguishes completed archives from active
+          // transactions even if the contents of a historical receipt are damaged.
+          pending = false;
+          if (onlyTransactions) continue;
+        }
+      }
+      journal = await readMarketUpdateJson(legacyArchive || pending ? journalPath : entryPaths.archive);
       if (!journal) throw new Error('备份缺少事务记录');
+      if (!legacyArchive && !pending && (journal.phase !== 'completed' || journal.targetPath !== paths.target ||
+          !jobIdPattern.test(journal.jobId) || !sha256.test(journal.previousDigest) || !sha256.test(journal.nextDigest) ||
+          journal.nextRecord?.id !== journal.extensionId || journal.nextRecord?.lastUpdateJobId !== journal.jobId ||
+          (!legacyPending && entry.name !== `txn-${paths.id}-${journal.jobId}`))) {
+        journal = undefined;
+        throw new Error('归档回执与扩展更新事务不一致');
+      }
       if (verifyPackage) {
-        await assertMarketUpdateDir(path.join(root, 'package'));
-        if (!sha256.test(journal.previousDigest) || await packageDigest(path.join(root, 'package')) !== journal.previousDigest) {
+        await assertMarketUpdateDir(backup);
+        if (!sha256.test(journal.previousDigest) || await packageDigest(backup) !== journal.previousDigest) {
           throw new Error('备份完整性校验失败');
         }
         const inventory = journal.previousRecord?.packageInventory;
@@ -110,7 +144,7 @@ export async function readExtensionBackupEntries(targetPath, { verifyPackage = t
           if (inventory?.version !== 1 || !inventory.files || typeof inventory.files !== 'object' || Array.isArray(inventory.files)) {
             throw new Error('备份中的历史程序文件清单无效');
           }
-          const actual = await marketUpdatePackageInventory(path.join(root, 'package'));
+          const actual = await marketUpdatePackageInventory(backup);
           const seen = new Set();
           for (const [name, hash] of Object.entries(inventory.files)) {
             const key = process.platform === 'win32' ? name.toLowerCase() : name;
@@ -123,7 +157,7 @@ export async function readExtensionBackupEntries(targetPath, { verifyPackage = t
     } catch (cause) {
       error = cause.message;
     }
-    entries.push({ backupId: entry.name, root, paths, journal, error, pending: entry.name.startsWith('pending-') });
+    if (!onlyTransactions || pending) entries.push({ backupId: entry.name, root, paths: entryPaths, journal, error, pending });
   }
   return entries.sort((a, b) => String(b.journal?.completedAt || b.journal?.createdAt || '').localeCompare(String(a.journal?.completedAt || a.journal?.createdAt || '')) || b.backupId.localeCompare(a.backupId));
 }
@@ -201,17 +235,19 @@ async function verifyCommittedProgram(target, record, fetchImpl) {
 // A stopped process may leave a journal after the filesystem or the installed
 // record was changed. Reconcile only states whose package and record agree.
 export async function reconcileExtensionUpdate(targetPath, records = {}, { fetchImpl } = {}) {
-  const paths = await extensionUpdatePaths(targetPath);
-  if (!paths) return;
-  if (!await updateDirectoryPresent(paths.storage) || !await updateDirectoryPresent(paths.root)) return;
-  const state = await readMarketUpdateJson(paths.journal);
+  const entries = await readExtensionBackupEntries(targetPath, { verifyPackage: false, onlyTransactions: true });
+  if (!entries.length) return;
+  const [{ paths, journal: state, error }] = entries;
+  if (entries.length > 1) throw recoveryRequired(paths, state?.jobId, new Error('存在多笔未结束的扩展更新，请核对各事务备份。'));
+  await assertMarketUpdateDir(paths.root);
   if (!state && (await fs.readdir(paths.root)).length === 0) {
     await fs.rmdir(paths.root);
     trace('discarded-empty-transaction', paths);
     return;
   }
-  if (!state || !/^job_[a-z0-9_]+$/i.test(state.jobId) || typeof state.extensionId !== 'string') {
-    throw recoveryRequired(paths, state?.jobId, new Error('Invalid update journal'));
+  if (!state || !jobIdPattern.test(state.jobId) || typeof state.extensionId !== 'string' ||
+      (path.basename(paths.root) !== `pending-${paths.id}` && path.basename(paths.root) !== `txn-${paths.id}-${state.jobId}`)) {
+    throw recoveryRequired(paths, state?.jobId, new Error(error || 'Invalid update journal'));
   }
   const record = Object.hasOwn(records, state.extensionId) ? records[state.extensionId] : null;
   const recorded = record?.lastUpdateJobId === state.jobId;
@@ -251,13 +287,15 @@ export async function reconcileExtensionUpdate(targetPath, records = {}, { fetch
 }
 
 export async function prepareExtensionUpdate({ targetPath, source, jobId, extensionId, rename = fs.rename, previousInventory, previousRecord, localFiles, operation = 'update' }) {
-  if (!/^job_[a-z0-9_]+$/i.test(jobId)) throw new Error('Invalid extension transaction job ID');
-  const paths = await extensionUpdatePaths(targetPath);
+  if (typeof jobId !== 'string' || !jobIdPattern.test(jobId)) throw new Error('Invalid extension transaction job ID');
+  const paths = await extensionUpdatePaths(targetPath, jobId);
   if (!paths) throw new Error('扩展安装目录在更新前消失，请重新扫描：' + targetPath);
   const staged = await fs.realpath(source);
   await assertMarketUpdateDir(paths.target);
   await fs.mkdir(paths.storage, { recursive: true, mode: 0o700 });
   await assertMarketUpdateDir(paths.storage);
+  const [active] = await readExtensionBackupEntries(targetPath, { verifyPackage: false, onlyTransactions: true });
+  if (active) throw recoveryRequired(active.paths, active.journal?.jobId, new Error('已有尚未结束的扩展更新'));
   await fs.mkdir(paths.root, { mode: 0o700 });
   const state = { jobId, extensionId, phase: 'backing-up', operation, targetPath: paths.target,
     createdAt: new Date().toISOString(), ...(previousRecord ? { previousRecord: structuredClone(previousRecord) } : {}) };

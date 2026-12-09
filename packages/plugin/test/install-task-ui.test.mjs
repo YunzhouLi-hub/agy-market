@@ -44,6 +44,20 @@ test('failure or interrupted tasks retain actionable task identity and do not au
 });
 
 const html = await fs.readFile(new URL('../web/src/index.html', import.meta.url), 'utf8');
+test('recovery errors show the rename failure and keep older receipts actionable', () => {
+  const start = html.indexOf('      function humanizeError(');
+  const end = html.indexOf('\n      function ', start + 1);
+  const message = 'AGY_EXTENSION_UPDATE_RECOVERY_REQUIRED: 上一次扩展更新尚未完成核对。 原因：EPERM: operation not permitted, rename pending -> backup。 备份目录：C:\\backup';
+  for (const lang of ['zh-CN', 'en']) {
+    const format = vm.runInNewContext(`(${html.slice(start, end)})`, { lang });
+    assert.match(format(message), /EPERM.*rename pending -> backup/);
+    assert.match(format(message), /C:\\backup/);
+    const older = format('AGY_EXTENSION_UPDATE_RECOVERY_REQUIRED: 请先恢复完整备份。备份目录：C:\\backup');
+    assert.match(older, /C:\\backup/);
+    assert.doesNotMatch(older, /请先恢复完整备份|Restore the verified backup/);
+  }
+});
+
 function taskControls(callAppTool) {
   const elements = new Map();
   const context = {
