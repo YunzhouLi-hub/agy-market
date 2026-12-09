@@ -16,7 +16,7 @@ test('management tools remain app-only and backup retention saves validate befor
     await fs.rm(root, { recursive: true, force: true });
   });
   for (const name of ['management_overview', 'extension_annotations', 'extension_annotation_set', 'extension_group_change',
-    'extension_backups', 'extension_rollback_prepare', 'extension_rollback_commit',
+    'extension_backups', 'extension_backup_delete', 'extension_backup_reconcile', 'extension_rollback_prepare', 'extension_rollback_commit',
     'diagnostics_export', 'host_management_capabilities']) {
     assert.deepEqual(TOOL_DEFINITIONS.find((tool) => tool.name === name)?._meta.ui.visibility, ['app'], name);
   }

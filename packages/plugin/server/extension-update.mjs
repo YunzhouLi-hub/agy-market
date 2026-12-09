@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { isRepositorySubdir } from '../../shared/src/index.mjs';
+import { isRepositorySubdir, parseGitHubUrl } from '../../shared/src/index.mjs';
 import {
   assertMarketUpdateDir,
   marketUpdatePackageDigest as packageDigest,
@@ -10,13 +10,13 @@ import {
   replacePackageFiles
 } from './market-update-worker.mjs';
 import { atomicWriteJson, EXTENSION_UPDATE_STORAGE_DIR, getMarketPaths, loadSettings } from './state.mjs';
-import { planExtensionFiles, preserveExtensionFiles } from './extension-files.mjs';
+import { isMutableExtensionFile, planExtensionFiles, preserveExtensionFiles } from './extension-files.mjs';
+import { readPackageTree, resolvePackageCommit, verifyInstalledGitFiles } from './github-package.mjs';
 import { withStateLease } from './state-lease.mjs';
 
 const finalOrder = ['SKILL.md', 'mcp_config.json', path.join('.antigravity-plugin', 'plugin.json'), 'plugin.json'];
 const sha256 = /^[a-f0-9]{64}$/;
-const mutableData = (name) => /^(?:config\.json$|\.env(?:\.[^/]+)?$|data\/)/i.test(name) &&
-  !/^\.env\.(?:example|sample|template)$/i.test(name);
+const normalizedPath = (value) => process.platform === 'win32' ? path.resolve(value).toLowerCase() : path.resolve(value);
 
 async function updateDirectoryPresent(directory) {
   try {
@@ -68,7 +68,8 @@ function trace(phase, paths, jobId, extra = {}) {
 function recoveryRequired(paths, jobId, cause) {
   trace('recovery-required', paths, jobId, { backup: paths.backup, error: cause?.message });
   return Object.assign(new Error(
-    'AGY_EXTENSION_UPDATE_RECOVERY_REQUIRED: 上一次扩展更新未完成，请先恢复完整备份再重试。备份目录：' + paths.backup,
+    'AGY_EXTENSION_UPDATE_RECOVERY_REQUIRED: 上一次扩展更新尚未完成核对，请先查看恢复备份。' +
+      (cause?.message ? ' 原因：' + cause.message + '。' : '') + ' 备份目录：' + paths.backup,
     { cause }
   ), { code: 'AGY_EXTENSION_UPDATE_RECOVERY_REQUIRED' });
 }
@@ -115,7 +116,7 @@ export async function readExtensionBackupEntries(targetPath, { verifyPackage = t
             const key = process.platform === 'win32' ? name.toLowerCase() : name;
             if (!isRepositorySubdir(name) || !sha256.test(hash) || seen.has(key)) throw new Error('备份中的历史文件路径或摘要无效');
             seen.add(key);
-            if (!mutableData(name) && actual.files[name] !== hash) throw new Error('备份程序文件与历史清单不一致：' + name);
+            if (!isMutableExtensionFile(name) && actual.files[name] !== hash) throw new Error('备份程序文件与历史清单不一致：' + name);
           }
         }
       }
@@ -129,11 +130,7 @@ export async function readExtensionBackupEntries(targetPath, { verifyPackage = t
 
 // Must run under the extension-install lease. Unverifiable and recovery backups
 // never qualify for automatic deletion, even when they exceed the configured cap.
-export async function retainExtensionBackups(targetPath, extensionId) {
-  const count = (await loadSettings()).backupRetentionCount ?? 3;
-  if (!Number.isInteger(count) || count < 1 || count > 20) throw new Error('备份保留数量必须为 1 到 20 的整数');
-  const entries = await readExtensionBackupEntries(targetPath);
-  if (entries.some((entry) => entry.pending)) return;
+export async function protectedExtensionBackupIds(targetPath, extensionId) {
   const protectedIds = new Set();
   // Match previewPaths: the configured home may use a Windows 8.3 alias. Only
   // normalize the trusted market root; redirected preview directories still fail.
@@ -149,6 +146,15 @@ export async function retainExtensionBackups(targetPath, extensionId) {
       }
     }
   }
+  return protectedIds;
+}
+
+export async function retainExtensionBackups(targetPath, extensionId) {
+  const count = (await loadSettings()).backupRetentionCount ?? 3;
+  if (!Number.isInteger(count) || count < 1 || count > 20) throw new Error('备份保留数量必须为 1 到 20 的整数');
+  const entries = await readExtensionBackupEntries(targetPath);
+  if (entries.some((entry) => entry.pending)) return;
+  const protectedIds = await protectedExtensionBackupIds(targetPath, extensionId);
   const safe = entries.filter(({ journal, error, pending, paths }) => !pending && !error &&
     journal?.phase === 'completed' && journal.extensionId === extensionId &&
     journal.targetPath === paths.target && journal.previousRecord?.id === extensionId &&
@@ -160,9 +166,41 @@ export async function retainExtensionBackups(targetPath, extensionId) {
   }
 }
 
+async function verifyCommittedProgram(target, record, fetchImpl) {
+  if (record.packageInventory !== undefined) {
+    const inventory = record.packageInventory;
+    if (inventory?.version !== 1 || !inventory.files || typeof inventory.files !== 'object' || Array.isArray(inventory.files)) {
+      throw new Error('已安装程序文件清单无效');
+    }
+    const current = await marketUpdatePackageInventory(target);
+    let checked = 0;
+    for (const [file, hash] of Object.entries(inventory.files)) {
+      if (!isRepositorySubdir(file) || !file || !sha256.test(hash)) throw new Error('已安装程序文件清单无效');
+      if (isMutableExtensionFile(file)) continue;
+      if (current.files[file] !== hash) throw new Error('已安装程序与记录不一致：' + file);
+      checked += 1;
+    }
+    if (!checked) throw new Error('安装记录没有可核对的程序文件');
+    return { evidence: 'installed-inventory', files: checked };
+  }
+  const pin = record.source?.installedCommitSha;
+  if (!/^[a-f0-9]{40}$/.test(pin) || record.convertedFrom) throw new Error('旧安装记录缺少可核对的原生 Git 提交');
+  const { owner, name } = parseGitHubUrl(record.source.repoUrl);
+  const subdir = record.source.subdir || '';
+  if (!isRepositorySubdir(subdir)) throw new Error('安装记录中的仓库子目录无效');
+  const { githubToken: token } = await loadSettings();
+  const commit = await resolvePackageCommit({ owner, repoName: name, branch: pin }, { token, fetchImpl, signal: AbortSignal.timeout(30_000) });
+  if (commit.sha !== pin) throw new Error('GitHub 返回的提交与已安装记录不同');
+  const files = await readPackageTree(commit, subdir);
+  for (const file of files.keys()) if (isMutableExtensionFile(file)) files.delete(file);
+  if (!files.size) throw new Error('固定提交没有可核对的程序文件');
+  await verifyInstalledGitFiles(target, files);
+  return { evidence: 'pinned-git-tree', commit: pin, files: files.size };
+}
+
 // A stopped process may leave a journal after the filesystem or the installed
 // record was changed. Reconcile only states whose package and record agree.
-export async function reconcileExtensionUpdate(targetPath, records = {}) {
+export async function reconcileExtensionUpdate(targetPath, records = {}, { fetchImpl } = {}) {
   const paths = await extensionUpdatePaths(targetPath);
   if (!paths) return;
   if (!await updateDirectoryPresent(paths.storage) || !await updateDirectoryPresent(paths.root)) return;
@@ -175,7 +213,8 @@ export async function reconcileExtensionUpdate(targetPath, records = {}) {
   if (!state || !/^job_[a-z0-9_]+$/i.test(state.jobId) || typeof state.extensionId !== 'string') {
     throw recoveryRequired(paths, state?.jobId, new Error('Invalid update journal'));
   }
-  const recorded = Object.hasOwn(records, state.extensionId) && records[state.extensionId]?.lastUpdateJobId === state.jobId;
+  const record = Object.hasOwn(records, state.extensionId) ? records[state.extensionId] : null;
+  const recorded = record?.lastUpdateJobId === state.jobId;
   if (state.phase === 'backing-up' && !recorded) {
     await removeExtensionStorageDirectory(paths.storage, paths.root);
     trace('discarded-incomplete-backup', paths, state.jobId);
@@ -191,11 +230,15 @@ export async function reconcileExtensionUpdate(targetPath, records = {}) {
   } catch (error) {
     throw recoveryRequired(paths, state.jobId, error);
   }
-  if (recorded && current === state.nextDigest) {
+  if (recorded) {
     try {
+      if (record.id !== state.extensionId || typeof record.targetPath !== 'string' || normalizedPath(record.targetPath) !== normalizedPath(targetPath) ||
+          (state.targetPath !== undefined && state.targetPath !== paths.target)) throw new Error('已安装记录与备份事务的目标不一致');
       await assertMarketUpdateDir(paths.backup);
       if (await packageDigest(paths.backup) !== state.previousDigest) throw new Error('The recorded backup failed verification');
-      await archiveBackup(paths, state.jobId, records[state.extensionId]);
+      const verification = current === state.nextDigest ? { evidence: 'transaction-digest' } : await verifyCommittedProgram(paths.target, record, fetchImpl);
+      trace('verified-committed-package', paths, state.jobId, verification);
+      return { status: 'reconciled', backupPath: await archiveBackup(paths, state.jobId, record), evidence: verification.evidence };
     } catch (error) {
       throw recoveryRequired(paths, state.jobId, error);
     }

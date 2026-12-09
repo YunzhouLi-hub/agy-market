@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { installPrepare, installCommit } from '../server/installer.mjs';
-import { listExtensionBackups, listExtensionHistory, prepareExtensionRollback, commitExtensionRollback } from '../server/extension-history.mjs';
+import { deleteExtensionBackup, listExtensionBackups, listExtensionHistory, prepareExtensionRollback, commitExtensionRollback } from '../server/extension-history.mjs';
 import { extensionUpdatePaths, prepareExtensionUpdate, reconcileExtensionUpdate, retainExtensionBackups,
   removeExtensionStorageDirectory, withExtensionInstallLease } from '../server/extension-update.mjs';
 import { getMarketPaths, loadInstalledState, saveInstalledState, saveSettings } from '../server/state.mjs';
@@ -175,6 +176,78 @@ test('committed transaction interrupted before archive is reconciled without los
   const backup = await latest(first.id);
   assert.equal(backup.canRollback, true);
   assert.equal(backup.status, 'completed');
+});
+
+test('a legacy committed transaction rechecks its pinned program after local files change, without rewriting the installation', async (t) => {
+  const home = await setup(t);
+  const first = await install('1.0.0');
+  const state = await loadInstalledState();
+  const record = state.records[first.id];
+  const stage = path.join(home, 'staged');
+  await fs.cp(first.targetPath, stage, { recursive: true });
+  await fs.writeFile(path.join(stage, 'program.txt'), 'new');
+  const program = await Promise.all(['program.txt', 'plugin.json'].map(async (filename) => {
+    const data = await fs.readFile(path.join(stage, filename));
+    return { path: filename, mode: '100644', type: 'blob', size: data.length,
+      sha: createHash('sha1').update(`blob ${data.length}\0`).update(data).digest('hex') };
+  }));
+  const jobId = 'job_legacy_recorded';
+  const transaction = await prepareExtensionUpdate({ targetPath: first.targetPath, source: stage, jobId, extensionId: first.id });
+  await transaction.apply();
+  const pin = 'a'.repeat(40);
+  const treeSha = 'b'.repeat(40);
+  const legacy = { ...record, lastUpdateJobId: jobId, source: { ...record.source, installedCommitSha: pin } };
+  delete legacy.packageInventory;
+  state.records[first.id] = legacy;
+  await saveInstalledState(state);
+  const paths = await extensionUpdatePaths(first.targetPath);
+  const journal = JSON.parse(await fs.readFile(paths.journal));
+  delete journal.targetPath;
+  await fs.writeFile(paths.journal, JSON.stringify(journal));
+  await fs.writeFile(path.join(first.targetPath, '.runtime-cache'), 'runtime state');
+  const fetchImpl = async (url) => {
+    if (String(url).endsWith('/commits/' + pin)) return Response.json({ sha: pin, commit: { tree: { sha: treeSha } } });
+    assert.ok(String(url).endsWith(`/git/trees/${treeSha}?recursive=1`));
+    return Response.json({ sha: treeSha, truncated: false, tree: program });
+  };
+  assert.equal((await latest(first.id)).canReconcile, true);
+  await fs.writeFile(path.join(first.targetPath, 'program.txt'), 'bad');
+  await assert.rejects(reconcileExtensionUpdate(first.targetPath, state.records, { fetchImpl }), { code: 'AGY_EXTENSION_UPDATE_RECOVERY_REQUIRED' });
+  assert.equal((await latest(first.id)).canDelete, false);
+  await fs.writeFile(path.join(first.targetPath, 'program.txt'), 'new');
+  const result = await reconcileExtensionUpdate(first.targetPath, state.records, { fetchImpl });
+  assert.equal(result.evidence, 'pinned-git-tree');
+  assert.equal(await fs.readFile(path.join(first.targetPath, '.runtime-cache'), 'utf8'), 'runtime state');
+  assert.equal(await fs.readFile(path.join(first.targetPath, 'program.txt'), 'utf8'), 'new');
+  assert.deepEqual((await loadInstalledState()).records[first.id], legacy);
+  assert.equal((await latest(first.id)).canDelete, true);
+});
+
+test('confirmed deletion removes only its archived backup and protects active rollback previews', async (t) => {
+  await setup(t);
+  const first = await install('1.0.0');
+  await install('2.0.0');
+  const backup = await latest(first.id);
+  const args = { id: first.id, backupId: backup.backupId };
+  await assert.rejects(deleteExtensionBackup(args), /确认/);
+  await assert.rejects(deleteExtensionBackup({ ...args, backupId: '../outside', confirmDelete: true }), /归档/);
+  const review = await prepareExtensionRollback(args);
+  assert.equal((await latest(first.id)).canDelete, false);
+  await assert.rejects(deleteExtensionBackup({ ...args, confirmDelete: true }), /回退预览/);
+  const previewFile = path.join(getMarketPaths().root, 'rollback-previews', review.rollbackId, 'review.json');
+  const receipt = JSON.parse(await fs.readFile(previewFile));
+  await fs.writeFile(previewFile, JSON.stringify({ ...receipt, expiresAt: new Date(0).toISOString() }));
+  const journalPath = path.join(path.dirname(backup.backupPath), 'update.json');
+  const journal = JSON.parse(await fs.readFile(journalPath));
+  // Older versions archived by renaming the transaction with its applying phase intact.
+  delete journal.targetPath;
+  delete journal.previousRecord;
+  await fs.writeFile(journalPath, JSON.stringify({ ...journal, phase: 'applying' }));
+  assert.equal((await latest(first.id)).canRollback, false);
+  assert.equal((await latest(first.id)).canDelete, true);
+  assert.deepEqual(await deleteExtensionBackup({ ...args, confirmDelete: true }), { ...args, status: 'deleted' });
+  assert.deepEqual((await listExtensionBackups({ id: first.id })).backups, []);
+  assert.equal(await fs.readFile(path.join(first.targetPath, 'program.txt'), 'utf8'), 'program-2.0.0');
 });
 
 test('history reads metadata only and exposes unreadable journals separately', async (t) => {
