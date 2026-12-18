@@ -350,6 +350,8 @@ export function catalogIntakePresentation(catalog) {
   if (intake?.version !== 1 || !generatedAt ||
       (intake.generatedAt !== generatedAt && intake.generatedAt !== generatedAt.replace(/\.000Z$/, 'Z')) ||
       timestamp !== Date.parse(catalog.generatedAt) ||
+      (intake.storagePeakPercent !== undefined && (!Number.isInteger(intake.storagePeakPercent) ||
+        intake.storagePeakPercent < 0 || intake.storagePeakPercent > 100)) ||
       fields.some((field) => !Number.isSafeInteger(intake[field]) || intake[field] < 0) ||
       intake.checked !== intake.accepted + intake.rejected + intake.reviewRequired + intake.deferred ||
       !Array.isArray(catalog.items) || intake.verifiedTotal !== catalog.items.filter(verifiedCatalogCommit).length) {
@@ -360,6 +362,7 @@ export function catalogIntakePresentation(catalog) {
       version: 1,
       generatedAt,
       ...Object.fromEntries(fields.map((field) => [field, intake[field]])),
+      ...(intake.storagePeakPercent === undefined ? {} : { storagePeakPercent: intake.storagePeakPercent }),
       ...(intake.attempts === undefined ? {} : { attempts: presentIntakeAttempts(intake.attempts) }),
       ...(intake.unresolved === undefined ? {} : { unresolved: presentUnresolvedIntake(intake.unresolved) }),
       ...(intake.batch === undefined ? {} : { batch: presentIntakeBatch(intake.batch) })

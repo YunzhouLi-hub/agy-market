@@ -276,9 +276,11 @@
             <div class="catalog-intake-links">
               <a class="btn" href="https://github.com/YunzhouLi-hub/agy-market/tree/main/packages/registry/submissions" target="_blank" rel="noopener noreferrer" data-i18n="catalogIntakeSubmit">投稿扩展</a>
               <a class="btn" href="https://github.com/YunzhouLi-hub/agy-market/releases/tag/catalog-latest" target="_blank" rel="noopener noreferrer" data-i18n="catalogIntakeReport">官方核验报告</a>
+              <a class="btn" href="https://github.com/YunzhouLi-hub/agy-market/actions/workflows/sync-catalog.yml" target="_blank" rel="noopener noreferrer" data-i18n="catalogIntakeRuns">同步记录</a>
             </div>
           </div>
           <p id="catalog-intake-status" role="status">正在读取目录核验摘要…</p>
+          <p id="catalog-intake-health" role="status" class="hidden"></p>
           <dl id="catalog-intake-counts" class="catalog-intake-counts hidden">
             <div><dt data-i18n="catalogIntakeChecked">已检查</dt><dd data-intake-field="checked"></dd></div>
             <div><dt data-i18n="catalogIntakeAccepted">通过</dt><dd data-intake-field="accepted"></dd></div>
@@ -1068,7 +1070,12 @@
           catalogIntakeInvalid: '当前目录的核验摘要格式无效。',
           catalogIntakeFailed: '读取目录核验摘要失败。',
           catalogIntakeLinkFailed: 'Antigravity 无法打开链接，可复制地址在浏览器打开',
-          catalogIntakeLatest: '最近一批',
+          catalogIntakeLatest: '当前目录生成时间',
+          catalogIntakeSynced: '本机上次同步成功',
+          catalogIntakeRuns: '同步记录',
+          catalogIntakeDelayed: '当前目录已超过 12 小时未更新，请刷新目录或查看同步记录。',
+          catalogIntakeCapacity: '核验状态文件最高容量占用',
+          catalogIntakeBacklog: '本批结束时待核验',
           catalogIntakeStale: '同步失败，显示上次结果',
           catalogIntakeChecked: '已检查',
           catalogIntakeAccepted: '通过',
@@ -1292,7 +1299,12 @@
           catalogIntakeInvalid: 'This catalog contains an invalid verification summary.',
           catalogIntakeFailed: 'Could not load the catalog verification summary.',
           catalogIntakeLinkFailed: 'Antigravity could not open the link. Copy the address to your browser',
-          catalogIntakeLatest: 'Latest batch',
+          catalogIntakeLatest: 'Catalog generated',
+          catalogIntakeSynced: 'Last successful local sync',
+          catalogIntakeRuns: 'Sync history',
+          catalogIntakeDelayed: 'This catalog is over 12 hours old. Refresh it or check the sync history.',
+          catalogIntakeCapacity: 'Peak verification state capacity used',
+          catalogIntakeBacklog: 'Remaining after this batch',
           catalogIntakeStale: 'Sync failed. Showing the last result.',
           catalogIntakeChecked: 'Checked',
           catalogIntakeAccepted: 'Passed',
@@ -3414,6 +3426,7 @@
         catalogIntakeState = {
           status: res.intakeStatus || 'unavailable',
           summary: res.intake,
+          syncedAt: ['remote', 'cache'].includes(res.source) ? res.syncedAt : undefined,
           stale: Boolean(res.staleWarning)
         };
         renderCatalogIntake();
@@ -3442,6 +3455,22 @@
           ? `${t('catalogIntakeLatest')} · ${new Date(summary.generatedAt).toLocaleString(lang)}${stale ? ` · ${t('catalogIntakeStale')}` : ''}`
           : t(labels[status] || 'catalogIntakeUnavailable');
         if (statusEl.textContent !== message) statusEl.textContent = message;
+        const health = document.getElementById('catalog-intake-health');
+        if (health) {
+          const notes = [];
+          const synced = Date.parse(catalogIntakeState.syncedAt);
+          if (Number.isFinite(synced)) notes.push(`${t('catalogIntakeSynced')} ${new Date(synced).toLocaleString(lang)}`);
+          if (available && summary.batch?.backlog !== undefined) {
+            notes.push(`${t('catalogIntakeBacklog')} ${summary.batch.backlog.toLocaleString(lang)}`);
+          }
+          const delayed = available && Date.now() - Date.parse(summary.generatedAt) > 12 * 3600000;
+          const warning = available && summary.storagePeakPercent >= 80;
+          if (delayed) notes.push(t('catalogIntakeDelayed'));
+          if (warning) notes.push(`${t('catalogIntakeCapacity')} ${summary.storagePeakPercent}%`);
+          health.textContent = notes.join(' · ');
+          health.classList.toggle('warning', Boolean(stale || delayed || warning));
+          health.classList.toggle('hidden', notes.length === 0);
+        }
         counts.classList.toggle('hidden', !available);
         const discoveryLabels = [];
         if (available) {
@@ -3470,7 +3499,7 @@
         const en = lang === 'en';
         const attempts = summary.attempts || [];
         const batch = summary.batch;
-        const throughput = batch ? `<p>${escapeHtml(en ? 'Batch' : '批次')} ${escapeHtml(batch.batchLimit ?? '—')} · ${escapeHtml(en ? 'Workers' : '并发')} ${escapeHtml(batch.concurrency ?? '—')} · ${escapeHtml(en ? 'Backlog' : '积压')} ${escapeHtml(batch.backlog ?? '—')} · ${escapeHtml(batch.stopReason || '')}</p>` : '';
+        const throughput = batch ? `<p>${escapeHtml(en ? 'Batch' : '批次')} ${escapeHtml(batch.batchLimit ?? '—')} · ${escapeHtml(en ? 'Workers' : '并发')} ${escapeHtml(batch.concurrency ?? '—')} · ${escapeHtml(batch.stopReason || '')}</p>` : '';
         const labels = en ? { accepted: 'Accepted', rejected: 'Rejected', 'review-required': 'Needs review', deferred: 'Retry scheduled' }
           : { accepted: '通过', rejected: '未通过', 'review-required': '待人工复核', deferred: '等待重试' };
         const renderRows = (rows, title, total = rows.length) => rows.length ? `<details><summary>${escapeHtml(title)} (${total})</summary><ul class="catalog-attempts">${rows.slice(0, 96).map((attempt) =>
@@ -3554,7 +3583,7 @@
               elapsedMs: Math.round(performance.now() - startedAt)
             });
             announcement.textContent = t('catalogRefreshFailed');
-            catalogIntakeState = { status: 'failed' };
+            catalogIntakeState = catalogIntakeState.summary ? { ...catalogIntakeState, stale: true } : { status: 'failed' };
             renderCatalogIntake();
             const message = `${announcement.textContent} · ${error.message}`;
             status.textContent = message;
