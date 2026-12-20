@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { once } from 'node:events';
 import fs from 'node:fs/promises';
 import os from 'node:os';
@@ -10,7 +10,7 @@ import test from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 import { pathToFileURL } from 'node:url';
 import { cancelMarketSelfUpdate, getMarketUpdateStatus, stageMarketSelfUpdate } from '../server/market-self-update.mjs';
-import { applyMarketSelfUpdate, finishMarketUpdateBeforeStart, marketUpdatePackageDigest, marketUpdateWorkerPath, readMarketUpdateJson, writeMarketUpdateJson } from '../server/market-update-worker.mjs';
+import { applyMarketSelfUpdate, clearMarketUpdateJob, finishMarketUpdateBeforeStart, marketUpdatePackageDigest, marketUpdateWorkerPath, readMarketUpdateJson, writeMarketUpdateJson } from '../server/market-update-worker.mjs';
 import { createZipBuffer } from '../server/tar.mjs';
 
 const repo = 'https://github.com/YunzhouLi-hub/agy-market';
@@ -476,6 +476,47 @@ test('a changed staged file is rejected before touching the original installatio
   assert.equal(result.status, 'failed');
   assert.match(result.error, /integrity check/);
   assert.equal(await update.installed(), '1.2.3');
+});
+
+test('a stale cleanup cannot retire the next staged update', async (t) => {
+  const home = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'agy-retire-')));
+  t.after(() => fs.rm(home, { recursive: true, force: true }));
+  const jobDir = path.join(home, '.agy-market-self-update', 'pending');
+  const stateFile = path.join(jobDir, 'state.json');
+  const current = { jobId: randomUUID(), status: 'queued' };
+  await fs.mkdir(jobDir, { recursive: true });
+  await writeMarketUpdateJson(stateFile, current);
+  await assert.rejects(clearMarketUpdateJob(jobDir, { jobId: randomUUID(), status: 'installed' }), /job changed/);
+  assert.deepEqual(await readMarketUpdateJson(stateFile), current);
+});
+
+test('Windows retires a finished update after another process releases pending', {
+  skip: process.platform !== 'win32', timeout: 10000
+}, async (t) => {
+  const home = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'agy-retire-')));
+  const root = path.join(home, '.agy-market-self-update');
+  const jobDir = path.join(root, 'pending');
+  const jobId = randomUUID();
+  await fs.mkdir(jobDir, { recursive: true });
+  await writeMarketUpdateJson(path.join(jobDir, 'state.json'), { jobId, status: 'applying' });
+  const result = { jobId, status: 'installed', version: '1.2.4' };
+  await writeMarketUpdateJson(path.join(root, 'result.json'), result);
+  const holder = spawn(process.execPath, ['-e', 'process.stdin.resume(); console.log("ready")'], {
+    cwd: jobDir, windowsHide: true
+  });
+  const exited = once(holder, 'exit');
+  t.after(async () => {
+    holder.stdin.end();
+    await exited;
+    await fs.rm(home, { recursive: true, force: true });
+  });
+  await once(holder.stdout, 'data');
+  await assert.rejects(fs.rename(jobDir, path.join(root, 'probe')), { code: /^(EPERM|EACCES|EBUSY)$/ });
+  const release = delay(300).then(() => holder.stdin.end());
+  await clearMarketUpdateJob(jobDir, result);
+  await release;
+  assert.deepEqual(await fs.readdir(root), ['result.json']);
+  assert.deepEqual(await readMarketUpdateJson(path.join(root, 'result.json')), result);
 });
 
 test('restarting only the MCP service loads the new runtime after detached activation', { timeout: 20000 }, async (t) => {

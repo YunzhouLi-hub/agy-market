@@ -21,7 +21,7 @@ function assertDate(value, field, allowEmpty = false) {
   }
 }
 
-function validateRefreshState(state) {
+export function validateRefreshState(state) {
   assertRecord(state, 'refresh state');
   if (Object.keys(state).length && state.version !== 1) throw new Error('Invalid metadata refresh state version');
   if (state.cursor !== undefined && state.cursor !== '') assertRepositoryKey(state.cursor, 'state.cursor');
@@ -44,7 +44,7 @@ function validateRefreshState(state) {
   }
 }
 
-function validateMetadataCache(metadata) {
+export function validateMetadataCache(metadata) {
   assertRecord(metadata, 'cache');
   const entries = Object.entries(metadata);
   if (entries.length > MAX_REPOSITORIES) throw new Error('Metadata cache exceeds repository limit');

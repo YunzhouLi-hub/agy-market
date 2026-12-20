@@ -106,7 +106,7 @@ function inScope(path, scope) {
     .some((part) => nonProductionDirectories.has(part.toLowerCase()));
 }
 
-function readDiscoveryState(previous) {
+export function readDiscoveryState(previous) {
   if (previous === undefined) return { version: 1, cursor: '', preferFresh: false, pending: [] };
   if (previous?.version !== 1 || typeof previous.cursor !== 'string' || previous.cursor.length > 350 ||
       (previous.preferFresh !== undefined && typeof previous.preferFresh !== 'boolean') ||

@@ -27,7 +27,9 @@ concurrency:
 jobs:
   verify-and-build:
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 35
+    outputs:
+      base: ${{ steps.build.outputs.base }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -35,10 +37,26 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '20'
+      - name: Restore unpublished verification progress
+        if: github.ref == 'refs/heads/main'
+        id: restore
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ runner.temp }}/agy-intake-checkpoint
+          key: intake-v2-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: intake-v2-${{ github.sha }}-
       - name: Validate candidates and build catalog
+        id: build
         env:
           GITHUB_TOKEN: ${{ github.token }}
+          AGY_INTAKE_CHECKPOINT: ${{ github.ref == 'refs/heads/main' && format('{0}/agy-intake-checkpoint', runner.temp) || '' }}
         run: node packages/registry/scripts/catalog-intake.mjs "$RUNNER_TEMP/agy-catalog"
+      - name: Save progress even if catalog generation failed
+        if: ${{ !cancelled() && github.ref == 'refs/heads/main' && steps.build.outputs.checkpoint == 'true' }}
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ runner.temp }}/agy-intake-checkpoint
+          key: ${{ steps.restore.outputs.cache-primary-key }}
       - uses: actions/upload-artifact@v4
         with:
           name: verified-catalog
@@ -59,7 +77,24 @@ jobs:
       - name: Check catalog artifact hashes
         working-directory: catalog
         run: sha256sum -c sha256sums.txt
+      - name: Reject stale publish retries before writing either slot
+        id: guard
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BASE: ${{ needs.verify-and-build.outputs.base }}
+        run: |
+          set -euo pipefail
+          name=$(gh release view catalog-latest --repo "$GITHUB_REPOSITORY" --json assets --jq 'if any(.assets[]; .name == "verified-intake.json") then "verified-intake.json" else "verified-intake-recovery.json" end')
+          gh release download catalog-latest --repo "$GITHUB_REPOSITORY" --pattern "$name" --dir "$RUNNER_TEMP"
+          echo "index=$name" >> "$GITHUB_OUTPUT"
+          if cmp -s "$RUNNER_TEMP/$name" catalog/verified-intake.json; then
+            echo "already_published=true" >> "$GITHUB_OUTPUT"
+          elif [[ "$(sha256sum "$RUNNER_TEMP/$name" | cut -d' ' -f1)" != "$BASE" ]]; then
+            echo "::error::Published intake changed since verification. Run Sync Catalog again from the build step."
+            exit 1
+          fi
       - name: Publish independent catalog assets
+        if: steps.guard.outputs.already_published != 'true'
         uses: softprops/action-gh-release@v2
         with:
           tag_name: catalog-latest
@@ -69,6 +104,18 @@ jobs:
           files: |
             catalog/catalog.json
             catalog/catalog.min.json
-            catalog/verified-intake.json
+            catalog/intake-*.json.gz
             catalog/catalog-verification.json
             catalog/sha256sums.txt
+      - name: Switch verification index after all assets are published
+        if: steps.guard.outputs.already_published != 'true' || steps.guard.outputs.index == 'verified-intake-recovery.json'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          INDEX: ${{ steps.guard.outputs.index }}
+        run: |
+          set -euo pipefail
+          if [[ "$INDEX" == "verified-intake.json" ]]; then
+            cp catalog/verified-intake.json "$RUNNER_TEMP/verified-intake-recovery.json"
+            gh release upload catalog-latest "$RUNNER_TEMP/verified-intake-recovery.json" --clobber --repo "$GITHUB_REPOSITORY"
+          fi
+          gh release upload catalog-latest catalog/verified-intake.json --clobber --repo "$GITHUB_REPOSITORY"

@@ -271,7 +271,7 @@ async function prepareMarketUpdate({ target, jobDir, resultFile }, expectedVersi
       const lastResult = await readMarketUpdateJson(resultFile);
       if (lastResult?.status === 'cancelled' && lastResult.version === expectedVersion) {
         job.cancellable = false;
-        await clearMarketUpdateJob(jobDir, lastResult);
+        await clearMarketUpdateJob(jobDir, { ...lastResult, jobId });
         return lastResult;
       }
     }

@@ -13,18 +13,17 @@ import { readPackageTree, resolvePackageCommit } from '../../plugin/server/githu
 import { installCancel, installCommit, installPrepare } from '../../plugin/server/installer.mjs';
 import { fetchWithFallback } from '../../plugin/server/network.mjs';
 import { saveSettings } from '../../plugin/server/state.mjs';
-import { applyCatalogMetadata, refreshCatalogMetadata } from './catalog-metadata.mjs';
-import { directJson, discoverCandidates, kinds, normalizeCandidate, plainText, readKind } from './catalog-discovery.mjs';
+import { applyCatalogMetadata, refreshCatalogMetadata, validateMetadataCache, validateRefreshState } from './catalog-metadata.mjs';
+import { directJson, discoverCandidates, kinds, normalizeCandidate, plainText, readDiscoveryState, readKind } from './catalog-discovery.mjs';
 import { inspectCompatibility } from './catalog-compatibility.mjs';
 import { planIntake, retryDetails, observeRateLimits } from './catalog-throughput.mjs';
+import { encodeSnapshot, readSnapshot, resumeSnapshot, saveCheckpoint } from './catalog-intake-state.mjs';
 
 export { discoverCandidates, normalizeCandidate };
 
 const registry = fileURLToPath(new URL('..', import.meta.url));
 const submissionDir = path.join(registry, 'submissions');
-const releaseUrl = 'https://github.com/YunzhouLi-hub/agy-market/releases/download/catalog-latest';
 const hours = 60 * 60 * 1000;
-const maxStateBytes = 8 * 1024 * 1024;
 const verificationBacklogSoftLimit = 700;
 const verificationStatuses = ['accepted', 'rejected', 'deferred', 'review-required'];
 
@@ -226,7 +225,7 @@ function verifyCandidateInWorker(candidate) {
 
 export async function runIntake({
   submissions, discovered, previous = {}, now = Date.now(), limit, concurrency, budgetMs,
-  clock = Date.now, verify = verifyCandidateInWorker
+  clock = Date.now, verify = verifyCandidateInWorker, checkpoint
 } = {}) {
   const submittedKeys = new Set(submissions.map((item) => item.key));
   const known = new Map((previous.results || []).flatMap((row) =>
@@ -274,14 +273,27 @@ export async function runIntake({
   take(due, limit);
   const batch = [...selected];
   const verified = new Array(batch.length);
+  const failures = [];
   let next = 0;
   async function verifyBatchEntries() {
-    while (next < batch.length) {
+    while (next < batch.length && !failures.length) {
       if (throughput.stopReason) break;
       if (clock() - startedAt >= throughput.budgetMs) { throughput.stopReason = 'time-budget'; break; }
       const index = next++;
       const start = clock();
-      const result = await verify(batch[index]);
+      const candidate = batch[index];
+      let result;
+      try {
+        result = await verify(candidate);
+        if (!verificationStatuses.includes(result?.status)) throw new Error(`Invalid verification result for ${candidate.key}`);
+        if (result.status === 'accepted' && !verifiedCatalogCommit(result.item)) {
+          throw new Error(`Verifier did not supply a valid install record for ${candidate.url}`);
+        }
+      } catch (error) {
+        console.error('[catalog] Worker failed', candidate.key, error);
+        failures.push(error);
+        return;
+      }
       verified[index] = { ...result, elapsedMs: Math.max(0, clock() - start) };
       if (result.reasonCode === 'rate-limited') {
         const retry = retryDetails(result, now);
@@ -296,12 +308,6 @@ export async function runIntake({
   const report = batch.flatMap((candidate, index) => {
     const result = verified[index];
     if (!result) return [];
-    if (!verificationStatuses.includes(result?.status)) {
-      throw new Error(`Invalid verification result for ${candidate.key}`);
-    }
-    if (result.status === 'accepted' && !verifiedCatalogCommit(result.item)) {
-      throw new Error(`Verifier did not supply a valid install record for ${candidate.url}`);
-    }
     const checkedAt = new Date(now).toISOString();
     const lastItem = known.get(candidate.key)?.item;
     const item = result.status === 'accepted' ? result.item :
@@ -324,7 +330,10 @@ export async function runIntake({
   throughput.elapsedMs = Math.max(0, clock() - startedAt);
   throughput.checked = report.length;
   throughput.backlog = due.length - report.length;
-  return { results, pending: [...pending.values()], report, throughput, unresolved: unresolvedIntakeResults(results),
+  const progress = { results, pending: [...pending.values()], throughput };
+  if (checkpoint) await checkpoint(progress);
+  if (failures.length) throw new AggregateError(failures, `Verification stopped after ${report.length} results: ${failures[0].message}`);
+  return { ...progress, report, unresolved: unresolvedIntakeResults(results),
     accepted: results.map((row) => row.item).filter(verifiedCatalogCommit) };
 }
 
@@ -340,53 +349,53 @@ export function unresolvedIntakeResults(results, limit = 96) {
       evidence: row.evidence, commitSha: row.commitSha || verifiedCatalogCommit(row.item) || undefined })) };
 }
 
-async function previousResults(fetchImpl) {
-  try {
-    const state = await directJson(releaseUrl + '/verified-intake.json', { fetchImpl, maxBytes: maxStateBytes });
-    if (state?.version !== 1 || !Array.isArray(state.results) || (state.pending && !Array.isArray(state.pending))) {
-      throw new Error('Invalid published intake state');
-    }
-    if (state.throughput && (typeof state.throughput !== 'object' ||
-        ![null, 'time-budget', 'rate-limited'].includes(state.throughput.stopReason) ||
-        (state.throughput.retryAt !== null && !Number.isFinite(Date.parse(state.throughput.retryAt))))) {
-      throw new Error('Invalid published throughput state');
-    }
-    function restore(input) {
-      if (!['submission', 'github-topic', 'dsh-market'].includes(input?.origin)) throw new Error('Invalid stored candidate origin');
-      const candidate = normalizeCandidate({ ...input, branch: input.ref }, input.origin);
-      if (input.key !== candidate.key) throw new Error('Stored candidate identity mismatch');
-      return candidate;
-    }
-    return {
-      baselineMetadata: state.baselineMetadata,
-      metadataRefresh: state.metadataRefresh,
-      discovery: state.discovery,
-      throughput: state.throughput,
-      pending: (state.pending || []).map(restore),
-      results: state.results.map((row) => {
-        const candidate = restore(row.candidate);
-        if (!Number.isFinite(Date.parse(row.checkedAt)) || !verificationStatuses.includes(row.status)) {
-          throw new Error('Invalid stored candidate verification');
-        }
-        if ((row.elapsedMs !== undefined && (!Number.isFinite(row.elapsedMs) || row.elapsedMs < 0)) ||
-            (row.retryAt !== undefined && !Number.isFinite(Date.parse(row.retryAt)))) throw new Error('Invalid stored verification timing');
-        if (row.item && (!verifiedCatalogCommit(row.item) || row.item.repo?.url !== candidate.url ||
-            (row.item.repo?.subdir || '') !== candidate.subdir || (candidate.ref && row.item.repo?.defaultBranch !== candidate.ref))) {
-          throw new Error('Stored verification references a different package');
-        }
-        return { ...row, candidate };
-      })
-    };
-  } catch (error) {
-    if (error.httpStatus === 404) {
-      console.log('[catalog] No published intake state yet');
-      return {};
-    }
-    throw error;
+export function restoreIntakeState(state) {
+  if (state?.version !== 1 || !Array.isArray(state.results) || (state.pending !== undefined && !Array.isArray(state.pending))) {
+    throw new Error('Invalid published intake state');
   }
+  if (state.baselineMetadata !== undefined) validateMetadataCache(state.baselineMetadata);
+  if (state.metadataRefresh !== undefined) validateRefreshState(state.metadataRefresh);
+  if (state.throughput && (typeof state.throughput !== 'object' ||
+      ![null, 'time-budget', 'rate-limited'].includes(state.throughput.stopReason) ||
+      (state.throughput.retryAt !== null && !Number.isFinite(Date.parse(state.throughput.retryAt))))) {
+    throw new Error('Invalid published throughput state');
+  }
+  function restore(input) {
+    if (!['submission', 'github-topic', 'dsh-market'].includes(input?.origin)) throw new Error('Invalid stored candidate origin');
+    const candidate = normalizeCandidate({ ...input, branch: input.ref }, input.origin);
+    if (input.key !== candidate.key) throw new Error('Stored candidate identity mismatch');
+    return candidate;
+  }
+  return {
+    baselineMetadata: state.baselineMetadata,
+    metadataRefresh: state.metadataRefresh,
+    discovery: readDiscoveryState(state.discovery),
+    throughput: state.throughput,
+    pending: (state.pending || []).map(restore),
+    results: state.results.map((row) => {
+      const candidate = restore(row.candidate);
+      if (!Number.isFinite(Date.parse(row.checkedAt)) || !verificationStatuses.includes(row.status)) {
+        throw new Error('Invalid stored candidate verification');
+      }
+      if ((row.elapsedMs !== undefined && (!Number.isFinite(row.elapsedMs) || row.elapsedMs < 0)) ||
+          (row.retryAt !== undefined && !Number.isFinite(Date.parse(row.retryAt)))) throw new Error('Invalid stored verification timing');
+      if (row.status === 'accepted' && (!row.item || (row.commitSha !== undefined && row.commitSha !== verifiedCatalogCommit(row.item)))) {
+        throw new Error('Stored verification has no matching accepted commit');
+      }
+      if (row.item && !['accepted', 'deferred'].includes(row.status)) throw new Error('Unexpected install record for unverified candidate');
+      if (row.item && (!verifiedCatalogCommit(row.item) || row.item.repo?.url !== candidate.url ||
+          (row.item.repo?.subdir || '') !== candidate.subdir || (candidate.ref && row.item.repo?.defaultBranch !== candidate.ref))) {
+        throw new Error('Stored verification references a different package');
+      }
+      return { ...row, candidate };
+    })
+  };
 }
 
-async function writeArtifacts(outDir, catalog, refState, report) {
+export async function writeArtifacts(outDir, catalog, refState, report, previousSlot) {
+  restoreIntakeState(refState);
+  const snapshot = encodeSnapshot(refState, previousSlot);
+  catalog.intake.storagePeakPercent = snapshot.storage.peakPercent;
   const compact = (value) => JSON.stringify(value) + '\n';
   const min = {
     ...catalog,
@@ -396,15 +405,13 @@ async function writeArtifacts(outDir, catalog, refState, report) {
   const files = {
     'catalog.json': compact(catalog),
     'catalog.min.json': compact(min),
-    'verified-intake.json': compact(refState),
-    'catalog-verification.json': compact(report)
+    ...snapshot.files,
+    'catalog-verification.json': compact({ ...report, storage: snapshot.storage })
   };
-  if (Buffer.byteLength(files['verified-intake.json']) > maxStateBytes) {
-    throw new Error('Intake state exceeds the size limit for the next run');
-  }
   files['sha256sums.txt'] = Object.entries(files).map(([name, data]) => `${createHash('sha256').update(data).digest('hex')}  ${name}\n`).join('');
   await fs.mkdir(outDir, { recursive: true });
   await Promise.all(Object.entries(files).map(([name, data]) => fs.writeFile(path.join(outDir, name), data)));
+  restoreIntakeState((await readSnapshot(outDir)).state);
 }
 
 function intakeSummary(catalog, attempts, pending, discovery, throughput, unresolved) {
@@ -459,7 +466,9 @@ async function main(args) {
   const concurrency = process.env.AGY_CATALOG_CONCURRENCY ? Number(process.env.AGY_CATALOG_CONCURRENCY) : undefined;
   const budgetMs = process.env.AGY_CATALOG_BUDGET_MS ? Number(process.env.AGY_CATALOG_BUDGET_MS) : undefined;
   const base = JSON.parse(await fs.readFile(path.join(registry, 'data', 'catalog.json'), 'utf8'));
-  const previous = await previousResults();
+  const snapshot = await readSnapshot();
+  const checkpointDir = process.env.AGY_INTAKE_CHECKPOINT;
+  const previous = restoreIntakeState(await resumeSnapshot(snapshot, checkpointDir));
   const maxDshCandidates = Math.min(64, Math.max(0, verificationBacklogSoftLimit - (previous.pending?.length ?? 0)));
   const discovery = await discoverCandidates({ token, previous: previous.discovery, maxDshCandidates,
     verificationBacklog: previous.pending?.length ?? 0 });
@@ -474,20 +483,25 @@ async function main(args) {
     }));
     return result;
   };
+  const checkpoint = async (progress) => {
+    await saveCheckpoint(checkpointDir, snapshot.base, { version: 1, ...progress, discovery: discovery.state });
+    if (process.env.GITHUB_OUTPUT) await fs.appendFile(process.env.GITHUB_OUTPUT, `checkpoint=true\nbase=${snapshot.base}\n`);
+  };
   const { results, pending, report, accepted, throughput, unresolved } = await runIntake({
     submissions, discovered: discovery.candidates,
     previous: discovery.state.retryAt ? { ...previous, throughput: { ...previous.throughput,
       stopReason: 'rate-limited', retryAt: discovery.state.retryAt } } : previous,
-    limit, concurrency, budgetMs, verify
+    limit, concurrency, budgetMs, verify, checkpoint: checkpointDir ? checkpoint : undefined
   });
+  const progress = { version: 1, results, pending, throughput, discovery: discovery.state };
   const { catalog, metadata, state: metadataRefresh, refreshed, report: metadataReport } = await refreshPublishedMetadata(
     mergeCatalog(base, accepted), previous, token);
   catalog.intake = intakeSummary(catalog, report, pending.length, discovery, throughput, unresolved);
-  await writeArtifacts(outputDir, catalog, { version: 1, results, pending, throughput, baselineMetadata: metadata, metadataRefresh, discovery: discovery.state }, {
+  await writeArtifacts(outputDir, catalog, { ...progress, baselineMetadata: metadata, metadataRefresh }, {
     ...catalog.intake, unresolved: unresolvedIntakeResults(results, Number.MAX_SAFE_INTEGER),
     attempts: report, discovery: discovery.metrics, concurrency: throughput.concurrency, batchLimit: throughput.batchLimit,
     baselineRepositoriesRefreshed: refreshed, metadata: metadataReport, warnings: discovery.warnings
-  });
+  }, snapshot.slot);
   console.log(`[catalog] Built ${catalog.itemCount} entries, ${catalog.intake.verifiedTotal} with verified installs, ${report.length} checked this run, ${pending.length} queued`);
 }
 
