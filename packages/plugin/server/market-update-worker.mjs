@@ -363,19 +363,35 @@ export async function applyMarketSelfUpdate(jobDir, { rename = fs.rename, expect
 }
 
 export async function clearMarketUpdateJob(jobDir, result) {
-  await validateJobDir(jobDir);
   const retired = path.join(path.dirname(jobDir), 'finished-' + randomUUID());
-  try {
-    // Detach the old job before deleting its worker record or opening the slot for a retry.
-    await fs.rename(jobDir, retired);
-  } catch (error) {
-    console.error('[agy-market:self-update] Could not detach the finished staging directory:', error.message);
-    await writeMarketUpdateJson(path.join(jobDir, 'state.json'), result);
-    return;
+  const stateFile = path.join(jobDir, 'state.json');
+  for (let attempt = 0; ; attempt++) {
+    await validateJobDir(jobDir);
+    const state = await readMarketUpdateJson(stateFile);
+    if (!state || state.jobId !== result.jobId) {
+      throw new Error('AGY Market staging job changed before cleanup: ' + result.jobId);
+    }
+    try {
+      // Keep the worker record in place until the whole job is detached.
+      await fs.rename(jobDir, retired);
+      break;
+    } catch (error) {
+      // Startup and status readers can briefly hold handles inside pending on Windows.
+      if (process.platform === 'win32' && ['EPERM', 'EACCES', 'EBUSY'].includes(error.code) && attempt < 6) {
+        console.warn('[agy-market:self-update] Waiting to detach staging directory', {
+          jobId: result.jobId, attempt: attempt + 1, code: error.code, jobDir
+        });
+        await delay(30 * 2 ** attempt);
+        continue;
+      }
+      console.error('[agy-market:self-update] Could not detach the finished staging directory:', result.jobId, error.message);
+      await writeMarketUpdateJson(stateFile, result);
+      return;
+    }
   }
   try {
     await assertMarketUpdateDir(retired);
-    await fs.rm(retired, { recursive: true, force: true });
+    await fs.rm(retired, { recursive: true, force: true, maxRetries: 3 });
   } catch (error) {
     console.error('[agy-market:self-update] Could not remove the detached staging directory:', error.message);
   }
