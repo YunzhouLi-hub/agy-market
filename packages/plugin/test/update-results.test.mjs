@@ -36,12 +36,14 @@ test('partial check failure retains known updates with timestamps but excludes t
   assert.equal(result.failedChecks[0].id, 'one');
   assert.equal(result.updates.find((item) => item.id === 'one').checkFailed, true);
   assert.ok(Date.parse(result.failedChecks[0].lastSuccessAt));
-  assert.deepEqual(result.batchPlan.safeIds, ['two']);
+  assert.equal(result.updates.find(item => item.id === 'two').directionReview, true);
+  assert.deepEqual(result.batchPlan.safeIds, []);
   const disk = JSON.parse(await fs.readFile(getMarketPaths().updateResultsFile));
   assert.equal(disk.entries.one.update.targetKey, initial.updates[0].targetKey);
   const recovered = await checkUpdates({ fetchImpl: success });
   assert.equal(recovered.failedChecks.length, 0);
-  assert.deepEqual(recovered.batchPlan.safeIds, ['one', 'two']);
+  assert.ok(recovered.updates.every(item => !item.checkFailed && item.directionReview));
+  assert.deepEqual(recovered.batchPlan.safeIds, []);
   const current = await checkUpdates({ fetchImpl: async () => Response.json({ sha: 'a'.repeat(40) }) });
   assert.equal(current.updates.length, 0);
   assert.equal((await checkUpdates({ fetchImpl: failure })).updates.length, 0);

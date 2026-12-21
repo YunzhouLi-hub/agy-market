@@ -77,7 +77,8 @@ test('skip persists for one exact GitHub commit and keeps it out of the batch qu
   const check = () => checkUpdates({ fetchImpl: async () => Response.json({ sha: latest }) });
   const first = await check();
   const { targetKey } = first.updates[0];
-  assert.deepEqual(first.batchPlan.safeIds, [id]);
+  assert.equal(first.updates[0].direction, 'unknown');
+  assert.deepEqual(first.batchPlan.safeIds, []);
   await setUpdateSkipped({ id, targetKey, skip: true });
   const skipped = await check();
   assert.deepEqual(skipped.updates, []);
@@ -96,7 +97,9 @@ test('skip persists for one exact GitHub commit and keeps it out of the batch qu
   await setUpdateSkipped({ id, targetKey, skip: false });
   assert.deepEqual((await check()).skippedUpdates.map((item) => item.targetKey), [nextTargetKey]);
   latest = 'b'.repeat(40);
-  assert.deepEqual((await check()).batchPlan.safeIds, [id]);
+  const restored = await check();
+  assert.equal(restored.updates[0].targetKey, targetKey);
+  assert.deepEqual(restored.batchPlan.safeIds, []);
 });
 
 test('catalog updates verify the recorded branch even if catalog release metadata is incomplete or stale', async (t) => {
@@ -171,7 +174,9 @@ test('catalog updates verify the recorded branch even if catalog release metadat
     throw new Error(`Unexpected request ${url}`);
   };
   const prepared = await installPrepare({ source: id, expectedUpdateTarget: adoptedUpdate.targetKey, fetchImpl: installFetch });
-  assert.equal((await installCommit({ jobId: prepared.jobId })).success, true);
+  assert.equal(prepared.updateComparison.directionReview, true);
+  await assert.rejects(installCommit({ jobId: prepared.jobId }), /确认更新/);
+  assert.equal((await installCommit({ jobId: prepared.jobId, acceptUpdateReview: true })).success, true);
   assert.deepEqual(await fs.readFile(path.join(record.targetPath, 'SKILL.md')), content);
 });
 

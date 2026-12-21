@@ -402,6 +402,7 @@
           <div id="updates-status" style="font-size:12px;color:var(--text-2);" role="status" data-i18n="updatesEmpty">
             点击右上角按钮检查所有已装社区扩展更新。
           </div>
+          <details id="update-sources" hidden></details>
           <div id="updates-list" style="font-size:12px;color:var(--text-2);"></div>
         </div>
         <div class="glass-slab panel-card">
@@ -496,6 +497,7 @@
               <span data-icon="Download"></span>
               <span data-i18n="backupTitle">备份导出与 Dry-Run 恢复</span>
             </div>
+            <div id="backup-export-summary" role="status" style="color:var(--text-2);font-size:12px"></div>
             <label for="setting-backup-retention" data-i18n="backupRetention">每个扩展保留备份数（1–20）</label>
             <div class="management-actions"><input id="setting-backup-retention" class="field-input" type="number" min="1" max="20" step="1" value="3" /><button id="btn-save-backup-retention" class="btn" data-i18n="saveBackupRetention">保存保留数量</button></div>
             <div id="backup-retention-status" role="status"></div>
@@ -509,6 +511,7 @@
             <textarea id="backup-json" class="field-textarea" style="min-height:130px;" data-i18n-placeholder="backupPlaceholder" placeholder="导出结果将显示在此处；也可粘贴备份 JSON 执行 Dry-Run 差异预览..."></textarea>
             <div id="backup-download-error" role="alert" hidden></div>
             <div id="dryrun-result" style="font-size:11.5px;color:var(--text-2);display:flex;flex-wrap:wrap;align-items:center;gap:8px;"></div>
+            <div id="backup-restore-status" class="scan-box" role="status" aria-live="polite" hidden></div>
           </div>
 
           <div class="glass-slab panel-card">
@@ -2470,18 +2473,21 @@
         const saveBtn = document.getElementById('btn-insp-save');
         saveBtn.textContent = isSaved ? (enMode ? '★ Saved' : '★ 已收藏') : (enMode ? '☆ Save' : '☆ 收藏');
         saveBtn.onclick = async () => {
-          if (itemInSet(item, savedIds)) {
-            savedIds.delete(item.id);
-            for (const id of item.catalogAliases || []) savedIds.delete(id);
-          }
-          else {
-            savedIds.add(item.id);
-            recordBehavior({ item, weight: 3 });
-          }
-          updateCounters();
-          selectItem(item, false);
-          if (currentPage === 'saved') await loadCatalog(false, 1, false);
-          await callAppTool('settings_set', { savedIds: [...savedIds] }).catch(() => {});
+          saveBtn.disabled = true;
+          try {
+            const favoriteChange = itemInSet(item, savedIds)
+              ? { remove: [item.id, ...(item.catalogAliases || [])] } : { add: [item.id] };
+            const settings = await callAppTool('settings_set', { favoriteChange });
+            if (!Array.isArray(settings.savedIds) || settings.savedIds.includes(item.id) !== Boolean(favoriteChange.add)) {
+              throw new Error(enMode ? 'Favorite change not confirmed' : '未确认收藏变更，请刷新后重试');
+            }
+            savedIds = new Set(settings.savedIds);
+            if (favoriteChange.add) recordBehavior({ item, weight: 3 });
+            updateCounters();
+            if (selectedItem === item) selectItem(item, false);
+            if (currentPage === 'saved') await loadCatalog(false, 1, false);
+          } catch (error) { showToast(humanizeError(error), 'error'); }
+          finally { saveBtn.disabled = false; }
         };
 
         const instBtn = document.getElementById('btn-insp-install');
@@ -2606,8 +2612,10 @@
         container.querySelectorAll('[data-apply-theme]').forEach((btn) => {
           btn.addEventListener('click', async (e) => {
             e.stopPropagation();
-            activeThemeId = btn.getAttribute('data-apply-theme');
-            await callAppTool('settings_set', { activeThemeId }).catch(() => {});
+            try {
+              const saved = await callAppTool('settings_set', { activeThemeId: btn.getAttribute('data-apply-theme') });
+              activeThemeId = saved.activeThemeId;
+            } catch (error) { showToast(humanizeError(error), 'error'); return; }
             renderCatalogGrid();
             const inst = installedItems.find((x) => x.id === activeThemeId);
             showActivationModal({
@@ -3601,6 +3609,102 @@
         return catalogRefresh;
       }
 
+      function renderUpdateSources() {
+        const panel = document.getElementById('update-sources');
+        const en = lang === 'en';
+        const items = installedItems.filter(item => item.managed && item.needsSourceConfirmation && !item.linked);
+        panel.hidden = !items.length;
+        if (!items.length) { panel.replaceChildren(); return; }
+        const selected = new Set([...panel.querySelectorAll('input:checked')].map(input => input.value));
+        const groups = new Map();
+        for (const item of items) {
+          const key = item.suggestedSource?.repoUrl || '';
+          if (!groups.has(key)) groups.set(key, []);
+          groups.get(key).push(item);
+        }
+        const form = document.createElement('div');
+        form.className = 'source-form';
+        const rows = document.createElement('div');
+        rows.className = 'source-rows';
+        const selections = new Map();
+        const save = document.createElement('button');
+        save.className = 'btn btn-emerald';
+        const count = () => {
+          save.disabled = !selections.size || selections.size > 500;
+          save.textContent = (en ? 'Confirm selected sources' : '确认所选来源') + ' (' + selections.size + '/500)';
+        };
+        const info = document.createElement('p');
+        info.textContent = en ? 'Check each publisher, branch and folder. This only records update sources.'
+          : '请逐项核对发布者、分支和子目录。确认仅保存来源，不安装扩展。';
+        const summary = document.createElement('summary');
+        summary.textContent = (en ? 'Review update sources' : '核对更新来源') + ' · ' + items.length;
+        for (const [repo, group] of [...groups].sort(([a], [b]) => a && b ? a.localeCompare(b) : a ? -1 : 1)) {
+          const head = document.createElement('strong');
+          head.textContent = repo || (en ? 'No matching source' : '暂无匹配来源');
+          rows.append(head);
+          for (const item of group) {
+            const label = document.createElement('label');
+            const source = item.suggestedSource;
+            const name = item.displayName || item.installDirName;
+            if (source?.branch) {
+              const input = document.createElement('input');
+              input.type = 'checkbox';
+              const binding = { ...source, id: item.id, installationFingerprint: item.installationFingerprint };
+              input.value = JSON.stringify(binding);
+              input.checked = selected.has(input.value);
+              if (input.checked) selections.set(item.id, binding);
+              input.addEventListener('change', () => {
+                if (input.checked) selections.set(item.id, binding);
+                else selections.delete(item.id);
+                count();
+              });
+              label.append(input);
+            } else if (source) {
+              const resolve = document.createElement('button');
+              resolve.className = 'btn';
+              resolve.textContent = en ? 'Resolve branch' : '核对分支';
+              resolve.onclick = () => confirmInstalledSource(item);
+              label.append(resolve);
+            }
+            const evidence = item.sourceEvidence === 'declared' ? (en ? 'Declared' : '本机声明') : (en ? 'Name match only' : '仅名称匹配');
+            label.append(document.createTextNode(name + (source ? ' · ' + evidence + ' · ' +
+              (source.branch || '?') + ' / ' + (source.subdir || (en ? 'root' : '根目录')) : '')));
+            rows.append(label);
+          }
+        }
+        save.onclick = async () => {
+          const confirmedSources = [...selections.values()];
+          if (!confirmedSources.length) return;
+          save.disabled = true;
+          rows.inert = true;
+          try {
+            const response = await callAppTool('adopt_installed', { confirmedSources });
+            if (response.confirmedIds?.length !== confirmedSources.length) throw new Error(en ? 'Confirmation incomplete' : '来源确认回执不完整');
+            info.textContent = (en ? 'Confirmed sources: ' : '已确认来源 ') + confirmedSources.length;
+            showToast(info.textContent);
+            await loadInstalled();
+            await runUpdatesCheck();
+          } catch (error) {
+            info.textContent = humanizeError(error);
+            showToast(info.textContent, 'error');
+          } finally { rows.inert = false; count(); }
+        };
+        count();
+        form.append(info, rows, save);
+        panel.replaceChildren(summary, form);
+      }
+
+      function directionLabel(direction, en) {
+        const labels = {
+          downgrade: ['目标版本较低或分支回退', 'Older version or branch rollback'],
+          diverged: ['提交历史已分叉', 'Diverged history'],
+          prerelease: ['正式版切换至预发布版', 'Switch from stable to prerelease'],
+          revision: ['版本相同，提交不同', 'Same version, different commit'],
+          unknown: ['无法确认升级方向', 'Update direction unknown']
+        };
+        return (labels[direction] || labels.unknown)[en ? 1 : 0];
+      }
+
       function invalidateChangedUpdateResults(items) {
         if (!lastUpdateResults) return;
         const fingerprints = new Map(items.filter((item) => item.managed && item.existsOnDisk !== false).map((item) => [item.id, item.installationFingerprint]));
@@ -3610,6 +3714,7 @@
         const failedChecks = (lastUpdateResults.failedChecks || []).filter(keep);
         const safeIds = lastUpdateResults.batchPlan.safeIds.filter((id) => ids.has(id));
         lastUpdateResults = { ...lastUpdateResults, updates, updateCount: updates.length, failedChecks,
+          coverage: lastUpdateResults.coverage?.filter(keep),
           failedCount: failedChecks.length, skippedUpdates: (lastUpdateResults.skippedUpdates || []).filter(keep),
           batchPlan: { ...lastUpdateResults.batchPlan, safeIds, pausedCount: updates.length - safeIds.length } };
         renderUpdateResults(lastUpdateResults);
@@ -3628,6 +3733,7 @@
         }));
         document.getElementById('installed-warnings').classList.toggle('hidden', warnings.length === 0);
         installedItems = (res.items || []).filter((item) => !item.isSelfHost);
+        renderUpdateSources();
         invalidateChangedUpdateResults(installedItems);
         managedIds = new Set(installedItems.filter((i) => i.managed).map((i) => i.id));
         const ids = new Set();
@@ -3738,7 +3844,7 @@
         } else if (page === 'updates') {
           await Promise.all([loadDiagnostics(), refreshUpdateScheduleUI({ acknowledge: true }), refreshInstallTaskList(), refreshManagementCenter()]);
         } else if (page === 'settings') {
-          await Promise.all([loadSettingsUI(), loadSnapshots()]);
+          await Promise.all([loadSettingsUI(), loadSnapshots(), loadBackupRestore(), loadBackupSummary()]);
         }
       }
 
@@ -4988,7 +5094,12 @@
             let boxCls = 'scan-box info';
             let statusHeadline = enMode ? 'Installed Extension · Source Comparison' : '已安装扩展 · 版本比对';
             let statusSub = '';
-            if (uc.status === 'update-available') {
+            if (uc.directionReview) {
+              boxCls = 'scan-box warn';
+              statusHeadline = directionLabel(uc.direction, enMode);
+              statusSub = enMode ? 'Verify the target before replacing local files.' : '请核对目标版本和提交后再决定是否覆盖。';
+              document.getElementById('btn-scan-confirm').textContent = enMode ? 'Review replacement' : '确认覆盖';
+            } else if (uc.status === 'update-available') {
               boxCls = 'scan-box ok';
               statusHeadline = enMode ? '↑ Update Available' : '↑ 发现可用新版本（建议更新）';
               document.getElementById('btn-scan-confirm').className = 'btn btn-emerald';
@@ -5604,10 +5715,43 @@
         document.getElementById('setting-catalog-url').value = url;
       }
 
+      async function loadBackupSummary() {
+        const summary = document.getElementById('backup-export-summary');
+        try {
+          const counts = await callAppTool('backup_export', { summaryOnly: true });
+          summary.textContent = lang === 'en'
+            ? `Backup entries ${counts.itemCount} · Pinned sources ${counts.pinnedCount} · Need review ${counts.unconfirmedCount}`
+            : `备份共 ${counts.itemCount} 项 · 可按固定提交恢复 ${counts.pinnedCount} 项 · 需另行核对 ${counts.unconfirmedCount} 项`;
+        } catch (error) {
+          summary.textContent = humanizeError(error);
+          console.error('[agy-market:backup] Could not count pinned sources', error);
+        }
+      }
+
+      let settingsFormRevision;
+      let formBaseline;
+      let savedFields;
+
+      async function saveFormChanges(fields, verifyUnchanged = false) {
+        if (!formBaseline) throw new Error(lang === 'en' ? 'Reload settings first.' : '请先重新加载设置。');
+        const patch = Object.fromEntries(Object.entries(fields).filter(([key, value]) =>
+          verifyUnchanged || JSON.stringify(value) !== JSON.stringify(formBaseline[key])));
+        const saved = await callAppTool('settings_set', {
+          ...patch, expectedRevision: settingsFormRevision, expectedFieldRevisions: savedFields
+        });
+        for (const key of Object.keys(patch)) {
+          savedFields[key] = saved.settingsRevision;
+          if (key !== 'githubToken') formBaseline[key] = saved[key];
+        }
+        return saved;
+      }
       async function loadSettingsUI() {
         let s;
         try {
           s = await callAppTool('settings_get', {});
+          settingsFormRevision = s.settingsRevision ?? 0;
+          formBaseline = { ...s };
+          savedFields = {};
           scheduleAutomaticUpdates(s);
         } catch (error) {
           updateCheckSettingsError = humanizeError(error);
@@ -5806,7 +5950,7 @@
             if (currentPage === 'installed') renderInstalledGrid();
           }
         }
-        if (state.lastError) document.getElementById('updates-status').textContent = `${t('installedUpdateCheckFailed')} · ${state.lastError}`;
+        if (state.lastError && !state.lastResult?.failedCount) document.getElementById('updates-status').textContent = `${t('installedUpdateCheckFailed')} · ${state.lastError}`;
         const unread = state.notifications.filter((item) => !item.acknowledgedAt);
         document.getElementById('updates-bell-dot').classList.toggle('hidden', unread.length === 0);
         const unseen = unread.filter((item) => !shownUpdateNotifications.has(item.key));
@@ -5861,11 +6005,11 @@
         await poll();
       }
 
-      function runUpdatesCheck({ silent = false } = {}) {
+      function runUpdatesCheck({ silent = false, ids = null } = {}) {
         if (updateCheckPending) return updateCheckPending;
         if (batchUpdateRunning || skipUpdatePending) return Promise.resolve();
         updateCheckError = '';
-        updateCheckPending = fetchUpdateResults({ silent }).finally(() => {
+        updateCheckPending = fetchUpdateResults({ silent, ids }).finally(() => {
           updateCheckPending = null;
           renderInstalledUpdateCheck();
         });
@@ -5873,7 +6017,7 @@
         return updateCheckPending;
       }
 
-      async function fetchUpdateResults({ silent }) {
+      async function fetchUpdateResults({ silent, ids }) {
         const status = document.getElementById('updates-status');
         const button = document.getElementById('btn-check-updates');
         const enMode = lang === 'en';
@@ -5882,7 +6026,8 @@
         status.removeAttribute('data-i18n');
         if (!silent) status.textContent = enMode ? 'Checking installed extensions…' : '正在检查已安装扩展…';
         try {
-          const res = await callAppTool('updates_check', { refreshCatalog: true });
+          const checked = await callAppTool('updates_check', { refreshCatalog: true, ...(ids ? { ids } : {}) });
+          const res = ids ? (await callAppTool('updates_schedule_status', {})).lastResult : checked;
           renderUpdateResults(res);
           lastUpdateResults = res;
           if (currentPage === 'installed') renderInstalledGrid();
@@ -5916,7 +6061,14 @@
         updatableIds = new Set(res.updates.map((u) => u.id));
         document.getElementById('cnt-updates').textContent = String(res.updates.length);
         status.removeAttribute('data-i18n');
-        const checked = enMode
+        const coverage = res.coverage;
+        const total = status => coverage.filter(row => row.status === status).length;
+        const compared = coverage ? total('current') + total('update') + total('local-newer') : 0;
+        const ready = res.updates.filter(item => !item.checkFailed).length;
+        const checked = coverage ? (enMode
+          ? `Compared ${compared} · Available ${ready} · Unconfirmed sources ${total('unconfirmed')} · Missing data ${total('unavailable')} · Local newer ${total('local-newer')}`
+          : `已比对 ${compared} 项 · 可更新 ${ready} 项 · 来源待确认 ${total('unconfirmed')} 项 · 缺少版本依据 ${total('unavailable')} 项 · 本机较新 ${total('local-newer')} 项`)
+          : enMode
           ? `Checked ${res.checkedCount || 0} managed extensions. ${res.updates.length} available.`
           : `已检查 ${res.checkedCount || 0} 项纳管扩展，${res.updates.length} 项可更新。`;
         status.textContent = [
@@ -5924,12 +6076,20 @@
           res.failedCount ? (enMode ? `${res.failedCount} checks failed.` : `${res.failedCount} 项检查失败。`) : '',
           res.catalogWarning ? t('installedUpdateCatalogWarning') : ''
         ].filter(Boolean).join(' ');
-        const skippedOpen = Boolean(box.querySelector('details')?.open);
+        const failureStage = {
+          dns: enMode ? 'DNS resolution' : '域名解析',
+          connection: enMode ? 'Connection' : '连接',
+          response: enMode ? 'Response' : '响应',
+          validation: enMode ? 'Content validation' : '内容校验',
+          'rate-limit': enMode ? 'Rate limit' : '请求限流'
+        };
+        const skippedOpen = Boolean(box.querySelector('details[data-skipped]')?.open);
         box.innerHTML = `
+          ${coverage && total('unavailable') ? `<details class="scan-box"><summary>${enMode ? 'Missing comparable version or commit' : '查看缺少可比版本或提交的扩展'}</summary><ul>${coverage.filter(row => row.status === 'unavailable').map(row => '<li>' + escapeHtml(row.id) + '</li>').join('')}</ul></details>` : ''}
           ${(res.failedChecks || []).length ? `<div class="scan-box warn">
             <strong>${enMode ? 'Some checks failed; previous results are retained' : '部分检查失败，已保留上次结果'}</strong>
-            <ul>${res.failedChecks.map((item) => `<li><strong>${escapeHtml(item.name)}</strong> · ${escapeHtml(item.error)}<br />${enMode ? 'Last successful check' : '上次成功检查'}：${escapeHtml(item.lastSuccessAt ? new Date(item.lastSuccessAt).toLocaleString(lang) : (enMode ? 'None' : '尚无'))}</li>`).join('')}</ul>
-            <button class="btn" id="btn-retry-update-checks">${enMode ? 'Retry Checks' : '重新检查'}</button>
+            <ul>${res.failedChecks.map((item) => `<li><strong>${escapeHtml(item.name)}</strong> · ${escapeHtml(failureStage[item.stage] || (enMode ? 'Check' : '检查'))} · ${escapeHtml(item.error)}${item.retryAt ? (enMode ? ' · Retry after ' : ' · 可重试时间 ') + escapeHtml(new Date(item.retryAt).toLocaleString(lang)) : ''}<br />${enMode ? 'Last successful check' : '上次成功检查'}：${escapeHtml(item.lastSuccessAt ? new Date(item.lastSuccessAt).toLocaleString(lang) : (enMode ? 'None' : '尚无'))}</li>`).join('')}</ul>
+            <button class="btn" id="btn-retry-update-checks">${enMode ? 'Retry failed checks' : '仅重试失败项'}</button>
           </div>` : ''}
           ${res.updates.length ? `<div style="display:flex;align-items:center;justify-content:space-between;gap:10px;padding-bottom:10px;border-bottom:1px solid var(--border);flex-wrap:wrap;">
             <strong>${enMode ? `Available for batch: ${safeQueue.length} · Manual review: ${pausedCount}` : `可批量更新 ${safeQueue.length} 项，需单独确认 ${pausedCount} 项`}</strong>
@@ -5946,6 +6106,7 @@
                     ${u.previousRisk && u.latestRiskHint && u.previousRisk !== u.latestRiskHint ? `<span class="pill-tag">${enMode ? 'Risk changed' : '风险变动'}：${escapeHtml(friendlyRiskWord(u.previousRisk))} → ${escapeHtml(friendlyRiskWord(u.latestRiskHint))}</span>` : ''}
                     ${Array.isArray(u.addedCapabilities) && u.addedCapabilities.length > 0 ? `<span class="pill-tag"><span class="dot-ind dot-high"></span>${enMode ? 'New permissions' : '新增能力'}：${escapeHtml(u.addedCapabilities.map(friendlyCapLabel).join('、'))}</span>` : ''}
                     ${Array.isArray(u.latestCapabilities) && u.latestCapabilities.length > 0 ? `<span class="pill-tag">${escapeHtml(u.latestCapabilities.slice(0, 3).map(friendlyCapLabel).join(' · '))}</span>` : ''}
+                    ${u.directionReview ? '<span class="pill-tag">' + directionLabel(u.direction, enMode) + '</span>' : ''}
                     ${u.riskEscalated ? `<span class="pill-tag"><span class="dot-ind dot-high"></span>${enMode ? 'Risk Escalated · Paused' : '风险上升 · 已暂停自动更新'}</span>` : ''}
                     ${!u.riskEscalated && u.latestRiskHint === 'high' ? `<span class="pill-tag"><span class="dot-ind dot-high"></span>${enMode ? 'High Risk · Manual Review' : '高风险 · 需手动确认'}</span>` : ''}
                     ${safeIds.has(u.id) && manualReviewTargets.has(u.targetKey) ? `<span class="pill-tag">${enMode ? 'Review required after scan' : '扫描后需单独确认'}</span>` : ''}
@@ -5959,7 +6120,7 @@
               </div>
             `).join('')}
           </div>` : ''}
-          ${skipped.length ? `<details${skippedOpen ? ' open' : ''}>
+          ${skipped.length ? `<details data-skipped${skippedOpen ? ' open' : ''}>
             <summary>${enMode ? `Skipped updates (${skipped.length})` : `已跳过 (${skipped.length})`}</summary>
             ${skipped.map((u) => `<div class="panel-row">
               <span>${escapeHtml(u.name)} · ${escapeHtml(u.latestVersion)}</span>
@@ -5967,7 +6128,11 @@
             </div>`).join('')}
           </details>` : ''}
         `;
-        document.getElementById('btn-retry-update-checks')?.addEventListener('click', () => runUpdatesCheck());
+        document.getElementById('btn-retry-update-checks')?.addEventListener('click', () => {
+          const ids = res.failedChecks.filter(item => !item.retryAt || Date.parse(item.retryAt) <= Date.now()).map(item => item.id);
+          if (!ids.length) return showToast(enMode ? 'Wait for the GitHub rate limit to reset.' : 'GitHub 限流中，请在显示的恢复时间后重试。', 'error');
+          return runUpdatesCheck({ ids });
+        });
         box.querySelectorAll('[data-update-id]').forEach((btn) => {
           const update = res.updates.find((u) => u.id === btn.dataset.updateId);
           btn.addEventListener('click', () => {
@@ -6060,7 +6225,7 @@
             skippedUpdates.push(update);
           } else {
             updates.push(update);
-            if (!update.checkFailed && !update.riskEscalated && update.latestRiskHint !== 'high') safeIds.add(update.id);
+            if (!update.directionReview && !update.checkFailed && !update.riskEscalated && update.latestRiskHint !== 'high') safeIds.add(update.id);
           }
           lastUpdateResults = {
             ...lastUpdateResults, updates, skippedUpdates,
@@ -6076,65 +6241,109 @@
         }
       }
 
+      let backupRestoreRunning = false;
+
+      async function loadBackupRestore() {
+        try {
+          const state = await callAppTool('backup_restore', { action: 'status' });
+          renderBackupRestore(state.run);
+          return state.run;
+        } catch (error) {
+          const box = document.getElementById('backup-restore-status');
+          box.hidden = false;
+          box.textContent = (lang === 'en' ? 'Cannot read restore queue: ' : '无法读取恢复队列：') + humanizeError(error);
+          throw error;
+        }
+      }
+
+      function renderBackupRestore(run) {
+        const box = document.getElementById('backup-restore-status');
+        box.hidden = !run;
+        if (!run) return;
+        const en = lang === 'en';
+        const c = run.counts;
+        const summary = en
+          ? 'Installed ' + c.installed + ' · Failed ' + c.failed + ' · Review ' + c.review + ' · Pending ' + c.pending + ' · Unchanged ' + c.skipped + ' · Cancelled ' + c.cancelled
+          : '已落盘 ' + c.installed + ' ｜ 失败 ' + c.failed + ' ｜ 待确认 ' + c.review + ' ｜ 未处理 ' + c.pending + ' ｜ 已一致 ' + c.skipped + ' ｜ 已取消 ' + c.cancelled;
+        const details = [...run.entries.map((entry) => entry.item.id + '：' + entry.status + (entry.error ? ' — ' + entry.error.message : '')),
+          ...run.plan.needsSourceConfirmation.map((entry) => entry.id + '：' + entry.reason),
+          ...['preferences', 'organization'].map((key) => (key === 'preferences' ? (en ? 'Preferences' : '偏好设置') : (en ? 'Groups / notes' : '分组备注')) + '：' + run[key].status + (run[key].error ? ' — ' + run[key].error.message : '')),
+          ...(run.organization.result?.unresolved || []).map((entry) => entry.id + '：' + entry.reason)];
+        const disabled = backupRestoreRunning || run.cancelled;
+        box.innerHTML = '<strong>' + escapeHtml(summary) + '</strong><p>' + (en ? 'The queue is saved locally. Closing this page pauses dispatch; started tasks remain in Task Center. Installed files do not confirm host activation.' : '队列已保存。关闭页面暂停派发，已启动任务保留在任务中心。已落盘不代表宿主已加载。') + '</p>' +
+          '<details><summary>' + (en ? 'Per-item results' : '查看逐项结果') + '</summary><pre style="white-space:pre-wrap;max-height:240px;overflow:auto">' + escapeHtml(details.join('\n')) + '</pre></details>' +
+          '<button class="btn" data-restore="next" ' + (disabled ? 'disabled' : '') + '>' + (en ? 'Continue restore' : '继续恢复') + '</button> ' +
+          '<button class="btn" data-restore="retry" ' + (disabled ? 'disabled' : '') + '>' + (en ? 'Retry failures' : '重试失败项') + '</button> ' +
+          '<button class="btn" data-restore="cancel">' + (en ? 'Cancel remaining' : '取消剩余队列') + '</button>';
+        box.querySelectorAll('[data-restore]').forEach((button) => button.addEventListener('click', async () => {
+          try {
+            if (button.dataset.restore === 'cancel') {
+              if (!await showConfirm(en ? 'Cancel the remaining restore tasks?' : '取消剩余恢复任务？已安装的扩展会保留。')) return;
+              renderBackupRestore((await callAppTool('backup_restore', { action: 'cancel', id: run.id })).run);
+            } else {
+              if (button.dataset.restore === 'retry') await callAppTool('backup_restore', { action: 'retry', id: run.id });
+              await runBackupRestore(run.id);
+            }
+          } catch (error) { showToast(humanizeError(error), 'error'); }
+        }));
+      }
+
+      async function runBackupRestore(id) {
+        if (backupRestoreRunning) return;
+        backupRestoreRunning = true;
+        try {
+          while (true) {
+            const state = await callAppTool('backup_restore', { action: 'next', id });
+            renderBackupRestore(state.run);
+            if (!state.task) break;
+            const task = state.task;
+            let prep;
+            try { prep = await prepareInstallTask({}, { taskId: task.taskId }); }
+            catch (error) {
+              showToast(humanizeError(error), 'error');
+              // Only advance past an actually failed task; a bridge failure may
+              // leave a live transfer and must not create a busy retry loop.
+              const latest = await callAppTool('install_task_status', { taskId: task.taskId });
+              if (['failed', 'interrupted', 'cancelled'].includes(latest.status)) continue;
+              throw error;
+            }
+            if (prep.installedResult) continue;
+            if (prep.officialRelease || prep.scanReport?.requiresExplicitRiskAck || prep.scanReport?.requiresCoverageReview ||
+                prep.updateComparison?.requiresManualReview || prep.hasUnmanagedConflict) {
+              const go = await showConfirm(lang === 'en' ? 'This restore requires confirmation. Open its existing scan?' : '此恢复项需要确认，是否打开已保存的体检报告？');
+              if (go) await startInstallPrepare(task.options.source, '', { taskId: task.taskId });
+              break;
+            }
+            try { await commitPreparedTask(prep, { acceptRisk: false, conflictPolicy: 'abort' }); }
+            catch (error) { showToast(humanizeError(error), 'error'); break; }
+          }
+          await loadInstalled();
+        } finally {
+          backupRestoreRunning = false;
+          await loadBackupRestore();
+        }
+      }
+
       function renderDryRunResult(plan, label = 'Dry-Run 预览', manifest = null) {
         if (manifest) lastDryRunManifest = manifest;
         const box = document.getElementById('dryrun-result');
-        const enMode = lang === 'en';
-        const pendingItems = [...(plan.toInstall || []), ...(plan.toUpdate || [])];
-        const unconfirmedCount = plan.needsSourceConfirmation?.length || 0;
-        const sourceNotice = unconfirmedCount ? (enMode ? ` · ${unconfirmedCount} need source confirmation` : ` ｜ ${unconfirmedCount} 项来源待确认`) : '';
-        const prefBadge = plan.hasPreferences ? (enMode ? ' · +Preferences' : ' · 含收藏/加速配置') : '';
-        box.innerHTML =
-          `<span>${escapeHtml(label)}：${enMode ? `Install ${plan.toInstall.length} | Update ${plan.toUpdate.length} | Unchanged ${plan.skipped.length}` : `待安装 ${plan.toInstall.length} 项 ｜ 待更新 ${plan.toUpdate.length} 项 ｜ 已一致跳过 ${plan.skipped.length} 项`}${escapeHtml(prefBadge + sourceNotice)}</span>` +
-          (pendingItems.length > 0 || plan.hasPreferences
-            ? `<button id="btn-run-restore" class="btn btn-emerald">${enMode ? `Run Restore (${pendingItems.length})` : `一键执行恢复队列 (${pendingItems.length})`}</button>`
-            : '');
-        const runBtn = document.getElementById('btn-run-restore');
-        if (runBtn) {
-          runBtn.addEventListener('click', async () => {
-            runBtn.disabled = true;
-            let ok = 0;
-            let skipped = 0;
-            if (plan.hasPreferences && lastDryRunManifest) {
-              const prefRes = await callAppTool('backup_apply_preferences', { manifest: lastDryRunManifest }).catch(() => null);
-              if (prefRes?.applied) await loadSettingsUI().catch(() => {});
-            }
-            for (let i = 0; i < pendingItems.length; i += 1) {
-              const item = pendingItems[i];
-              const source = item.repoUrl || item.id;
-              runBtn.textContent = enMode ? `Restoring (${i + 1}/${pendingItems.length})...` : `恢复中 (${i + 1}/${pendingItems.length})...`;
-              let prep;
-              try {
-                prep = await prepareInstallTask({ source });
-                if (prep.officialRelease?.status === 'up-to-date') {
-                  skipped += 1;
-                  continue;
-                }
-                if (prep.officialRelease || prep.scanReport?.requiresExplicitRiskAck || prep.scanReport?.requiresCoverageReview ||
-                    prep.updateComparison?.requiresManualReview || prep.hasUnmanagedConflict) {
-                  if (prep.taskId) await callAppTool('install_task_cancel', { taskId: prep.taskId });
-                  const go = await showConfirm(
-                    enMode ? `${item.id} requires review before restore. Open security scan?` : `恢复项 ${item.id} 需要人工确认。是否打开体检报告？`,
-                    enMode ? 'Backup Restore Security Check' : '备份恢复安全拦截'
-                  );
-                  if (go) {
-                    await startInstallPrepare(source);
-                    break;
-                  }
-                  skipped += 1;
-                  continue;
-                }
-                await commitPreparedTask(prep, { acceptRisk: false, conflictPolicy: 'abort' });
-                ok += 1;
-              } catch (err) {
-                showToast(`${enMode ? 'Restore failed' : '恢复失败'} ${item.id}：${humanizeError(err)}`, 'error');
-              }
-            }
-            showToast(enMode ? `Restore done: ${ok} installed, ${skipped} skipped.` : `恢复队列完成：自动安装 ${ok} 项，跳过 ${skipped} 项`);
-            await loadInstalled();
-            renderCurrentView();
-          });
-        }
+        const en = lang === 'en';
+        const count = plan.toInstall.length + plan.toUpdate.length;
+        const text = en ? 'Install ' + plan.toInstall.length + ' | Update ' + plan.toUpdate.length + ' | Review ' + plan.needsSourceConfirmation.length
+          : '待安装 ' + plan.toInstall.length + ' ｜ 待更新 ' + plan.toUpdate.length + ' ｜ 待确认 ' + plan.needsSourceConfirmation.length;
+        const details = [...plan.needsSourceConfirmation, ...plan.toUpdate.filter(item => item.reason)];
+        box.innerHTML = '<span>' + escapeHtml(label + '：' + text) + '</span>' +
+          (details.length ? '<details><summary>' + (en ? 'Review details' : '查看待确认与修复原因') + '</summary><ul>' +
+            details.map(item => '<li>' + escapeHtml(item.id + ' · ' + item.reason) + '</li>').join('') + '</ul></details>' : '') +
+          (count || plan.hasPreferences || plan.hasOrganization ? '<button id="btn-run-restore" class="btn btn-emerald">' + (en ? 'Start restore' : '开始恢复') + '</button>' : '');
+        document.getElementById('btn-run-restore')?.addEventListener('click', async (event) => {
+          event.currentTarget.disabled = true;
+          try {
+            const state = await callAppTool('backup_restore', { action: 'create', manifest: lastDryRunManifest });
+            await runBackupRestore(state.run.id);
+          } catch (error) { showToast(humanizeError(error), 'error'); }
+          finally { const button = document.getElementById('btn-run-restore'); if (button) button.disabled = false; }
+        });
       }
 
       // Wire events
@@ -6184,8 +6393,8 @@
 
       const toggleTheme = async () => {
         const next = document.documentElement.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
-        applyThemeUi(next);
-        await callAppTool('settings_set', { theme: next }).catch(() => {});
+        try { applyThemeUi((await callAppTool('settings_set', { theme: next })).theme); }
+        catch (error) { showToast(humanizeError(error), 'error'); }
       };
       document.getElementById('btn-theme-top').addEventListener('click', toggleTheme);
       document.getElementById('btn-theme-rail').addEventListener('click', toggleTheme);
@@ -6200,9 +6409,10 @@
       });
 
       document.getElementById('btn-lang').addEventListener('click', async () => {
-        lang = lang === 'zh-CN' ? 'en' : 'zh-CN';
-        applyI18n();
-        await callAppTool('settings_set', { language: lang }).catch(() => {});
+        try {
+          lang = (await callAppTool('settings_set', { language: lang === 'zh-CN' ? 'en' : 'zh-CN' })).language;
+          applyI18n();
+        } catch (error) { showToast(humanizeError(error), 'error'); }
       });
 
       document.getElementById('btn-kbd-focus').addEventListener('click', () => {
@@ -6465,6 +6675,14 @@
           setScanModalState({ loading: false, allowConfirm: true, error: msg });
           return;
         }
+        if (activeJob.updateComparison?.directionReview) {
+          const job = activeJob;
+          const comparison = job.updateComparison;
+          const en = lang === 'en';
+          const message = directionLabel(comparison.direction, en) + '\n' + comparison.currentVersion + ' → ' +
+            comparison.targetVersion + (en ? '\nReplace the installed package?' : '\n仍要覆盖当前安装吗？');
+          if (!await showConfirm(message, en ? 'Review version change' : '确认版本变更') || activeJob !== job) return;
+        }
         if (activeJob.updateComparison?.status === 'up-to-date') {
           const confirmedReinstall = await showConfirm(
             lang === 'en'
@@ -6666,7 +6884,7 @@
           const routeOrderRaw = document.getElementById('setting-route-order')?.value || 'proxy,direct,mirror';
           const routeOrder = routeOrderRaw.split(',').map((s) => s.trim()).filter(Boolean);
           const token = document.getElementById('setting-token').value.trim();
-          const saved = await callAppTool('settings_set', {
+          const saved = await saveFormChanges({
             proxyPrefix: document.getElementById('setting-proxy').value.trim(),
             routeOrder,
             mirrors,
@@ -6678,6 +6896,10 @@
             blockInstallScripts: document.getElementById('setting-block-scripts').classList.contains('on'),
             autoInstallMarketUpdates: document.getElementById('setting-auto-market-updates').classList.contains('on')
           });
+          if (formBaseline.catalogUrl !== saved.catalogUrl) {
+            savedFields.catalogUrl = saved.settingsRevision;
+            formBaseline.catalogUrl = saved.catalogUrl;
+          }
           applyCatalogSource(saved.catalogUrl);
           showGitHubTokenStatus(saved.hasGitHubToken);
           scheduleAutomaticUpdates(saved);
@@ -6689,7 +6911,7 @@
       });
       document.getElementById('btn-clear-token').addEventListener('click', async () => {
         try {
-          const saved = await callAppTool('settings_set', { githubToken: '' });
+          const saved = await saveFormChanges({ githubToken: '' }, true);
           showGitHubTokenStatus(saved.hasGitHubToken);
           showToast(lang === 'en' ? 'Saved token cleared.' : '已清除保存的令牌。');
         } catch (err) {
@@ -6697,9 +6919,11 @@
         }
       });
       document.getElementById('btn-reset-settings').addEventListener('click', async () => {
-        await callAppTool('settings_set', { resetDefaults: true });
-        await loadSettingsUI();
-        showToast(lang === 'en' ? 'Reset to default mirrors and catalog source.' : '已恢复默认镜像列表与目录源');
+        try {
+          await callAppTool('settings_set', { resetDefaults: true, expectedRevision: settingsFormRevision, expectedFieldRevisions: savedFields });
+          await loadSettingsUI();
+          showToast(lang === 'en' ? 'Reset to default mirrors and catalog source.' : '已恢复默认镜像列表与目录源');
+        } catch (err) { showToast(humanizeError(err), 'error'); }
       });
       document.getElementById('btn-create-snap').addEventListener('click', async () => {
         const pluginId = document.getElementById('snapshot-plugin-id').value.trim() || 'manual-patch';
@@ -6718,8 +6942,11 @@
         }
       });
       document.getElementById('btn-export-backup').addEventListener('click', async () => {
-        const manifest = await callAppTool('backup_export', {});
-        document.getElementById('backup-json').value = JSON.stringify(manifest, null, 2);
+        try {
+          const manifest = await callAppTool('backup_export', {});
+          document.getElementById('backup-json').value = JSON.stringify(manifest, null, 2);
+          document.getElementById('backup-download-error').hidden = true;
+        } catch (error) { showManagementError('backup-download-error', error); }
       });
       document.getElementById('btn-download-backup').addEventListener('click', async (event) => {
         const button = event.currentTarget;
@@ -6762,7 +6989,14 @@
       });
       document.getElementById('btn-gist-push').addEventListener('click', async () => {
         try {
-          const r = await callAppTool('backup_gist_push', { gistId: document.getElementById('gist-id').value.trim() });
+          const r = await callAppTool('backup_gist_push', {
+            gistId: document.getElementById('gist-id').value.trim(),
+            expectedRevision: savedFields.gistId ?? settingsFormRevision
+          });
+          if (r.savedRevision !== undefined) {
+            savedFields.gistId = r.savedRevision;
+            formBaseline.gistId = r.gistId;
+          }
           document.getElementById('gist-id').value = r.gistId || '';
           showToast(`已将 ${r.itemCount} 项配置备份同步到云端`);
         } catch (err) {
@@ -6772,7 +7006,7 @@
       document.getElementById('btn-gist-pull').addEventListener('click', async () => {
         try {
           const gid = document.getElementById('gist-id').value.trim();
-          await callAppTool('settings_set', { gistId: gid }).catch(() => {});
+          await saveFormChanges({ gistId: gid }, true);
           const r = await callAppTool('backup_gist_pull', { gistId: gid });
           document.getElementById('backup-json').value = JSON.stringify(r.manifest, null, 2);
           renderDryRunResult(r.dryRun, lang === 'en' ? 'Gist Pull Preview' : '云端拉取预览', r.manifest);
@@ -6784,7 +7018,7 @@
         try {
           const url = document.getElementById('webdav-url').value.trim();
           const username = document.getElementById('webdav-user').value.trim();
-          await callAppTool('settings_set', { webdavUrl: url, webdavUser: username });
+          await saveFormChanges({ webdavUrl: url, webdavUser: username }, true);
           document.getElementById('webdav-url-status').hidden = true;
           const r = await callAppTool('backup_webdav_push', {
             url,
@@ -6800,7 +7034,7 @@
         try {
           const url = document.getElementById('webdav-url').value.trim();
           const username = document.getElementById('webdav-user').value.trim();
-          await callAppTool('settings_set', { webdavUrl: url, webdavUser: username });
+          await saveFormChanges({ webdavUrl: url, webdavUser: username }, true);
           document.getElementById('webdav-url-status').hidden = true;
           const r = await callAppTool('backup_webdav_pull', {
             url,

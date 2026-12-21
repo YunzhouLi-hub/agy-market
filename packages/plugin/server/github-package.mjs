@@ -40,7 +40,7 @@ export async function resolvePackageCommit(source, { token, fetchImpl, useDefaul
   if (!isGitSha(commit?.sha) || !isGitSha(commit?.commit?.tree?.sha)) {
     throw new Error('GitHub response does not identify an immutable commit and tree');
   }
-  return { branch, sha: commit.sha, treeSha: commit.commit.tree.sha, date: commit.commit.committer?.date || commit.commit.author?.date || '', apiBase, request };
+  return { branch, sha: commit.sha, parents: commit.parents, treeSha: commit.commit.tree.sha, date: commit.commit.committer?.date || commit.commit.author?.date || '', apiBase, request };
 }
 
 export async function readPackageTree(commit, subdir) {

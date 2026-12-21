@@ -328,7 +328,8 @@ export async function listInstalledExtensions({ includeSharedSkills = true } = {
         summary: diskItem.summary || matchedCatalog?.summary?.['zh-CN'] || '',
         matchedCatalogId: matchedCatalog?.id || '',
         matchedRepoUrl: needsSourceConfirmation ? '' : managed.source?.repoUrl || '',
-        suggestedSource,
+        suggestedSource: suggestedSource && { ...suggestedSource, installationFingerprint: installationFingerprint(managed) },
+        sourceEvidence: suggestedSource ? (declaredSlug ? 'declared' : 'name') : '',
         needsSourceConfirmation,
         matchedIconUrl: matchedCatalog?.iconUrl || '',
         localIconPath: diskItem.localIconPath || '',
@@ -433,7 +434,7 @@ async function inspectDeclaredCommand(targetPath, config, file, issues) {
   }
 }
 
-async function inspectActivationFiles(type, targetPath) {
+export async function inspectActivationFiles(type, targetPath) {
   const issues = [];
   let installedOnDisk = false;
   try {

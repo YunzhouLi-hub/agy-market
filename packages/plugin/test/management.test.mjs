@@ -38,6 +38,29 @@ test('annotations support local items, serialize concurrent writes, and persist 
   assert.equal((await service.getExtensionAnnotations()).annotations.length, 1);
 });
 
+test('backup restores empty groups and source-bound notes across paths without replacing local notes', async (t) => {
+  const original = await fixture(t);
+  await original.service.changeExtensionGroup({ action: 'create', name: 'Empty' });
+  await original.service.setExtensionAnnotation({ id: 'one', group: 'Work', note: 'portable note' });
+  await original.service.setExtensionAnnotation({ id: 'external__skill__local', note: 'unconfirmed local source' });
+  const backup = await original.service.exportBackupOrganization();
+  assert.equal(JSON.stringify(backup).includes(original.root), false);
+  const restored = await fixture(t);
+  restored.items[0].id = 'same-source-different-path-id';
+  const receipt = await restored.service.importBackupOrganization(backup);
+  assert.deepEqual(receipt.applied, ['one']);
+  assert.equal(receipt.unresolved.length, 1);
+  assert.ok((await restored.service.getExtensionAnnotations()).groups.includes('Empty'));
+  await restored.service.setExtensionAnnotation({ id: restored.items[0].id, note: 'keep local' });
+  assert.equal((await restored.service.importBackupOrganization(backup)).unresolved.length, 2);
+  assert.equal((await restored.service.getExtensionAnnotations()).annotations[0].note, 'keep local');
+  restored.items[0].source.repoUrl = 'https://github.com/other/repo';
+  assert.equal((await restored.service.importBackupOrganization(backup)).applied.length, 0);
+  await assert.rejects(restored.service.importBackupOrganization({ ...backup, annotations: [...backup.annotations, backup.annotations[0]] }), /无效/);
+  await assert.rejects(restored.service.importBackupOrganization({ ...backup, annotations: [{ ...backup.annotations[0], group: ' bad ' }] }), /无效/);
+  await restored.service.getExtensionAnnotations();
+});
+
 test('empty groups persist and renaming or deleting them updates members without losing notes', async (t) => {
   const { service } = await fixture(t);
   const items = await service.getExtensionAnnotations();

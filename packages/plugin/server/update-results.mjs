@@ -27,12 +27,16 @@ export async function withUpdateResults(check) {
         throw new Error('更新检查记录格式无效，请检查 update-check-results.json');
       }
       const entries = new Map(Object.entries(saved.entries));
-      const result = await check(entries);
+      if (saved.retryAt !== undefined && !Number.isFinite(Date.parse(saved.retryAt))) {
+        throw new Error('更新检查限流时间无效，请检查 update-check-results.json');
+      }
+      const limit = { retryAt: Date.parse(saved.retryAt) > Date.now() ? saved.retryAt : undefined };
+      const result = await check(entries, limit);
       const current = (await loadInstalledState()).records || {};
       for (const [id, entry] of entries) {
         if (entry.fingerprint !== installationFingerprint(current[id])) entries.delete(id);
       }
-      await atomicWriteJson(updateResultsFile, { version: 1, entries: Object.fromEntries(entries) });
+      await atomicWriteJson(updateResultsFile, { version: 1, entries: Object.fromEntries(entries), retryAt: limit.retryAt });
       return result;
     });
   } finally {

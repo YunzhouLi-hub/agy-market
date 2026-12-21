@@ -21,6 +21,25 @@ function inventoryMap(inventory) {
   return files;
 }
 
+export async function inspectInstalledProgram(target, inventory) {
+  const current = inventoryMap(await marketUpdatePackageInventory(target));
+  if (inventory === undefined) {
+    return { missing: [], modified: [], count: 0, untrackedProgram: [...current.keys()].some(name => !isMutableExtensionFile(name)) };
+  }
+  const expected = inventoryMap(inventory);
+  const missing = [];
+  const modified = [];
+  let count = 0;
+  for (const [name, file] of expected) {
+    if (isMutableExtensionFile(name)) continue;
+    count++;
+    if (!current.has(name)) missing.push(file.name);
+    else if (current.get(name).hash !== file.hash) modified.push(file.name);
+  }
+  if (!count) throw new Error('安装记录没有可核对的程序文件');
+  return { missing, modified, count };
+}
+
 // Receipts describe only the installed package, never user data merged into it.
 export async function planExtensionFiles(target, incomingInventory, previousInventory) {
   const current = inventoryMap(await marketUpdatePackageInventory(target));

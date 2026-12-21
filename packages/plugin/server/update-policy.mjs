@@ -49,3 +49,58 @@ export async function setUpdateSkipped({ id, targetKey, skip }) {
   }
   return { id, targetKey, skipped: await isUpdateSkipped(id, targetKey) };
 }
+
+function parseRelease(value) {
+  if (typeof value !== 'string' || value.length > 256) return null;
+  const match = /^v?(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-([0-9A-Za-z.-]+))?(?:\+([0-9A-Za-z.-]+))?$/i.exec(value);
+  if (!match) return null;
+  const prerelease = match[4]?.split('.') || [];
+  if (prerelease.some(id => !id || /^0\d+$/.test(id)) || match[5]?.split('.').includes('')) return null;
+  return { core: match.slice(1, 4), prerelease };
+}
+
+function compareIdentifiers(left, right) {
+  if (left === right) return 0;
+  const numericLeft = /^\d+$/.test(left);
+  const numericRight = /^\d+$/.test(right);
+  if (numericLeft !== numericRight) return numericLeft ? -1 : 1;
+  if (numericLeft && left.length !== right.length) return left.length - right.length;
+  return left < right ? -1 : 1;
+}
+
+function compareReleases(target, local) {
+  for (let i = 0; i < 3; i++) {
+    const order = compareIdentifiers(target.core[i], local.core[i]);
+    if (order) return order;
+  }
+  const a = target.prerelease;
+  const b = local.prerelease;
+  if (!a.length || !b.length) return b.length - a.length;
+  for (let i = 0; i < Math.min(a.length, b.length); i++) {
+    const order = compareIdentifiers(a[i], b[i]);
+    if (order) return order;
+  }
+  return a.length - b.length;
+}
+
+export function updateDirection(currentVersion, targetVersion, currentSha, targetSha, history) {
+  const local = parseRelease(currentVersion);
+  const target = parseRelease(targetVersion);
+  const comparable = /^[a-f0-9]{40}$/.test(currentSha) && /^[a-f0-9]{40}$/.test(targetSha);
+  if (comparable && currentSha === targetSha) return 'current';
+  if (history === 'behind') return 'downgrade';
+  if (history === 'diverged') return 'diverged';
+  if (local && target) {
+    const order = compareReleases(target, local);
+    if (order < 0) return 'downgrade';
+    if (!order) return comparable ? 'revision' : 'current';
+    if (!local.prerelease.length && target.prerelease.length) return 'prerelease';
+    if (!comparable || history === 'ahead') return 'upgrade';
+  }
+  if (comparable && history === 'ahead' && !currentVersion && !targetVersion) return 'upgrade';
+  return 'unknown';
+}
+
+export function needsDirectionReview(direction) {
+  return !['current', 'upgrade'].includes(direction);
+}

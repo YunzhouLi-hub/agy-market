@@ -1,4 +1,6 @@
 import crypto from 'node:crypto';
+import { setTimeout as delay } from 'node:timers/promises';
+import { withStateLease } from './state-lease.mjs';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -111,7 +113,7 @@ export async function loadSettings() {
   return { ...DEFAULT_SETTINGS, ...saved };
 }
 
-export function publicSettings({ githubToken, webdavUrl, ...settings }) {
+export function publicSettings({ githubToken, webdavUrl, fieldRevisions, ...settings }) {
   const result = { ...settings, hasGitHubToken: Boolean(githubToken), webdavUrl: '', webdavUrlNeedsReview: false };
   if (webdavUrl) {
     try {
@@ -123,13 +125,66 @@ export function publicSettings({ githubToken, webdavUrl, ...settings }) {
   return result;
 }
 
-export async function saveSettings(patch) {
+function changeFavorites(ids, change) {
+  const action = change && Object.keys(change);
+  if (!action || action.length !== 1 || !['add', 'remove'].includes(action[0])) throw new Error('收藏操作无效');
+  const values = change[action[0]];
+  if (!Array.isArray(values) || !values.length || !values.every(id => typeof id === 'string' && id.trim())) {
+    throw new Error('收藏 ID 无效');
+  }
+  const result = new Set(ids);
+  for (const id of values) {
+    if (action[0] === 'add') result.add(id.trim());
+    else result.delete(id.trim());
+  }
+  return [...result];
+}
+
+export async function saveSettings(patch, { favoriteChange, expectedRevision, expectedFieldRevisions = {} } = {}) {
   const p = await ensureMarketDirs();
-  const write = async () => {
+  const persist = async () => {
     const current = await readJsonSafe(p.settingsFile, {});
-    const next = { ...DEFAULT_SETTINGS, ...current, ...patch, schemaVersion: '1.0.0' };
+    const keys = Object.keys(patch);
+    if (favoriteChange !== undefined) keys.push('savedIds');
+    for (const key of keys) {
+      const revision = expectedFieldRevisions[key] ?? expectedRevision;
+      if (revision === undefined) continue;
+      const invalid = !Number.isSafeInteger(revision) || revision < 0 || revision > (current.settingsRevision ?? 0);
+      const stale = (current.fieldRevisions?.[key] ?? 0) > revision;
+      const changed = key === 'savedIds' && favoriteChange !== undefined || JSON.stringify(current[key]) !== JSON.stringify(patch[key]);
+      if (invalid || (stale && changed)) {
+        throw Object.assign(new Error('设置已被其他窗口修改，请重新加载后再保存'), { code: 'AGY_SETTINGS_CONFLICT' });
+      }
+    }
+    const next = { ...DEFAULT_SETTINGS, ...current, ...patch, schemaVersion: '1.0.0',
+      settingsRevision: (current.settingsRevision ?? 0) + 1 };
+    if (favoriteChange !== undefined) {
+      if (patch.savedIds !== undefined) throw new Error('收藏操作与完整列表不能同时提交');
+      next.savedIds = changeFavorites(next.savedIds, favoriteChange);
+    }
+    next.fieldRevisions = { ...current.fieldRevisions };
+    for (const key of keys) {
+      if (JSON.stringify(current[key] ?? DEFAULT_SETTINGS[key]) !== JSON.stringify(next[key])) {
+        next.fieldRevisions[key] = next.settingsRevision;
+      }
+    }
     await atomicWriteJson(p.settingsFile, next);
     return next;
+  };
+  const write = async () => {
+    const start = Date.now();
+    for (let attempt = 0; ; attempt++) {
+      try {
+        return await withStateLease('settings', persist, { root: p.root });
+      } catch (error) {
+        if (error.code !== 'AGY_SETTINGS_BUSY' || Date.now() - start >= 3000) {
+          console.error('[agy-market:settings] Save failed', { pid: process.pid, code: error.code, elapsedMs: Date.now() - start });
+          throw error;
+        }
+        if (!attempt) console.error('[agy-market:settings] Waiting for settings lease', { pid: process.pid });
+        await delay(Math.min(100, 10 * (attempt + 1)));
+      }
+    }
   };
   const previous = pendingSettingsWrites.get(p.settingsFile);
   // A failed write is reported to its caller. Later settings changes can still proceed.

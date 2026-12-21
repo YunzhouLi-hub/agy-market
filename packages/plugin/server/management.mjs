@@ -37,6 +37,27 @@ function annotationIdentity(item) {
     item.type || '', origin, item.source?.subdir || '']));
 }
 
+function portableAnnotationSource(item) {
+  const origin = item.source?.repoUrl || item.detectedRepoUrl || item.referenceSourceFingerprint;
+  return origin ? hash(JSON.stringify([item.type || '', origin, item.source?.subdir || ''])) : null;
+}
+
+export function validateBackupOrganization(value) {
+  if (!object(value) || value.version !== 1 || !Array.isArray(value.groups) || !Array.isArray(value.annotations) ||
+      value.groups.length > 5000 || value.annotations.length > 50000) throw new Error('备份分组备注格式无效');
+  const seen = new Set();
+  for (const group of value.groups) if (!checkedText(group, 64, '分组').trim() || group !== group.trim()) throw new Error('备份分组格式无效');
+  for (const entry of value.annotations) {
+    checkedId(entry?.id);
+    checkedText(entry.group, 64, '分组');
+    if (entry.group !== entry.group.trim()) throw new Error('备份分组格式无效');
+    checkedText(entry.note, 2000, '备注');
+    if (seen.has(entry.id) || entry.sourceKey !== null && !/^[a-f0-9]{64}$/.test(entry.sourceKey)) throw new Error('备份备注来源或 ID 无效');
+    seen.add(entry.id);
+  }
+  return value;
+}
+
 function validateInventory(items) {
   if (!Array.isArray(items)) throw new Error('扩展盘点结果无效');
   const seen = new Set();
@@ -177,6 +198,44 @@ export function createManagementService({
     return annotationResult(state, validateInventory(items));
   }
 
+  async function exportBackupOrganization() {
+    const store = await annotationStore();
+    const [state, items] = await Promise.all([readAnnotations(store.file), inventory()]);
+    validateInventory(items);
+    return { version: 1, groups: [...annotationGroups(state)].sort(), annotations: items.flatMap((item) => {
+      const entry = state.entries[annotationIdentity(item)];
+      return entry ? [{ id: item.id, sourceKey: portableAnnotationSource(item), group: entry.group, note: entry.note }] : [];
+    }) };
+  }
+
+  async function importBackupOrganization(value) {
+    validateBackupOrganization(value);
+    const result = { applied: [], unchanged: [], unresolved: [] };
+    await updateAnnotations((state, items, groups) => {
+      for (const group of value.groups) groups.add(group.trim());
+      for (const entry of value.annotations) {
+        const matches = entry.sourceKey ? items.filter((item) => item.existsOnDisk !== false && portableAnnotationSource(item) === entry.sourceKey) : [];
+        const item = matches.find((item) => item.id === entry.id) || (matches.length === 1 ? matches[0] : null);
+        if (!item) {
+          result.unresolved.push({ id: entry.id, reason: '扩展未安装或无法唯一确认相同来源，备注未绑定' });
+          continue;
+        }
+        const identity = annotationIdentity(item);
+        const current = state.entries[identity];
+        if (current) {
+          if (current.group === entry.group && current.note === entry.note) result.unchanged.push(entry.id);
+          else result.unresolved.push({ id: entry.id, reason: '本机已有不同分组或备注，已保留本机内容' });
+          continue;
+        }
+        if (entry.group || entry.note) state.entries[identity] = { identity, id: item.id, group: entry.group, note: entry.note, updatedAt: now() };
+        if (entry.group) groups.add(entry.group);
+        result.applied.push(entry.id);
+      }
+      return { action: 'restore-organization', applied: result.applied.length, unresolved: result.unresolved.length };
+    });
+    return result;
+  }
+
   async function updateAnnotations(change) {
     const store = await annotationStore();
     const write = () => withStateLease('extension-annotations', async () => {
@@ -185,6 +244,7 @@ export function createManagementService({
       const groups = annotationGroups(state);
       const audit = change(state, items, groups);
       state.groups = [...groups].sort();
+      validateAnnotations(state);
       await writeJson(store.file, state);
       console.error('[agy-market:management] Personal organization saved', audit);
       return annotationResult(state, items);
@@ -308,7 +368,9 @@ export function createManagementService({
     return { filename: `agy-market-diagnostics-${generatedAt.replace(/[:.]/g, '-')}.json`, report };
   }
 
-  return { getManagementOverview, getExtensionAnnotations, setExtensionAnnotation, changeExtensionGroup, buildDiagnosticReport };
+  return { getManagementOverview, getExtensionAnnotations, setExtensionAnnotation, changeExtensionGroup, buildDiagnosticReport,
+    exportBackupOrganization, importBackupOrganization };
 }
 
-export const { getManagementOverview, getExtensionAnnotations, setExtensionAnnotation, changeExtensionGroup, buildDiagnosticReport } = createManagementService();
+export const { getManagementOverview, getExtensionAnnotations, setExtensionAnnotation, changeExtensionGroup, buildDiagnosticReport,
+  exportBackupOrganization, importBackupOrganization } = createManagementService();

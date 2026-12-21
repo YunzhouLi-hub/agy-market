@@ -3,7 +3,7 @@ import { compareRiskLevel, parseGitHubUrl } from '../../shared/src/index.mjs';
 import { getCatalog } from './catalog.mjs';
 import { fetchWithFallback } from './network.mjs';
 import { hasConfirmedAdoptedSource, isAdoptedRecord, loadInstalledState, loadSettings } from './state.mjs';
-import { isMarketExtension, isUpdateSkipped, OFFICIAL_MARKET_REPOSITORY, updateTargetKey } from './update-policy.mjs';
+import { isMarketExtension, isUpdateSkipped, OFFICIAL_MARKET_REPOSITORY, updateTargetKey, updateDirection, needsDirectionReview } from './update-policy.mjs';
 import { installationFingerprint, withUpdateResults } from './update-results.mjs';
 
 export { OFFICIAL_MARKET_REPOSITORY };
@@ -102,6 +102,7 @@ export async function fetchWhatChanged(owner, repo, {
     if (!Number.isSafeInteger(total) || total < commits.length) throw new Error('Unexpected commit range size');
     return {
       source: currentCommitSha ? 'compare' : 'commits',
+      history: currentCommitSha ? data.status : undefined,
       title: currentCommitSha ? `${currentCommitSha.slice(0, 7)} → ${target.slice(0, 7)}（${total} 条提交）` : `目标 ${target.slice(0, 7)} 的最近提交`,
       summary: commits.slice(0, 10).map((commit) => `- ${commit.sha.slice(0, 7)} ${commit.commit.message.split('\n')[0].slice(0, 200)}`).join('\n'),
       targetCommitSha: target, currentCommitSha, truncated: total > 10, warning: warnings.join('; ')
@@ -113,23 +114,36 @@ export async function fetchWhatChanged(owner, repo, {
   }
 }
 
-export function checkUpdates(options = {}) {
-  return withUpdateResults((entries) => checkUpdateRecords(options, entries));
+function updateFailureStage(error) {
+  if (error.retryAt) return 'rate-limit';
+  const code = error.cause?.code || error.code || '';
+  if (/DNS lookup/i.test(error.message) || ['ENOTFOUND', 'EAI_AGAIN'].includes(code)) return 'dns';
+  if (error.httpStatus || code.startsWith('AGY_RESPONSE_')) return 'response';
+  if (/JSON|commit SHA|Content-Type/i.test(error.message)) return 'validation';
+  if (/^E(CONN|HOST|NET|PIPE|TIMEDOUT)|^UND_ERR_CONNECT/.test(code) || /fetch failed/i.test(error.message)) return 'connection';
+  return 'check';
 }
 
-async function checkUpdateRecords({ ids = null, includeChangelog = false, refreshCatalog = false, fetchImpl }, entries) {
+export function checkUpdates(options = {}) {
+  return withUpdateResults((entries, limit) => checkUpdateRecords(options, entries, limit));
+}
+
+async function checkUpdateRecords({ ids = null, includeChangelog = false, refreshCatalog = false, fetchImpl }, entries, limit) {
   const state = await loadInstalledState();
   const settings = await loadSettings();
   let catalogResult = await getCatalog({ preferLocal: true, fetchImpl });
-  if (refreshCatalog && fetchImpl !== null && (catalogResult.isStale || catalogResult.source === 'bundled-seed')) {
+  if (refreshCatalog && !limit.retryAt && fetchImpl !== null && (catalogResult.isStale || catalogResult.source === 'bundled-seed')) {
     catalogResult = await getCatalog({ forceRefresh: true, fetchImpl });
   }
   const { catalog } = catalogResult;
   const catalogMap = new Map(catalog.items.map((item) => [item.id, item]));
 
-  const records = Object.values(state.records || {}).filter(
-    (r) => !isMarketExtension(r) && (!ids || ids.includes(r.id)) && (!isAdoptedRecord(r) || hasConfirmedAdoptedSource(r))
-  );
+  const inventory = Object.values(state.records || {}).filter(r => !isMarketExtension(r) && (!ids || ids.includes(r.id)));
+  const coverage = new Map(inventory.map(record => [record.id, {
+    id: record.id, installationFingerprint: installationFingerprint(record),
+    status: isAdoptedRecord(record) && !hasConfirmedAdoptedSource(record) ? 'unconfirmed' : 'unavailable'
+  }]));
+  const records = inventory.filter(record => coverage.get(record.id).status !== 'unconfirmed');
 
   const updates = new Array(records.length);
   const failures = new Array(records.length);
@@ -139,7 +153,6 @@ async function checkUpdateRecords({ ids = null, includeChangelog = false, refres
   const releaseVersion = /^v?\d+\.\d+\.\d+(?:[-+][\da-z.+-]+)?$/i;
   const deadline = Date.now() + 16000;
   const branchRequests = new Map();
-  let rateLimited = false;
   let nextRecord = 0;
   const headers = settings.githubToken ? { Authorization: `Bearer ${settings.githubToken}` } : {};
 
@@ -147,14 +160,15 @@ async function checkUpdateRecords({ ids = null, includeChangelog = false, refres
     const url = `${githubRepoApi(repo.owner, repo.name)}/commits/${encodeURIComponent(branch)}`;
     if (!branchRequests.has(url)) {
       const timeoutMs = Math.min(8000, deadline - Date.now());
-      if (timeoutMs <= 0 || rateLimited) throw new Error('GitHub update check reached its time or rate limit');
+      if (limit.retryAt) throw Object.assign(new Error('GitHub 请求限流'), { retryAt: limit.retryAt });
+      if (timeoutMs <= 0) throw new Error('GitHub update check timed out');
       branchRequests.set(url, fetchWithFallback(url, {
         expect: 'json', timeoutMs, directOnly: true, maxBytes: 1024 * 1024, headers, fetchImpl
       }).then(({ data }) => {
         if (!fullSha.test(data?.sha || '')) throw new Error('GitHub did not return a full commit SHA');
         return data;
       }).catch((error) => {
-        if ([403, 429].includes(error.httpStatus)) rateLimited = true;
+        if (error.retryAt && (!limit.retryAt || error.retryAt > limit.retryAt)) limit.retryAt = error.retryAt;
         throw error;
       }));
     }
@@ -177,17 +191,21 @@ async function checkUpdateRecords({ ids = null, includeChangelog = false, refres
     const currentVersion = rec.source?.installedVersion || '';
     const catalogSha = remote?.latest?.commitSha || '';
     const catalogVersion = remote?.latest?.version || '';
-    const versionSuggestsUpdate = releaseVersion.test(catalogVersion) && (releaseVersion.test(currentVersion)
-      ? catalogVersion.replace(/^v/i, '') !== currentVersion.replace(/^v/i, '')
-      : Boolean(rec.adoptedAt && !currentSha));
+    const catalogDirection = updateDirection(currentVersion, catalogVersion, currentSha, catalogSha);
+    const versionSuggestsUpdate = ['upgrade', 'prerelease'].includes(catalogDirection);
+    const outcome = coverage.get(rec.id);
     const live = fetchImpl !== null && repoUrl && (fullSha.test(currentSha) || versionSuggestsUpdate)
       ? await branchHead(parseGitHubUrl(repoUrl), branch) : null;
     const latestSha = live?.sha || catalogSha;
     const latestVersion = !live || latestSha === catalogSha ? catalogVersion : '';
-    const hasUpdate = fullSha.test(latestSha) && fullSha.test(currentSha)
-      ? latestSha !== currentSha
-      : versionSuggestsUpdate;
-    if (!hasUpdate) return null;
+    const history = live?.parents?.some(parent => parent.sha === currentSha) ? 'ahead' : undefined;
+    const direction = updateDirection(currentVersion, latestVersion, currentSha, latestSha, history);
+    if (direction === 'current' || direction === 'downgrade') {
+      outcome.status = direction === 'current' ? 'current' : 'local-newer';
+      return null;
+    }
+    if (!versionSuggestsUpdate && !(fullSha.test(latestSha) && fullSha.test(currentSha))) return null;
+    outcome.status = 'update';
 
     const prevRisk = rec.lastScanRisk || 'low';
     const nextRisk = remote?.riskHint || prevRisk;
@@ -207,6 +225,7 @@ async function checkUpdateRecords({ ids = null, includeChangelog = false, refres
     return {
       id: rec.id, name: remote?.displayName?.['zh-CN'] || remote?.name || rec.installDirName,
       installationFingerprint: installationFingerprint(rec),
+      direction, directionReview: needsDirectionReview(direction),
       currentVersion: currentVersion || currentSha.slice(0, 7),
       latestVersion: releaseVersion.test(latestVersion) ? latestVersion : latestSha.slice(0, 7),
       targetKey: updateTargetKey({ repoUrl, branch, subdir }, latestSha, latestVersion),
@@ -225,14 +244,20 @@ async function checkUpdateRecords({ ids = null, includeChangelog = false, refres
       if (entries.get(record.id)?.fingerprint !== fingerprint) entries.delete(record.id);
       try {
         updates[index] = await checkRecord(record);
-        entries.set(record.id, { fingerprint, checkedAt: new Date().toISOString(), update: updates[index] });
+        if (coverage.get(record.id).status !== 'unavailable') {
+          const checkedAt = new Date().toISOString();
+          coverage.get(record.id).lastSuccessAt = checkedAt;
+          entries.set(record.id, { fingerprint, checkedAt, update: updates[index] });
+        }
       } catch (error) {
+        coverage.get(record.id).status = 'failed';
         failedCount += 1;
         const last = entries.get(record.id);
         failures[index] = {
           id: record.id, name: record.installDirName || record.id,
           installationFingerprint: fingerprint,
-          error: error.message, lastSuccessAt: last?.checkedAt || '', retainedUpdate: Boolean(last?.update)
+          error: error.message, stage: updateFailureStage(error), retryAt: error.retryAt,
+          lastSuccessAt: last?.checkedAt || '', retainedUpdate: Boolean(last?.update)
         };
         if (last?.update) updates[index] = { ...last.update, checkFailed: true, lastConfirmedAt: last.checkedAt };
         console.warn('[agy-market:updates] Version lookup failed', record.id, {
@@ -251,7 +276,8 @@ async function checkUpdateRecords({ ids = null, includeChangelog = false, refres
   const { concurrencyLimit, safeQueue, pausedForReview } = planBatchUpdates(available);
   return {
     checkedAt: new Date().toISOString(),
-    checkedCount: records.length,
+    coverage: [...coverage.values()].filter(row => row.installationFingerprint === installationFingerprint(current[row.id])),
+    checkedCount: records.filter((_, i) => stillInstalled(i)).length,
     failedCount: failedChecks.length,
     failedChecks,
     catalogWarning: catalogResult.staleWarning || '',
@@ -273,10 +299,14 @@ export function planBatchUpdates(updates = []) {
   const safeQueue = [];
   const pausedForReview = [];
   for (const item of updates) {
-    if (item.checkFailed || item.riskEscalated || item.latestRiskHint === 'high') {
+    const versions = updateDirection(item.currentVersion, item.latestVersion);
+    const directionReview = item.directionReview || (item.direction ?? versions) !== 'upgrade' ||
+      versions === 'downgrade' || versions === 'prerelease';
+    if (item.checkFailed || directionReview || item.riskEscalated || item.latestRiskHint === 'high') {
       pausedForReview.push({
         ...item,
-        pauseReason: item.checkFailed ? '本次检查失败，保留上次结果；重新检查成功后才可批量更新' : item.riskEscalated
+        pauseReason: item.checkFailed ? '本次检查失败，保留上次结果；重新检查成功后才可批量更新' : directionReview
+          ? '版本方向或提交关系需单独确认' : item.riskEscalated
           ? `风险等级上升（${item.previousRisk} → ${item.latestRiskHint}），已自动暂停等待人工确认`
           : '高风险扩展不参与静默批量更新，需人工确认'
       });

@@ -1,4 +1,6 @@
 import crypto from 'node:crypto';
+import { inspectActivationFiles } from './agy-bridge.mjs';
+import { inspectInstalledProgram } from './extension-files.mjs';
 import { constants, createWriteStream } from 'node:fs';
 import fs from 'node:fs/promises';
 import os from 'node:os';
@@ -7,8 +9,18 @@ import { Transform } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { disposeResponse, parseWebDavUrl, readResponseBuffer } from './outbound.mjs';
 import { getHomeDir, getMarketPaths, hasConfirmedAdoptedSource, isAdoptedRecord, loadInstalledState, loadSettings, saveSettings } from './state.mjs';
+import { sameBackupSource, validateBackupItem, validateBackupManifest } from './backup-format.mjs';
 
-export async function exportBackupManifest() {
+function pinnedRestoreTarget(item) {
+  const target = validateBackupItem(item, { requirePinned: true });
+  if (target.repoUrl.toLowerCase() === 'https://github.com/yunzhouli-hub/agy-market' && !target.subdir) {
+    throw new Error('AGY Market 自身请使用专用版本检查和正式安装包更新');
+  }
+  return target;
+}
+
+export async function exportBackupManifest({ summaryOnly = false } = {}) {
+  const { exportBackupOrganization } = await import('./management.mjs');
   const [state, settings] = await Promise.all([loadInstalledState(), loadSettings()]);
   const items = Object.values(state.records || {}).map((r) => {
     const sourceRequiresConfirmation = isAdoptedRecord(r) && !hasConfirmedAdoptedSource(r);
@@ -25,12 +37,23 @@ export async function exportBackupManifest() {
       ...(sourceRequiresConfirmation ? { sourceRequiresConfirmation: true } : {})
     };
   });
+  if (summaryOnly) {
+    const reasons = new Map();
+    for (const item of items) {
+      try { pinnedRestoreTarget(item); }
+      catch (error) { reasons.set(error.message, (reasons.get(error.message) || 0) + 1); }
+    }
+    const unconfirmedCount = [...reasons.values()].reduce((sum, count) => sum + count, 0);
+    return { itemCount: items.length, pinnedCount: items.length - unconfirmedCount, unconfirmedCount,
+      reasons: Object.fromEntries(reasons) };
+  }
   // Never include tokens or passwords in exported manifest
   return {
-    schemaVersion: '1.0.0',
+    schemaVersion: '1.1.0',
     exportedAt: new Date().toISOString(),
     itemCount: items.length,
     items,
+    organization: await exportBackupOrganization(),
     preferences: {
       savedIds: Array.isArray(settings.savedIds) ? settings.savedIds : [],
       activeThemeId: settings.activeThemeId || '',
@@ -42,8 +65,10 @@ export async function exportBackupManifest() {
 }
 
 export async function dryRunImportManifest(manifest) {
-  if (!manifest || !Array.isArray(manifest.items)) {
-    throw new Error('无效的备份清单格式（缺少 items 数组）');
+  manifest = validateBackupManifest(manifest);
+  if (manifest.organization !== undefined) {
+    const { validateBackupOrganization } = await import('./management.mjs');
+    validateBackupOrganization(manifest.organization);
   }
   const state = await loadInstalledState();
   const records = state.records || {};
@@ -52,28 +77,55 @@ export async function dryRunImportManifest(manifest) {
     toUpdate: [],
     skipped: [],
     needsSourceConfirmation: [],
+    hasOrganization: Boolean(manifest.organization),
     hasPreferences: Boolean(manifest.preferences && typeof manifest.preferences === 'object')
   };
 
+  const { targetDirectoryExists } = await import('./installer.mjs');
   for (const item of manifest.items) {
-    if (item.sourceRequiresConfirmation === true) {
-      plan.needsSourceConfirmation.push(item);
+    let restoreTarget;
+    try { restoreTarget = pinnedRestoreTarget(item); }
+    catch (error) {
+      plan.needsSourceConfirmation.push({ ...item, reason: error.message });
       continue;
     }
-    const existing = records[item.id];
+    const existing = Object.hasOwn(records, item.id) ? records[item.id] : null;
+    if (existing && (!sameBackupSource(item, existing) ||
+        isAdoptedRecord(existing) && !hasConfirmedAdoptedSource(existing))) {
+      plan.needsSourceConfirmation.push({ ...item, reason: '本机扩展来源、类型、目录或跟踪分支与备份不一致，请先核对' });
+      continue;
+    }
+    const existsOnDisk = existing?.targetPath && await targetDirectoryExists(existing.targetPath);
     if (!existing) {
-      plan.toInstall.push(item);
-    } else if (
-      item.commitSha &&
-      existing.source?.installedCommitSha &&
-      item.commitSha !== existing.source.installedCommitSha
-    ) {
+      plan.toInstall.push({ ...item, restoreTarget });
+    } else if (!existsOnDisk) {
       plan.toUpdate.push({
-        ...item,
+        ...item, restoreTarget,
         currentCommitSha: existing.source.installedCommitSha
       });
     } else {
-      plan.skipped.push(item);
+      const integrity = await inspectInstalledProgram(existing.targetPath, existing.packageInventory);
+      if (integrity.untrackedProgram) {
+        plan.needsSourceConfirmation.push({ ...item, reason: '原安装记录缺少文件清单，无法核对本地程序修改' });
+        continue;
+      }
+      if (item.commitSha !== existing.source?.installedCommitSha && !integrity.modified.length) {
+        plan.toUpdate.push({ ...item, restoreTarget, currentCommitSha: existing.source.installedCommitSha });
+        continue;
+      }
+      const { issues } = await inspectActivationFiles(item.type, existing.targetPath);
+      const invalid = issues.find(issue => issue.code !== 'MISSING_ENTRY');
+      if (integrity.modified.length || invalid) {
+        const reason = invalid?.message || '本地程序文件已修改：' + integrity.modified.slice(0, 5).join('、');
+        plan.needsSourceConfirmation.push({ ...item, reason });
+      } else if (issues.length || integrity.missing.length) {
+        const reason = issues[0]?.message || '缺少程序文件：' + integrity.missing.slice(0, 5).join('、');
+        plan.toUpdate.push({ ...item, restoreTarget, currentCommitSha: item.commitSha, reason });
+      } else if (!integrity.count) {
+        plan.needsSourceConfirmation.push({ ...item, reason: '原安装记录缺少文件清单，无法核对程序完整性' });
+      } else {
+        plan.skipped.push(item);
+      }
     }
   }
 
@@ -109,6 +161,7 @@ export async function applyBackupPreferences(manifest) {
 export async function syncBackupToGist({
   token,
   gistId = '',
+  expectedRevision,
   fetchImpl = globalThis.fetch
 } = {}) {
   const settings = await loadSettings();
@@ -125,6 +178,8 @@ export async function syncBackupToGist({
 
   const res = await fetchImpl(url, {
     method,
+    redirect: 'manual',
+    signal: AbortSignal.timeout(15000),
     headers: {
       'User-Agent': 'agy-market/0.1.22',
       Accept: 'application/vnd.github+json',
@@ -143,14 +198,23 @@ export async function syncBackupToGist({
   });
 
   if (!res.ok) {
+    await disposeResponse(res);
     throw new Error(`GitHub Gist 同步失败（HTTP ${res.status}）`);
   }
-  const data = await res.json();
+  const data = JSON.parse((await readResponseBuffer(res, 8 * 1024 * 1024)).toString('utf8'));
+  if (typeof data.id !== 'string' || !data.id) throw new Error('GitHub Gist 响应缺少 ID，无法确认备份结果');
+  let savedRevision;
   if (data.id && !gistId) {
-    await saveSettings({ gistId: data.id }).catch(() => {});
+    try { savedRevision = (await saveSettings({ gistId: data.id }, { expectedRevision })).settingsRevision; }
+    catch (cause) {
+      console.error('[agy-market:backup] Gist uploaded but local ID persistence failed', { gistId: data.id, code: cause.code });
+      throw Object.assign(new Error(`备份已上传到 Gist ${data.id}，但本机未能保存该 ID；请记录此 ID 后重试保存设置`, { cause }),
+        { code: 'BACKUP_GIST_LOCAL_SAVE_FAILED', gistId: data.id });
+    }
   }
   return {
     gistId: data.id,
+    savedRevision,
     htmlUrl: data.html_url || '',
     updatedAt: data.updated_at || new Date().toISOString(),
     itemCount: manifest.itemCount
@@ -172,13 +236,15 @@ export async function pullBackupFromGist({
   if (authToken) headers.Authorization = `Bearer ${authToken}`;
 
   const res = await fetchImpl(`https://api.github.com/gists/${encodeURIComponent(gistId)}`, {
-    headers
+    headers, redirect: 'manual', signal: AbortSignal.timeout(15000)
   });
   if (!res.ok) {
+    await disposeResponse(res);
     throw new Error(`拉取 GitHub Gist 失败（HTTP ${res.status}）`);
   }
-  const data = await res.json();
+  const data = JSON.parse((await readResponseBuffer(res, 8 * 1024 * 1024)).toString('utf8'));
   const file = data.files?.['agy-market-backup.json'];
+  if (file?.truncated) throw new Error('GitHub 返回的备份内容已截断，请下载完整清单后导入');
   if (!file?.content) {
     throw new Error('该 Gist 中未找到 agy-market-backup.json');
   }

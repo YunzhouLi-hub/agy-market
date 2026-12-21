@@ -1,4 +1,5 @@
 import crypto from 'node:crypto';
+import { sameBackupSource, validateBackupItem } from './backup-format.mjs';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { compareRiskLevel, isPortablePathSegment, isRepositorySubdir, parseGitHubUrl, sanitizeDirName, verifiedCatalogCommit } from '../../shared/src/index.mjs';
@@ -25,7 +26,8 @@ import {
 } from './state.mjs';
 import { safeExtractArchive } from './tar.mjs';
 import { checkOfficialMarketRelease, fetchWhatChanged, OFFICIAL_MARKET_REPOSITORY } from './updater.mjs';
-import { isUpdateSkipped, updateTargetKey } from './update-policy.mjs';
+import { installationFingerprint } from './update-results.mjs';
+import { isUpdateSkipped, updateTargetKey, updateDirection, needsDirectionReview } from './update-policy.mjs';
 
 const pendingJobs = new Map();
 const INSTALL_JOB_FORMAT = 5;
@@ -173,7 +175,7 @@ function installedOwner(state, source, targetPath) {
   return own;
 }
 
-async function targetDirectoryExists(targetPath) {
+export async function targetDirectoryExists(targetPath) {
   const home = path.dirname(getMarketPaths().root);
   if (!isInsideAllowedExtensionRoot(targetPath)) throw new Error('安装目标超出扩展目录范围');
   const realHome = await fs.realpath(home);
@@ -304,6 +306,7 @@ export async function installPrepare({
   source, // catalog item ID or GitHub URL
   expectedUpdateTarget = '',
   checkForUpdate = false,
+  restoreTarget = null,
   archiveBuffer = null, // optional pre-fetched buffer for tests/offline
   fetchImpl,
   validateHostCli = true,
@@ -311,6 +314,11 @@ export async function installPrepare({
   onProgress,
   jobId = `job_${Date.now()}_${crypto.randomBytes(4).toString('hex')}`
 }) {
+  if (restoreTarget !== null) {
+    restoreTarget = validateBackupItem(restoreTarget, { requirePinned: true });
+    if (source !== restoreTarget.id || expectedUpdateTarget || checkForUpdate) throw new Error('备份恢复目标与安装请求不一致');
+    if (archiveBuffer) throw new Error('固定提交恢复必须执行 Git 树和文件哈希校验');
+  }
   if (typeof jobId !== 'string' || !/^job_[a-z0-9_]+$/i.test(jobId)) throw new Error('Invalid install job ID');
   const checkpoint = async (phase, progress = {}) => {
     signal?.throwIfAborted();
@@ -342,7 +350,16 @@ export async function installPrepare({
     }
 
     const adopted = isAdoptedRecord(recorded);
-    if (adopted || (recorded?.source?.repoUrl && (!catalogMatch || expectedUpdateTarget || checkForUpdate))) {
+    if (restoreTarget) {
+      if (recorded && !sameBackupSource(restoreTarget, recorded)) throw new Error('备份目标与本机来源、目录或跟踪分支不一致，请先核对');
+      const declared = parseGitHubUrl(restoreTarget.repoUrl);
+      sourceMeta = { type: 'sideload', id: restoreTarget.id, name: restoreTarget.installDirName,
+        repoUrl: declared.url, owner: declared.owner, repoName: declared.name,
+        branch: restoreTarget.branch, subdir: restoreTarget.subdir, version: '', commitSha: '' };
+      verifiedCommit = restoreTarget.commitSha;
+      forcePatchHighRisk = restoreTarget.type === 'patch';
+      console.error(`[agy-market:backup] Preparing pinned restore job=${jobId} id=${sourceMeta.id} commit=${verifiedCommit} subdir=${sourceMeta.subdir}`);
+    } else if (adopted || (recorded?.source?.repoUrl && (!catalogMatch || expectedUpdateTarget || checkForUpdate))) {
       if (adopted && !hasConfirmedAdoptedSource(recorded)) throw new Error('请先在已安装扩展中确认更新来源');
       const declared = parseGitHubUrl(recorded.source.repoUrl);
       useDefaultBranch = !recorded.source.branch;
@@ -486,6 +503,7 @@ export async function installPrepare({
     const scanReport = conversionReport
       ? await scanDirectory(stagingDir, { forcePatchHighRisk })
       : preScan;
+    if (restoreTarget && scanReport.detectedType !== restoreTarget.type) throw new Error('备份声明类型与固定提交的实际扩展类型不一致');
     console.error(`[agy-market] scanned package job=${jobId} type=${scanReport.detectedType} format=${scanReport.sourceFormat} risk=${scanReport.riskLevel} findings=${scanReport.findings.length}`);
 
     const topLevelEntries =
@@ -508,11 +526,16 @@ export async function installPrepare({
     const state = await loadInstalledState();
     await checkpoint('comparing');
     const existing = Object.hasOwn(state.records || {}, sourceMeta.id) ? state.records[sourceMeta.id] : null;
+    if (restoreTarget && existing && !sameBackupSource(restoreTarget, existing)) throw new Error('备份目标与本机安装记录不一致，请重新预览');
     let { dirName, targetPath } = await resolveTargetDir(
       scanReport.detectedType,
       stagingDir,
       sourceMeta.name
     );
+    if (restoreTarget && !existing) {
+      dirName = restoreTarget.installDirName;
+      targetPath = path.join(path.dirname(targetPath), dirName);
+    }
     if (existing) {
       if (!isInsideAllowedExtensionRoot(existing.targetPath)) {
         throw new Error('升级后的扩展类型或安装目录与原记录不一致');
@@ -572,27 +595,17 @@ export async function installPrepare({
     }
 
     const targetCommitSha = sourceMeta.commitSha || '';
-    let updateStatus = 'new-install';
-    if (isAlreadyInstalled) {
-      const curSemantic = currentVersion && !genericBranchSet.has(currentVersion);
-      const tgtSemantic = resolvedTargetVersion && !genericBranchSet.has(resolvedTargetVersion);
-      if (curSemantic && tgtSemantic && currentVersion !== resolvedTargetVersion) {
-        updateStatus = 'update-available';
-      } else if (currentCommitSha && targetCommitSha && currentCommitSha !== targetCommitSha) {
-        updateStatus = 'update-available';
-      } else if (
-        (currentCommitSha && targetCommitSha && currentCommitSha === targetCommitSha) ||
-        (curSemantic && tgtSemantic && currentVersion === resolvedTargetVersion && (!currentCommitSha || !targetCommitSha))
-      ) {
-        updateStatus = 'up-to-date';
-      } else {
-        updateStatus = 'reinstall';
-      }
-    }
+    const direction = isAlreadyInstalled
+      ? updateDirection(currentVersion, incomingManifestVersion, currentCommitSha, targetCommitSha,
+        whatChanged.history ?? (commit?.parents?.some(parent => parent.sha === currentCommitSha) ? 'ahead' : undefined))
+      : 'new-install';
+    const directionReview = isAlreadyInstalled && needsDirectionReview(direction);
+    let updateStatus = !isAlreadyInstalled ? 'new-install' : direction === 'current' ? 'up-to-date'
+      : direction === 'unknown' && !targetCommitSha ? 'reinstall' : 'update-available';
 
     const riskDiff = computeRiskDiff(scanReport, baselineReport);
     const requiresManualReview = isAlreadyInstalled &&
-      (localFiles?.requiresReview || installedManifestInvalid || !baselineReport || compareRiskLevel(scanReport.riskLevel, baselineReport.riskLevel) > 0 ||
+      (directionReview || localFiles?.requiresReview || installedManifestInvalid || !baselineReport || compareRiskLevel(scanReport.riskLevel, baselineReport.riskLevel) > 0 ||
         scanReport.requiresCoverageReview ||
         Object.values(riskDiff.addedCapabilities).some((entries) => entries.length > 0));
     if (updateStatus === 'up-to-date' && requiresManualReview) updateStatus = 'reinstall';
@@ -600,6 +613,7 @@ export async function installPrepare({
     const updateComparison = {
       isAlreadyInstalled,
       status: updateStatus,
+      direction, directionReview,
       currentVersion: currentVersion || (currentCommitSha ? currentCommitSha.slice(0, 7) : ''),
       currentCommitSha,
       targetVersion: resolvedTargetVersion,
@@ -612,6 +626,8 @@ export async function installPrepare({
 
     const job = {
       format: INSTALL_JOB_FORMAT,
+      installedFingerprint: installationFingerprint(existingRecord),
+      diskVersion,
       jobId,
       ...(expectedUpdateTarget ? { expectedUpdateTarget } : {}),
       jobRoot,
@@ -746,6 +762,11 @@ async function commitPreparedInstall({
     const preflightOwner = installedOwner(preflightState, job.sourceMeta, job.targetPath);
     const preflightExists = await targetDirectoryExists(job.targetPath);
     await reconcileExtensionUpdate(job.targetPath, preflightState.records);
+    const diskVersion = preflightExists ? (await readInstalledVersion(job.targetPath, jobId)).version : '';
+    if (job.installedFingerprint !== installationFingerprint(preflightOwner) || job.diskVersion !== diskVersion) {
+      console.error('[agy-market:install] Stale preview', { jobId, id: job.sourceMeta.id });
+      throw new Error('安装记录或本机版本已变更，请重新扫描后确认');
+    }
     requireConflictApproval(!preflightOwner && preflightExists);
     if (job.updateComparison?.requiresManualReview && acceptUpdateReview !== true) {
       throw new Error('风险、扫描覆盖、启动声明或本地文件保留需要审核，请打开安全体检确认更新');
@@ -938,12 +959,48 @@ function isInsideAllowedExtensionRoot(targetPath) {
   });
 }
 
+async function bindSource(state, item, candidate, branch) {
+  const record = state.records?.[item.id];
+  if (!record || !isAdoptedRecord(record) || hasConfirmedAdoptedSource(record) ||
+      !sameResolvedPath(record.targetPath, item.targetPath) || !await targetDirectoryExists(item.targetPath)) {
+    throw new Error('扩展纳管记录已变更，请刷新后重新确认来源');
+  }
+  record.source = {
+    catalogId: candidate.catalogId, repoUrl: candidate.repoUrl, subdir: candidate.subdir,
+    branch, type: candidate.catalogId ? 'catalog-adopted' : 'github-adopted',
+    binding: 'confirmed', installedVersion: item.version || 'local', installedCommitSha: ''
+  };
+  record.updatedAt = new Date().toISOString();
+}
+
 export function adoptInstalledExtensions(args) {
   return withInstallStateLock(() => adoptExtensions(args));
 }
 
-async function adoptExtensions({ ids = null, adoptAll = false, confirmedSource, fetchImpl } = {}) {
+async function adoptExtensions({ ids = null, adoptAll = false, confirmedSource, confirmedSources, fetchImpl } = {}) {
   const discovered = await listInstalledExtensions();
+  if (confirmedSources !== undefined) {
+    if (ids || adoptAll || confirmedSource !== undefined || !Array.isArray(confirmedSources) ||
+        !confirmedSources.length || confirmedSources.length > 500) throw new Error('来源确认列表无效');
+    const eligible = new Map(discovered.filter(item => item.managed && item.existsOnDisk && !item.isSelfHost)
+      .map(item => [item.id, item]));
+    const state = await loadInstalledState();
+    const confirmedIds = [];
+    for (const selected of confirmedSources) {
+      const item = eligible.get(selected?.id);
+      const candidate = item?.suggestedSource;
+      if (!candidate?.branch || selected.installationFingerprint !== item.installationFingerprint ||
+          ['catalogId', 'repoUrl', 'branch', 'subdir'].some(key => selected[key] !== candidate[key])) {
+        throw new Error('更新来源已变更或不可确认，请刷新列表后重新核对：' + (selected?.id || ''));
+      }
+      await bindSource(state, item, candidate, candidate.branch);
+      confirmedIds.push(item.id);
+      eligible.delete(item.id);
+    }
+    await saveInstalledState(state);
+    console.error('[agy-market] confirmed update sources', { count: confirmedIds.length });
+    return { confirmedIds };
+  }
   if (confirmedSource !== undefined) {
     if (adoptAll || !Array.isArray(ids) || ids.length !== 1) {
       throw new Error('必须单独确认每个扩展的更新来源');
@@ -951,6 +1008,7 @@ async function adoptExtensions({ ids = null, adoptAll = false, confirmedSource, 
     const item = discovered.find((entry) => entry.id === ids[0] && entry.managed && entry.existsOnDisk);
     const candidate = item?.suggestedSource;
     if (!candidate || item.isSelfHost || !confirmedSource ||
+        confirmedSource.installationFingerprint !== item.installationFingerprint ||
         confirmedSource.catalogId !== candidate.catalogId || confirmedSource.repoUrl !== candidate.repoUrl ||
         confirmedSource.subdir !== candidate.subdir) {
       throw new Error('更新来源已变更或不可确认，请刷新已安装列表并重新核对');
@@ -966,21 +1024,8 @@ async function adoptExtensions({ ids = null, adoptAll = false, confirmedSource, 
     if (confirmedSource.branch !== branch) {
       throw new Error('更新分支已变更，请刷新已安装列表并重新核对');
     }
-    await targetDirectoryExists(item.targetPath);
     const state = await loadInstalledState();
-    const record = state.records?.[item.id];
-    if (!isAdoptedRecord(record) || hasConfirmedAdoptedSource(record) || !sameResolvedPath(record.targetPath, item.targetPath)) {
-      throw new Error('扩展纳管记录已变更，请刷新后重新确认来源');
-    }
-    record.source = {
-      ...candidate,
-      branch,
-      type: candidate.catalogId ? 'catalog-adopted' : 'github-adopted',
-      binding: 'confirmed',
-      installedVersion: item.version || 'local',
-      installedCommitSha: ''
-    };
-    record.updatedAt = new Date().toISOString();
+    await bindSource(state, item, candidate, branch);
     await saveInstalledState(state);
     console.error('[agy-market] confirmed update source for adopted extension', item.id);
     return { confirmed: true, id: item.id };

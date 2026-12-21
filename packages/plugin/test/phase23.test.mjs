@@ -35,16 +35,10 @@ test('backup Gist push/pull and WebDAV push/pull work cleanly without leaking to
     const mockGistFetch = async (url, opts = {}) => {
       if (opts.method === 'POST') {
         uploadedGistBody = opts.body;
-        return {
-          ok: true,
-          json: async () => ({ id: 'gist_123', html_url: 'https://gist.github.com/gist_123' })
-        };
+        return new Response(JSON.stringify({ id: 'gist_123', html_url: 'https://gist.github.com/gist_123' }));
       }
       const parsed = JSON.parse(uploadedGistBody);
-      return {
-        ok: true,
-        json: async () => ({ files: parsed.files })
-      };
+      return new Response(JSON.stringify({ files: parsed.files }));
     };
 
     const pushed = await syncBackupToGist({ token: 'ghp_secret_test', fetchImpl: mockGistFetch });
@@ -56,7 +50,7 @@ test('backup Gist push/pull and WebDAV push/pull work cleanly without leaking to
       gistId: 'gist_123',
       fetchImpl: mockGistFetch
     });
-    assert.equal(pulled.manifest.schemaVersion, '1.0.0');
+    assert.equal(pulled.manifest.schemaVersion, '1.1.0');
     assert.deepEqual(pulled.dryRun.toInstall, []);
 
     let davContent = '';
@@ -83,7 +77,7 @@ test('backup Gist push/pull and WebDAV push/pull work cleanly without leaking to
       password: 'p',
       fetchImpl: mockDavFetch
     });
-    assert.equal(davDown.manifest.schemaVersion, '1.0.0');
+    assert.equal(davDown.manifest.schemaVersion, '1.1.0');
   } finally {
     if (prevHome === undefined) delete process.env.AGY_MARKET_HOME_OVERRIDE;
     else process.env.AGY_MARKET_HOME_OVERRIDE = prevHome;
@@ -148,9 +142,9 @@ test('WebDAV bounds streamed backups and surfaces timeout errors', async (t) => 
 
 test('planBatchUpdates pauses risk-escalated and high-risk items automatically', () => {
   const plan = planBatchUpdates([
-    { id: 'safe-skill', previousRisk: 'low', latestRiskHint: 'low', riskEscalated: false },
-    { id: 'escalated', previousRisk: 'low', latestRiskHint: 'medium', riskEscalated: true },
-    { id: 'patch-ui', previousRisk: 'high', latestRiskHint: 'high', riskEscalated: false }
+    { id: 'safe-skill', direction: 'upgrade', previousRisk: 'low', latestRiskHint: 'low', riskEscalated: false },
+    { id: 'escalated', direction: 'upgrade', previousRisk: 'low', latestRiskHint: 'medium', riskEscalated: true },
+    { id: 'patch-ui', direction: 'upgrade', previousRisk: 'high', latestRiskHint: 'high', riskEscalated: false }
   ]);
   assert.equal(plan.concurrencyLimit, 2);
   assert.equal(plan.safeQueue.length, 1);
@@ -224,7 +218,8 @@ test('listPatchSnapshots lists created snapshots and dryRunImportManifest classi
       ...exported,
       items: [{ id: 'new__plugin', repoUrl: 'https://github.com/a/b' }]
     });
-    assert.equal(dryRun.toInstall.length, 1);
+    assert.equal(dryRun.toInstall.length, 0);
+    assert.equal(dryRun.needsSourceConfirmation.length, 1);
 
     // Test snapshot_create and settings_set with mirrors/catalogUrl/resetDefaults via RPC
     const snapRpc = await handleRpcMessage({
@@ -560,7 +555,9 @@ test('installed inventory separates standalone MCP tools and retains their updat
     assert.equal(pathname, '/repos/example/fixture-standalone/commits/main');
     return Response.json({ sha: 'a'.repeat(40), commit: { tree: { sha: 'b'.repeat(40) } } });
   };
-  const preview = await adoptInstalledExtensions({ ids: [local.id], confirmedSource: local.suggestedSource, fetchImpl });
+  await assert.rejects(adoptInstalledExtensions({ ids: [local.id], confirmedSource: local.suggestedSource, fetchImpl }), /来源已变更/);
+  const refreshed = (await listInstalledExtensions()).find(item => item.id === local.id);
+  const preview = await adoptInstalledExtensions({ ids: [local.id], confirmedSource: refreshed.suggestedSource, fetchImpl });
   await adoptInstalledExtensions({ ids: [local.id], confirmedSource: preview.source, fetchImpl });
   const options = {
     source: local.id,
@@ -674,7 +671,9 @@ test('a declared repository outside the catalog binds only the branch shown for 
   };
   const confirm = (confirmedSource) => adoptInstalledExtensions({ ids: [item.id], confirmedSource, fetchImpl });
   const preview = await confirm(item.suggestedSource);
-  assert.deepEqual(preview, { confirmed: false, source: { catalogId: '', repoUrl, branch: 'stable', subdir: '' } });
+  assert.deepEqual(preview, { confirmed: false, source: {
+    catalogId: '', repoUrl, branch: 'stable', subdir: '', installationFingerprint: item.installationFingerprint
+  } });
   assert.equal((await listInstalledExtensions())[0].source.repoUrl, '');
   branch = 'release';
   await assert.rejects(confirm(preview.source), /更新分支已变更/);

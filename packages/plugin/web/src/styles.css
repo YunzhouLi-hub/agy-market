@@ -1640,3 +1640,12 @@ dialog.native-modal::backdrop { background: rgba(0,0,0,0.74); backdrop-filter: b
 @media (max-width:480px) { .management-field-row { flex-wrap:wrap; } .management-field-row :is(input, select) { flex-basis:100%; } }
 #extension-host-control, #extension-management-receipt, #management-error { white-space:pre-wrap; overflow-wrap:anywhere; }
 #setting-backup-retention { max-width:100px; }
+
+#update-sources { font-size: 12px; color: var(--text-2); margin: 8px 0; }
+#update-sources summary { cursor: pointer; color: var(--text); }
+.source-form { display: grid; gap: 10px; padding-block: 8px; }
+.source-rows { max-height: min(38vh, 340px); overflow: auto; overflow-wrap: anywhere; }
+.source-rows strong { display: block; padding-block: 8px 4px; }
+.source-rows label { display: flex; gap: 8px; align-items: center; padding: 5px; }
+.source-rows input { flex: none; }
+.source-form > button { justify-self: start; }
