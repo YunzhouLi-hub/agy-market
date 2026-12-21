@@ -138,11 +138,13 @@ test('theme tabs update results and pagination together and report failures with
   assert.equal(grid.innerHTML, 'all-card');
   assert.equal(pagination.totalCount, 729);
 
+  elements.get('stale-banner').classList.remove('hidden');
   const beforeReturning = requests.length;
   context.currentSubCat = 'patch';
   const returning = loadCatalog();
   assert.equal(requests.length, beforeReturning, 'returning to a recently viewed filter uses its cached page');
   await returning;
+  assert.equal(elements.get('stale-banner').classList.contains('hidden'), false, 'cached cards must preserve the latest sync warning');
   assert.equal(grid.innerHTML, 'patch-card');
   assert.equal(pagination.totalCount, 16);
 

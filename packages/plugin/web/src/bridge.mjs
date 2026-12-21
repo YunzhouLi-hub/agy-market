@@ -145,7 +145,7 @@ function mockFallback(name) {
   return {};
 }
 
-export async function initBridge({ onToolResult, onToolInput } = {}) {
+export async function initBridge({ version, onToolResult, onToolInput } = {}) {
   toolResultListener = onToolResult || null;
   toolInputListener = onToolInput || null;
 
@@ -156,7 +156,7 @@ export async function initBridge({ onToolResult, onToolInput } = {}) {
 
   if (!connectPromise) {
     connectPromise = (async () => {
-      const app = new App({ name: 'AGY Market', version: '0.1.22' }, {});
+      const app = new App({ name: 'AGY Market', version }, {});
       appInstance = app;
 
       // Register handlers BEFORE connect() so initial tool input/result is never missed

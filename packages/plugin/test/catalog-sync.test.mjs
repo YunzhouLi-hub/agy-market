@@ -120,3 +120,31 @@ test('invalid queue data is rejected before replacing a good catalog',async t=>{
   const catalog = {...seed,items:seed.items.slice(0,1),itemCount:1,intake};
   assert.throws(()=>market.validateRemoteSnapshot(catalog,null,true),/Invalid intake queue counts/);
 });
+
+test('failed sync on another source preserves the previous verified cache and per-source cooldown', async t => {
+  const {paths, seed, cache} = await setup(t);
+  const original = (await loadSettings()).catalogUrl;
+  const generatedAt = new Date(Date.parse(seed.generatedAt) + 60000).toISOString();
+  await cache(generatedAt);
+  const switchTo = async catalogUrl => {
+    await atomicWriteJson(paths.settingsFile, {catalogUrl});
+    market.invalidateCatalogMemoryCache();
+  };
+  await switchTo('file:///offline-source-b.json');
+  const failure = await market.getCatalog({forceRefresh:true});
+  assert.equal(failure.source, 'bundled-seed');
+  assert.equal(failure.refreshStatus, 'failed');
+  await switchTo('file:///offline-source-c.json');
+  await market.getCatalog({forceRefresh:true});
+  await switchTo(original);
+  const restored = await market.getCatalog({preferLocal:true});
+  assert.equal(restored.source, 'cache');
+  assert.equal(restored.catalog.generatedAt, generatedAt);
+  assert.equal(restored.staleWarning, '');
+  assert.throws(() => market.validateRemoteSnapshot(seed, restored, true), /older/);
+  await switchTo('file:///offline-source-b.json');
+  const next = await market.getCatalog({refreshIfStale:true});
+  assert.equal(next.refreshStatus, 'reused');
+  assert.equal(next.retryAt, failure.retryAt);
+  assert.equal(next.staleWarning, failure.staleWarning);
+});

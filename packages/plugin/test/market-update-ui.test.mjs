@@ -95,3 +95,19 @@ test('a cached view reports that it is refreshing before claiming installation h
   assert.equal(message(installed), 'marketUpdateRefreshing');
   assert.equal(message({ ...installed, version: '0.1.15', uiVersion: '0.1.15' }), 'ready v0.1.15');
 });
+
+test('the shipped MCP bridge initializes on both host and hot-reloaded blob URLs', async () => {
+  const page = await fs.readFile(new URL('../web/dist/app.html', import.meta.url), 'utf8');
+  const script = [...page.matchAll(/<script>([\s\S]*?)<\/script>/g)].find(([, js]) => js.includes('var AgyMarketBridge='));
+  assert.ok(script, 'missing compiled MCP bridge');
+  for (const href of ['https://localhost:8181/ui', 'blob:https://localhost:8181/abc', 'blob:null/abc']) {
+    const context = {
+      location: new URL(href), URL, URLSearchParams, TextEncoder, TextDecoder, AbortController, AbortSignal,
+      console, setTimeout, clearTimeout, Event, EventTarget, MessageChannel, Headers, Request, Response, fetch
+    };
+    context.self = context;
+    vm.runInNewContext(script[1], context, { filename: href });
+    assert.equal(typeof context.AgyMarketBridge.initBridge, 'function');
+    assert.equal(typeof context.AgyMarketBridge.iconSvg, 'function');
+  }
+});

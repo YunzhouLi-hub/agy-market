@@ -3324,7 +3324,9 @@
         const cache = catalogPageCache;
         const key = JSON.stringify(args);
         const cached = forceRefresh ? null : cache.get(key);
-        let res = cached?.expiresAt > Date.now() ? cached.result : null;
+        const syncAtRequest = catalogIntakeState;
+        const fromCache = cached?.expiresAt > Date.now();
+        let res = fromCache ? cached.result : null;
         try {
           if (!res) {
             catalogLoadNotice = { view: requestedView, status: 'loading' };
@@ -3402,18 +3404,20 @@
           });
         }
 
-        renderCatalogSyncStatus(res);
+        if (!fromCache && catalogIntakeState === syncAtRequest) {
+          renderCatalogSyncStatus(res);
 
-        const banner = document.getElementById('stale-banner');
-        if (missingSectionSupport) {
-          document.getElementById('stale-banner-text').textContent =
-            '检测到后台扩展服务仍为旧版本，请在 Antigravity 的扩展服务设置中刷新一次 AGY Market，即可启用新版功能。';
-          banner.classList.remove('hidden');
-        } else if (res.staleWarning && !dismissedStale) {
-          document.getElementById('stale-banner-text').textContent = res.staleWarning;
-          banner.classList.remove('hidden');
-        } else {
-          banner.classList.add('hidden');
+          const banner = document.getElementById('stale-banner');
+          if (missingSectionSupport) {
+            document.getElementById('stale-banner-text').textContent =
+              '检测到后台扩展服务仍为旧版本，请在 Antigravity 的扩展服务设置中刷新一次 AGY Market，即可启用新版功能。';
+            banner.classList.remove('hidden');
+          } else if (res.staleWarning && !dismissedStale) {
+            document.getElementById('stale-banner-text').textContent = res.staleWarning;
+            banner.classList.remove('hidden');
+          } else {
+            banner.classList.add('hidden');
+          }
         }
 
         updateCounters();
@@ -7105,6 +7109,7 @@
 
       // Connect SEP-1865 MCP Apps bridge, then bootstrap data cleanly
       Bridge.initBridge({
+        version: marketViewVersion,
         onToolResult: handleInitialToolPayload
       })
         .then(async () => {

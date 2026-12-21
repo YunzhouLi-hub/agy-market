@@ -89,15 +89,31 @@ export function validateRemoteSnapshot(received, local, official) {
   return data;
 }
 
-async function readMeta(paths, url) {
+async function readSyncState(paths) {
   try {
     const meta = await readJsonSafe(paths.catalogMetaFile, {});
     if (!meta || typeof meta !== 'object' || Array.isArray(meta)) throw new Error('Invalid catalog metadata');
-    return meta.catalogUrl === url ? meta : {};
+    const { failures = [], ...snapshot } = meta;
+    if (!Array.isArray(failures) || failures.some(item => !/^[a-f0-9]{64}$/.test(item?.sourceId) ||
+        typeof item.lastError !== 'string' || !Number.isFinite(Date.parse(item.retryAt)) ||
+        !Number.isFinite(Date.parse(item.lastAttemptAt)))) {
+      throw new Error('Invalid catalog failure history');
+    }
+    return { snapshot, failures };
   } catch (error) {
     console.error('[agy-market:catalog] Metadata read failed', error.message);
-    return { readError: '目录同步记录不可用 · ' + error.message };
+    return { snapshot: {}, failures: [], readError: '目录同步记录不可用 · ' + error.message };
   }
+}
+
+function sourceMeta({ snapshot, failures, readError }, url) {
+  if (readError) return { readError };
+  const local = snapshot.catalogUrl === url ? snapshot : {};
+  const sourceId = catalogHash(url);
+  const failure = failures.find(item => item.sourceId === sourceId);
+  if (!failure) return local;
+  const { lastAttemptAt, retryAt, lastError } = failure;
+  return { ...local, lastAttemptAt, retryAt, lastError };
 }
 
 function statusOf(snapshot, meta, warnings) {
@@ -165,7 +181,10 @@ const retryDelay = 15 * 60_000;
 
 async function syncCatalog(paths, settings, key, initial, fetchImpl) {
   const { catalogUrl } = settings;
-  const meta = await readMeta(paths, catalogUrl);
+  const state = await readSyncState(paths);
+  const meta = sourceMeta(state, catalogUrl);
+  const sourceId = catalogHash(catalogUrl);
+  const others = state.failures.filter(item => item.sourceId !== sourceId);
   const local = await readLocal(paths, catalogUrl, meta);
   if (local.snapshot && (meta.lastAttemptAt !== initial.lastAttemptAt || meta.sha256 !== initial.sha256) &&
       (meta.lastAttemptAt || meta.sha256)) {
@@ -176,10 +195,11 @@ async function syncCatalog(paths, settings, key, initial, fetchImpl) {
   try { received = await downloadSnapshot(settings, local.snapshot, fetchImpl); }
   catch (error) {
     console.error('[agy-market:catalog] Refresh failed', error.message);
-    const failed = { catalogUrl, lastAttemptAt, retryAt:new Date(Date.now() + retryDelay).toISOString(),
+    const attempt = { sourceId, lastAttemptAt, retryAt:new Date(Date.now() + retryDelay).toISOString(),
       lastError:'远程索引拉取失败 · ' + error.message };
-    if (meta.sha256) Object.assign(failed, { sha256:meta.sha256, syncedAt:meta.syncedAt, sourceKey:meta.sourceKey });
-    await atomicWriteJson(paths.catalogMetaFile, failed);
+    const failures = [attempt, ...others].slice(0, 8);
+    const failed = sourceMeta({ snapshot:state.snapshot, failures }, catalogUrl);
+    await atomicWriteJson(paths.catalogMetaFile, { ...state.snapshot, failures });
     if (!local.snapshot) throw new Error([...local.warnings, failed.lastError].join(' · '), { cause:error });
     return { ...remember(key, failed, local), refreshStatus:'failed' };
   }
@@ -188,7 +208,7 @@ async function syncCatalog(paths, settings, key, initial, fetchImpl) {
   const next = { syncedAt, sourceKey, catalogUrl, lastAttemptAt, sha256:catalogHash(catalog) };
   if (isCatalogStale(catalog.generatedAt)) next.retryAt = new Date(Date.now() + retryDelay).toISOString();
   await atomicWriteJson(paths.catalogCacheFile, catalog);
-  await atomicWriteJson(paths.catalogMetaFile, next);
+  await atomicWriteJson(paths.catalogMetaFile, { ...next, failures:others });
   readmeCache.clear();
   console.error('[agy-market:catalog] Index synced', catalog.itemCount, catalog.generatedAt);
   const updated = { snapshot:{ catalog, source:'remote' }, warnings:[] };
@@ -200,7 +220,7 @@ export async function getCatalog({ forceRefresh = false, preferLocal = false, re
   const settings = await loadSettings();
   const url = settings.catalogUrl;
   const key = JSON.stringify([paths.root, url]);
-  const meta = await readMeta(paths, url);
+  const meta = sourceMeta(await readSyncState(paths), url);
   if (!forceRefresh) {
     const local = memoryCatalog?.key === key && memoryCatalog.revision === JSON.stringify(meta)
       ? memoryCatalog.local : await readLocal(paths, url, meta);
