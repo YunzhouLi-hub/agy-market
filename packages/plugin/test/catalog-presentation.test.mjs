@@ -103,3 +103,16 @@ test('catalog screenshot loader never embeds an SVG attachment', async () => {
   assert.equal(image.src, undefined);
   assert.equal(image.removed, true);
 });
+
+test('Chinese intake results separate overdue work, verified growth and evidence', () => {
+  const render = uiFunction('catalogIntakeAttempts','function setCatalogRefreshPending(',{lang:'zh-CN',escapeHtml});
+  const html = render({checked:130,attempts:[{url:'https://github.com/example/plugin',
+    status:'review-required',reasonCode:'compatibility-unproven'}],
+    batch:{queues:{first:8,recheck:2,retry:1,review:1},windows:2,reused:10,oldestWaitMs:90000000,
+      sections:{plugins:{total:10,net:1,verified:3,verifiedNet:2}},stopReason:'request-budget'}});
+  assert.match(html,/最长等待 1 天 1 小时/);
+  assert.match(html,/净增 \+2/);
+  assert.match(html,/补交材料/);
+  assert.match(html,/请求预算/);
+  assert.match(html,/130/);
+});

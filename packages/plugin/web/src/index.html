@@ -287,7 +287,7 @@
             <div><dt data-i18n="catalogIntakeRejected">未通过</dt><dd data-intake-field="rejected"></dd></div>
             <div><dt data-i18n="catalogIntakeReview">待人工复核</dt><dd data-intake-field="reviewRequired"></dd></div>
             <div><dt data-i18n="catalogIntakeDeferred">已延期</dt><dd data-intake-field="deferred"></dd></div>
-            <div><dt data-i18n="catalogIntakePending">待处理</dt><dd data-intake-field="pending"></dd></div>
+            <div><dt data-i18n="catalogIntakePending">待首次核验</dt><dd data-intake-field="pending"></dd></div>
             <div><dt data-i18n="catalogIntakeVerified">目录已核验</dt><dd data-intake-field="verifiedTotal"></dd></div>
           </dl>
           <p id="catalog-intake-discovery" class="hidden"></p>
@@ -884,6 +884,7 @@
       let catalogLoadNotice = null;
       let catalogRefresh = null;
       let catalogRefreshManual = false;
+      let catalogRetryTimer;
       let catalogIntakeState = { status: 'loading' };
       const repositoryMetadata = new Map();
       let currentInstalledGroup = 'plugins';
@@ -1085,7 +1086,7 @@
           catalogIntakeRejected: '未通过',
           catalogIntakeReview: '待人工复核',
           catalogIntakeDeferred: '已延期',
-          catalogIntakePending: '待处理',
+          catalogIntakePending: '待首次核验',
           catalogIntakeVerified: '目录已核验',
           catalogIntakeDshProbes: '探查 DSH 仓库',
           catalogIntakeDshCandidates: 'DSH 候选',
@@ -1314,7 +1315,7 @@
           catalogIntakeRejected: 'Rejected',
           catalogIntakeReview: 'Needs review',
           catalogIntakeDeferred: 'Deferred',
-          catalogIntakePending: 'Pending',
+          catalogIntakePending: 'Unverified',
           catalogIntakeVerified: 'Verified in catalog',
           catalogIntakeDshProbes: 'DSH repositories probed',
           catalogIntakeDshCandidates: 'DSH candidates',
@@ -3431,19 +3432,32 @@
       }
 
       function renderCatalogSyncStatus(res) {
+        clearTimeout(catalogRetryTimer);
+        const wait = Date.parse(res.retryAt) - Date.now();
+        if (wait > 0 && wait <= 6 * 3600000 && res.source !== 'preview-seed') {
+          catalogRetryTimer = setTimeout(() => {
+            if (!document.hidden) void refreshMarketCatalog();
+          }, wait + 100);
+        }
         catalogIntakeState = {
           status: res.intakeStatus || 'unavailable',
           summary: res.intake,
-          syncedAt: ['remote', 'cache'].includes(res.source) ? res.syncedAt : undefined,
+          generatedAt: res.generatedAt, syncedAt: res.syncedAt,
+          lastAttemptAt: res.lastAttemptAt, retryAt: res.retryAt,
           stale: Boolean(res.staleWarning)
         };
         renderCatalogIntake();
         const status = document.getElementById('diag-catalog-src');
         const dataTime = Date.parse(res.generatedAt || res.syncedAt);
         status.textContent = `${friendlySourceLabel(res.source)} · ${Number.isFinite(dataTime) ? new Date(dataTime).toLocaleString(lang) : '—'}`;
-        status.title = res.staleWarning || (res.syncedAt || '');
+        const en = lang === 'en';
+        const stamp = value => Number.isFinite(Date.parse(value)) ? new Date(value).toLocaleString(lang) : '—';
+        status.textContent += ' · ' + (en ? 'Last sync ' : '上次成功同步 ') + stamp(res.syncedAt)
+          + ' · ' + (en ? 'Last attempt ' : '最近尝试 ') + stamp(res.lastAttemptAt);
+        if (Date.parse(res.retryAt) > Date.now()) status.textContent += ' · ' + (en ? 'Retry after ' : '可自动重试时间 ') + stamp(res.retryAt);
+        status.title = res.staleWarning || status.textContent;
         if (res.staleWarning) {
-          status.textContent += lang === 'en' ? ' · Remote sync failed' : ' · 云端同步失败';
+          status.textContent += lang === 'en' ? ' · Sync warning' : ' · 同步告警';
         }
       }
 
@@ -3471,7 +3485,10 @@
           if (available && summary.batch?.backlog !== undefined) {
             notes.push(`${t('catalogIntakeBacklog')} ${summary.batch.backlog.toLocaleString(lang)}`);
           }
-          const delayed = available && Date.now() - Date.parse(summary.generatedAt) > 12 * 3600000;
+          if (Date.parse(catalogIntakeState.retryAt) > Date.now()) {
+            notes.push((lang === 'en' ? 'Retry after ' : '可自动重试时间 ') + new Date(catalogIntakeState.retryAt).toLocaleString(lang));
+          }
+          const delayed = Date.now() - Date.parse(catalogIntakeState.generatedAt || summary?.generatedAt) > 12 * 3600000;
           const warning = available && summary.storagePeakPercent >= 80;
           if (delayed) notes.push(t('catalogIntakeDelayed'));
           if (warning) notes.push(`${t('catalogIntakeCapacity')} ${summary.storagePeakPercent}%`);
@@ -3507,13 +3524,45 @@
         const en = lang === 'en';
         const attempts = summary.attempts || [];
         const batch = summary.batch;
-        const throughput = batch ? `<p>${escapeHtml(en ? 'Batch' : '批次')} ${escapeHtml(batch.batchLimit ?? '—')} · ${escapeHtml(en ? 'Workers' : '并发')} ${escapeHtml(batch.concurrency ?? '—')} · ${escapeHtml(batch.stopReason || '')}</p>` : '';
+        const stats = [];
+        if (batch?.queues) {
+          const { first, recheck, retry, review } = batch.queues;
+          const minutes = Math.ceil(batch.oldestWaitMs / 60000);
+          const hours = Math.floor(minutes / 60);
+          const wait = !Number.isFinite(minutes) ? '—' : hours >= 24
+            ? (en ? `${Math.floor(hours / 24)}d ${hours % 24}h` : `${Math.floor(hours / 24)} 天 ${hours % 24} 小时`)
+            : (en ? `${minutes} min` : `${minutes} 分钟`);
+          stats.push(en ? `Due · First ${first} · Recheck ${recheck} · Retry ${retry} · Review ${review} · Longest wait ${wait}`
+            : `当前积压 · 首次核验 ${first} · 到期复核 ${recheck} · 重试 ${retry} · 人工复核 ${review} · 最长等待 ${wait}`);
+          stats.push(en ? `Batches ${batch.windows} · Reused verdicts ${batch.reused}` : `已执行 ${batch.windows ?? '—'} 批 · 复用核验结果 ${batch.reused ?? '—'} 项`);
+        }
+        if (batch?.reasons && Object.keys(batch.reasons).length) {
+          const labels = en ? {} : { 'compatibility-unproven':'兼容性待证', 'safety-review':'安全复核',
+            'installer-mismatch':'安装器无法识别', 'unsupported-manifest':'清单不支持', 'rate-limited':'限流',
+            'verification-error':'核验异常', 'upstream-unavailable':'上游不可用', 'rejected':'未通过' };
+          stats.push((en ? 'Reasons · ' : '未通过及待处理原因 · ') +
+            Object.entries(batch.reasons).map(([code,count]) => (labels[code] || code) + ' ' + count).join(' · '));
+        }
+        const delta = n => n == null ? '—' : (n > 0 ? '+' : '') + n;
+        for (const [key,label] of [['plugins',en?'Plugins':'插件'],['themes',en?'Themes':'主题'],['skills-mcp','Skills & MCP']]) {
+          const section = batch?.sections?.[key];
+          if (!section) continue;
+          const { total, verified, net, verifiedNet } = section;
+          stats.push(en ? `${label} · Total ${total} (${delta(net)}) · Verified ${verified} (${delta(verifiedNet)})`
+            : `${label} · 共 ${total} 项（净增 ${delta(net)}） · 已核验 ${verified} 项（净增 ${delta(verifiedNet)}）`);
+        }
+        const stopLabel = en ? batch?.stopReason : {
+          'request-budget':'已达到请求预算', 'time-budget':'已达到时间预算', 'rate-limited':'已限流'
+        }[batch?.stopReason];
+        const throughput = batch ? `<p>${escapeHtml(en ? 'Batch limit' : '每批上限')} ${escapeHtml(batch.batchLimit ?? '—')} · ${escapeHtml(en ? 'Workers' : '并发')} ${escapeHtml(batch.concurrency ?? '—')}${stopLabel ? ' · ' + escapeHtml(stopLabel) : ''}</p>` : '';
         const labels = en ? { accepted: 'Accepted', rejected: 'Rejected', 'review-required': 'Needs review', deferred: 'Retry scheduled' }
           : { accepted: '通过', rejected: '未通过', 'review-required': '待人工复核', deferred: '等待重试' };
         const renderRows = (rows, title, total = rows.length) => rows.length ? `<details><summary>${escapeHtml(title)} (${total})</summary><ul class="catalog-attempts">${rows.slice(0, 96).map((attempt) =>
-          `<li><button class="btn" data-intake-source="${escapeHtml(attempt.url)}">${escapeHtml(attempt.url.replace('https://github.com/', '') + (attempt.subdir ? '/' + attempt.subdir : ''))}</button> <strong>${escapeHtml(labels[attempt.status] || attempt.status)}</strong><p>${escapeHtml(attempt.reason || attempt.reasonCode || '')}</p>${attempt.checkedAt ? `<p>${en ? 'Last checked' : '上次核验'}: ${escapeHtml(new Date(attempt.checkedAt).toLocaleString(lang))}</p>` : ''}${attempt.retryAt ? `<p>${en ? 'Next retry' : '下次重试'}: ${escapeHtml(new Date(attempt.retryAt).toLocaleString(lang))}</p>` : ''}${attempt.status === 'review-required' || attempt.status === 'rejected' ? `<p>${en ? 'Review the source, fix the reported issue, then resubmit using the submission link above.' : '打开源仓库核对问题，修复后通过上方投稿入口重新提交。'}</p>` : ''}</li>`).join('')}</ul>${total > rows.length ? `<p>${en ? 'Showing the latest 96 results. Open the official verification report above for all unresolved items.' : '显示最近 96 项；其余待处理项目可在上方官方核验报告查看。'}</p>` : ''}</details>` : '';
+          `<li><button class="btn" data-intake-source="${escapeHtml(attempt.url)}">${escapeHtml(attempt.url.replace('https://github.com/', '') + (attempt.subdir ? '/' + attempt.subdir : ''))}</button> <strong>${escapeHtml(labels[attempt.status] || attempt.status)}</strong><p>${escapeHtml(attempt.reason || attempt.reasonCode || '')}</p>${attempt.checkedAt ? `<p>${en ? 'Last checked' : '上次核验'}: ${escapeHtml(new Date(attempt.checkedAt).toLocaleString(lang))}</p>` : ''}${attempt.retryAt ? `<p>${en ? 'Next retry' : '下次重试'}: ${escapeHtml(new Date(attempt.retryAt).toLocaleString(lang))}</p>` : ''}${attempt.status === 'review-required' || attempt.status === 'rejected' ? `<p>${en ? 'Review the source, fix the reported issue, then resubmit using the submission link above.' : '打开源仓库核对问题，修复后通过上方投稿入口重新提交。'}</p><p>${attempt.reasonCode === 'compatibility-unproven' ? (en ? 'Provide the manifest, entry path and host requirements.' : '请补充清单、入口路径和宿主要求。') : attempt.reasonCode === 'safety-review' ? (en ? 'Explain permissions and installation scripts.' : '请说明权限用途和安装脚本行为。') : ''} <a href="https://github.com/YunzhouLi-hub/agy-market/tree/main/packages/registry/submissions" target="_blank" rel="noopener noreferrer">${en?'Resubmit':'补交材料'}</a></p>` : ''}</li>`).join('')}</ul>${total > rows.length ? `<p>${en ? 'Showing the latest 96 results. Open the official verification report above for all unresolved items.' : '显示最近 96 项；其余待处理项目可在上方官方核验报告查看。'}</p>` : ''}</details>` : '';
         const unresolved = summary.unresolved;
-        return throughput + renderRows(attempts, en ? 'This batch: results and retry times' : '本批次结果与重试时间') +
+        const breakdown = stats.length ? '<details><summary>' + (en ? 'Queue and section changes' : '队列与分区变化') +
+          '</summary>' + stats.map(line => '<p>' + escapeHtml(line) + '</p>').join('') + '</details>' : '';
+        return throughput + breakdown + renderRows(attempts, en ? 'This batch: results and retry times' : '本批次结果与重试时间', summary.checked ?? attempts.length) +
           (unresolved?.total ? renderRows(unresolved.items, en ? 'Still awaiting review or retry' : '仍待复核或重试', unresolved.total) : '');
       }
 
@@ -3552,10 +3601,11 @@
             const res = await callAppTool('catalog_list', {
               forceRefresh: announceSuccess, refreshIfStale: !announceSuccess, page: 1, pageSize: 1
             });
-            if (res.refreshStatus === 'reused') return;
+            const changed = catalogIntakeState.generatedAt !== res.generatedAt || catalogIntakeState.syncedAt !== res.syncedAt;
             renderCatalogSyncStatus(res);
             document.getElementById('stale-banner-text').textContent = res.staleWarning || '';
             document.getElementById('stale-banner').classList.toggle('hidden', !res.staleWarning || dismissedStale);
+            if (res.refreshStatus === 'reused' && !changed) return;
             if (res.staleWarning) {
               console.warn('[agy-market:catalog] Catalog refresh returned stale data', {
                 source: res.source,
@@ -3563,7 +3613,7 @@
                 elapsedMs: Math.round(performance.now() - startedAt)
               });
               announcement.textContent = t('catalogRefreshFailed');
-              return;
+              if (!changed) return;
             }
             recommendPoolCache = [];
             featuredPluginsCache = [];
@@ -3579,6 +3629,7 @@
               const current = await callAppTool('catalog_list', { ids: [selection.id], pageSize: 1 });
               if (selectedItem === selection && current.items?.[0]?.id === selection.id) selectItem(current.items[0], false);
             }
+            if (res.staleWarning) return;
             console.info('[agy-market:catalog] Catalog refresh completed', {
               source: res.source,
               elapsedMs: Math.round(performance.now() - startedAt)
@@ -7058,7 +7109,9 @@
       })
         .then(async () => {
           document.addEventListener('visibilitychange', () => {
-            if (!document.hidden) void loadMarketUpdateStatus();
+            if (document.hidden) return;
+            void loadMarketUpdateStatus();
+            if (hostPlatform !== 'browser' && !document.body.classList.contains('inline-mode-body')) void refreshMarketCatalog();
           });
           const navigationAtStart = marketNavigationSeq;
           const positionRequest = callAppTool('market_view_state').catch((error) => {

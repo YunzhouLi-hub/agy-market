@@ -19,6 +19,8 @@ import { inspectCompatibility } from './catalog-compatibility.mjs';
 import { planIntake, retryDetails, observeRateLimits } from './catalog-throughput.mjs';
 import { encodeSnapshot, readSnapshot, resumeSnapshot, saveCheckpoint } from './catalog-intake-state.mjs';
 
+import { baselineCandidates, nextWindow, prepareQueue, queueStats, recordRound, requestReserve, reusableVerdict, ruleVersion, selectBatch } from './catalog-intake-queue.mjs';
+
 export { discoverCandidates, normalizeCandidate };
 
 const registry = fileURLToPath(new URL('..', import.meta.url));
@@ -78,12 +80,15 @@ export async function verifyCandidate(candidate, options = {}) {
   const timer = setTimeout(() => controller.abort(new Error('Catalog verification timeout')), 120000);
   timer.unref();
   const rateLimit = observeRateLimits(options.fetchImpl);
-  try { return await verifyCandidateWithSignal(candidate, { ...options, fetchImpl: rateLimit.fetchImpl, rateLimit, signal: controller.signal }); }
+  try {
+    const result = await verifyCandidateWithSignal(candidate, { ...options, fetchImpl: rateLimit.fetchImpl, rateLimit, signal: controller.signal });
+    return { ...result, remaining: rateLimit.remaining, requestLimit: rateLimit.limit, resetAt: rateLimit.resetAt };
+  }
   finally { clearTimeout(timer); }
 }
 
-async function verifyCandidateWithSignal(candidate, { token, fetchImpl, signal, rateLimit } = {}) {
-  const { owner, name, subdir, url } = candidate;
+async function verifyCandidateWithSignal(candidate, { token, fetchImpl, signal, rateLimit, previous } = {}) {
+  const { owner, name } = candidate;
   let commit;
   try {
     const repo = await directJson(`https://api.github.com/repos/${owner}/${name}`, { token, fetchImpl, signal, maxBytes: 256 * 1024 });
@@ -91,85 +96,92 @@ async function verifyCandidateWithSignal(candidate, { token, fetchImpl, signal, 
       return { status: 'rejected', reason: 'Repository must be public, active and use its canonical GitHub name' };
     }
     commit = await resolvePackageCommit({ owner, repoName: name, branch: candidate.ref || repo.default_branch }, { token, fetchImpl, signal });
-    const files = await readPackageTree(commit, subdir);
-    const [kind, file] = readKind(files);
-    if (!kind) return { status: 'rejected', reason: 'No supported Antigravity, Claude, Cursor, Gemini, Skill, sidecar or MCP manifest' };
-    const raw = `https://raw.githubusercontent.com/${owner}/${name}/${commit.sha}/${subdir ? subdir.split('/').map(encodeURIComponent).join('/') + '/' : ''}`;
-    const read = async (filename) => (await fetchWithFallback(raw + filename, {
-      expect: 'text', directOnly: true, timeoutMs: 8000, maxBytes: 512 * 1024, fetchImpl, signal
-    })).data;
-    let data = parsedMarker(kind, await read(file), file);
-    const home = await fs.mkdtemp(path.join(os.tmpdir(), 'agy-catalog-intake-'));
-    const previousHome = process.env.AGY_MARKET_HOME_OVERRIDE;
-    let jobId;
-    try {
-      process.env.AGY_MARKET_HOME_OVERRIDE = home;
-      await saveSettings({ blockInstallScripts: true, githubToken: token || '', routeOrder: ['direct'] });
-      const source = `${url}/tree/${commit.sha}${subdir ? '/' + subdir.split('/').map(encodeURIComponent).join('/') : ''}`;
-      const prepared = await installPrepare({ source, fetchImpl, signal, validateHostCli: false });
-      jobId = prepared.jobId;
-      const report = prepared.scanReport;
-      if (prepared.updateComparison?.targetCommitSha !== commit.sha || prepared.detectedType !== kind.type) {
-        return { status: 'rejected', reason: 'Installer does not recognize the declared package at the verified commit' };
-      }
-      const review = [];
-      if (report.requiresExplicitRiskAck || report.riskLevel === 'high') review.push('high-risk findings');
-      if (report.requiresCoverageReview) review.push('incomplete scan coverage');
-      if (prepared.conversionReport?.incompatible?.length) review.push('unsupported conversion features');
-      if (report.capabilities?.installScripts?.length || report.capabilities?.npmLifecycleHooks?.length) review.push('build or install scripts');
-      if (review.length) return { status: 'review-required', reasonCode: 'safety-review', reason: 'Manual review: ' + review.join(', ') };
-      const result = await installCommit({ jobId });
-      if (!result.success || !path.resolve(result.targetPath).startsWith(home + path.sep)) throw new Error('Isolated install did not finish');
-      jobId = null;
-      data = parsedMarker(kind, await fs.readFile(path.join(result.targetPath, file), 'utf8'), file);
-      const compatibility = await inspectCompatibility(result.targetPath, { type: kind.type, sourceManifest: file, sourceData: data });
-      if (!compatibility.compatible) return { status: 'review-required', reasonCode: 'compatibility-unproven',
-        reason: compatibility.reason, evidence: compatibility.evidence, commitSha: commit.sha };
-      const itemName = plainText(data.name, 100) || plainText(data.display_name, 100) || (subdir ? subdir.split('/').at(-1) : name);
-      const title = plainText(data.displayName, 90) || itemName.slice(0, 90);
-      const description = plainText(data.description, 400) || candidate.summary.en || candidate.summary['zh-CN'] || title;
-      const id = `${owner.toLowerCase()}__${sanitizeDirName(name)}${subdir ? '__' + sanitizeDirName(subdir.split('/').at(-1)) : ''}`;
-      const checkedAt = new Date().toISOString();
-      const repoIdentity = { owner, name, url, defaultBranch: commit.branch, ...(subdir ? { subdir } : {}) };
-      const readmeFile = files.has('README.md') ? 'README.md' : kind === kinds.skill ? 'SKILL.md' : '';
-      const readmePreview = readmeFile ? extractCatalogReadmePreview(
-        await fs.readFile(path.join(result.targetPath, readmeFile), 'utf8'), { ...repoIdentity, defaultBranch: commit.sha }) : undefined;
-      const item = {
-        id, name: sanitizeDirName(itemName), ...kind,
-        displayName: { en: candidate.displayName.en || title, 'zh-CN': candidate.displayName['zh-CN'] || title },
-        summary: { en: candidate.summary.en || description, 'zh-CN': candidate.summary['zh-CN'] || description },
-        presentationOrigin: candidate.origin,
-        category: ['skill', 'mcp'].includes(kind.type) ? 'skills-mcp' : 'workflow',
-        discoveryDomain: candidate.domain || undefined,
-        repo: repoIdentity,
-        ...normalizeCatalogAuthorMetadata(candidate, repoIdentity),
-        ...(readmePreview ? { readmePreview } : {}),
-        latest: { version: plainText(prepared.updateComparison.targetVersion, 128) || plainText(data.version, 128) || commit.branch,
-          tag: '', commitSha: commit.sha, publishedAt: commit.date },
-        verifiedInstall: { commitSha: commit.sha, checkedAt, compatibilityEvidence: compatibility.evidence },
-        platforms: PLATFORMS,
-        tags: [candidate.origin === 'dsh-market' ? 'dsh-market' : 'community', 'install-verified'],
-        stats: { stars: Number.isSafeInteger(repo.stargazers_count) ? repo.stargazers_count : candidate.stars,
-          forks: Number.isSafeInteger(repo.forks_count) ? repo.forks_count : 0 },
-        readmeUrl: files.has('README.md') ? raw + 'README.md' : kind === kinds.skill ? raw + 'SKILL.md' : '',
-        riskHint: report.riskLevel, status: 'active', featuredWeight: 52
-      };
-      const errors = validateCatalogItem(item);
-      if (errors.length) return { status: 'rejected', reason: `Invalid catalog entry: ${errors.join('; ')}` };
-      return { status: 'accepted', reasonCode: 'static-install-verified', evidence: compatibility.evidence, item };
-    } finally {
-      try {
-        if (jobId) await installCancel(jobId);
-      } finally {
-        if (previousHome === undefined) delete process.env.AGY_MARKET_HOME_OVERRIDE;
-        else process.env.AGY_MARKET_HOME_OVERRIDE = previousHome;
-        await fs.rm(home, { recursive: true, force: true });
-      }
-    }
+    const reused = reusableVerdict(previous, candidate, commit);
+    const result = reused || await inspectPackage(candidate, repo, commit, { token, fetchImpl, signal });
+    return { ...result, commitSha: commit.sha, verifiedBranch: commit.branch, ruleVersion };
   } catch (error) {
     if (rateLimit.retryAt) error.retryAt = rateLimit.retryAt;
     return { status: deferred(error) ? 'deferred' : 'rejected', reason: plainText(error.message, 250),
       ...retryDetails(error), commitSha: commit?.sha };
+  }
+}
+
+async function inspectPackage(candidate, repo, commit, { token, fetchImpl, signal }) {
+  const { owner, name, subdir, url } = candidate;
+  const files = await readPackageTree(commit, subdir);
+  const [kind, file] = readKind(files);
+  if (!kind) return { status: 'rejected', reasonCode: 'unsupported-manifest', reason: 'No supported Antigravity, Claude, Cursor, Gemini, Skill, sidecar or MCP manifest' };
+  const raw = `https://raw.githubusercontent.com/${owner}/${name}/${commit.sha}/${subdir ? subdir.split('/').map(encodeURIComponent).join('/') + '/' : ''}`;
+  const read = async (filename) => (await fetchWithFallback(raw + filename, {
+    expect: 'text', directOnly: true, timeoutMs: 8000, maxBytes: 512 * 1024, fetchImpl, signal
+  })).data;
+  let data = parsedMarker(kind, await read(file), file);
+  const home = await fs.mkdtemp(path.join(os.tmpdir(), 'agy-catalog-intake-'));
+  const previousHome = process.env.AGY_MARKET_HOME_OVERRIDE;
+  let jobId;
+  try {
+    process.env.AGY_MARKET_HOME_OVERRIDE = home;
+    await saveSettings({ blockInstallScripts: true, githubToken: token || '', routeOrder: ['direct'] });
+    const source = `${url}/tree/${commit.sha}${subdir ? '/' + subdir.split('/').map(encodeURIComponent).join('/') : ''}`;
+    const prepared = await installPrepare({ source, fetchImpl, signal, validateHostCli: false });
+    jobId = prepared.jobId;
+    const report = prepared.scanReport;
+    if (prepared.updateComparison?.targetCommitSha !== commit.sha || prepared.detectedType !== kind.type) {
+      return { status: 'rejected', reasonCode: 'installer-mismatch', reason: 'Installer does not recognize the declared package at the verified commit' };
+    }
+    const review = [];
+    if (report.requiresExplicitRiskAck || report.riskLevel === 'high') review.push('high-risk findings');
+    if (report.requiresCoverageReview) review.push('incomplete scan coverage');
+    if (prepared.conversionReport?.incompatible?.length) review.push('unsupported conversion features');
+    if (report.capabilities?.installScripts?.length || report.capabilities?.npmLifecycleHooks?.length) review.push('build or install scripts');
+    if (review.length) return { status: 'review-required', reasonCode: 'safety-review', reason: 'Manual review: ' + review.join(', ') };
+    const result = await installCommit({ jobId });
+    if (!result.success || !path.resolve(result.targetPath).startsWith(home + path.sep)) throw new Error('Isolated install did not finish');
+    jobId = null;
+    data = parsedMarker(kind, await fs.readFile(path.join(result.targetPath, file), 'utf8'), file);
+    const compatibility = await inspectCompatibility(result.targetPath, { type: kind.type, sourceManifest: file, sourceData: data });
+    if (!compatibility.compatible) return { status: 'review-required', reasonCode: 'compatibility-unproven',
+      reason: compatibility.reason, evidence: compatibility.evidence, commitSha: commit.sha };
+    const itemName = plainText(data.name, 100) || plainText(data.display_name, 100) || (subdir ? subdir.split('/').at(-1) : name);
+    const title = plainText(data.displayName, 90) || itemName.slice(0, 90);
+    const description = plainText(data.description, 400) || candidate.summary.en || candidate.summary['zh-CN'] || title;
+    const id = `${owner.toLowerCase()}__${sanitizeDirName(name)}${subdir ? '__' + sanitizeDirName(subdir.split('/').at(-1)) : ''}`;
+    const checkedAt = new Date().toISOString();
+    const repoIdentity = { owner, name, url, defaultBranch: commit.branch, ...(subdir ? { subdir } : {}) };
+    const readmeFile = files.has('README.md') ? 'README.md' : kind === kinds.skill ? 'SKILL.md' : '';
+    const readmePreview = readmeFile ? extractCatalogReadmePreview(
+      await fs.readFile(path.join(result.targetPath, readmeFile), 'utf8'), { ...repoIdentity, defaultBranch: commit.sha }) : undefined;
+    const item = {
+      id, name: sanitizeDirName(itemName), ...kind,
+      displayName: { en: candidate.displayName.en || title, 'zh-CN': candidate.displayName['zh-CN'] || title },
+      summary: { en: candidate.summary.en || description, 'zh-CN': candidate.summary['zh-CN'] || description },
+      presentationOrigin: candidate.origin,
+      category: ['skill', 'mcp'].includes(kind.type) ? 'skills-mcp' : 'workflow',
+      discoveryDomain: candidate.domain || undefined,
+      repo: repoIdentity,
+      ...normalizeCatalogAuthorMetadata(candidate, repoIdentity),
+      ...(readmePreview ? { readmePreview } : {}),
+      latest: { version: plainText(prepared.updateComparison.targetVersion, 128) || plainText(data.version, 128) || commit.branch,
+        tag: '', commitSha: commit.sha, publishedAt: commit.date },
+      verifiedInstall: { commitSha: commit.sha, checkedAt, compatibilityEvidence: compatibility.evidence },
+      platforms: PLATFORMS,
+      tags: [candidate.origin === 'dsh-market' ? 'dsh-market' : 'community', 'install-verified'],
+      stats: { stars: Number.isSafeInteger(repo.stargazers_count) ? repo.stargazers_count : candidate.stars,
+        forks: Number.isSafeInteger(repo.forks_count) ? repo.forks_count : 0 },
+      readmeUrl: files.has('README.md') ? raw + 'README.md' : kind === kinds.skill ? raw + 'SKILL.md' : '',
+      riskHint: report.riskLevel, status: 'active', featuredWeight: 52
+    };
+    const errors = validateCatalogItem(item);
+    if (errors.length) return { status: 'rejected', reason: `Invalid catalog entry: ${errors.join('; ')}` };
+    return { status: 'accepted', reasonCode: 'static-install-verified', evidence: compatibility.evidence, item };
+  } finally {
+    try {
+      if (jobId) await installCancel(jobId);
+    } finally {
+      if (previousHome === undefined) delete process.env.AGY_MARKET_HOME_OVERRIDE;
+      else process.env.AGY_MARKET_HOME_OVERRIDE = previousHome;
+      await fs.rm(home, { recursive: true, force: true });
+    }
   }
 }
 
@@ -180,6 +192,7 @@ export function mergeCatalog(base, accepted, generatedAt = new Date().toISOStrin
   for (const item of accepted) {
     if (!verifiedCatalogCommit(item)) throw new Error(`Catalog item lacks a verified install commit: ${item.id}`);
     const known = matches.get(identity(item));
+    if (verifiedCatalogCommit(known) && Date.parse(known.verifiedInstall.checkedAt) > Date.parse(item.verifiedInstall.checkedAt)) continue;
     const id = known?.id || (items.has(item.id) ? item.id + '__' + createHash('sha256').update(identity(item)).digest('hex').slice(0, 10) : item.id);
     const merged = { ...known, ...item, id };
     if (known) {
@@ -210,8 +223,8 @@ export async function refreshPublishedMetadata(catalog, previous, token, options
   return { ...result, catalog: updated };
 }
 
-function verifyCandidateInWorker(candidate) {
-  const worker = new Worker(new URL('./catalog-intake-worker.mjs', import.meta.url), { workerData: candidate });
+function verifyCandidateInWorker(candidate, previous) {
+  const worker = new Worker(new URL('./catalog-intake-worker.mjs', import.meta.url), { workerData: { candidate, previous } });
   return new Promise((resolve, reject) => {
     let result;
     worker.once('message', (message) => { result = message; });
@@ -227,52 +240,21 @@ export async function runIntake({
   submissions, discovered, previous = {}, now = Date.now(), limit, concurrency, budgetMs,
   clock = Date.now, verify = verifyCandidateInWorker, checkpoint
 } = {}) {
-  const submittedKeys = new Set(submissions.map((item) => item.key));
-  const known = new Map((previous.results || []).flatMap((row) =>
-    row?.candidate?.key && (row.candidate.origin !== 'submission' || submittedKeys.has(row.candidate.key)) ? [[row.candidate.key, row]] : []));
-  const pending = new Map((previous.pending || []).flatMap((candidate) =>
-    candidate?.key && !known.has(candidate.key) &&
-      (candidate.origin !== 'submission' || submittedKeys.has(candidate.key)) ? [[candidate.key, candidate]] : []));
-  const candidates = new Map([...known].map(([key, row]) => [key, row.candidate]));
-  for (const row of [...pending.values(), ...discovered, ...submissions]) {
-    if (row.origin === 'github-topic' && candidates.get(row.key)?.discoveredManifest) continue;
-    candidates.set(row.key, row);
-    if (!known.has(row.key)) pending.set(row.key, row);
-  }
-  const due = [...candidates.values()].filter((candidate) => {
-    const last = known.get(candidate.key);
-    if (last?.retryAt && Date.parse(last.retryAt) > now) return false;
-    if (!last || (candidate.origin === 'submission' && JSON.stringify(last.candidate) !== JSON.stringify(candidate))) return true;
-    if (candidate.discoveredManifest && candidate.discoveredManifest !== last.candidate.discoveredManifest) return true;
-    return last.retryAt ? Date.parse(last.retryAt) <= now : now - Date.parse(last.checkedAt) >= (last.status === 'deferred' ? 6 : 7 * 24) * hours;
-  }).sort((a, b) => {
-    const prior = (b.origin === 'submission') - (a.origin === 'submission');
-    return prior || (Date.parse(known.get(a.key)?.checkedAt) || 0) - (Date.parse(known.get(b.key)?.checkedAt) || 0);
-  });
+  const queue = prepareQueue({ previous, submissions, discovered, now });
+  const { known, pending, waitingSince, due } = queue;
   const throughput = planIntake({ previous, backlog: due.length, limit, concurrency, budgetMs });
-  limit = throughput.batchLimit;
   concurrency = throughput.concurrency;
   const startedAt = clock();
   if (Date.parse(previous.throughput?.retryAt) > now) {
-    throughput.stopReason = 'rate-limited';
+    throughput.stopReason = previous.throughput.stopReason === 'request-budget' ? 'request-budget' : 'rate-limited';
     throughput.retryAt = previous.throughput.retryAt;
   }
+  const batch = [];
+  const verified = [];
   const selected = new Set();
-  const take = (items, count) => {
-    for (const candidate of items.filter((item) => !selected.has(item)).slice(0, Math.min(count, limit - selected.size))) {
-      selected.add(candidate);
-    }
-  };
-  take(due.filter((candidate) => candidate.origin === 'submission'), Math.ceil(limit / 3));
-  take(due.filter((candidate) => verifiedCatalogCommit(known.get(candidate.key)?.item)), Math.floor(limit / 6));
-  const dsh = due.filter((candidate) => candidate.origin === 'dsh-market');
-  const dshQuota = Math.floor(limit / 4);
-  const beforeDsh = selected.size;
-  take(dsh.filter((candidate) => candidate.discoveredManifest), dshQuota);
-  take(dsh, dshQuota - (selected.size - beforeDsh));
-  take(due, limit);
-  const batch = [...selected];
-  const verified = new Array(batch.length);
+  throughput.history = previous.throughput?.history || [];
+  throughput.windows = 0;
+  throughput.remaining = null;
   const failures = [];
   let next = 0;
   async function verifyBatchEntries() {
@@ -284,7 +266,7 @@ export async function runIntake({
       const candidate = batch[index];
       let result;
       try {
-        result = await verify(candidate);
+        result = await verify(candidate, known.get(candidate.key));
         if (!verificationStatuses.includes(result?.status)) throw new Error(`Invalid verification result for ${candidate.key}`);
         if (result.status === 'accepted' && !verifiedCatalogCommit(result.item)) {
           throw new Error(`Verifier did not supply a valid install record for ${candidate.url}`);
@@ -295,6 +277,15 @@ export async function runIntake({
         return;
       }
       verified[index] = { ...result, elapsedMs: Math.max(0, clock() - start) };
+      if (Number.isSafeInteger(result.remaining)) {
+        throughput.remaining = Math.min(throughput.remaining ?? Infinity, result.remaining);
+        throughput.reserve = Math.max(throughput.reserve ?? 0, requestReserve(result.requestLimit));
+        if (result.remaining <= throughput.reserve) {
+          if (!throughput.stopReason) throughput.stopReason = 'request-budget';
+          const retry = result.resetAt || new Date(now + hours).toISOString();
+          if (!throughput.retryAt || retry > throughput.retryAt) throughput.retryAt = retry;
+        }
+      }
       if (result.reasonCode === 'rate-limited') {
         const retry = retryDetails(result, now);
         verified[index] = { ...verified[index], ...retry };
@@ -303,7 +294,16 @@ export async function runIntake({
       }
     }
   }
-  await Promise.all(Array.from({ length: Math.min(batch.length, concurrency) }, verifyBatchEntries));
+  let size = throughput.batchLimit;
+  while (size && batch.length < due.length && !throughput.stopReason && !failures.length) {
+    const window = selectBatch({ due: due.filter(row => !selected.has(row.candidate.key)) }, size);
+    batch.push(...window);
+    for (const candidate of window) selected.add(candidate.key);
+    throughput.windows++;
+    await Promise.all(Array.from({ length: Math.min(window.length, concurrency) }, verifyBatchEntries));
+    if (limit !== undefined || throughput.windows >= 3 || previous.throughput?.stopReason === 'rate-limited') break;
+    size = nextWindow(throughput, { remaining: throughput.remaining, elapsedMs: clock() - startedAt, completed: next });
+  }
 
   const report = batch.flatMap((candidate, index) => {
     const result = verified[index];
@@ -312,25 +312,34 @@ export async function runIntake({
     const lastItem = known.get(candidate.key)?.item;
     const item = result.status === 'accepted' ? result.item :
       result.status === 'deferred' && verifiedCatalogCommit(lastItem) ? lastItem : undefined;
-    const retryAt = result.retryAt || (result.status === 'deferred' ? new Date(now + 6 * hours).toISOString() : undefined);
+    const delayHours = result.status === 'deferred' ? 6 : result.status === 'rejected' && result.reused ? 21 * 24 : 0;
+    const retryAt = result.retryAt || (delayHours ? new Date(now + delayHours * hours).toISOString() : undefined);
     const reasonCode = result.reasonCode || result.status;
     const commitSha = result.status === 'accepted' ? verifiedCatalogCommit(result.item) : result.commitSha;
     const entry = { candidate, checkedAt, status: result.status, reason: result.reason, reasonCode,
+      ruleVersion: result.ruleVersion, verifiedBranch: result.verifiedBranch,
       elapsedMs: result.elapsedMs, retryAt, evidence: result.evidence, commitSha, item };
     known.set(candidate.key, entry);
     pending.delete(candidate.key);
     return [{
       url: candidate.url, subdir: candidate.subdir, origin: candidate.origin, status: result.status, reason: result.reason,
-      discoveredManifest: candidate.discoveredManifest,
+      discoveredManifest: candidate.discoveredManifest, reused: Boolean(result.reused),
       checkedAt, reasonCode, elapsedMs: result.elapsedMs, retryAt, evidence: result.evidence, commitSha
     }];
   });
   const results = [...known.values()].filter((row) => verifiedCatalogCommit(row.item) ||
-    ['review-required', 'deferred'].includes(row.status) || now - Date.parse(row.checkedAt) < 21 * 24 * hours);
+    waitingSince[row.candidate.key] || ['review-required', 'deferred'].includes(row.status) || now - Date.parse(row.checkedAt) < 21 * 24 * hours);
   throughput.elapsedMs = Math.max(0, clock() - startedAt);
   throughput.checked = report.length;
-  throughput.backlog = due.length - report.length;
-  const progress = { results, pending: [...pending.values()], throughput };
+  const completed = new Set(batch.filter((_,i) => verified[i]).map(c => c.key));
+  Object.assign(throughput, queueStats(queue, completed, now));
+  throughput.reused = report.filter(row => row.reused).length;
+  throughput.reasons = {};
+  for (const row of report) {
+    if (row.status === 'accepted') continue;
+    throughput.reasons[row.reasonCode] = (throughput.reasons[row.reasonCode] || 0) + 1;
+  }
+  const progress = { results, pending: [...pending.values()], waitingSince, throughput };
   if (checkpoint) await checkpoint(progress);
   if (failures.length) throw new AggregateError(failures, `Verification stopped after ${report.length} results: ${failures[0].message}`);
   return { ...progress, report, unresolved: unresolvedIntakeResults(results),
@@ -356,17 +365,21 @@ export function restoreIntakeState(state) {
   if (state.baselineMetadata !== undefined) validateMetadataCache(state.baselineMetadata);
   if (state.metadataRefresh !== undefined) validateRefreshState(state.metadataRefresh);
   if (state.throughput && (typeof state.throughput !== 'object' ||
-      ![null, 'time-budget', 'rate-limited'].includes(state.throughput.stopReason) ||
+      ![null, 'time-budget', 'rate-limited', 'request-budget'].includes(state.throughput.stopReason) ||
       (state.throughput.retryAt !== null && !Number.isFinite(Date.parse(state.throughput.retryAt))))) {
     throw new Error('Invalid published throughput state');
   }
   function restore(input) {
-    if (!['submission', 'github-topic', 'dsh-market'].includes(input?.origin)) throw new Error('Invalid stored candidate origin');
+    if (!['submission', 'github-topic', 'dsh-market', 'baseline'].includes(input?.origin)) throw new Error('Invalid stored candidate origin');
     const candidate = normalizeCandidate({ ...input, branch: input.ref }, input.origin);
     if (input.key !== candidate.key) throw new Error('Stored candidate identity mismatch');
     return candidate;
   }
   return {
+    waitingSince: Object.fromEntries(Object.entries(state.waitingSince || {}).map(([key,time]) => {
+      if (!Number.isFinite(Date.parse(time))) throw new Error('Invalid candidate queue timestamp');
+      return [key,time];
+    })),
     baselineMetadata: state.baselineMetadata,
     metadataRefresh: state.metadataRefresh,
     discovery: readDiscoveryState(state.discovery),
@@ -429,7 +442,7 @@ function intakeSummary(catalog, attempts, pending, discovery, throughput, unreso
     dshProbes: discovery.metrics.dshProbes,
     dshCandidates: discovery.metrics.dshCandidates,
     discoveryWarnings: discovery.warnings.length,
-    attempts: attempts.slice(0, 96),
+    attempts: attempts.slice(-96),
     batch: throughput,
     unresolved
   };
@@ -469,14 +482,23 @@ async function main(args) {
   const snapshot = await readSnapshot();
   const checkpointDir = process.env.AGY_INTAKE_CHECKPOINT;
   const previous = restoreIntakeState(await resumeSnapshot(snapshot, checkpointDir));
-  const maxDshCandidates = Math.min(64, Math.max(0, verificationBacklogSoftLimit - (previous.pending?.length ?? 0)));
-  const discovery = await discoverCandidates({ token, previous: previous.discovery, maxDshCandidates,
-    verificationBacklog: previous.pending?.length ?? 0 });
+  const now = Date.now();
+  const queue = prepareQueue({ previous, submissions, discovered: [], now });
+  const verificationBacklog = queue.due.length;
+  const maxDshCandidates = Math.min(64, Math.max(0, verificationBacklogSoftLimit - verificationBacklog));
+  const retryAt = previous.throughput?.retryAt;
+  if (Date.parse(retryAt) > now && !(Date.parse(previous.discovery.retryAt) >= Date.parse(retryAt))) {
+    Object.assign(previous.discovery, { retryAt, stopReason: previous.throughput.stopReason });
+  }
+  const discovery = await discoverCandidates({ token, previous: previous.discovery, maxDshCandidates, verificationBacklog, now });
+  const queued = [...queue.pending.values()];
+  const baseline = baselineCandidates(base, [...queue.known.values()].map(row => row.candidate).concat(queued, discovery.candidates),
+    Math.max(0, 12 - queued.filter(c => c.origin === 'baseline').length));
   for (const warning of discovery.warnings) console.warn('[catalog] Discovery:', warning);
   console.info('[catalog] Discovery summary', JSON.stringify(discovery.metrics));
-  const verify = async (candidate) => {
+  const verify = async (candidate, previousRow) => {
     const start = Date.now();
-    const result = await verifyCandidateInWorker(candidate);
+    const result = await verifyCandidateInWorker(candidate, previousRow);
     console.info('[catalog] Verified candidate', JSON.stringify({
       url: candidate.url, subdir: candidate.subdir, origin: candidate.origin, status: result.status,
       elapsedMs: Date.now() - start, reason: result.reason
@@ -487,15 +509,17 @@ async function main(args) {
     await saveCheckpoint(checkpointDir, snapshot.base, { version: 1, ...progress, discovery: discovery.state });
     if (process.env.GITHUB_OUTPUT) await fs.appendFile(process.env.GITHUB_OUTPUT, `checkpoint=true\nbase=${snapshot.base}\n`);
   };
-  const { results, pending, report, accepted, throughput, unresolved } = await runIntake({
-    submissions, discovered: discovery.candidates,
+  const { results, pending, waitingSince, report, accepted, throughput, unresolved } = await runIntake({
+    now, submissions, discovered: discovery.candidates.concat(baseline),
     previous: discovery.state.retryAt ? { ...previous, throughput: { ...previous.throughput,
-      stopReason: 'rate-limited', retryAt: discovery.state.retryAt } } : previous,
+      stopReason: discovery.state.stopReason, retryAt: discovery.state.retryAt } } : previous,
     limit, concurrency, budgetMs, verify, checkpoint: checkpointDir ? checkpoint : undefined
   });
-  const progress = { version: 1, results, pending, throughput, discovery: discovery.state };
+  const progress = { version: 1, results, pending, waitingSince, throughput, discovery: discovery.state };
   const { catalog, metadata, state: metadataRefresh, refreshed, report: metadataReport } = await refreshPublishedMetadata(
     mergeCatalog(base, accepted), previous, token);
+  recordRound(catalog, throughput, metadataReport);
+  console.info('[catalog] Verification summary', JSON.stringify(throughput.history.at(-1)));
   catalog.intake = intakeSummary(catalog, report, pending.length, discovery, throughput, unresolved);
   await writeArtifacts(outputDir, catalog, { ...progress, baselineMetadata: metadata, metadataRefresh }, {
     ...catalog.intake, unresolved: unresolvedIntakeResults(results, Number.MAX_SAFE_INTEGER),
