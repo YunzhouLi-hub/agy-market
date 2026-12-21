@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -6,6 +6,7 @@ import { installCancel, installCommit, installPrepare, validateInstallCommit } f
 import { assertMarketUpdateDir, marketUpdateProcessAlive, readMarketUpdateJson } from './market-update-worker.mjs';
 import { atomicWriteJson, ensureMarketDirs, loadInstalledState } from './state.mjs';
 import { withStateLease } from './state-lease.mjs';
+import { validateBackupItem } from './backup-format.mjs';
 
 const TASK_ID = /^task_[a-z0-9_]+$/;
 const JOB_ID = /^job_[a-z0-9_]+$/;
@@ -58,7 +59,7 @@ export function createInstallTaskManager({
 
   async function read(store, id) {
     const task = await readMarketUpdateJson(path.join(store.dir, checkedId(id) + '.json'));
-    if (!task) throw new Error('安装任务不存在：' + id);
+    if (!task) throw taskError('安装任务不存在：' + id, 'AGY_INSTALL_TASK_NOT_FOUND');
     if (task.format !== 1 || task.taskId !== id || !JOB_ID.test(task.jobId) ||
         (!ACTIVE.has(task.status) && !TERMINAL.has(task.status)) || typeof task.options?.source !== 'string' ||
         !Number.isFinite(Date.parse(task.createdAt)) || !Number.isFinite(Date.parse(task.updatedAt))) {
@@ -255,24 +256,38 @@ export function createInstallTaskManager({
     })();
   }
 
-  async function startInstallTask({ source, expectedUpdateTarget = '', checkForUpdate = false }, retryOf) {
+  async function startInstallTask({ source, expectedUpdateTarget = '', checkForUpdate = false, restoreTarget = null }, retryOf, requestKey = '') {
     if (stopping) throw new Error('安装服务正在关闭');
     if (typeof source !== 'string' || !source.trim() || source.length > 4096) throw new Error('无效的安装来源');
     if (typeof expectedUpdateTarget !== 'string' || expectedUpdateTarget && !/^[a-f0-9]{64}$/.test(expectedUpdateTarget)) {
       throw new Error('更新目标无效，请重新检查更新');
     }
     if (typeof checkForUpdate !== 'boolean') throw new Error('无效的更新检查选项');
-    const suffix = Date.now() + '_' + randomUUID().replaceAll('-', '');
+    if (restoreTarget) {
+      restoreTarget = validateBackupItem(restoreTarget, { requirePinned: true });
+      if (source !== restoreTarget.id || expectedUpdateTarget || checkForUpdate) throw new Error('备份恢复目标与安装请求不一致');
+    }
+    if (requestKey && !/^restore_[a-f0-9]{64}$/.test(requestKey)) throw new Error('无效的恢复任务键');
+    const suffix = requestKey || Date.now() + '_' + randomUUID().replaceAll('-', '');
     const now = new Date().toISOString();
     const task = { format: 1, taskId: 'task_' + suffix, jobId: 'job_' + suffix,
-      status: 'preparing', options: { source: source.trim(), expectedUpdateTarget, checkForUpdate },
+      status: 'preparing', options: { source: source.trim(), expectedUpdateTarget, checkForUpdate, ...(restoreTarget ? { restoreTarget } : {}) },
       progress: { phase: 'queued', receivedBytes: 0, totalBytes: null },
       owner: owner(), createdAt: now, updatedAt: now, ...(retryOf ? { retryOf } : {}) };
     let progressAt = 0;
     let phase = '';
     pendingLaunches++;
     try {
-      await locked((store) => save(store, task));
+      const reused = await locked(async (store) => {
+        if (requestKey && await readMarketUpdateJson(path.join(store.dir, task.taskId + '.json'))) {
+          const previous = await read(store, task.taskId);
+          if (JSON.stringify(previous.options) !== JSON.stringify(task.options)) throw new Error('恢复任务键已用于其他安装目标');
+          return clone(await recover(store, previous));
+        }
+        await save(store, task);
+        return null;
+      });
+      if (reused) return reused;
       launch(task, (signal) => prepare({ ...task.options, jobId: task.jobId, signal,
         onProgress: async (progress) => {
           signal.throwIfAborted();
@@ -297,11 +312,11 @@ export function createInstallTaskManager({
     return locked(async (store) => clone(await recover(store, await read(store, taskId))));
   }
 
-  async function listInstallTasks() {
+  async function listInstallTasks({ includeHistory = false } = {}) {
     return locked(async (store) => {
       const tasks = await all(store);
       const recent = new Set(tasks.filter((task) => TERMINAL.has(task.status)).slice(0, 50).map((task) => task.taskId));
-      return { tasks: tasks.filter((task) => ACTIVE.has(task.status) || recent.has(task.taskId)).map(({ result, ...task }) =>
+      return { tasks: tasks.filter((task) => includeHistory || ACTIVE.has(task.status) || recent.has(task.taskId)).map(({ result, ...task }) =>
         clone({ ...task, ...(result?.activationGuide ? { activationGuide: result.activationGuide } : {}) })) };
     });
   }
@@ -327,7 +342,11 @@ export function createInstallTaskManager({
   async function retryInstallTask(taskId) {
     const task = await getInstallTask(taskId);
     if (!['failed', 'interrupted', 'cancelled'].includes(task.status)) throw new Error('只有失败、中断或取消的任务可以重试');
-    return startInstallTask(task.options, taskId);
+    // A restore retry belongs to the same queue entry. Repeated clicks on the
+    // same failed attempt reuse its child; the queue follows retryOf receipts.
+    const requestKey = taskId.startsWith('task_restore_')
+      ? 'restore_' + createHash('sha256').update('retry:' + taskId).digest('hex') : '';
+    return startInstallTask(task.options, taskId, requestKey);
   }
 
   async function commitInstallTask({ taskId, ...args }) {

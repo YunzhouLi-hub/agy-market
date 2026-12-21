@@ -4,7 +4,7 @@ import { atomicWriteJson, DEFAULT_SETTINGS, getMarketPaths, readJsonSafe, UPDATE
 import { withStateLease } from './state-lease.mjs';
 import { installationFingerprint } from './update-results.mjs';
 import { checkUpdates, planBatchUpdates } from './updater.mjs';
-import { isUpdateSkipped } from './update-policy.mjs';
+import { isUpdateSkipped, updateDirection } from './update-policy.mjs';
 
 const HOUR = 60 * 60 * 1000;
 const INITIAL_DELAY = 30 * 1000;
@@ -28,7 +28,11 @@ function validateResult(result) {
       typeof result.checkedAt !== 'string' || !Number.isFinite(Date.parse(result.checkedAt))) {
     throw new Error('扩展更新检查结果格式无效');
   }
-  for (const item of [...result.updates, ...result.skippedUpdates, ...result.failedChecks]) {
+  if (result.coverage !== undefined && (!Array.isArray(result.coverage) || result.coverage.some(row =>
+      !['current', 'update', 'failed', 'local-newer', 'unavailable', 'unconfirmed'].includes(row?.status)))) {
+    throw new Error('扩展检查范围记录格式无效');
+  }
+  for (const item of [...result.updates, ...result.skippedUpdates, ...result.failedChecks, ...(result.coverage || [])]) {
     if (!item || typeof item.id !== 'string' || !item.id || typeof item.installationFingerprint !== 'string' ||
         !item.installationFingerprint) throw new Error('扩展更新检查结果缺少安装指纹');
   }
@@ -44,7 +48,8 @@ function validateState(state) {
       !['lastAttemptAt', 'lastSuccessAt', 'nextCheckAt'].every((field) => date(state[field])) ||
       typeof state.lastError !== 'string' || !Array.isArray(state.notifications) ||
       (state.attempt !== null && (!state.attempt || typeof state.attempt.id !== 'string' ||
-        !state.attempt.id || !date(state.attempt.startedAt) || !state.attempt.startedAt))) {
+        !state.attempt.id || state.attempt.ids !== undefined && (!Array.isArray(state.attempt.ids) ||
+          state.attempt.ids.some(id => typeof id !== 'string' || !id)) || !date(state.attempt.startedAt) || !state.attempt.startedAt))) {
     throw new Error('更新调度记录格式无效，请检查 update-schedule.json');
   }
   if (state.lastResult !== null) validateResult(state.lastResult);
@@ -63,6 +68,13 @@ function validateState(state) {
     !receipt.firstSeenAt || !date(receipt.acknowledgedAt))) {
     throw new Error('更新提醒已读记录格式无效，请检查 update-schedule.json');
   }
+  if (state.lastResult) {
+    for (const item of [...state.lastResult.updates, ...state.lastResult.skippedUpdates]) {
+      if (item.directionReview !== undefined) continue;
+      item.direction = updateDirection(item.currentVersion, item.latestVersion);
+      item.directionReview = item.direction !== 'upgrade';
+    }
+  }
   return state;
 }
 
@@ -74,6 +86,7 @@ function summarizeResult(result) {
   const { concurrencyLimit, safeQueue, pausedForReview } = planBatchUpdates(result.updates);
   return {
     ...result, updateCount: result.updates.length, failedCount: result.failedChecks.length,
+    checkedCount: result.coverage?.filter(row => row.status !== 'unconfirmed').length ?? result.checkedCount,
     batchPlan: { concurrencyLimit, safeIds: safeQueue.map((item) => item.id), pausedCount: pausedForReview.length }
   };
 }
@@ -97,6 +110,7 @@ function pruneResults(state, records, now) {
   const current = (item) => item.installationFingerprint === installationFingerprint(records[item.id]);
   state.lastResult = summarizeResult({
     ...state.lastResult,
+    coverage: state.lastResult.coverage?.filter(current),
     updates: state.lastResult.updates.filter(current),
     skippedUpdates: state.lastResult.skippedUpdates.filter(current),
     failedChecks: state.lastResult.failedChecks.filter(current)
@@ -110,6 +124,13 @@ function markResultFailed(state, message, now, ids = null) {
   const failures = new Map(result.failedChecks.map((item) => [item.id,
     !ids || ids.has(item.id) ? { ...item, error: message } : item
   ]));
+  for (const row of result.coverage || []) {
+    if (row.status === 'unconfirmed' || failures.has(row.id) || (ids && !ids.has(row.id))) continue;
+    failures.set(row.id, {
+      id: row.id, name: row.id, installationFingerprint: row.installationFingerprint,
+      error: message, lastSuccessAt: row.lastSuccessAt || '', retainedUpdate: false
+    });
+  }
   const retain = (item) => {
     if (ids && !ids.has(item.id)) return item;
     const lastConfirmedAt = item.lastConfirmedAt || result.checkedAt || state.lastSuccessAt;
@@ -121,6 +142,8 @@ function markResultFailed(state, message, now, ids = null) {
   };
   state.lastResult = summarizeResult({
     ...result, updates: result.updates.map(retain), skippedUpdates: result.skippedUpdates.map(retain),
+    coverage: result.coverage?.map(row => row.status !== 'unconfirmed' && (!ids || ids.has(row.id))
+      ? { ...row, status: 'failed' } : row),
     failedChecks: [...failures.values()]
   });
   updateNotifications(state, now);
@@ -199,18 +222,19 @@ export function createUpdateScheduler(dependencies = {}) {
     const changedInterval = state.intervalHours !== value.updateCheckIntervalHours;
     const newlyEnabled = !state.enabled && value.autoCheckUpdates;
     const interrupted = state.attempt !== null;
+    const interruptedIds = state.attempt?.ids ? new Set(state.attempt.ids) : null;
     state.enabled = value.autoCheckUpdates;
     state.intervalHours = value.updateCheckIntervalHours;
     if (interrupted) {
       state.lastError = `上次扩展更新检查中断（${state.attempt.startedAt}），等待重新检查`;
       log('Recovering interrupted check', { attempt: state.attempt.id, startedAt: state.attempt.startedAt });
       state.attempt = null;
-      markResultFailed(state, state.lastError, timestamp());
+      markResultFailed(state, state.lastError, timestamp(), interruptedIds);
     }
     if (!state.enabled) state.nextCheckAt = '';
     else if (changedInterval) state.nextCheckAt = new Date(now() + state.intervalHours * HOUR).toISOString();
     else if (newlyEnabled || !state.nextCheckAt) state.nextCheckAt = new Date(now() + INITIAL_DELAY).toISOString();
-    else if (interrupted) state.nextCheckAt = timestamp();
+    else if (interrupted && !interruptedIds) state.nextCheckAt = timestamp();
   }
 
   async function status(state = null) {
@@ -269,14 +293,15 @@ export function createUpdateScheduler(dependencies = {}) {
         return { status: await status(state) };
       }
       state.lastAttemptAt = timestamp();
-      state.attempt = { id: randomUUID(), startedAt: state.lastAttemptAt, source: automatic ? 'automatic' : 'manual' };
+      state.attempt = { id: randomUUID(), startedAt: state.lastAttemptAt, source: automatic ? 'automatic' : 'manual',
+        ...(Array.isArray(options.ids) ? { ids: options.ids } : {}) };
       await writeState(state);
       log('Checking extension updates', { attempt: state.attempt.id, source: state.attempt.source });
       let result;
+      const ids = Array.isArray(options.ids) ? new Set(options.ids) : null;
       try {
         result = await check(options);
         validateResult(result);
-        const ids = Array.isArray(options.ids) ? new Set(options.ids) : null;
         const previous = ids ? state.lastResult : null;
         const merge = (field) => [
           ...(previous?.[field] || []).filter((item) => !ids.has(item.id)),
@@ -286,23 +311,25 @@ export function createUpdateScheduler(dependencies = {}) {
         state.lastResult = summarizeResult({
           ...result,
           checkedCount: previous ? Math.max(previous.checkedCount, result.checkedCount) : result.checkedCount,
+          coverage: result.coverage && (!previous || previous.coverage)
+            ? [...(previous?.coverage || []).filter(row => !ids.has(row.id)), ...result.coverage] : undefined,
           updates: merge('updates'), skippedUpdates: merge('skippedUpdates'), failedChecks: merge('failedChecks')
         });
         await reconcileResults(state);
         state.lastError = state.lastResult.failedCount
           ? state.lastResult.failedChecks.map((item) => `${item.id}: ${item.error}`).join('; ') : '';
-        if (!state.lastResult.failedCount) state.lastSuccessAt = timestamp();
+        if (!ids && !state.lastResult.failedCount) state.lastSuccessAt = timestamp();
       } catch (error) {
         state.lastError = error.message || String(error);
         markResultFailed(state, state.lastError, timestamp(), Array.isArray(options.ids) ? new Set(options.ids) : null);
         state.attempt = null;
-        state.nextCheckAt = state.enabled ? new Date(now() + (error.code === 'AGY_UPDATE_CHECK_BUSY' ? RETRY_DELAY : state.intervalHours * HOUR)).toISOString() : '';
+        if (!ids) state.nextCheckAt = state.enabled ? new Date(now() + (error.code === 'AGY_UPDATE_CHECK_BUSY' ? RETRY_DELAY : state.intervalHours * HOUR)).toISOString() : '';
         try { await writeState(state); }
         catch (writeError) { throw new AggregateError([error, writeError], `更新检查失败，且无法保存失败记录：${writeError.message}`); }
         throw error;
       }
       state.attempt = null;
-      state.nextCheckAt = state.enabled ? new Date(now() + state.intervalHours * HOUR).toISOString() : '';
+      if (!ids) state.nextCheckAt = state.enabled ? new Date(now() + state.intervalHours * HOUR).toISOString() : '';
       updateNotifications(state, timestamp());
       await writeState(state);
       log('Extension update check completed', { failedCount: state.lastResult.failedCount, updateCount: state.lastResult.updateCount, nextCheckAt: state.nextCheckAt });

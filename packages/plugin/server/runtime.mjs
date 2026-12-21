@@ -1,4 +1,5 @@
 import fs from 'node:fs/promises';
+import { backupRestore } from './backup-restore.mjs';
 import os from 'node:os';
 import path from 'node:path';
 import readline from 'node:readline';
@@ -296,10 +297,16 @@ export const TOOL_DEFINITIONS = [
       properties: {
         ids: { type: 'array', items: { type: 'string' } },
         adoptAll: { type: 'boolean' },
+        confirmedSources: { type: 'array', minItems: 1, maxItems: 500, items: {
+          type: 'object', required: ['id', 'installationFingerprint', 'catalogId', 'repoUrl', 'branch', 'subdir'],
+          properties: { id: { type: 'string' }, installationFingerprint: { type: 'string' },
+            catalogId: { type: 'string' }, repoUrl: { type: 'string' }, branch: { type: 'string' }, subdir: { type: 'string' } }
+        } },
         confirmedSource: {
           type: 'object',
-          required: ['catalogId', 'repoUrl', 'branch', 'subdir'],
+          required: ['catalogId', 'repoUrl', 'branch', 'subdir', 'installationFingerprint'],
           properties: {
+            installationFingerprint: { type: 'string' },
             catalogId: { type: 'string' },
             repoUrl: { type: 'string' },
             branch: { type: 'string' },
@@ -314,7 +321,8 @@ export const TOOL_DEFINITIONS = [
     name: 'install_task_start',
     description: '先记录安装任务，再下载和扫描扩展（App-only）',
     inputSchema: { type: 'object', required: ['source'], properties: {
-      source: { type: 'string' }, expectedUpdateTarget: { type: 'string' }, checkForUpdate: { type: 'boolean' }
+      source: { type: 'string' }, expectedUpdateTarget: { type: 'string' }, checkForUpdate: { type: 'boolean' },
+      restoreTarget: { type: 'object' }
     } },
     _meta: { ui: { visibility: ['app'] } }
   },
@@ -550,7 +558,7 @@ export const TOOL_DEFINITIONS = [
   {
     name: 'backup_export',
     description: '导出已安装插件清单（App-only）',
-    inputSchema: { type: 'object', properties: {} },
+    inputSchema: { type: 'object', properties: { summaryOnly: { type: 'boolean' } } },
     _meta: { ui: { visibility: ['app'] } }
   },
   {
@@ -568,7 +576,7 @@ export const TOOL_DEFINITIONS = [
     description: '将已安装清单同步至 GitHub Private Gist（App-only）',
     inputSchema: {
       type: 'object',
-      properties: { gistId: { type: 'string' }, token: { type: 'string' } }
+      properties: { expectedRevision: { type: 'integer', minimum: 0 }, gistId: { type: 'string' }, token: { type: 'string' } }
     },
     _meta: { ui: { visibility: ['app'] } }
   },
@@ -662,6 +670,12 @@ export const TOOL_DEFINITIONS = [
         language: { type: 'string', enum: ['zh-CN', 'en'] },
         theme: { type: 'string', enum: ['dark', 'light'] },
         savedIds: { type: 'array', items: { type: 'string' } },
+        expectedRevision: { type: 'integer', minimum: 0 },
+        expectedFieldRevisions: { type: 'object', additionalProperties: { type: 'integer', minimum: 0 } },
+        favoriteChange: { type: 'object', properties: {
+          add: { type: 'array', items: { type: 'string' } },
+          remove: { type: 'array', items: { type: 'string' } }
+        }, additionalProperties: false },
         activeThemeId: { type: 'string' },
         blockInstallScripts: { type: 'boolean' },
         autoCheckUpdates: { type: 'boolean' },
@@ -686,6 +700,15 @@ export const TOOL_DEFINITIONS = [
       required: ['manifest'],
       properties: { manifest: { type: 'object' } }
     },
+    _meta: { ui: { visibility: ['app'] } }
+  },
+  {
+    name: 'backup_restore',
+    description: '创建、读取和继续持久化备份恢复队列，不自动确认风险（App-only）',
+    inputSchema: { type: 'object', properties: {
+      action: { type: 'string', enum: ['create', 'status', 'next', 'retry', 'cancel'] },
+      manifest: { type: 'object' }, id: { type: 'string' }
+    } },
     _meta: { ui: { visibility: ['app'] } }
   },
   {
@@ -862,7 +885,8 @@ export async function handleToolCall(name, args = {}) {
       return adoptInstalledExtensions({
         ids: args.ids || null,
         adoptAll: Boolean(args.adoptAll),
-        confirmedSource: args.confirmedSource
+        confirmedSource: args.confirmedSource,
+        confirmedSources: args.confirmedSources
       });
     case 'install_task_start':
       return startInstallTask({ source: args.source, expectedUpdateTarget: args.expectedUpdateTarget, checkForUpdate: args.checkForUpdate });
@@ -924,7 +948,7 @@ export async function handleToolCall(name, args = {}) {
     case 'updates_batch_plan':
       return planBatchUpdates(args.updates || []);
     case 'backup_export':
-      return exportBackupManifest();
+      return exportBackupManifest({ summaryOnly: args.summaryOnly === true });
     case 'backup_import_dry_run':
       return dryRunImportManifest(args.manifest);
     case 'backup_gist_push':
@@ -960,7 +984,7 @@ export async function handleToolCall(name, args = {}) {
           routeOrder: DEFAULT_SETTINGS.routeOrder,
           mirrors: DEFAULT_SETTINGS.mirrors,
           catalogUrl: DEFAULT_SETTINGS.catalogUrl
-        });
+        }, { expectedRevision: args.expectedRevision, expectedFieldRevisions: args.expectedFieldRevisions });
         resetNetworkRoutes();
         await refreshUpdateSchedule();
         return publicSettings(saved);
@@ -1013,11 +1037,14 @@ export async function handleToolCall(name, args = {}) {
       }
       if (patch.gistId !== undefined) patch.gistId = String(patch.gistId).trim();
       if (patch.webdavUser !== undefined) patch.webdavUser = String(patch.webdavUser).trim();
-      const saved = await saveSettings(patch);
+      const saved = await saveSettings(patch, { favoriteChange: args.favoriteChange,
+        expectedRevision: args.expectedRevision, expectedFieldRevisions: args.expectedFieldRevisions });
       if (['proxyPrefix', 'routeOrder', 'mirrors'].some((key) => Object.hasOwn(patch, key))) resetNetworkRoutes();
-      await refreshUpdateSchedule();
+      if (patch.autoCheckUpdates !== undefined || patch.updateCheckIntervalHours !== undefined) await refreshUpdateSchedule();
       return publicSettings(saved);
     }
+    case 'backup_restore':
+      return backupRestore(args);
     case 'backup_apply_preferences': {
       const result = await applyBackupPreferences(args.manifest);
       if (result.applied) await refreshUpdateSchedule();

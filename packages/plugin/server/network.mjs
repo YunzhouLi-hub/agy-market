@@ -185,7 +185,17 @@ async function readRoute(candidate, { expect, deadline, headers, signal, fetchIm
     });
     requestSignal.throwIfAborted();
     if (!response.ok) {
-      throw Object.assign(new Error(`HTTP ${response.status}`), { httpStatus: response.status });
+      const error = Object.assign(new Error(`HTTP ${response.status}`), { httpStatus: response.status });
+      const after = response.headers?.get?.('retry-after');
+      const remaining = response.headers?.get?.('x-ratelimit-remaining');
+      if (response.status === 429 || response.status === 403 && (after || remaining === '0')) {
+        const now = Date.now();
+        const delay = /^\d+$/.test(after) ? now + Number(after) * 1000 : Date.parse(after);
+        const reset = remaining === '0' ? Number(response.headers.get('x-ratelimit-reset')) * 1000 : 0;
+        const retry = Math.max(...[delay, reset].filter(ms => Number.isFinite(ms) && ms < 8.64e15));
+        error.retryAt = new Date(retry > now ? retry : now + 60000).toISOString();
+      }
+      throw error;
     }
     const contentType = response.headers?.get?.('content-type') || '';
     const buffer = await readResponseBuffer(response, maxBytes, async (progress) => {
