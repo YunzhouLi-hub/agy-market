@@ -124,7 +124,8 @@ async function checkCatalog(t) {
       lastScanRisk:'low', adoptedAt:'2026-01-01T00:00:00Z', source:{ type:'catalog-adopted',
         catalogId:id, binding:id === 'unbound' ? '' : 'confirmed', repoUrl, branch:'main',
         installedVersion, installedCommitSha:id === 'changed' ? 'a'.repeat(40) : '' } };
-    return { id, type:'plugin', name:id, category:'workflow', riskHint:'low', repo:{owner:'example', name:id, url:repoUrl, defaultBranch:'main'},
+    return { id, type:'plugin', name:id, category:'workflow', riskHint:'low', sourceFormat:'antigravity', status:'active',
+      displayName:{'zh-CN':id,en:id}, summary:{'zh-CN':id,en:id}, platforms:['windows'], repo:{owner:'example', name:id, url:repoUrl, defaultBranch:'main'},
       latest:{version, commitSha:'b'.repeat(40)} };
   });
   const catalog = { schemaVersion:'1.0.0', generatedAt:new Date().toISOString(), itemCount:items.length, items };

@@ -1,8 +1,10 @@
+import { setTimeout as delay } from 'node:timers/promises';
+import { withStateLease } from './state-lease.mjs';
 import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { CATALOG_SCHEMA_VERSION, catalogAliasIds, catalogScreenshotUrls, extractCatalogScreenshots, migrateRankedCatalogTitles, PLUGIN_DOMAINS, removeCatalogAliases, validateCatalog, verifiedCatalogCommit } from '../../shared/src/index.mjs';
+import { catalogAliasIds, catalogScreenshotUrls, extractCatalogScreenshots, migrateRankedCatalogTitles, PLUGIN_DOMAINS, removeCatalogAliases, validateCatalog, verifiedCatalogCommit } from '../../shared/src/index.mjs';
 import { fetchWithFallback } from './network.mjs';
 import { atomicWriteJson, ensureMarketDirs, getMarketPaths, loadSettings, readJsonSafe } from './state.mjs';
 
@@ -13,11 +15,8 @@ const BUNDLED_CANDIDATES = [
 ];
 
 let memoryCatalog = null;
-let memoryCatalogHome = '';
-let memoryCatalogUrl = '';
 let bundledSeedCache = null;
 const catalogRefreshes = new Map();
-const automaticCatalogAttempts = new Map();
 const readmeCache = new Map();
 const repositoryMetadataCache = new Map();
 const haystackCache = new WeakMap();
@@ -40,9 +39,6 @@ export const CATALOG_STALE_MS = 6 * 60 * 60 * 1000;
 
 export function invalidateCatalogMemoryCache() {
   memoryCatalog = null;
-  memoryCatalogHome = '';
-  memoryCatalogUrl = '';
-  automaticCatalogAttempts.clear();
   readmeCache.clear();
 }
 
@@ -53,168 +49,198 @@ export function isCatalogStale(syncedAt, maxAgeMs = CATALOG_STALE_MS) {
   return Date.now() - ts > maxAgeMs;
 }
 
-export async function loadBundledSeedCatalog() {
-  if (bundledSeedCache) return bundledSeedCache;
-  for (const candidate of BUNDLED_CANDIDATES) {
+function checkedSnapshot(doc, source) {
+  if (!/^1\.\d+\.\d+$/.test(doc?.schemaVersion) || !Number.isFinite(Date.parse(doc.generatedAt)) ||
+      !Array.isArray(doc.items) || !doc.items.length) throw new Error('Invalid ' + source + ' catalog schema or generation time');
+  const result = validateCatalog(doc);
+  if (!result.valid) throw new Error('Invalid ' + source + ' catalog: ' + result.errors.slice(0, 4).join('; '));
+  const catalog = normalizeCatalog(doc, source);
+  if (catalog.intake !== undefined && catalogIntakePresentation(catalog).intakeStatus === 'invalid') {
+    throw new Error('Invalid ' + source + ' catalog intake summary');
+  }
+  return catalog;
+}
+
+export async function readBundledCandidates(paths) {
+  const failures = [];
+  for (const file of paths) {
     try {
-      const raw = await fs.readFile(candidate, 'utf8');
-      bundledSeedCache = normalizeCatalog(JSON.parse(raw), 'bundled-seed');
-      return bundledSeedCache;
-    } catch {
-      // try next path
+      return checkedSnapshot(JSON.parse(await fs.readFile(file, 'utf8')), 'bundled-seed');
+    } catch (error) {
+      const code = error instanceof SyntaxError ? 'JSON' : error.code || 'schema';
+      failures.push(code + ': ' + error.message);
+      if (code !== 'ENOENT') console.error('[agy-market:catalog] Invalid bundled snapshot', file, code, error.message);
     }
   }
-  return {
-    schemaVersion: CATALOG_SCHEMA_VERSION,
-    generatedAt: new Date().toISOString(),
-    itemCount: 0,
-    items: []
-  };
+  throw new Error('内置目录不可用 · ' + failures.join(' / '));
+}
+
+export async function loadBundledSeedCatalog() {
+  if (!bundledSeedCache) bundledSeedCache = await readBundledCandidates(BUNDLED_CANDIDATES);
+  return bundledSeedCache;
+}
+
+export function validateRemoteSnapshot(received, local, official) {
+  const data = checkedSnapshot(received, 'remote');
+  if (local && (official || local.source !== 'bundled-seed') &&
+      Date.parse(data.generatedAt) < Date.parse(local.catalog.generatedAt)) {
+    throw new Error('Rejected older catalog ' + data.generatedAt + ' < ' + local.catalog.generatedAt);
+  }
+  return data;
+}
+
+async function readSyncState(paths) {
+  try {
+    const meta = await readJsonSafe(paths.catalogMetaFile, {});
+    if (!meta || typeof meta !== 'object' || Array.isArray(meta)) throw new Error('Invalid catalog metadata');
+    const { failures = [], ...snapshot } = meta;
+    if (!Array.isArray(failures) || failures.some(item => !/^[a-f0-9]{64}$/.test(item?.sourceId) ||
+        typeof item.lastError !== 'string' || !Number.isFinite(Date.parse(item.retryAt)) ||
+        !Number.isFinite(Date.parse(item.lastAttemptAt)))) {
+      throw new Error('Invalid catalog failure history');
+    }
+    return { snapshot, failures };
+  } catch (error) {
+    console.error('[agy-market:catalog] Metadata read failed', error.message);
+    return { snapshot: {}, failures: [], readError: '目录同步记录不可用 · ' + error.message };
+  }
+}
+
+function sourceMeta({ snapshot, failures, readError }, url) {
+  if (readError) return { readError };
+  const local = snapshot.catalogUrl === url ? snapshot : {};
+  const sourceId = catalogHash(url);
+  const failure = failures.find(item => item.sourceId === sourceId);
+  if (!failure) return local;
+  const { lastAttemptAt, retryAt, lastError } = failure;
+  return { ...local, lastAttemptAt, retryAt, lastError };
+}
+
+function statusOf(snapshot, meta, warnings) {
+  const staleWarning = [...warnings, meta.lastError].filter(Boolean).join(' · ');
+  const isStale = Boolean(staleWarning) || isCatalogStale(snapshot.catalog.generatedAt) ||
+    (snapshot.source !== 'bundled-seed' && isCatalogStale(meta.syncedAt));
+  return { ...snapshot, syncedAt: meta.syncedAt, lastAttemptAt: meta.lastAttemptAt,
+    retryAt: meta.retryAt, staleWarning, isStale };
+}
+
+async function readLocal(paths, url, meta) {
+  const warnings = meta.readError ? [meta.readError] : [];
+  let cached, bundled;
+  if (meta.sha256) {
+    try {
+      const stored = await readJsonSafe(paths.catalogCacheFile, null);
+      if (!stored || catalogHash(stored) !== meta.sha256) throw new Error('目录缓存缺失或摘要不匹配');
+      cached = checkedSnapshot(stored, 'cache');
+    } catch (error) {
+      console.error('[agy-market:catalog] Invalid cache', error.message);
+      warnings.push('目录缓存不可用 · ' + (error instanceof SyntaxError ? 'JSON ' : '') + error.message);
+    }
+  }
+  try { bundled = await loadBundledSeedCatalog(); }
+  catch (error) {
+    console.error('[agy-market:catalog] Seed unavailable', error.message);
+    warnings.push(error.message);
+  }
+  if (!cached && !bundled) return { warnings };
+  const useCache = cached && (!bundled || url !== OFFICIAL_CATALOG_URL ||
+    Date.parse(cached.generatedAt) >= Date.parse(bundled.generatedAt));
+  return { warnings, snapshot: useCache ? { catalog:cached, source:'cache' } : { catalog:bundled, source:'bundled-seed' } };
+}
+
+function remember(key, meta, local) {
+  memoryCatalog = { key, revision:JSON.stringify(meta), local };
+  return statusOf(local.snapshot, meta, local.warnings);
+}
+
+async function withRefreshLease(root, operation) {
+  const deadline = performance.now() + 30000;
+  for (;;) {
+    try { return await withStateLease('catalog-refresh', operation, { root }); }
+    catch (error) {
+      if (error.code !== 'AGY_CATALOG_REFRESH_BUSY' || performance.now() >= deadline) throw error;
+      await delay(200);
+    }
+  }
+}
+
+async function downloadSnapshot(settings, local, fetchImpl) {
+  const url = new URL(settings.catalogUrl);
+  const official = url.href === OFFICIAL_CATALOG_URL;
+  const redirectOrigins = [url.origin];
+  if (official) redirectOrigins.push('https://release-assets.githubusercontent.com');
+  const { data: received, sourceKey } = await fetchWithFallback(settings.catalogUrl, {
+    expect:'json', timeoutMs:25000, settings, directOnly:true, redirectOrigins, fetchImpl
+  });
+  const catalog = validateRemoteSnapshot(received, local, official);
+  for (const item of catalog.items) delete item.localIconPath;
+  return { catalog, sourceKey };
+}
+
+const retryDelay = 15 * 60_000;
+
+async function syncCatalog(paths, settings, key, initial, fetchImpl) {
+  const { catalogUrl } = settings;
+  const state = await readSyncState(paths);
+  const meta = sourceMeta(state, catalogUrl);
+  const sourceId = catalogHash(catalogUrl);
+  const others = state.failures.filter(item => item.sourceId !== sourceId);
+  const local = await readLocal(paths, catalogUrl, meta);
+  if (local.snapshot && (meta.lastAttemptAt !== initial.lastAttemptAt || meta.sha256 !== initial.sha256) &&
+      (meta.lastAttemptAt || meta.sha256)) {
+    return { ...remember(key, meta, local), refreshStatus:meta.lastError ? 'failed' : 'synced' };
+  }
+  const lastAttemptAt = new Date(Date.now()).toISOString();
+  let received;
+  try { received = await downloadSnapshot(settings, local.snapshot, fetchImpl); }
+  catch (error) {
+    console.error('[agy-market:catalog] Refresh failed', error.message);
+    const attempt = { sourceId, lastAttemptAt, retryAt:new Date(Date.now() + retryDelay).toISOString(),
+      lastError:'远程索引拉取失败 · ' + error.message };
+    const failures = [attempt, ...others].slice(0, 8);
+    const failed = sourceMeta({ snapshot:state.snapshot, failures }, catalogUrl);
+    await atomicWriteJson(paths.catalogMetaFile, { ...state.snapshot, failures });
+    if (!local.snapshot) throw new Error([...local.warnings, failed.lastError].join(' · '), { cause:error });
+    return { ...remember(key, failed, local), refreshStatus:'failed' };
+  }
+  const { catalog, sourceKey } = received;
+  const syncedAt = new Date(Date.now()).toISOString();
+  const next = { syncedAt, sourceKey, catalogUrl, lastAttemptAt, sha256:catalogHash(catalog) };
+  if (isCatalogStale(catalog.generatedAt)) next.retryAt = new Date(Date.now() + retryDelay).toISOString();
+  await atomicWriteJson(paths.catalogCacheFile, catalog);
+  await atomicWriteJson(paths.catalogMetaFile, { ...next, failures:others });
+  readmeCache.clear();
+  console.error('[agy-market:catalog] Index synced', catalog.itemCount, catalog.generatedAt);
+  const updated = { snapshot:{ catalog, source:'remote' }, warnings:[] };
+  return { ...remember(key, next, updated), refreshStatus:'synced' };
 }
 
 export async function getCatalog({ forceRefresh = false, preferLocal = false, refreshIfStale = false, fetchImpl } = {}) {
-  if (refreshIfStale && !forceRefresh) {
-    const local = await getCatalog({ preferLocal: true, fetchImpl });
-    if (!local.isStale) return { ...local, refreshStatus: 'reused' };
-    const key = JSON.stringify([getMarketPaths().root, (await loadSettings()).catalogUrl]);
-    const previous = automaticCatalogAttempts.get(key);
-    if (previous?.request) return previous.request;
-    if (previous?.retryAt > Date.now()) return { ...local, refreshStatus: 'reused' };
-    if (automaticCatalogAttempts.size >= 32) automaticCatalogAttempts.delete(automaticCatalogAttempts.keys().next().value);
-    const attempt = {};
-    attempt.request = getCatalog({ forceRefresh: true, fetchImpl }).then((result) => ({
-      ...result, refreshStatus: result.staleWarning ? 'failed' : 'synced'
-    })).finally(() => {
-      attempt.request = null;
-      attempt.retryAt = Date.now() + 15 * 60_000;
-    });
-    automaticCatalogAttempts.set(key, attempt);
-    return attempt.request;
-  }
-  const p = await ensureMarketDirs();
+  const paths = await ensureMarketDirs();
   const settings = await loadSettings();
-
-  if (!forceRefresh && memoryCatalog && memoryCatalogHome === p.root && memoryCatalogUrl === settings.catalogUrl) {
-    return { ...memoryCatalog, isStale: Boolean(memoryCatalog.staleWarning) || isCatalogStale(memoryCatalog.syncedAt) };
-  }
-
-  const meta = await readJsonSafe(p.catalogMetaFile, {});
-  const storedCatalog = meta.catalogUrl === settings.catalogUrl && meta.sha256
-    ? await readJsonSafe(p.catalogCacheFile, null)
-    : null;
-  const cached = storedCatalog && catalogHash(storedCatalog) === meta.sha256 ? normalizeCatalog(storedCatalog, 'cache') : null;
-  if (storedCatalog && !cached) console.error('[agy-market] cached catalog checksum mismatch');
-  const bundled = !forceRefresh ? await loadBundledSeedCatalog() : null;
-
-  const cachedTimestamp = meta.syncedAt || cached?.generatedAt || '';
-  const cacheIsOlderThanBundled = Boolean(
-    cached &&
-    bundled?.items?.length > 0 &&
-    String(bundled.generatedAt || '') > String(cachedTimestamp)
-  );
-
-  if (!forceRefresh && cached && !cacheIsOlderThanBundled) {
-    const syncedAt = meta.syncedAt || cached.generatedAt;
-    memoryCatalog = {
-      catalog: cached,
-      source: 'cache',
-      syncedAt,
-      isStale: isCatalogStale(syncedAt),
-      staleWarning: ''
-    };
-    memoryCatalogHome = p.root;
-    memoryCatalogUrl = settings.catalogUrl;
-    return memoryCatalog;
-  }
-
-  // Fast instant path: return newer or initial bundled seed catalog immediately when local/startup prefers speed
-  if (!forceRefresh && (preferLocal || cacheIsOlderThanBundled)) {
-    const chosen = bundled || (await loadBundledSeedCatalog());
-    memoryCatalog = {
-      catalog: chosen,
-      source: 'bundled-seed',
-      syncedAt: chosen.generatedAt,
-      isStale: isCatalogStale(chosen.generatedAt),
-      staleWarning: ''
-    };
-    memoryCatalogHome = p.root;
-    memoryCatalogUrl = settings.catalogUrl;
-    return memoryCatalog;
-  }
-
-  const refreshKey = JSON.stringify([p.root, settings.catalogUrl]);
-  if (catalogRefreshes.has(refreshKey)) return catalogRefreshes.get(refreshKey);
-  const refresh = (async () => {
-    try {
-      const headers = {};
-      if (meta.etag && !forceRefresh) headers['If-None-Match'] = meta.etag;
-      const catalogUrl = new URL(settings.catalogUrl);
-      const redirectOrigins = [catalogUrl.origin];
-      if (catalogUrl.href === OFFICIAL_CATALOG_URL) redirectOrigins.push('https://release-assets.githubusercontent.com');
-      const { data: received, sourceKey } = await fetchWithFallback(settings.catalogUrl, {
-        expect: 'json',
-        timeoutMs: 25000,
-        headers,
-        settings,
-        directOnly: true,
-        redirectOrigins,
-        fetchImpl
-      });
-      const validation = validateCatalog(received);
-      if (!validation.valid) {
-        throw new Error(`Invalid remote catalog: ${validation.errors.join('; ')}`);
+  const url = settings.catalogUrl;
+  const key = JSON.stringify([paths.root, url]);
+  const meta = sourceMeta(await readSyncState(paths), url);
+  if (!forceRefresh) {
+    const local = memoryCatalog?.key === key && memoryCatalog.revision === JSON.stringify(meta)
+      ? memoryCatalog.local : await readLocal(paths, url, meta);
+    if (local.snapshot) {
+      const current = remember(key, meta, local);
+      if (refreshIfStale) {
+        if (!current.isStale || Date.parse(meta.retryAt) > Date.now()) return { ...current, refreshStatus:'reused' };
+      } else if (preferLocal || current.source !== 'bundled-seed' || meta.sha256 || Date.parse(meta.retryAt) > Date.now()) {
+        return current;
       }
-      const data = normalizeCatalog(received, 'remote');
-      for (const item of data.items) delete item.localIconPath;
-      await atomicWriteJson(p.catalogCacheFile, data);
-      const syncedAt = new Date().toISOString();
-      await atomicWriteJson(p.catalogMetaFile, {
-        syncedAt,
-        sourceKey,
-        catalogUrl: settings.catalogUrl,
-        sha256: catalogHash(data)
-      });
-      memoryCatalog = {
-        catalog: data,
-        source: 'remote',
-        syncedAt,
-        isStale: false,
-        staleWarning: ''
-      };
-      memoryCatalogHome = p.root;
-      memoryCatalogUrl = settings.catalogUrl;
-      readmeCache.clear();
-      console.error('[agy-market:catalog] Index synced', data.itemCount, data.generatedAt);
-      return memoryCatalog;
-    } catch (err) {
-      console.error(`[agy-market] catalog refresh failed: ${err.message}`);
-      if (cached) {
-        memoryCatalog = {
-          catalog: cached,
-          source: 'cache',
-          syncedAt: meta.syncedAt || cached.generatedAt,
-          isStale: true,
-          staleWarning: `远程索引拉取失败，当前展示本地缓存目录（${err.message}）`
-        };
-        memoryCatalogHome = p.root;
-        memoryCatalogUrl = settings.catalogUrl;
-        return memoryCatalog;
-      }
-      const bundled = await loadBundledSeedCatalog();
-      memoryCatalog = {
-        catalog: bundled,
-        source: 'bundled-seed',
-        syncedAt: bundled.generatedAt,
-        isStale: true,
-        staleWarning: `远程索引拉取失败，当前展示内置种子目录（${err.message}）`
-      };
-      memoryCatalogHome = p.root;
-      memoryCatalogUrl = settings.catalogUrl;
-      return memoryCatalog;
+    } else if (preferLocal || Date.parse(meta.retryAt) > Date.now()) {
+      throw new Error([...local.warnings, meta.lastError].filter(Boolean).join(' · '));
     }
-  })().finally(() => catalogRefreshes.delete(refreshKey));
-  catalogRefreshes.set(refreshKey, refresh);
-  return refresh;
+  }
+  if (!catalogRefreshes.has(key)) {
+    const refresh = withRefreshLease(paths.root, () => syncCatalog(paths, settings, key, meta, fetchImpl))
+      .finally(() => catalogRefreshes.delete(key));
+    catalogRefreshes.set(key, refresh);
+  }
+  return catalogRefreshes.get(key);
 }
 
 export async function getCatalogRepositoryMetadata(id, { fetchImpl } = {}) {
@@ -405,8 +431,28 @@ function presentIntakeAttempts(attempts) {
 function presentIntakeBatch(batch) {
   if (!batch || typeof batch !== 'object') throw new Error('Invalid catalog intake batch');
   const result = {};
-  for (const field of ['batchLimit', 'concurrency', 'budgetMs', 'averageElapsedMs', 'backlog']) {
+  for (const field of ['batchLimit', 'concurrency', 'budgetMs', 'averageElapsedMs', 'backlog', 'oldestWaitMs', 'reused', 'windows']) {
     if (Number.isFinite(batch[field]) && batch[field] >= 0) result[field] = batch[field];
+  }
+  if (batch.reasons) {
+    result.reasons = Object.fromEntries(Object.entries(batch.reasons).filter(([code, count]) =>
+      /^[a-z][a-z-]{0,63}$/.test(code) && Number.isSafeInteger(count) && count > 0).slice(0, 32));
+  }
+  if (batch.queues) {
+    const fields = ['first', 'recheck', 'retry', 'review'];
+    if (fields.some(key => !Number.isSafeInteger(batch.queues[key]) || batch.queues[key] < 0) ||
+        fields.reduce((sum, key) => sum + batch.queues[key], 0) !== result.backlog) throw new Error('Invalid intake queue counts');
+    result.queues = Object.fromEntries(fields.map(key => [key, batch.queues[key]]));
+  }
+  if (batch.sections) {
+    result.sections = {};
+    for (const key of ['plugins', 'themes', 'skills-mcp']) {
+      if (!batch.sections[key]) continue;
+      const { total, verified, net, verifiedNet } = batch.sections[key];
+      if (![total, verified].every(Number.isSafeInteger) || total < 0 || verified < 0 || verified > total ||
+          [net, verifiedNet].some(value => value !== null && !Number.isSafeInteger(value))) throw new Error('Invalid intake section counts');
+      result.sections[key] = { total, verified, net, verifiedNet };
+    }
   }
   if (typeof batch.stopReason === 'string') result.stopReason = batch.stopReason.slice(0, 256);
   if (batch.retryAt && Number.isFinite(Date.parse(batch.retryAt))) result.retryAt = batch.retryAt;

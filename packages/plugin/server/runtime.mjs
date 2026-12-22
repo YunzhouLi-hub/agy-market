@@ -847,6 +847,8 @@ export async function handleToolCall(name, args = {}) {
         source: res.source,
         syncedAt: res.syncedAt,
         generatedAt: res.catalog.generatedAt,
+        lastAttemptAt: res.lastAttemptAt,
+        retryAt: res.retryAt,
         isStale: Boolean(res.isStale),
         refreshStatus: res.refreshStatus,
         staleWarning: res.staleWarning,

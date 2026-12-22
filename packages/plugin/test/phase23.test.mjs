@@ -317,7 +317,7 @@ test('checkUpdates returns the update summary and safe batch plan together', asy
   try {
     const catalog = {
         schemaVersion: '1.0.0',
-        generatedAt: '2026-11-28T00:00:00Z',
+        generatedAt: new Date().toISOString(),
         itemCount: 1,
         items: [
           {

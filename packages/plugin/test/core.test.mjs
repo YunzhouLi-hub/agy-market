@@ -365,7 +365,7 @@ test('reopening a stale catalog does not repeat a failed automatic sync, and man
     await fs.rm(home, { recursive: true, force: true });
   });
   const local = await getCatalog({ preferLocal: true });
-  t.mock.method(Date, 'now', () => Date.parse(local.syncedAt) + 7 * 60 * 60 * 1000);
+  t.mock.method(Date, 'now', () => Date.parse(local.catalog.generatedAt) + 7 * 60 * 60 * 1000);
   let requests = 0;
   const fetchImpl = async () => {
     requests += 1;
@@ -461,7 +461,7 @@ test('online catalog replaces the bundled index and shares concurrent refreshes'
     latest: { version: '1.0.0' }
   };
   const skill = { ...root, id: 'catalog-refresh-skill', repo: { ...root.repo, subdir: 'skills/example' } };
-  const online = { schemaVersion: '1.0.0', generatedAt: '2026-11-29T08:00:00Z', itemCount: 2, items: [root, skill] };
+  const online = { schemaVersion: '1.0.0', generatedAt: new Date().toISOString(), itemCount: 2, items: [root, skill] };
   let refreshCalls = 0;
   const fetchImpl = async () => {
     refreshCalls++;

@@ -47,7 +47,7 @@ async function buildUi(version) {
   const markers = ['__AGY_MARKET_UI_VERSION__', '<!-- AGY_STYLE_BUNDLE -->', '<!-- AGY_BRIDGE_BUNDLE -->'];
   for (const marker of markers) if (html.split(marker).length !== 2) throw new Error('Missing or repeated UI marker: ' + marker);
   const css = await esbuild.transform(await fs.readFile(path.join(web, 'src', 'styles.css'), 'utf8'), { loader: 'css', minify: true });
-  const bundle = await esbuild.build({ entryPoints: [path.join(web, 'src', 'bridge.mjs')], bundle: true, write: false, format: 'iife', globalName: 'AgyMarketBridge', platform: 'browser', target: ['es2020'], minify: true });
+  const bundle = await esbuild.build({ entryPoints: [path.join(web, 'src', 'bridge.mjs')], inject: [path.join(web, 'src', 'schema-path.mjs')], bundle: true, write: false, format: 'iife', globalName: 'AgyMarketBridge', platform: 'browser', target: ['es2020'], minify: true });
   const js = bundle.outputFiles[0].text.replace(/<\/script>/gi, '<\\/script>');
   new Function(js);
   const result = html.replace(markers[0], version)

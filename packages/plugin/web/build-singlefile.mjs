@@ -31,6 +31,7 @@ async function build() {
     compileCss(),
     esbuild.build({
       entryPoints: [BRIDGE_ENTRY],
+      inject: [path.join(__dirname, 'src', 'schema-path.mjs')],
       bundle: true,
       write: false,
       format: 'iife',

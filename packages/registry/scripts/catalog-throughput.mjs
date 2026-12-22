@@ -1,9 +1,18 @@
 const defaultBudgetMs = 15 * 60 * 1000;
 
 export function observeRateLimits(fetchImpl = globalThis.fetch) {
-  const observation = { retryAt: null };
+  const observation = { retryAt: null, remaining: null, limit: null, resetAt: null };
   observation.fetchImpl = async (...args) => {
     const response = await fetchImpl(...args);
+    const remaining = response.headers.get('x-ratelimit-remaining');
+    if (new URL(args[0]).hostname === 'api.github.com' && response.headers.get('x-ratelimit-resource') === 'core' &&
+        /^\d+$/.test(remaining) && (observation.remaining === null || Number(remaining) <= observation.remaining)) {
+      observation.remaining = Number(remaining);
+      const limit = Number(response.headers.get('x-ratelimit-limit'));
+      if (Number.isSafeInteger(limit) && limit > 0) observation.limit = limit;
+      const reset = Number(response.headers.get('x-ratelimit-reset')) * 1000;
+      if (reset > Date.now() && reset < 8.64e15) observation.resetAt = new Date(reset).toISOString();
+    }
     if ([403, 429].includes(response.status)) {
       const after = response.headers.get('retry-after');
       const reset = Number(response.headers.get('x-ratelimit-reset')) * 1000;
@@ -44,7 +53,7 @@ export function planDiscovery({ previous, token, backlog = 0, budgetMs = 300000,
       !Number.isSafeInteger(budgetMs) || budgetMs < 1000 || budgetMs > 600000) throw new Error('Invalid discovery budget or limit');
   if (previous && (typeof previous !== 'object' ||
       (previous.averageProbeMs !== null && (!Number.isFinite(previous.averageProbeMs) || previous.averageProbeMs <= 0)) ||
-      ![null, 'rate-limited', 'time-budget'].includes(previous.stopReason) ||
+      ![null, 'rate-limited', 'time-budget', 'request-budget'].includes(previous.stopReason) ||
       (previous.retryAt !== null && !Number.isFinite(Date.parse(previous.retryAt))))) throw new Error('Invalid discovery throughput state');
   const averageProbeMs = previous?.averageProbeMs || null;
   const throttled = previous?.stopReason === 'rate-limited';

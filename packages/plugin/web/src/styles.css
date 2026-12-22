@@ -1138,6 +1138,8 @@ body.aux-sim .aux-nav-bar { display: flex; }
 .catalog-attempts { max-height: 360px; overflow: auto; padding-left: 20px; font-size: 12px; }
 .catalog-attempts li { margin: 12px 0; overflow-wrap: anywhere; }
 .catalog-attempts p { margin: 4px 0; color: var(--text-2); }
+#catalog-intake-attempts p { margin: 3px 0; font-size: 12px; color: var(--text-2); line-height: 1.55; overflow-wrap: anywhere; }
+#catalog-intake-attempts details { padding: 3px 0; }
 #catalog-intake-attempts summary { cursor: pointer; font-size: 12px; }
 .catalog-screenshots { display: flex; gap: 6px; overflow-x: auto; }
 .catalog-screenshots:not(:has(img.is-loaded)) { display: none; }

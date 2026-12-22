@@ -106,6 +106,29 @@ function inScope(path, scope) {
     .some((part) => nonProductionDirectories.has(part.toLowerCase()));
 }
 
+const day = 86400000;
+const windowMs = 30 * day;
+
+export function topicSearch(topic, saved, now) {
+  const until = Math.floor(now / 1000) * 1000;
+  const cursor = saved || { until, from: until - windowMs, page: 1, offset: 0 };
+  const range = new Date(cursor.from).toISOString() + '..' + new Date(cursor.until).toISOString();
+  const q = encodeURIComponent(`topic:${topic} fork:false archived:false is:public pushed:${range}`);
+  return { cursor, url: `https://api.github.com/search/repositories?q=${q}&sort=updated&order=desc&per_page=25&page=${cursor.page}` };
+}
+
+export function advanceTopic(cursor, data, offset) {
+  if (offset < data.items.length) return { ...cursor, offset };
+  if (data.total_count > 1000 && cursor.page === 1 && cursor.until - cursor.from > 1000) {
+    return { ...cursor, from: Math.floor((cursor.from + cursor.until) / 2000) * 1000, offset: 0 };
+  }
+  if (data.items.length === 25 && cursor.page < 40 && cursor.page * 25 < (data.total_count ?? Infinity)) {
+    return { ...cursor, page: cursor.page + 1, offset: 0 };
+  }
+  const until = cursor.from - 1000;
+  return { until, from: until - windowMs, page: 1, offset: 0 };
+}
+
 export function readDiscoveryState(previous) {
   if (previous === undefined) return { version: 1, cursor: '', preferFresh: false, pending: [] };
   if (previous?.version !== 1 || typeof previous.cursor !== 'string' || previous.cursor.length > 350 ||
@@ -127,7 +150,17 @@ export function readDiscoveryState(previous) {
     return { key: entry.key, failures: entry.failures, frames: entry.frames.map((frame) => ({ ...frame })) };
   });
   if (previous.retryAt !== undefined && previous.retryAt !== null && !Number.isFinite(Date.parse(previous.retryAt))) throw new Error('Invalid discovery retry time');
-  return { version: 1, cursor: previous.cursor, preferFresh: previous.preferFresh ?? false, pending,
+  const topics = {};
+  for (const [topic,cursor] of Object.entries(previous.topics || {})) {
+    if (!discoveryTopics.includes(topic) || !Number.isSafeInteger(cursor?.from) || !Number.isSafeInteger(cursor?.until) ||
+        cursor.from < 0 || cursor.from >= cursor.until || cursor.until > 8.64e15 ||
+        !Number.isInteger(cursor.page) || cursor.page < 1 || cursor.page > 40 ||
+        !Number.isInteger(cursor.offset) || cursor.offset < 0 || cursor.offset >= 25) {
+      throw new Error('Invalid GitHub topic cursor');
+    }
+    topics[topic] = cursor;
+  }
+  return { version: 1, cursor: previous.cursor, preferFresh: previous.preferFresh ?? false, pending, topics,
     retryAt: previous.retryAt || null, stopReason: previous.stopReason || null, throughput: previous.throughput };
 }
 
@@ -378,17 +411,19 @@ export async function discoverCandidates({ token, fetchImpl, previous, now = Dat
   // the planned structural quota instead of allowing topic results to fill it.
   const topicLimit = Math.min(125, Math.max(0, headroom - plan.candidateLimit));
 
+  state.topics ??= {};
   for (const topic of discoveryTopics) {
     if (found.size >= topicLimit) break;
     if (clock() >= deadline) { state.stopReason = 'time-budget'; break; }
     try {
-      const q = encodeURIComponent(`topic:${topic} fork:false archived:false is:public`);
-      const { items } = await directJson(`https://api.github.com/search/repositories?q=${q}&sort=updated&order=desc&per_page=25`, {
+      const { url, cursor } = topicSearch(topic, state.topics[topic], now);
+      const data = await directJson(url, {
         token, fetchImpl, maxBytes: 1024 * 1024
       });
-      if (!Array.isArray(items)) throw new Error('GitHub did not return repository search results');
-      for (const item of items) {
-        if (found.size >= topicLimit) break;
+      if (!Array.isArray(data.items) || data.items.length > 25 || data.incomplete_results) throw new Error('Incomplete GitHub repository search results');
+      let offset = cursor.offset;
+      while (offset < data.items.length && found.size < topicLimit) {
+        const item = data.items[offset++];
         try {
           const candidate = normalizeCandidate({ url: item.html_url, summary: { en: item.description }, stars: item.stargazers_count }, 'github-topic');
           found.set(candidate.key, candidate);
@@ -396,6 +431,9 @@ export async function discoverCandidates({ token, fetchImpl, previous, now = Dat
           warnings.push(`GitHub topic ${topic}: ${plainText(item?.html_url, 120)} — ${error.message}`);
         }
       }
+      const next = advanceTopic(cursor, data, offset);
+      if (now - next.until > 365 * day) delete state.topics[topic];
+      else state.topics[topic] = next;
     } catch (error) {
       warnings.push(`GitHub topic ${topic}: ${error.message}`);
       if ([403, 429].includes(error.httpStatus)) {
