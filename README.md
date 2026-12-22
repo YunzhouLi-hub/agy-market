@@ -6,12 +6,12 @@
 
 **Antigravity 应用内社区扩展市场**
 
-21,400+ 扩展索引、行为推荐扇形区、已有扩展一键纳管、安装前静态体检、快照回滚与多路加速
+离线扩展目录、个性化推荐、已有扩展一键纳管、安装前静态体检、快照回滚与多路加速
 
-[![Version](https://img.shields.io/badge/Version-v0.1.29-3b82f6?style=flat-square)](packages/plugin/plugin.json)
+[![Version](https://img.shields.io/badge/Version-v0.1.30-3b82f6?style=flat-square)](packages/plugin/plugin.json)
 [![CI](https://github.com/YunzhouLi-hub/agy-market/actions/workflows/ci.yml/badge.svg?style=flat-square)](https://github.com/YunzhouLi-hub/agy-market/actions/workflows/ci.yml)
 [![License](https://img.shields.io/badge/License-MIT-10b981?style=flat-square)](LICENSE)
-[![Catalog](https://img.shields.io/badge/Catalog-21%2C400%2B-0ea5e9?style=flat-square)](packages/registry/sources.json)
+[![Catalog](https://img.shields.io/badge/Catalog-latest-0ea5e9?style=flat-square)](https://github.com/YunzhouLi-hub/agy-market/releases/tag/catalog-latest)
 [![Node.js](https://img.shields.io/badge/Node.js-%3E%3D18.18%20(20%2B)-22c55e?style=flat-square)](package.json)
 [![Platform](https://img.shields.io/badge/Platform-Windows%20%7C%20macOS%20%7C%20Linux-475569?style=flat-square)](package.json)
 
@@ -66,7 +66,7 @@
 | **日常 0 Token** | 搜索、筛选、体检、安装卸载、更新对比、备份全部本地执行 | 仅主动 `/find-plugin` 或开启「AI 搜索」回车时消耗对话额度 |
 | **已有扩展纳管** | 自动扫描本机已装插件/Skills/补丁，一键接入市场统一管理 | 兼容 `.gemini/config/*` 与 `.agents/skills`，支持自保护防误删 |
 | **安装前静态体检** | 查看能力声明、命中依据、处理建议和扫描覆盖范围 | 独立安装脚本默认以 `.blocked` 隔离，支持安装前/后 SHA-256 快照回滚 |
-| **多源生态转换** | 聚合 37+ 社区源、Cline 市场、Templates、MCP Registry 与 Open VSX（`21,400+` 扩展） | 自动转换 Claude Code / Cursor 插件与 Gemini Extension 为 Antigravity 格式 |
+| **多源生态转换** | 聚合 37+ 社区源、Cline 市场、Templates、MCP Registry 与 Open VSX | 自动转换 Claude Code / Cursor 插件与 Gemini Extension 为 Antigravity 格式 |
 | **网络与云同步** | 自定义代理 / 直连 / 多镜像 + `50 MiB` 图床缓存 | 支持 JSON Dry-Run 导入导出、GitHub Private Gist 与 WebDAV 同步 |
 
 ---
@@ -98,9 +98,11 @@
 
 ## 安装与使用
 
+正式版 ZIP 随包提供打包时最新的[公开目录](https://github.com/YunzhouLi-hub/agy-market/releases/tag/catalog-latest)。首次打开可离线浏览和搜索插件、主题、Skill 和 MCP。安装扩展时仍需联网下载。后续目录更新可独立同步，无需升级市场。下方的本地开发安装使用仓库自带的目录。
+
 ### 版本与环境要求
 
-- **当前版本**：`v0.1.29`
+- **当前版本**：`v0.1.30`
 - **Node.js**：`>= 18.18.0`（推荐 `20+`，构建产物**零外部运行依赖**，不含 `node_modules`）
 - **支持平台**：`Windows` / `macOS` / `Linux`
 
@@ -132,7 +134,7 @@ npm run install:local
 ## 配置说明
 
 - **下载线路**：README 与图标可按「设置与备份」中的顺序使用代理和镜像。云端索引通过 HTTPS 直连下载。安装通过 GitHub 直连固定提交并逐文件核对 Git 对象哈希。
-- **社区索引同步**：日常浏览使用离线或缓存索引。投稿合入后和每 6 小时的定时任务都会独立运行安装核验并更新 `catalog-latest`。核验从每批 64 项、4 个隔离任务开始，按耗时、积压和限流调整，每批最多 96 项、6 个并发任务。耗时和请求额度允许时每轮最多处理 3 批。首次核验、到期复核、重试和到期人工复核合计达到 700 项时暂停外部发现。展开「队列与分区变化」可查看等待时间、结果复用、分区净增和核验覆盖。待复核项目可通过「补交材料」进入投稿目录。官方核验报告保留最近 8 轮统计和本轮完整明细。
+- **社区索引同步**：日常浏览使用离线或缓存索引。投稿合入后和每 6 小时的定时任务都会独立运行安装核验并更新 `catalog-latest`。核验从每批 64 项、4 个隔离任务开始，按耗时、积压和限流调整，每批最多 96 项、6 个并发任务。耗时和请求额度允许时每轮最多处理 6 批。首次核验与到期重试合计达到 700 项时暂停新增候选。积压主要来自复核时，仍为新条目保留有限名额。GitHub 主题、DSH 和内置目录均参与筛选，只有通过安装与兼容性核验的候选才能新增到公开目录。展开「队列与分区变化」可查看等待时间、结果复用、分区净增和核验覆盖。待复核项目可通过「补交材料」进入投稿目录。官方核验报告保留最近 8 轮统计和本轮完整明细。
 - **目录信息刷新**：官方目录按生成时间选择有效快照。页面返回前台会检查过期状态，同步失败后保留可用目录，15 分钟后可自动重试，也可手动刷新。诊断页列出最近成功同步、最近尝试和重试时间。仓库信息使用持久游标覆盖全目录，优先照顾近期更新及过期项目。卡片显示信息来源和时间；刷新失败保留上次成功信息并显示原因。Star 等统计可刷新，已核验安装仍固定在通过校验的提交。
 - **功能介绍与兼容依据**：作者可投稿功能说明、截图和兼容要求；目录从核验提交的 README 提取安全预览。没有 Antigravity 关键词的项目也能凭清单和实际入口进入核验。页面区分作者声明与静态安装证据；静态核验通过不等同于已在宿主运行。
 - **功能分类与卡片**：发现插件按界面、用量、模型、会话、记忆、开发、网页、多媒体、文档、集成、远程、安全和工作流分类。卡片展示已知版本、作者提供的截图及兼容性依据，未发布版本的项目显示分支。
@@ -183,7 +185,7 @@ npm run validate
 
 > Full standalone English documentation: **[README.en.md](./README.en.md)**
 
-**AGY Market** (`v0.1.29`) is an in-app community extension marketplace for **Google Antigravity** built on the SEP-1865 MCP Apps protocol with zero external runtime dependencies.
+**AGY Market** (`v0.1.30`) is an in-app community extension marketplace for **Google Antigravity** built on the SEP-1865 MCP Apps protocol with zero external runtime dependencies.
 
 - **Obsidian Liquid-Glass UI**: Supports full left sidebar (`global`), right auxiliary pane (`aux_pane`), and `/find-plugin` inline chat cards with Dark/Light themes and EN/中文 switching.
 - **Behavior-Driven Fan Recommendations & Sticky Pagination**: Local 0-token recommendation fan with 2s hover-dwell zoom extract, collapsible header, sticky top search/filter bar, and bottom-pinned `20 / 50 / 100` pagination.

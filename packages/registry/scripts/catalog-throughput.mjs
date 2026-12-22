@@ -45,11 +45,16 @@ export function planIntake({ previous = {}, backlog = 0, limit, concurrency, bud
     concurrency: workers, budgetMs, averageElapsedMs, backlog, stopReason: null, retryAt: null };
 }
 
-export function planDiscovery({ previous, token, backlog = 0, budgetMs = 300000, probeLimit, candidateLimit = 64 } = {}) {
-  if (!Number.isSafeInteger(backlog) || backlog < 0) throw new Error('Invalid discovery verification backlog');
+export const maxDshCandidates = 128;
+export const intakeQueueLimit = 700;
+
+export function planDiscovery({ previous, token, backlog = 0, maintenanceBacklog = 0, budgetMs = 300000,
+  probeLimit, candidateLimit = maxDshCandidates } = {}) {
+  if (!Number.isSafeInteger(backlog) || backlog < 0 || !Number.isSafeInteger(maintenanceBacklog) ||
+      maintenanceBacklog < 0 || maintenanceBacklog > backlog) throw new Error('Invalid discovery verification backlog');
   const maximum = probeLimit ?? (token ? 96 : 12);
   if (!Number.isSafeInteger(maximum) || maximum < 0 || maximum > 96 ||
-      !Number.isSafeInteger(candidateLimit) || candidateLimit < 0 || candidateLimit > 64 ||
+      !Number.isSafeInteger(candidateLimit) || candidateLimit < 0 || candidateLimit > maxDshCandidates ||
       !Number.isSafeInteger(budgetMs) || budgetMs < 1000 || budgetMs > 600000) throw new Error('Invalid discovery budget or limit');
   if (previous && (typeof previous !== 'object' ||
       (previous.averageProbeMs !== null && (!Number.isFinite(previous.averageProbeMs) || previous.averageProbeMs <= 0)) ||
@@ -57,11 +62,14 @@ export function planDiscovery({ previous, token, backlog = 0, budgetMs = 300000,
       (previous.retryAt !== null && !Number.isFinite(Date.parse(previous.retryAt))))) throw new Error('Invalid discovery throughput state');
   const averageProbeMs = previous?.averageProbeMs || null;
   const throttled = previous?.stopReason === 'rate-limited';
-  const pressure = backlog >= 600;
+  const incoming = backlog - maintenanceBacklog;
+  const pressure = incoming >= 600 || backlog >= intakeQueueLimit;
   const concurrency = throttled || pressure ? 2 : 4;
   const capacity = averageProbeMs ? Math.max(1, Math.floor(budgetMs * concurrency * 0.8 / averageProbeMs)) : maximum;
-  const headroom = Math.max(0, 700 - backlog);
-  const candidates = Math.min(candidateLimit, headroom, throttled || pressure ? 16 : 64);
+  const headroom = Math.min(Math.max(0, intakeQueueLimit - incoming), pressure || throttled ? 64 : intakeQueueLimit);
+  const candidates = Math.min(candidateLimit, headroom, throttled || incoming >= 600 ? 16 : pressure ? 32 : maxDshCandidates);
+  const topicLimit = Math.min(125, headroom - candidates);
   return { probeLimit: candidates ? Math.min(maximum, capacity, throttled || pressure ? Math.max(1, Math.ceil(maximum / 2)) : maximum) : 0,
-    candidateLimit: candidates, concurrency, budgetMs, backlog, averageProbeMs, stopReason: null, retryAt: null };
+    candidateLimit: candidates, topicLimit, concurrency, budgetMs, backlog, maintenanceBacklog, averageProbeMs,
+    stopReason: null, retryAt: null };
 }

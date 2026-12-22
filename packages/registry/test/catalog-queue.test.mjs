@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { encodeSnapshot } from '../scripts/catalog-intake-state.mjs';
-import { runIntake, normalizeCandidate, restoreIntakeState } from '../scripts/catalog-intake.mjs';
+import { runIntake, normalizeCandidate, restoreIntakeState, verifiedCategory } from '../scripts/catalog-intake.mjs';
+import { planDiscovery } from '../scripts/catalog-throughput.mjs';
 import * as queue from '../scripts/catalog-intake-queue.mjs';
 import * as topics from '../scripts/catalog-discovery.mjs';
 
@@ -41,6 +42,42 @@ test('plugin quotas, structural coverage and overdue work share a bounded batch'
   assert.equal(queue.selectBatch(prepared,96).length,84);
 });
 
+test('the published queue mix allows discovery during maintenance and pauses for full incoming work', () => {
+  const pending = Array.from({ length: 235 }, (_, i) => make('pending-' + i));
+  const results = Array.from({ length: 1114 }, (_, i) => ({
+    candidate: make(i), status: i < 819 ? 'rejected' : 'review-required', checkedAt: at(-10)
+  }));
+  const input = { previous: { pending, results }, submissions: [], discovered: [], now };
+  const prepared = queue.prepareQueue(input);
+  const plan = planDiscovery({ backlog: prepared.due.length, maintenanceBacklog: prepared.maintenanceBacklog });
+  assert.equal(plan.backlog, 1349);
+  assert.equal(plan.maintenanceBacklog, 1114);
+  assert.equal(plan.candidateLimit, 32);
+  assert.equal(plan.topicLimit, 32);
+  const first = queue.selectBatch(prepared, 96);
+  assert.ok(first.some(candidate => pending.includes(candidate)));
+  assert.ok(first.some(candidate => results.slice(819).some(row => row.candidate === candidate)));
+  for (const row of results.slice(0,465)) row.status = 'deferred';
+  const full = queue.prepareQueue(input);
+  const paused = planDiscovery({ backlog: full.due.length, maintenanceBacklog: full.maintenanceBacklog });
+  assert.equal(paused.topicLimit + paused.candidateLimit, 0);
+  assert.throws(() => planDiscovery({ backlog: 1, maintenanceBacklog: 2 }), /Invalid discovery/);
+});
+
+test('baseline sampling covers plugins, themes, skills and MCP without duplicating repositories or selecting patches', () => {
+  const item = (name, type, category) => ({ type, category, repo: {url:'https://github.com/example/' + name, defaultBranch:'main'} });
+  const items = [item('patch','patch','theme-patch'), item('one','plugin','workflow'), item('two','plugin','workflow'),
+    item('theme','plugin','theme-patch'), item('skill','skill','skills-mcp'), item('server','mcp','skills-mcp')];
+  const candidates = queue.baselineCandidates({items}, [], 4);
+  assert.deepEqual(candidates.map(c => c.name), ['one','theme','skill','server']);
+  assert.deepEqual(queue.baselineCandidates({items}, candidates, 4).map(c => c.name), ['two']);
+  assert.equal(verifiedCategory(topics.kinds.native, {category:'theme'}, {}), 'theme-patch');
+  const repo = {topics:['antigravity-theme']};
+  assert.equal(verifiedCategory(topics.kinds.native, {}, repo), 'theme-patch');
+  assert.equal(verifiedCategory(topics.kinds.skill, {}, repo), 'skills-mcp');
+  assert.equal(verifiedCategory(topics.kinds.mcp, {}, repo), 'skills-mcp');
+});
+
 test('cached verdict binds branch, path, commit, submission and rule revision', () => {
   const candidate = make('native','plugin.json');
   const commit = {sha:'a'.repeat(40),branch:'main'};
@@ -75,6 +112,20 @@ test('topic cursors page a fixed time window and survive restart and partial pag
   assert.equal(partial.page,2);
   assert.ok(topics.advanceTopic(next,{total_count:50,items:Array(25)},25).until < next.until);
   assert.throws(() => topics.readDiscoveryState({...previous,topics:{'agy-plugin':{...next,page:-1}}}),/topic/);
+});
+
+test('topic rotation shares five searches per run across all sections and persists the next topic', () => {
+  const first = topics.topicRound();
+  const saved = topics.readDiscoveryState({ version:1, cursor:'', pending:[], nextTopic:first.at(-1).next });
+  const second = topics.topicRound(saved.nextTopic);
+  assert.equal(first.length,5);
+  const names = new Set([...first,...second].map(entry => entry.topic));
+  assert.equal(names.size,10);
+  for (const topic of ['antigravity-theme','mcp-server','agent-skill','gemini-extension','claude-code-plugin']) {
+    assert.ok(names.has(topic));
+  }
+  assert.equal(second.at(-1).next, first[0].topic);
+  assert.throws(() => topics.readDiscoveryState({...saved,nextTopic:'unknown'}), /Invalid next GitHub topic/);
 });
 
 test('section coverage measures net entries separately from verified installs and keeps eight rounds', () => {
@@ -118,6 +169,11 @@ test('a stale alias cannot replace newer verification for the same resolved bran
       latest:{commitSha},verifiedInstall:{commitSha,checkedAt:at(age)}};
   };
   const old = item('b',-8), recent = item('a',-1);
+  for (const category of ['theme-patch','monitor','account-env','skills-mcp']) {
+    const updated = mergeCatalog({items:[{...old, category}]},[recent]).items[0];
+    assert.equal(updated.category, category);
+    assert.equal(updated.latest.commitSha, recent.latest.commitSha);
+  }
   for (const entries of [[old,recent],[recent,old]]) {
     const result = mergeCatalog({items:[]},entries);
     assert.equal(result.itemCount,1);

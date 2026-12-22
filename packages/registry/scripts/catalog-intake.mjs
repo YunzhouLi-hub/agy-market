@@ -16,7 +16,7 @@ import { saveSettings } from '../../plugin/server/state.mjs';
 import { applyCatalogMetadata, refreshCatalogMetadata, validateMetadataCache, validateRefreshState } from './catalog-metadata.mjs';
 import { directJson, discoverCandidates, kinds, normalizeCandidate, plainText, readDiscoveryState, readKind } from './catalog-discovery.mjs';
 import { inspectCompatibility } from './catalog-compatibility.mjs';
-import { planIntake, retryDetails, observeRateLimits } from './catalog-throughput.mjs';
+import { planIntake, retryDetails, observeRateLimits, intakeQueueLimit } from './catalog-throughput.mjs';
 import { encodeSnapshot, readSnapshot, resumeSnapshot, saveCheckpoint } from './catalog-intake-state.mjs';
 
 import { baselineCandidates, nextWindow, prepareQueue, queueStats, recordRound, requestReserve, reusableVerdict, ruleVersion, selectBatch } from './catalog-intake-queue.mjs';
@@ -26,7 +26,6 @@ export { discoverCandidates, normalizeCandidate };
 const registry = fileURLToPath(new URL('..', import.meta.url));
 const submissionDir = path.join(registry, 'submissions');
 const hours = 60 * 60 * 1000;
-const verificationBacklogSoftLimit = 700;
 const verificationStatuses = ['accepted', 'rejected', 'deferred', 'review-required'];
 
 export async function loadSubmissions(dir = submissionDir) {
@@ -106,6 +105,13 @@ async function verifyCandidateWithSignal(candidate, { token, fetchImpl, signal, 
   }
 }
 
+export function verifiedCategory(kind, data, repo) {
+  if (kind === kinds.skill || kind === kinds.mcp) return 'skills-mcp';
+  if ((typeof data.category === 'string' && /^(themes?|theme-patch|appearance|主题)$/i.test(data.category)) ||
+      (Array.isArray(repo.topics) && repo.topics.includes('antigravity-theme'))) return 'theme-patch';
+  return 'workflow';
+}
+
 async function inspectPackage(candidate, repo, commit, { token, fetchImpl, signal }) {
   const { owner, name, subdir, url } = candidate;
   const files = await readPackageTree(commit, subdir);
@@ -156,7 +162,7 @@ async function inspectPackage(candidate, repo, commit, { token, fetchImpl, signa
       displayName: { en: candidate.displayName.en || title, 'zh-CN': candidate.displayName['zh-CN'] || title },
       summary: { en: candidate.summary.en || description, 'zh-CN': candidate.summary['zh-CN'] || description },
       presentationOrigin: candidate.origin,
-      category: ['skill', 'mcp'].includes(kind.type) ? 'skills-mcp' : 'workflow',
+      category: verifiedCategory(kind, data, repo),
       discoveryDomain: candidate.domain || undefined,
       repo: repoIdentity,
       ...normalizeCatalogAuthorMetadata(candidate, repoIdentity),
@@ -196,6 +202,7 @@ export function mergeCatalog(base, accepted, generatedAt = new Date().toISOStrin
     const id = known?.id || (items.has(item.id) ? item.id + '__' + createHash('sha256').update(identity(item)).digest('hex').slice(0, 10) : item.id);
     const merged = { ...known, ...item, id };
     if (known) {
+      if (known.category && item.category === 'workflow') merged.category = known.category;
       if (item.presentationOrigin !== 'submission') {
         merged.displayName = known.displayName;
         merged.summary = known.summary;
@@ -301,7 +308,7 @@ export async function runIntake({
     for (const candidate of window) selected.add(candidate.key);
     throughput.windows++;
     await Promise.all(Array.from({ length: Math.min(window.length, concurrency) }, verifyBatchEntries));
-    if (limit !== undefined || throughput.windows >= 3 || previous.throughput?.stopReason === 'rate-limited') break;
+    if (limit !== undefined || throughput.windows >= 6 || previous.throughput?.stopReason === 'rate-limited') break;
     size = nextWindow(throughput, { remaining: throughput.remaining, elapsedMs: clock() - startedAt, completed: next });
   }
 
@@ -485,15 +492,16 @@ async function main(args) {
   const now = Date.now();
   const queue = prepareQueue({ previous, submissions, discovered: [], now });
   const verificationBacklog = queue.due.length;
-  const maxDshCandidates = Math.min(64, Math.max(0, verificationBacklogSoftLimit - verificationBacklog));
+  const { maintenanceBacklog } = queue;
   const retryAt = previous.throughput?.retryAt;
   if (Date.parse(retryAt) > now && !(Date.parse(previous.discovery.retryAt) >= Date.parse(retryAt))) {
     Object.assign(previous.discovery, { retryAt, stopReason: previous.throughput.stopReason });
   }
-  const discovery = await discoverCandidates({ token, previous: previous.discovery, maxDshCandidates, verificationBacklog, now });
+  const discovery = await discoverCandidates({ token, previous: previous.discovery, maintenanceBacklog, verificationBacklog, now });
   const queued = [...queue.pending.values()];
+  const available = intakeQueueLimit - (verificationBacklog - maintenanceBacklog) - discovery.candidates.length;
   const baseline = baselineCandidates(base, [...queue.known.values()].map(row => row.candidate).concat(queued, discovery.candidates),
-    Math.max(0, 12 - queued.filter(c => c.origin === 'baseline').length));
+    Math.min(available, 32 - queued.filter(c => c.origin === 'baseline').length));
   for (const warning of discovery.warnings) console.warn('[catalog] Discovery:', warning);
   console.info('[catalog] Discovery summary', JSON.stringify(discovery.metrics));
   const verify = async (candidate, previousRow) => {

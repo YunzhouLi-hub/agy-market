@@ -21,11 +21,14 @@ export function reusableVerdict(previous, candidate, commit) {
 }
 
 export function baselineCandidates(base, existing, limit) {
+  if (limit <= 0) return [];
   const seen = new Set(existing.map(c => JSON.stringify([c.url.toLowerCase(), c.subdir, c.ref])));
-  const result = [];
+  const groups = { plugins: [], themes: [], skill: [], mcp: [] };
   for (const item of base.items) {
-    if (result.length >= limit) break;
-    if (classifyCatalogSection(item) !== 'plugins' || verifiedCatalogCommit(item)) continue;
+    if (verifiedCatalogCommit(item) || item.type === 'patch' || item.sourceFormat === 'patch-script') continue;
+    const section = classifyCatalogSection(item);
+    const group = groups[section === 'themes' ? 'themes' : ['skill', 'mcp'].includes(item.type) ? item.type : 'plugins'];
+    if (group.length >= limit) continue;
     const { url, subdir = '', defaultBranch } = item.repo;
     if (!url || !defaultBranch || url.toLowerCase() === 'https://github.com/yunzhouli-hub/agy-market') continue;
     if (seen.has(JSON.stringify([url.toLowerCase(), subdir, '']))) continue;
@@ -33,9 +36,16 @@ export function baselineCandidates(base, existing, limit) {
     if (seen.has(key)) continue;
     seen.add(key);
     try {
-      result.push(normalizeCandidate({ url, subdir, branch: defaultBranch }, 'baseline'));
+      group.push(normalizeCandidate({ url, subdir, branch: defaultBranch }, 'baseline'));
     } catch (error) {
       console.warn('[catalog] Ineligible baseline source', item.id, error.message);
+    }
+  }
+  const result = [];
+  for (let i = 0; result.length < limit && i < limit; i++) {
+    for (const group of Object.values(groups)) {
+      if (group[i]) result.push(group[i]);
+      if (result.length === limit) break;
     }
   }
   return result;
@@ -68,7 +78,8 @@ export function prepareQueue({ previous, submissions, discovered, now }) {
     due.push({candidate,kind,since:Date.parse(waitingSince[key])});
   }
   due.sort((a,b) => a.since - b.since);
-  return { known, pending, waitingSince, due };
+  const maintenanceBacklog = due.filter(row => row.kind === 'review' || row.kind === 'recheck').length;
+  return { known, pending, waitingSince, due, maintenanceBacklog };
 }
 
 export function queueStats({due,waitingSince}, completed, now) {
@@ -96,10 +107,13 @@ export function selectBatch({ due }, limit) {
   take(row => row.candidate.origin === 'submission', Math.ceil(limit / 6));
   take(row => row.kind === 'first' && [kinds.native,kinds.sidecar].includes(manifest(row)), Math.floor(limit / 8));
   take(row => row.kind === 'first' && [kinds.claude,kinds.gemini].includes(manifest(row)), Math.floor(limit / 8));
-  take(row => row.candidate.origin === 'baseline', Math.floor(limit / 8));
-  take(row => row.kind === 'first' && row.candidate.discoveredManifest, Math.max(1, Math.floor(limit / 8)));
-  take(row => row.kind === 'first', Math.max(1,Math.floor(limit / 10)));
+  take(row => row.kind === 'first' && row.candidate.origin === 'baseline', Math.floor(limit / 8));
+  take(row => row.kind === 'first' && manifest(row) === kinds.mcp, Math.floor(limit / 16));
+  take(row => row.kind === 'first' && manifest(row) === kinds.skill, Math.floor(limit / 16));
+  take(row => row.kind === 'first' && row.candidate.discoveredManifest, Math.max(1, Math.floor(limit / 16)));
+  take(row => row.kind === 'first' && row.candidate.origin === 'github-topic', Math.floor(limit / 16));
   for (const kind of ['retry','recheck','review']) take(row => row.kind === kind, Math.floor(limit / 16));
+  take(row => row.kind === 'first', Math.max(1, Math.floor(limit / 10)));
   take(() => true, limit);
   return [...selected];
 }
