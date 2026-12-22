@@ -6,12 +6,12 @@
 
 **In-App Community Extension Marketplace for Google Antigravity**
 
-21,400+ Indexed Extensions, Behavior-Driven Fan Recommendations, Existing Extension Adoption, Static Security Review & Multi-Mirror Acceleration
+Offline Catalog, Personalized Recommendations, Existing Extension Adoption, Static Security Review & Multi-Mirror Acceleration
 
 [![Version](https://img.shields.io/badge/Version-v0.1.29-3b82f6?style=flat-square)](packages/plugin/plugin.json)
 [![CI](https://github.com/YunzhouLi-hub/agy-market/actions/workflows/ci.yml/badge.svg?style=flat-square)](https://github.com/YunzhouLi-hub/agy-market/actions/workflows/ci.yml)
 [![License](https://img.shields.io/badge/License-MIT-10b981?style=flat-square)](LICENSE)
-[![Catalog](https://img.shields.io/badge/Catalog-21%2C400%2B-0ea5e9?style=flat-square)](packages/registry/sources.json)
+[![Catalog](https://img.shields.io/badge/Catalog-latest-0ea5e9?style=flat-square)](https://github.com/YunzhouLi-hub/agy-market/releases/tag/catalog-latest)
 [![Node.js](https://img.shields.io/badge/Node.js-%3E%3D18.18%20(20%2B)-22c55e?style=flat-square)](package.json)
 [![Platform](https://img.shields.io/badge/Platform-Windows%20%7C%20macOS%20%7C%20Linux-475569?style=flat-square)](package.json)
 
@@ -51,7 +51,7 @@
 | **Zero-Token Everyday Use** | Search, 4-status filters, security scan, install/uninstall, cloud sync | Only calls model tools when explicitly invoking `/find-plugin` or AI Search |
 | **Installed Adoption** | Discovers pre-existing plugins/skills & brings them under management | Covers `.gemini/config/*` & `.agents/skills` with self-uninstall guard |
 | **Static Security Review** | Shows declared capabilities, rule evidence, review steps, and scan coverage | Quarantines standalone setup scripts (`*.blocked`) and supports SHA-256 snapshot rollback |
-| **Cross-Ecosystem Bridge** | Aggregates 37+ lists, Cline, Templates, MCP Registry & Open VSX (`21,400+` entries) | Auto-converts Claude Code / Cursor plugins & Gemini CLI extensions cleanly |
+| **Cross-Ecosystem Bridge** | Aggregates 37+ lists, Cline, Templates, MCP Registry & Open VSX | Auto-converts Claude Code / Cursor plugins & Gemini CLI extensions cleanly |
 | **Resilient Networking** | Custom proxy / direct / mirror fallback + `50 MiB` LRU asset cache | Exports JSON manifests (Dry-Run diff), Private Gist & WebDAV sync |
 
 ---
@@ -77,6 +77,8 @@ For a global AGY Market installation, select **Download and install update** in 
 
 ## Quick Start
 
+Each release ZIP includes the latest [public catalog](https://github.com/YunzhouLi-hub/agy-market/releases/tag/catalog-latest) available at build time. You can browse and search plugins, themes, skills and MCP servers offline on first launch. Installing extensions requires a connection. Catalog updates sync independently of application releases. The development installation below uses the repository's bundled catalog.
+
 - **Version**: `v0.1.29`
 - **Runtime**: `Node.js >= 18.18.0` (`20+` recommended, zero runtime `node_modules` dependencies inside the plugin)
 - **Platforms**: `Windows` / `macOS` / `Linux`
@@ -100,7 +102,7 @@ After running `npm run install:local`, reload `agy-market_agy-market` inside Ant
 ## Configuration & Publishing
 
 - **Network routes.** README and icon requests can use the proxies and mirrors configured under **Settings & Backup**. The catalog uses direct HTTPS. Installs download a pinned GitHub commit and verify each file against the Git tree.
-- **Catalog Rebuilds**: Run `npm run build:catalog` (online) or `npm run build:catalog:offline` (offline seed/overrides). GitHub Actions checks new candidates every six hours and publishes `catalog-latest` separately from the application. The first batch defaults to 64 candidates and four isolated workers. Each run can process up to three batches of up to 96 candidates with at most six concurrent workers, subject to time and API quotas. Expand “Queue and section changes” for wait times, verification coverage and net growth. Reports retain eight rounds of statistics. The official catalog uses the newest valid snapshot by generation time. Returning to the page checks for stale data. Failed syncs can retry after 15 minutes or on manual refresh.
+- **Catalog Rebuilds**: Run `npm run build:catalog` (online) or `npm run build:catalog:offline` (offline seed/overrides). GitHub Actions checks new candidates every six hours and publishes `catalog-latest` separately from the application. The first batch defaults to 64 candidates and four isolated workers. Each run can process up to six batches of up to 96 candidates with at most six concurrent workers, subject to time and API quotas. Expand “Queue and section changes” for wait times, verification coverage and net growth. Reports retain eight rounds of statistics. The official catalog uses the newest valid snapshot by generation time. Returning to the page checks for stale data. Failed syncs can retry after 15 minutes or on manual refresh.
 - **DSH Market Compatibility** — Search for `dsh-market` to find native Antigravity plugins and standalone skills selected from [DSH Market](https://dshmarket.com/). AGY Market installs from the original repository and package directory after verifying the GitHub commit and showing a security report. Native plugin manifests can live at the root or in `.antigravity-plugin/`.
 - **GitHub access and snapshots.** The PAT is sent only to GitHub's API, and the settings page shows whether it is saved. Patch snapshots are limited to Antigravity application directories. For portable installs, set `AGY_MARKET_PATCH_ROOTS` in the MCP server environment to replace the defaults with absolute local directories. Separate paths with semicolons on Windows or colons on macOS and Linux.
 - **License**: Released under the [MIT License](LICENSE).

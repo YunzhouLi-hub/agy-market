@@ -4,7 +4,8 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import { catalogIntakePresentation } from '../../plugin/server/catalog.mjs';
+import { catalogIntakePresentation, loadBundledSeedCatalog, readBundledCandidates } from '../../plugin/server/catalog.mjs';
+import { bundleCatalog } from '../../../scripts/release-catalog.mjs';
 import { mergeCatalog, normalizeCandidate, restoreIntakeState, runIntake, writeArtifacts } from '../scripts/catalog-intake.mjs';
 import { readSnapshot, resumeSnapshot, saveCheckpoint } from '../scripts/catalog-intake-state.mjs';
 
@@ -46,6 +47,35 @@ async function publish(dir, data, slot) {
   await writeArtifacts(dir, catalog, data, catalog.intake, slot);
   return JSON.parse(await fs.readFile(path.join(dir, 'catalog.json')));
 }
+
+test('release packages the published catalog with new verified choices readable offline', async t => {
+  const dir = await directory(t);
+  const stage = path.join(dir, 'agy-market');
+  const baseline = await loadBundledSeedCatalog();
+  const generatedAt = new Date(Date.parse(baseline.generatedAt) + 1000).toISOString();
+  const catalog = mergeCatalog(baseline, [item], generatedAt);
+  catalog.intake = { version: 1, generatedAt, checked: 1, accepted: 1, rejected: 0, deferred: 0,
+    reviewRequired: 0, verifiedTotal: 1, pending: 1 };
+  await writeArtifacts(dir, catalog, state(), catalog.intake, null);
+  const result = await bundleCatalog(dir, stage);
+  assert.equal(result.entries, baseline.items.length + 1);
+  assert.equal(Object.values(result.sections).reduce((a, b) => a + b), result.entries);
+  const offline = await readBundledCandidates([path.join(stage, 'vendor/registry-data/catalog.json')]);
+  assert.equal(offline.generatedAt, generatedAt);
+  assert.equal(offline.items.find(entry => entry.id === item.id).verifiedInstall.commitSha, sha);
+});
+
+test('release rejects an older snapshot, missing checksum or damaged download before staging', async t => {
+  const dir = await directory(t);
+  const stage = path.join(dir, 'agy-market');
+  await publish(dir, state(), null);
+  await assert.rejects(bundleCatalog(dir, stage), /Rejected older catalog/);
+  await fs.appendFile(path.join(dir, 'catalog.json'), ' ');
+  await assert.rejects(bundleCatalog(dir, stage), /SHA-256 mismatch/);
+  await fs.writeFile(path.join(dir, 'sha256sums.txt'), '');
+  await assert.rejects(bundleCatalog(dir, stage), /exactly one/);
+  await assert.rejects(fs.stat(stage), { code: 'ENOENT' });
+});
 
 test('v1 migration grows beyond 8 MiB and preserves order, pins, queues, cursors and catalog hashes', async (t) => {
   const dir = await directory(t);

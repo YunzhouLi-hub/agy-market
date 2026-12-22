@@ -1,12 +1,21 @@
 import { PLUGIN_DOMAINS, isRepositorySubdir, normalizeCatalogAuthorMetadata } from '../../shared/src/index.mjs';
 import { resolvePackageCommit } from '../../plugin/server/github-package.mjs';
 import { fetchWithFallback } from '../../plugin/server/network.mjs';
-import { retryDetails, observeRateLimits, planDiscovery } from './catalog-throughput.mjs';
+import { retryDetails, observeRateLimits, planDiscovery, intakeQueueLimit, maxDshCandidates as maxCandidates } from './catalog-throughput.mjs';
 
-const discoveryTopics = ['antigravity-plugin', 'antigravity-plugins', 'agy-plugin', 'antigravity-sidecar', 'antigravity'];
+const discoveryTopics = ['antigravity-plugin', 'antigravity-theme', 'gemini-extension', 'agent-skill', 'antigravity-sidecar',
+  'antigravity-plugins', 'agy-plugin', 'claude-code-plugin', 'mcp-server', 'antigravity'];
+
+export function topicRound(nextTopic = discoveryTopics[0]) {
+  const index = discoveryTopics.indexOf(nextTopic);
+  if (index < 0) throw new Error('Invalid next GitHub topic');
+  return Array.from({ length: 5 }, (_, i) => ({
+    topic: discoveryTopics[(index + i) % discoveryTopics.length],
+    next: discoveryTopics[(index + i + 1) % discoveryTopics.length]
+  }));
+}
 const dshCatalog = 'https://awesome-dsh-plugin.com/plugins.json';
 const maxProbes = 96;
-const maxCandidates = 64;
 const maxPending = maxProbes * 4;
 const maxFailures = 3;
 const maxTreeRequests = 4;
@@ -160,7 +169,8 @@ export function readDiscoveryState(previous) {
     }
     topics[topic] = cursor;
   }
-  return { version: 1, cursor: previous.cursor, preferFresh: previous.preferFresh ?? false, pending, topics,
+  if (previous.nextTopic !== undefined && !discoveryTopics.includes(previous.nextTopic)) throw new Error('Invalid next GitHub topic');
+  return { version: 1, cursor: previous.cursor, preferFresh: previous.preferFresh ?? false, pending, topics, nextTopic: previous.nextTopic,
     retryAt: previous.retryAt || null, stopReason: previous.stopReason || null, throughput: previous.throughput };
 }
 
@@ -372,7 +382,8 @@ async function probeDshSources(sources, state, limits, options, metrics, warning
 }
 
 export async function discoverCandidates({ token, fetchImpl, previous, now = Date.now(), clock = Date.now, budgetMs = 5 * 60 * 1000,
-  maxDshRepositories = token ? maxProbes : 12, maxDshCandidates = maxCandidates, verificationBacklog = 0 } = {}) {
+  maxDshRepositories = token ? maxProbes : 12, maxDshCandidates = maxCandidates,
+  verificationBacklog = 0, maintenanceBacklog = 0 } = {}) {
   for (const [limit, max, name] of [[maxDshRepositories, maxProbes, 'repository'], [maxDshCandidates, maxCandidates, 'candidate']]) {
     if (!Number.isSafeInteger(limit) || limit < 0 || limit > max) throw new Error(`Invalid DSH discovery ${name} limit`);
   }
@@ -380,12 +391,13 @@ export async function discoverCandidates({ token, fetchImpl, previous, now = Dat
   if (!Number.isSafeInteger(budgetMs) || budgetMs < 1000 || budgetMs > 10 * 60 * 1000) throw new Error('Invalid discovery time budget');
   const startedAt = clock();
   const deadline = startedAt + budgetMs;
-  const plan = planDiscovery({ previous: state.throughput, token, backlog: verificationBacklog, budgetMs,
+  const plan = planDiscovery({ previous: state.throughput, token, backlog: verificationBacklog, maintenanceBacklog, budgetMs,
     probeLimit: maxDshRepositories, candidateLimit: maxDshCandidates });
   const found = new Map();
   const warnings = [];
   const metrics = { dshRows: 0, dshSources: 0, dshInvalidRows: 0, dshProbes: 0, dshCompleted: 0,
-    dshDeferred: 0, dshUnavailable: 0, dshAliases: 0, dshCandidates: 0, dshPending: 0, githubTopicCandidates: 0, dshProbeTotalMs: 0 };
+    dshDeferred: 0, dshUnavailable: 0, dshAliases: 0, dshCandidates: 0, dshPending: 0,
+    githubTopicCandidates: 0, githubTopics: {}, dshProbeTotalMs: 0 };
   const finish = () => {
     const measured = metrics.dshProbes && metrics.dshProbeTotalMs > 0 ? metrics.dshProbeTotalMs / metrics.dshProbes : null;
     const averageProbeMs = measured ? Math.ceil(plan.averageProbeMs ? (plan.averageProbeMs + measured) / 2 : measured) : plan.averageProbeMs;
@@ -402,19 +414,18 @@ export async function discoverCandidates({ token, fetchImpl, previous, now = Dat
   state.retryAt = null;
   state.stopReason = null;
 
-  const headroom = Math.max(0, 700 - verificationBacklog);
-  if (!headroom) {
-    warnings.push('Discovery paused: verification backlog has reached 700 candidates');
+  if (!plan.topicLimit && !plan.candidateLimit) {
+    warnings.push(`Discovery paused: first verification and retry backlog has reached ${intakeQueueLimit} candidates`);
     return finish();
   }
-  // Topic discovery shares the backlog budget with structural discovery. Reserve
-  // the planned structural quota instead of allowing topic results to fill it.
-  const topicLimit = Math.min(125, Math.max(0, headroom - plan.candidateLimit));
 
   state.topics ??= {};
-  for (const topic of discoveryTopics) {
-    if (found.size >= topicLimit) break;
+  const round = topicRound(state.nextTopic);
+  for (const [index, { topic, next }] of round.entries()) {
+    if (found.size >= plan.topicLimit) break;
     if (clock() >= deadline) { state.stopReason = 'time-budget'; break; }
+    const before = found.size;
+    const topicLimit = before + Math.ceil((plan.topicLimit - before) / (round.length - index));
     try {
       const { url, cursor } = topicSearch(topic, state.topics[topic], now);
       const data = await directJson(url, {
@@ -431,10 +442,12 @@ export async function discoverCandidates({ token, fetchImpl, previous, now = Dat
           warnings.push(`GitHub topic ${topic}: ${plainText(item?.html_url, 120)} — ${error.message}`);
         }
       }
-      const next = advanceTopic(cursor, data, offset);
-      if (now - next.until > 365 * day) delete state.topics[topic];
-      else state.topics[topic] = next;
+      const advanced = advanceTopic(cursor, data, offset);
+      metrics.githubTopics[topic] = { page: cursor.page, scanned: offset - cursor.offset, candidates: found.size - before };
+      if (now - advanced.until > 365 * day) delete state.topics[topic];
+      else state.topics[topic] = advanced;
     } catch (error) {
+      metrics.githubTopics[topic] = { failed: true, httpStatus: error.httpStatus ?? null };
       warnings.push(`GitHub topic ${topic}: ${error.message}`);
       if ([403, 429].includes(error.httpStatus)) {
         state.stopReason = 'rate-limited';
@@ -442,6 +455,7 @@ export async function discoverCandidates({ token, fetchImpl, previous, now = Dat
         break;
       }
     }
+    state.nextTopic = next;
   }
   metrics.githubTopicCandidates = found.size;
   let plugins;

@@ -25,6 +25,12 @@ jobs:
           npm run build
           npm run validate
           npm test
+      - name: Download the published catalog and its checksums
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download catalog-latest --repo "$GITHUB_REPOSITORY" \
+            --pattern catalog.json --pattern sha256sums.txt --dir "$RUNNER_TEMP/release-catalog"
       - name: Assemble standalone agy-market zip bundle
         run: |
           VERSION="${GITHUB_REF_NAME:-v0.1.0}"
@@ -35,8 +41,8 @@ jobs:
           cp packages/plugin/web/dist/app.html "$STAGE_DIR/web/dist/app.html"
           cp packages/plugin/plugin.json packages/plugin/mcp_config.json packages/plugin/package.json "$STAGE_DIR/"
           cp -r packages/shared/* "$STAGE_DIR/vendor/shared/"
-          cp packages/registry/data/catalog.json "$STAGE_DIR/vendor/registry-data/catalog.json"
           node -e "const fs=require('fs'),p=require('path');const dir='$STAGE_DIR/server';for(const f of fs.readdirSync(dir)){if(f.endsWith('.mjs')){const fp=p.join(dir,f);fs.writeFileSync(fp,fs.readFileSync(fp,'utf8').replaceAll('../../shared/src/index.mjs','../vendor/shared/src/index.mjs'));}}"
+          AGY_MARKET_HOME_OVERRIDE="$(mktemp -d)" node scripts/release-catalog.mjs "$RUNNER_TEMP/release-catalog" "$STAGE_DIR"
           (cd dist && zip -rq "agy-market-${VERSION}.zip" agy-market && sha256sum "agy-market-${VERSION}.zip" > sha256sums.txt)
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
