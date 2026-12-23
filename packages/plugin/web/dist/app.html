@@ -4123,6 +4123,7 @@ lucide/dist/esm/icons/x.mjs:
           console.error('[agy-market:updates] Could not reload installed extensions after installation', error);
           showToast(humanizeError(error), 'error');
         }
+        if (currentPage === 'updates') await refreshManagementCenter();
         try {
           await refreshUpdateScheduleUI({ force: true });
         } catch (error) {
