@@ -80,7 +80,6 @@ const MARKET_UI_URI_PATTERN = /^ui:\/\/market\/(?:v\d+\.\d+\.\d+\/)?app\.html$/;
 const MARKET_PAGES = ['plugins', 'themes', 'skills-mcp', 'installed', 'saved', 'updates', 'settings'];
 const MARKET_CATEGORIES = new Set([...PLUGIN_DOMAINS.map(({ id }) => id), 'theme', 'patch', 'skill', 'mcp']);
 let pendingViewWrite;
-const automaticChecks = new Map();
 
 function validateMarketView(view) {
   const { page, category, pageNumber } = view || {};
@@ -89,22 +88,6 @@ function validateMarketView(view) {
     throw new Error('Invalid AGY Market navigation state');
   }
   return { page, category, pageNumber };
-}
-
-function runAutomaticCheck(scope, key, intervalMs, check) {
-  const existing = automaticChecks.get(scope);
-  if (existing?.key === key && existing.until > Date.now()) return existing.result;
-  const entry = { key, until: Infinity };
-  entry.result = Promise.resolve().then(check).then((result) => {
-    const failed = result.status === 'unavailable' || result.failedCount > 0;
-    entry.until = Date.now() + (failed ? 15 * 60_000 : intervalMs);
-    return result;
-  }).catch((error) => {
-    entry.until = Date.now() + 15 * 60_000;
-    throw error;
-  });
-  automaticChecks.set(scope, entry);
-  return entry.result;
 }
 
 async function readRunningMarketUi() {
@@ -928,9 +911,7 @@ export async function handleToolCall(name, args = {}) {
     case 'updates_acknowledge':
       return acknowledgeUpdateNotifications(args.keys);
     case 'market_update_check':
-      return args.automatic === true
-        ? runAutomaticCheck('market', getMarketPaths().root, 6 * 60 * 60_000, checkOfficialMarketRelease)
-        : checkOfficialMarketRelease();
+      return checkOfficialMarketRelease({ automatic: args.automatic === true });
     case 'market_update_status':
       return { ...await getMarketUpdateStatus(), uiVersion: MARKET_VERSION };
     case 'market_update_ui': {

@@ -104,6 +104,7 @@ test('AGY Market repository root checks official releases without creating an in
   let latest = version;
   let available = true;
   const fetchImpl = async (url) => {
+    if (!available && String(url) === source + '/releases/latest/download/sha256sums.txt') return new Response(null, { status: 404 });
     assert.equal(String(url), 'https://api.github.com/repos/YunzhouLi-hub/agy-market/releases?per_page=20');
     if (!available) return new Response(null, { status: 503 });
     return Response.json([
@@ -132,7 +133,8 @@ test('AGY Market repository root checks official releases without creating an in
   const unavailable = await installPrepare({ source: source + '/releases/latest', fetchImpl });
   assert.equal(unavailable.jobId, undefined);
   assert.deepEqual(unavailable.officialRelease, {
-    status: 'unavailable', installedVersion: version, latestVersion: '', releaseUrl: source + '/releases'
+    status: 'unavailable', installedVersion: version, latestVersion: '', releaseUrl: source + '/releases',
+    apiIssue: { code: 'HTTP 503' }, assetIssue: { code: 'HTTP 404' }
   });
   assert.deepEqual(await fs.readdir(path.join(home, '.agy-market', 'tmp')), []);
 });

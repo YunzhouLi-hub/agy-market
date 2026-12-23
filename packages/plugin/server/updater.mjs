@@ -1,4 +1,3 @@
-import fs from 'node:fs/promises';
 import { compareRiskLevel, parseGitHubUrl } from '../../shared/src/index.mjs';
 import { getCatalog } from './catalog.mjs';
 import { fetchWithFallback } from './network.mjs';
@@ -8,41 +7,7 @@ import { installationFingerprint, withUpdateResults } from './update-results.mjs
 
 export { OFFICIAL_MARKET_REPOSITORY };
 
-export async function checkOfficialMarketRelease({
-  fetchImpl, signal, manifestPath = new URL('../plugin.json', import.meta.url), requireAvailable = false
-} = {}) {
-  const manifest = JSON.parse(await fs.readFile(manifestPath, 'utf8'));
-  const installedVersion = manifest.version;
-  if (typeof installedVersion !== 'string' || !installedVersion.trim()) {
-    throw new Error('Installed AGY Market manifest has no version');
-  }
-  const releases = 'https://github.com/' + OFFICIAL_MARKET_REPOSITORY + '/releases';
-  try {
-    const { data } = await fetchWithFallback('https://api.github.com/repos/' + OFFICIAL_MARKET_REPOSITORY + '/releases?per_page=20', {
-      expect: 'json', directOnly: true, timeoutMs: 8000, maxBytes: 1024 * 1024,
-      headers: { 'Cache-Control': 'no-cache' }, fetchImpl, signal
-    });
-    if (!Array.isArray(data)) throw new Error('Unexpected AGY Market release metadata');
-    const compareVersions = new Intl.Collator('en', { numeric: true }).compare;
-    let latestVersion = '';
-    for (const release of data) {
-      const match = typeof release?.tag_name === 'string' && /^v(\d+\.\d+\.\d+)$/.exec(release.tag_name);
-      if (!match || release.draft !== false || release.prerelease !== false || !Array.isArray(release.assets)) continue;
-      const names = release.assets.map((asset) => asset?.name);
-      if (!names.includes('agy-market-' + release.tag_name + '.zip') || !names.includes('sha256sums.txt')) continue;
-      if (!latestVersion || compareVersions(match[1], latestVersion) > 0) latestVersion = match[1];
-    }
-    if (!latestVersion) throw new Error('No AGY Market release with a standalone package and checksum');
-    const order = compareVersions(installedVersion, latestVersion);
-    const status = order < 0 ? 'update-available' : order > 0 ? 'ahead' : 'up-to-date';
-    return { status, installedVersion, latestVersion, releaseUrl: releases + '/tag/v' + latestVersion };
-  } catch (error) {
-    signal?.throwIfAborted();
-    console.warn('[agy-market:updates] Official release check unavailable:', error.message);
-    if (requireAvailable) throw error;
-    return { status: 'unavailable', installedVersion, latestVersion: '', releaseUrl: releases };
-  }
-}
+export { checkOfficialMarketRelease } from './market-release.mjs';
 
 function githubRepoApi(owner, repo) {
   const validSegment = (value) => /^[a-z\d_.-]+$/i.test(value) && value !== '.' && value !== '..';

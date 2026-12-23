@@ -5187,7 +5187,8 @@ lucide/dist/esm/icons/x.mjs:
         const status = card.querySelector('[data-market-update-status]');
         if (!status) return;
         const state = marketUpdateState;
-        const releaseMatches = state.status !== 'release-changed' || state.release?.latestVersion === card.dataset.marketReleaseVersion;
+        const releaseMatches = (state.status !== 'release-changed' || state.release?.latestVersion === card.dataset.marketReleaseVersion)
+          && (!['installed', 'available'].includes(state.status) || (state.version && state.version === card.dataset.marketReleaseVersion));
         const message = marketCancelPending ? t('marketUpdateCancelling') : releaseMatches ? marketUpdateMessage(state) : '';
         if (status.textContent !== message) status.textContent = message;
         card.querySelector('[data-market-view-retry]').classList.toggle('hidden', !marketViewRefreshFailed(state));
@@ -5333,7 +5334,31 @@ lucide/dist/esm/icons/x.mjs:
         if (failed) await loadMarketUpdateStatus();
       }
 
-      function renderOfficialMarketRelease(release) {
+      let releaseRetryTimer;
+      document.getElementById('scan-modal').addEventListener('close', () => clearTimeout(releaseRetryTimer));
+
+      function releaseCheckDetails(release) {
+        const en = lang === 'en';
+        const describe = issue => {
+          if (issue.code === 'rate-limit') {
+            const retry = new Date(issue.retryAt).toLocaleString(lang);
+            return en ? `Rate limited until ${retry}` : `请求额度已用完，预计 ${retry} 恢复`;
+          }
+          if (issue.code === 'HTTP 401') return en ? 'Check the GitHub token in Settings.' : '身份验证失败，请检查设置中的 GitHub 令牌。';
+          if (issue.code === 'UNSAFE_OUTBOUND_URL') return en ? 'Network policy blocked the request. Check DNS and proxy settings.' : '网络安全策略拦截了请求，请检查 DNS 和代理设置。';
+          if (issue.code === 'invalid-checksum') return en ? 'Invalid checksum file.' : '校验文件格式异常。';
+          if (issue.code === 'missing-assets') return en ? 'No complete release package.' : '正式版缺少安装包或校验文件。';
+          return humanizeError(issue.code);
+        };
+        return [
+          release.apiIssue && 'GitHub API · ' + describe(release.apiIssue),
+          release.assetIssue && (en ? 'Release checksum · ' : '正式版校验文件 · ') + describe(release.assetIssue),
+          release.source === 'release-checksum' && (en ? 'Version obtained from the official release checksum file.' : '已通过官方发布的校验文件确认版本。')
+        ].filter(Boolean).join(' ');
+      }
+
+      function renderOfficialMarketRelease(release, allowRetry = true) {
+        clearTimeout(releaseRetryTimer);
         const en = lang === 'en';
         const titles = en
           ? { 'up-to-date': 'Already on the latest official release', 'update-available': 'New official release available', ahead: 'Installed version is ahead of the latest official release', unavailable: 'Could not check the latest release' }
@@ -5344,12 +5369,13 @@ lucide/dist/esm/icons/x.mjs:
         document.getElementById('btn-scan-cancel').textContent = en ? 'Close' : '关闭';
         const card = document.getElementById('scan-version-card');
         card.dataset.marketReleaseVersion = release.latestVersion || '';
-        card.className = 'scan-box ' + (release.status === 'up-to-date' ? 'ok' : 'info');
+        card.className = 'scan-box ' + (release.status === 'unavailable' ? 'warn' : release.status === 'up-to-date' ? 'ok' : 'info');
         const versionText = [
           release.installedVersion ? (en ? 'Installed' : '本机版本') + ' v' + release.installedVersion : '',
           release.latestVersion ? (en ? 'Latest' : '最新正式版') + ' v' + release.latestVersion : ''
         ].filter(Boolean).join(' · ');
         card.innerHTML = `<strong>${escapeHtml(titles[release.status])}</strong><div>${escapeHtml(versionText)}</div>
+          <div data-release-details>${escapeHtml(releaseCheckDetails(release))}</div>
           <div data-market-update-status role="status"></div>
           <button type="button" data-market-view-retry class="btn hidden">${escapeHtml(t('marketUpdateRetryView'))}</button>
           <div data-market-cancel-error class="error-text hidden" role="alert"></div>
@@ -5358,6 +5384,25 @@ lucide/dist/esm/icons/x.mjs:
             <span data-market-download-bytes></span>
           </div>`;
         card.querySelector('[data-market-view-retry]').addEventListener('click', retryMarketViewReload);
+        if (release.status === 'unavailable' && marketUpdateState.status !== 'unsupported') {
+          const retry = document.createElement('button');
+          retry.type = 'button';
+          retry.className = 'btn btn-emerald';
+          retry.textContent = t('marketUpdateCheckAgain');
+          retry.addEventListener('click', () => startInstallPrepare(officialMarketUrl));
+          card.append(retry);
+          const delay = Date.parse(release.apiIssue?.retryAt) - Date.now();
+          if (allowRetry && delay > 0 && delay < 24 * 60 * 60_000) {
+            const seq = prepareSeq;
+            card.querySelector('[data-release-details]').textContent += en
+              ? ' Keep this dialog open to retry once after the reset.' : ' 保持窗口打开，额度恢复后将自动重试一次。';
+            releaseRetryTimer = setTimeout(() => {
+              if (seq === prepareSeq && retry.isConnected && document.getElementById('scan-modal').open && !isMarketUpdateActive(marketUpdateState)) {
+                startInstallPrepare(officialMarketUrl, undefined, { releaseRetry: true });
+              }
+            }, delay + 1000);
+          }
+        }
         if (release.status === 'update-available' && marketUpdateState.status !== 'unsupported') {
           const install = document.createElement('button');
           install.type = 'button';
@@ -5417,7 +5462,7 @@ lucide/dist/esm/icons/x.mjs:
           ${plan.requiresReview ? `<label><input type="checkbox" id="local-files-ack" /> ${en ? 'I reviewed and want to keep these extra files.' : '我已核对并同意保留这些额外文件。'}</label>` : ''}`;
       }
 
-      async function startInstallPrepare(source, expectedUpdateTarget, { checkForUpdate = false, taskId } = {}) {
+      async function startInstallPrepare(source, expectedUpdateTarget, { checkForUpdate = false, taskId, releaseRetry = false } = {}) {
         if (!taskId && linkedIds.has(source)) {
           showToast(t('localImportConnected'));
           return;
@@ -5492,7 +5537,7 @@ lucide/dist/esm/icons/x.mjs:
             return;
           }
           if (prep.officialRelease) {
-            renderOfficialMarketRelease(prep.officialRelease);
+            renderOfficialMarketRelease(prep.officialRelease, !releaseRetry);
             return;
           }
           if (prep.latestInstalledVersion) {
@@ -6407,7 +6452,14 @@ lucide/dist/esm/icons/x.mjs:
           const previous = marketUpdateState;
           const release = await callAppTool('market_update_check', { automatic: true });
           if (marketUpdateState !== previous || marketUpdateRequest || marketCancelPending) return;
-          if (release.status !== 'update-available' || (!automaticMarketInstall && !automaticExtensionCheck)) return;
+          if (!automaticMarketInstall && !automaticExtensionCheck) return;
+          if (release.status === 'unavailable') {
+            console.warn('[agy-market:self-update] Automatic check unavailable', releaseCheckDetails(release));
+            const delay = Date.parse(release.apiIssue?.retryAt) - Date.now();
+            if (delay > 0 && delay < 6 * 60 * 60_000) scheduleMarketCheck(delay + 1000);
+            return;
+          }
+          if (release.status !== 'update-available') return;
           if (previous.status === 'cancelled' && previous.version === release.latestVersion) return;
           if (automaticMarketInstall) {
             await stageMarketUpdate(release.latestVersion, true);
@@ -6495,13 +6547,17 @@ lucide/dist/esm/icons/x.mjs:
           clearTimeout(marketUpdateTimer);
           marketUpdateTimer = null;
         } else if (marketUpdateTimer === null) {
-          const tick = () => {
-            marketUpdateTimer = setTimeout(tick, 6 * 60 * 60 * 1000);
-            checkAutomaticMarketUpdate();
-          };
-          marketUpdateTimer = setTimeout(tick, 30 * 1000);
+          scheduleMarketCheck(30 * 1000);
         }
         renderInstalledUpdateCheck();
+      }
+
+      function scheduleMarketCheck(delay) {
+        clearTimeout(marketUpdateTimer);
+        marketUpdateTimer = setTimeout(() => {
+          scheduleMarketCheck(6 * 60 * 60_000);
+          checkAutomaticMarketUpdate();
+        }, delay);
       }
 
       function applyUpdateScheduleStatus(state) {
