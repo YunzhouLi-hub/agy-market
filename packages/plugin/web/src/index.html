@@ -207,7 +207,7 @@
             </select>
             <select id="sort-select" class="mini-select" aria-label="排序">
               <option value="featured" data-i18n="sortFeatured">综合推荐</option>
-              <option value="stars" data-i18n="sortStars">按 Star</option>
+              <option value="stars" data-i18n="sortStars">按仓库 Star</option>
               <option value="recent" data-i18n="sortRecent">最近更新</option>
             </select>
             <label class="mini-select catalog-verified-filter">
@@ -295,6 +295,7 @@
               <span class="rec-reason-pill" id="rec-reason-pill">结合近期浏览与已装生态智能挑选</span>
             </div>
             <div class="rec-zone-actions">
+              <button id="rec-reset" class="icon-btn hidden" type="button" data-i18n="recReset">重置推荐偏好</button>
               <button type="button" id="btn-rec-refresh" class="icon-btn" style="height:26px;padding:0 9px;font-size:11px;" title="换一批推荐">
                 <span data-icon="RefreshCw"></span>
                 <span data-i18n="recRefresh">换一批</span>
@@ -303,6 +304,12 @@
           </div>
           <div class="prism-void-stage" id="prism-stage">
             <div class="prism-deck" id="prism-deck"></div>
+          </div>
+          <div id="rec-feedback" class="rec-feedback hidden">
+            <select class="mini-select" id="rec-target" aria-label="选择推荐条目"></select>
+            <span id="rec-why"></span>
+            <button type="button" class="icon-btn" id="rec-less" data-i18n="recLess">减少此类</button>
+            <button type="button" class="icon-btn" id="rec-hide" data-i18n="recHide">隐藏此仓库</button>
           </div>
         </section>
 
@@ -908,20 +915,23 @@
               domains: raw.domains && typeof raw.domains === 'object' ? raw.domains : {},
               tags: raw.tags && typeof raw.tags === 'object' ? raw.tags : {},
               owners: raw.owners && typeof raw.owners === 'object' ? raw.owners : {},
+              hiddenRepos: Array.isArray(raw.hiddenRepos) ? raw.hiddenRepos : [],
+              reducedDomains: Array.isArray(raw.reducedDomains) ? raw.reducedDomains : [],
               viewedIds: Array.isArray(raw.viewedIds) ? raw.viewedIds.slice(0, 24) : []
             };
           }
-        } catch {
-          // ignore storage restrictions
+        } catch (error) {
+          console.warn('[agy-market:recommendations] Cannot read preferences', error);
         }
-        return { queries: [], domains: {}, tags: {}, owners: {}, viewedIds: [] };
+        return { queries: [], domains: {}, tags: {}, owners: {}, viewedIds: [], hiddenRepos: [], reducedDomains: [] };
       })();
 
-      function persistBehaviorState() {
+      function persistBehaviorState(feedback = false) {
         try {
           localStorage.setItem(BEHAVIOR_STORAGE_KEY, JSON.stringify(behaviorState));
-        } catch {
-          // ignore storage restrictions
+        } catch (error) {
+          console.warn('[agy-market:recommendations] Cannot save preferences', error);
+          if (feedback) showToast(lang === 'en' ? 'Preferences apply only to this page.' : '偏好保存失败，仅在当前页面生效。', 'error');
         }
       }
 
@@ -1069,7 +1079,7 @@
           riskHigh: '高风险',
           filterAllPlats: '全部平台',
           sortFeatured: '综合推荐',
-          sortStars: '按 Star',
+          sortStars: '按仓库 Star',
           sortRecent: '最近更新',
           btnSideload: '侧载安装',
           updatesTitle: '扩展更新',
@@ -1085,7 +1095,7 @@
           recTitle: '为你推荐',
           recCollapse: '收起推荐',
           recExpand: '为你推荐',
-          recRefresh: '换一批',
+          recRefresh: '换一批', recHide: '隐藏此仓库', recLess: '减少此类', recReset: '重置推荐偏好',
           perPageLabel: '每页',
           prevPage: '上一页',
           nextPage: '下一页',
@@ -1296,7 +1306,7 @@
           riskHigh: 'High',
           filterAllPlats: 'All OS',
           sortFeatured: 'Featured',
-          sortStars: 'Most Stars',
+          sortStars: 'Repository Stars',
           sortRecent: 'Recent',
           btnSideload: 'Sideload',
           updatesTitle: 'Extension Updates',
@@ -1312,7 +1322,7 @@
           recTitle: 'Recommended for You',
           recCollapse: 'Collapse',
           recExpand: 'For you',
-          recRefresh: 'Refresh Picks',
+          recRefresh: 'Refresh Picks', recHide: 'Hide repository', recLess: 'Show fewer like this', recReset: 'Reset feedback',
           perPageLabel: 'Per page',
           prevPage: 'Prev',
           nextPage: 'Next',
@@ -1970,7 +1980,7 @@
         if (recommendPoolPromise && !force) return recommendPoolPromise;
         recommendPoolPromise = callAppTool('catalog_list', {
           section: 'all',
-          sort: 'featured',
+          sort: 'recommended',
           page: 1,
           pageSize: 120
         }, { background: true })
@@ -1991,12 +2001,16 @@
         return recommendPoolPromise;
       }
 
+      const recommendationKey = item => item.repo?.url?.toLowerCase() || item.id;
+
       function computePersonalizedRecommendations() {
         const merged = new Map();
         for (const it of recommendPoolCache) merged.set(it.id, it);
         for (const it of catalogItems) merged.set(it.id, it);
         for (const it of featuredPluginsCache) merged.set(it.id, it);
-        const candidates = [...merged.values()];
+        const hidden = new Set(behaviorState.hiddenRepos);
+        const candidates = [...merged.values()].filter(item =>
+          !itemInSet(item, installedIds) && !hidden.has(recommendationKey(item)));
         if (candidates.length === 0) return { items: [], subtitle: '' };
 
         const enMode = lang === 'en';
@@ -2012,16 +2026,16 @@
 
         const scored = candidates.map((item) => {
           const dom = classifyDomain(item);
-          const sec = classifySection(item);
           const ownerKey = String(item.repo?.owner || '').toLowerCase();
-          const titleHay = `${item.name || ''} ${item.displayName?.['zh-CN'] || ''} ${item.displayName?.en || ''} ${item.summary?.['zh-CN'] || ''} ${item.summary?.en || ''} ${(item.tags || []).join(' ')}`.toLowerCase();
+          const titleHay = `${item.name || ''} ${item.displayName?.['zh-CN'] || ''} ${item.displayName?.en || ''} ${item.summary?.['zh-CN'] || ''} ${item.summary?.en || ''} ${item.functionDescription?.[lang] || ''} ${(item.tags || []).join(' ')}`.toLowerCase();
 
           let score = Math.log10((item.stats?.stars || 0) + 10) * 5 + (item.featuredWeight || 0) * 0.08;
-          let reason = enMode ? 'Community Pick' : '社区高星精选';
-
-          if (sec === 'plugins') score += 4;
-          if (installedIds.has(item.id)) score -= 36; // prefer recommending things not yet installed
-          if (savedIds.has(item.id)) score += 6;
+          let reason = item.verifiedCommit
+            ? (enMode ? 'Install verified' : '已核验安装')
+            : (enMode ? 'Community pick' : '社区推荐');
+          if (item.verifiedCommit) score += 6;
+          if (itemInSet(item, savedIds)) score += 6;
+          if (behaviorState.reducedDomains.includes(dom)) score -= 48;
 
           const matchedQuery = recentTerms.find((term) => titleHay.includes(term));
           if (matchedQuery) {
@@ -2037,13 +2051,10 @@
               reason = enMode ? 'Matches interests' : '契合关注话题';
             } else if ((activeDomains[dom] || 0) > 0) {
               score += Math.min(20, activeDomains[dom] * 3.5);
-              reason = enMode ? `More in ${domainLabel(item)}` : `常用·${domainLabel(item)}`;
+              reason = enMode ? 'Related category' : '常用分类';
             } else if ((behaviorState.owners[ownerKey] || 0) > 0) {
               score += 12;
               reason = enMode ? 'Same creator' : '同作者推荐';
-            } else if (installedItems.length > 0 && (item.sourceFormat === 'claude-plugin' || item.sourceFormat === 'gemini-extension')) {
-              score += 8;
-              reason = enMode ? 'Ecosystem match' : '适配已装生态';
             }
           }
 
@@ -2055,20 +2066,26 @@
 
         scored.sort((a, b) => b.score - a.score);
 
-        // Diversity-aware selection + optional rotate offset for "换一批"
-        const uniqueSelected = [];
-        const ownerCounts = new Map();
-        const rotatedPool = recRotateOffset > 0 && scored.length > 7
-          ? [...scored.slice(recRotateOffset % Math.min(scored.length, 21)), ...scored.slice(0, recRotateOffset % Math.min(scored.length, 21))]
-          : scored;
-
-        for (const entry of rotatedPool) {
-          const oc = ownerCounts.get(entry.ownerKey) || 0;
-          if (oc >= 2 && rotatedPool.length > 14) continue;
-          ownerCounts.set(entry.ownerKey, oc + 1);
-          uniqueSelected.push(entry);
-          if (uniqueSelected.length >= 7) break;
+        const seen = new Set();
+        const frequencies = new Map();
+        function priorCount(key) {
+          const count = frequencies.get(key) || 0;
+          frequencies.set(key, count + 1);
+          return count;
         }
+        const ranked = [];
+        for (const entry of scored) {
+          const key = recommendationKey(entry.item);
+          if (seen.has(key)) continue;
+          seen.add(key);
+          const penalty = 12 * priorCount('domain/' + entry.dom) +
+            8 * priorCount('author/' + entry.ownerKey) + 6 * priorCount('section/' + classifySection(entry.item));
+          ranked.push({ ...entry, rank: entry.score - penalty });
+        }
+        ranked.sort((a, b) => b.rank - a.rank);
+        const start = ranked.length ? recRotateOffset % ranked.length : 0;
+        const uniqueSelected = ranked.slice(start, start + 7);
+        if (start && uniqueSelected.length < 7) uniqueSelected.push(...ranked.slice(0, Math.min(start, 7 - uniqueSelected.length)));
 
         // Order center-out so top pick sits in sharp center, discoveries taper smoothly toward blurred fan edges
         const arranged = new Array(uniqueSelected.length);
@@ -2082,28 +2099,54 @@
           }
         }
 
-        const topDomEntry = Object.entries(activeDomains).sort((a, b) => b[1] - a[1])[0];
-        let subtitle = '';
-        if (recentTerms.length > 0) {
-          subtitle = enMode
-            ? `Based on recent searches (“${recentTerms[0]}”) & installed setup`
-            : `基于近期搜索「${recentTerms[0]}」与已装生态推荐`;
-        } else if (topDomEntry && topDomEntry[1] > 0) {
-          const sampleItem = uniqueSelected[0]?.item;
-          subtitle = enMode
-            ? `Tailored from your recent focus & ${installedItems.length} installed tools`
-            : `结合近期偏好与本机 ${installedItems.length} 项已装扩展为你挑选`;
-          if (sampleItem && !installedItems.length) {
-            subtitle = enMode ? 'Tailored from your recent browsing' : '结合你近期的浏览分类为你挑选';
-          }
-        } else {
-          subtitle = enMode
-            ? 'Curated highlights · Hover slightly longer to pull out & inspect'
-            : '高分生态推荐 · 滑动高亮，悬停片刻可抽出查看详情';
-        }
+        const subtitle = recentTerms.length
+          ? (enMode ? 'Based on recent searches and activity' : '结合近期搜索与浏览记录推荐')
+          : (enMode ? 'Explore uninstalled plugins, themes and skills' : '探索尚未安装的插件、主题和技能');
 
         return { items: arranged.filter(Boolean), subtitle };
       }
+
+      function renderRecommendationFeedback(recs) {
+        const en = lang === 'en';
+        const picker = document.getElementById('rec-target');
+        const less = document.getElementById('rec-less');
+        const hide = document.getElementById('rec-hide');
+        picker.setAttribute('aria-label', en ? 'Choose recommendation' : '选择推荐条目');
+        picker.replaceChildren(...recs.map(({ item }) => new Option(
+          cleanText(item.displayName?.[lang] || item.name), item.id)));
+        const selected = recs.findIndex(({ item }) => item.id === activePrismId);
+        picker.selectedIndex = selected >= 0 ? selected : Math.floor((recs.length - 1) / 2);
+        const current = () => recs[picker.selectedIndex];
+        picker.onchange = () => {
+          const { item, dom, reason } = current();
+          document.getElementById('rec-why').textContent = reason + ' · ' + domainLabel(item);
+          less.disabled = behaviorState.reducedDomains.includes(dom);
+          less.textContent = less.disabled ? (en ? 'Showing fewer' : '已减少此类') : t('recLess');
+          hide.title = item.repo?.url || item.id;
+        };
+        picker.onchange();
+        less.onclick = () => {
+          behaviorState.reducedDomains.push(current().dom);
+          applyFeedback();
+        };
+        hide.onclick = () => {
+          behaviorState.hiddenRepos.push(recommendationKey(current().item));
+          applyFeedback();
+        };
+      }
+
+      function applyFeedback() {
+        persistBehaviorState(true);
+        activePrismId = null;
+        recRotateOffset = 0;
+        renderPrismDeck();
+      }
+
+      document.getElementById('rec-reset').onclick = () => {
+        behaviorState.hiddenRepos = [];
+        behaviorState.reducedDomains = [];
+        applyFeedback();
+      };
 
       let fanHoverTimer = null;
 
@@ -2118,13 +2161,16 @@
         if (!showZone || recCollapsed) return;
         const { items: recs, subtitle } = computePersonalizedRecommendations();
         const reasonPill = document.getElementById('rec-reason-pill');
-        if (reasonPill && subtitle) reasonPill.textContent = subtitle;
+        reasonPill.textContent = recs.length ? subtitle : (lang === 'en' ? 'No more suggestions' : '暂无其他推荐');
+        document.getElementById('rec-reset').classList.toggle('hidden', !behaviorState.hiddenRepos.length && !behaviorState.reducedDomains.length);
+        document.getElementById('rec-feedback').classList.toggle('hidden', !recs.length);
 
         if (recs.length === 0) {
           stage.classList.add('hidden');
           return;
         }
         stage.classList.remove('hidden');
+        renderRecommendationFeedback(recs);
 
         const deck = document.getElementById('prism-deck');
         stage.classList.toggle('has-active', Boolean(activePrismId));
@@ -2138,7 +2184,7 @@
             const d = idx - center;
             const norm = Math.abs(d) / maxDist; // 0 at center, 1 at outer wing
             const fanX = Math.round(d * 86);
-            const fanY = Math.round(d * d * 3.8);
+            const fanY = Math.round(d * d * 2.5);
             const fanRot = (d * 6.0).toFixed(2);
             const fanScale = (1 - norm * 0.10).toFixed(3);
             const fanOpacity = (1 - norm * 0.22).toFixed(2);
@@ -2147,7 +2193,7 @@
 
             const isAct = activePrismId === item.id;
             const title = cleanText(item.displayName?.[lang] || item.displayName?.['zh-CN'] || item.name);
-            const desc = cleanText(item.summary?.[lang] || item.summary?.['zh-CN'] || item.summary?.en || '');
+            const desc = cleanText(item.functionDescription?.[lang] || item.summary?.[lang] || item.summary?.['zh-CN'] || item.summary?.en || '');
             const stars = formatStars(item.stats?.stars || 0);
             return `
               <div
@@ -2157,7 +2203,7 @@
               >
                 <div style="display:flex;align-items:center;justify-content:space-between;gap:4px;">
                   <span class="orig-icon" data-icon-id="${escapeHtml(item.id)}" style="width:22px;height:22px;border-radius:6px;">${fallbackIconSvg(item)}</span>
-                  <span class="prism-plate-meta">★ ${stars}</span>
+                  <span class="prism-plate-meta">${lang === 'en' ? 'Repo' : '仓库'} ★ ${stars}</span>
                 </div>
                 <span class="prism-plate-reason">${escapeHtml(reason)}</span>
                 <div>
@@ -2273,6 +2319,9 @@
         const en = lang === 'en';
         const requirement = item.compatibilityRequirement?.[lang];
         if (requirement) return requirement;
+        if (!item.verifiedCommit && item.tags?.includes('openvsx')) {
+          return en ? 'Open VSX · Check Antigravity compatibility before installing' : 'Open VSX 扩展 · 安装前需检查 Antigravity 兼容性';
+        }
         if (item.compatibility === 'native-manifest') {
           const label = en ? 'Antigravity plugin manifest' : 'Antigravity 插件清单';
           return requirement ? `${label} · ${requirement}` : label;
@@ -2397,7 +2446,7 @@
         }
 
         const title = cleanText(item.displayName?.[lang] || item.displayName?.['zh-CN'] || item.name);
-        const desc = cleanText(item.summary?.[lang] || item.summary?.['zh-CN'] || item.summary?.en || '');
+        const desc = cleanText(item.functionDescription?.[lang] || item.summary?.[lang] || item.summary?.['zh-CN'] || item.summary?.en || '');
         const risk = item.riskHint || 'medium';
         const riskLabel = risk === 'low' ? t('riskLow') : risk === 'high' ? t('riskHigh') : t('riskMed');
         const isInst = itemInSet(item, installedIds);
@@ -2428,7 +2477,7 @@
           <div class="insp-kv-row"><span class="insp-k">${enMode ? 'Author' : '开发者'}</span><span class="insp-v"><span class="mini-av">${escapeHtml(ownerInit)}</span>${escapeHtml(owner)}</span></div>
           <div class="insp-kv-row"><span class="insp-k">${enMode ? 'Section' : '所属分区'}</span><span class="insp-v">${escapeHtml(secLabel)}</span></div>
           <div class="insp-kv-row"><span class="insp-k">${enMode ? 'Category' : '功能分类'}</span><span class="insp-v"><span class="pill-tag">${escapeHtml(domainLabel(item))}</span></span></div>
-          <div class="insp-kv-row"><span class="insp-k">${enMode ? 'Version / Stars' : '版本 / Star'}</span><span id="insp-repo-meta" class="insp-v" style="font-family:var(--font-mono);"></span></div>
+          <div class="insp-kv-row"><span class="insp-k">${enMode ? 'Version / Repository Stars' : '版本 / 仓库 Star'}</span><span id="insp-repo-meta" class="insp-v" style="font-family:var(--font-mono);"></span></div>
           <div class="insp-kv-row"><span class="insp-k">${enMode ? 'Status' : '当前状态'}</span><span class="insp-v"><span class="dot-ind ${isInst ? 'dot-low' : 'dot-medium'}"></span>${isLinked ? t('localImportConnected') : isInst ? (enMode ? 'Installed' : '已落盘安装') : (enMode ? 'Not Installed' : '未安装')}</span></div>
         `;
         renderRepositoryMetadata(document.getElementById('insp-repo-meta'), item);
@@ -2537,7 +2586,7 @@
               <span>${escapeHtml(friendlyTypeLabel(item.type))}</span>
               <span>·</span>
               <span class="card-version" data-card-version="${escapeHtml(item.id)}">${escapeHtml(cardVersion(item))}</span>
-              ${stars > 0 ? `<span>·</span><span style="color:var(--text);">★ ${formatStars(stars)}</span>` : ''}
+              ${stars > 0 ? `<span>·</span><span style="color:var(--text);">${enMode ? 'Repo' : '仓库'} ★ ${formatStars(stars)}</span>` : ''}
             </div>
             <p class="card-desc">${escapeHtml(item.functionDescription?.[lang] || desc)}</p>
             ${catalogScreenshots(item, true)}
@@ -6671,6 +6720,7 @@
       });
 
       document.getElementById('btn-rec-refresh').addEventListener('click', async () => {
+        activePrismId = null;
         recRotateOffset += 7;
         await ensureRecommendPool(recommendPoolCache.length === 0);
         renderPrismDeck();

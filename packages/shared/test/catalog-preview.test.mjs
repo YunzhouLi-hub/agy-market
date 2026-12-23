@@ -27,3 +27,15 @@ test('README preview removes active content and resolves only bounded safe raste
   ]);
   assert.deepEqual(extractCatalogReadmePreview('<script>unterminated <img src="bad.png">', repo), { text: '', screenshots: [] });
 });
+
+test('核验预览解析引用图片和 picture，过滤装饰图、脚本、跨仓库和代码示例', () => {
+  const preview = extractCatalogReadmePreview([
+    '![logo](logo.png)', '<img width="24" src="small.png">', '<script>![s](bad.png)</script>',
+    '~~~md', '![code](bad.png)', '~~~',
+    '![screen][ui]', '[ui]: ../preview.png',
+    '<picture><source srcset="./dark.webp 1x, ./large.webp 2x"><img src="/light.jpg?raw=true"></picture>',
+    '![unsafe](https://raw.githubusercontent.com/other/demo/main/ui.png)'
+  ].join('\n'), repo);
+  assert.deepEqual(preview.screenshots, [safe, safe.replace('preview.png', 'plugin/dark.webp'), safe.replace('preview.png', 'light.jpg')]);
+  assert.doesNotMatch(preview.text, /\[ui\]|preview.png/);
+});

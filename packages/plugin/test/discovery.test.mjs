@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import test from 'node:test';
-import { classifyCatalogSection, filterCatalogItems, searchCatalog } from '../server/catalog.mjs';
+import { catalogPresentation, classifyCatalogSection, filterCatalogItems, searchCatalog } from '../server/catalog.mjs';
 import { parseSickn33SkillsIndex } from '../../registry/scripts/build-catalog.mjs';
 
 const { items } = JSON.parse(await readFile(new URL('../../registry/data/catalog.json', import.meta.url), 'utf8'));
@@ -54,4 +54,36 @@ test('同仓库合并在分页之前执行，保留排序及所有子项', () =>
   assert.equal(grouped.reduce((sum, item) => sum + item.repositoryCount, 0), all.length);
   const first = searchCatalog(items, { ...options, repository: grouped[0].repo.url }).items;
   assert.equal(first.length, grouped[0].repositoryCount);
+});
+
+test('推荐取样覆盖三个分区，仓库只占一席，保留普通搜索的完整结果', () => {
+  const picks = searchCatalog(items, { sort: 'recommended' }).items.slice(0, 120);
+  assert.equal(new Set(picks.map(item => item.repo.url.toLowerCase())).size, 120);
+  for (const section of ['plugins', 'themes', 'skills-mcp']) {
+    assert.equal(picks.filter(item => classifyCatalogSection(item) === section).length, 40);
+  }
+  assert.equal(searchCatalog(items).items.length, items.length);
+});
+
+test('内置中文简介参与搜索，仅应用于对应仓库和子目录，保留作者内容', () => {
+  const pdf = items.find(item => item.id === 'anthropics__skills__pdf');
+  const localized = catalogPresentation(pdf);
+  assert.match(localized.functionDescription['zh-CN'], /拆分/);
+  assert.equal(localized.functionDescription.en, pdf.summary.en);
+  assert.ok(filterCatalogItems(items, { query: '拆分 PDF' }).includes(pdf));
+  const custom = { 'zh-CN': '作者说明', en: 'Author' };
+  assert.deepEqual(catalogPresentation({ ...pdf, functionDescription: custom }).functionDescription, custom);
+  assert.equal(catalogPresentation({ ...pdf, summary: custom }).functionDescription, undefined);
+  for (const repo of [{ ...pdf.repo, subdir: 'other' }, { ...pdf.repo, url: 'https://github.com/other/skills' }]) {
+    assert.equal(catalogPresentation({ ...pdf, repo }).functionDescription, undefined);
+  }
+});
+
+test('主题补图保留作者选择，未核验的分支图片不附加到已核验条目', () => {
+  const theme = items.find(item => item.id === 'primer__github-vscode-theme');
+  const presentation = catalogPresentation(theme);
+  assert.match(presentation.screenshots[0], /^https:\/\/user-images\.githubusercontent\.com\//);
+  const screenshots = ['https://raw.githubusercontent.com/primer/github-vscode-theme/main/ui.png'];
+  assert.deepEqual(catalogPresentation({ ...theme, screenshots }).screenshots, screenshots);
+  assert.deepEqual(catalogPresentation({ ...theme, verifiedInstall: {} }).screenshots, []);
 });

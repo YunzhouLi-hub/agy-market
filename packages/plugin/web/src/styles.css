@@ -800,6 +800,27 @@ body.aux-sim .aux-nav-bar { display: flex; }
   gap: 6px;
   flex-shrink: 0;
 }
+.rec-feedback {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding-top: 9px;
+  border-top: 1px solid var(--border);
+  color: var(--text-2);
+  font-size: 11px;
+}
+.rec-feedback select {
+  max-width: min(100%, 230px);
+  text-overflow: ellipsis;
+}
+.rec-feedback .icon-btn, #rec-reset {
+  width: auto;
+  height: 26px;
+  padding: 0 9px;
+  font-size: 11px;
+}
 .rec-collapse-btn .rec-chev {
   display: inline-flex;
   transition: transform 220ms var(--ease);

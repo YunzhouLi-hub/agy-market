@@ -5,6 +5,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { classifyCatalogSection, catalogAliasIds, catalogScreenshotUrls, extractCatalogScreenshots, migrateRankedCatalogTitles, PLUGIN_DOMAINS, removeCatalogAliases, validateCatalog, verifiedCatalogCommit } from '../../shared/src/index.mjs';
+import { catalogDescription, catalogPreview } from './catalog-content.mjs';
 import { fetchWithFallback } from './network.mjs';
 import { atomicWriteJson, ensureMarketDirs, getMarketPaths, loadSettings, readJsonSafe } from './state.mjs';
 
@@ -351,8 +352,8 @@ export function catalogPresentation(item) {
   return {
     catalogDomain: classifyCatalogDomain(item),
     catalogAliases: catalogAliasIds(item),
-    screenshots: catalogScreenshotUrls({ ...item, screenshots: [...(item.screenshots || []), ...(item.readmePreview?.screenshots || [])] }),
-    functionDescription: item.functionDescription,
+    screenshots: catalogScreenshotUrls({ ...item, screenshots: [...(item.screenshots || []), ...(item.readmePreview?.screenshots || []), ...catalogPreview(item)] }),
+    functionDescription: catalogDescription(item),
     readmePreview: item.readmePreview ? { text: item.readmePreview.text, screenshots: catalogScreenshotUrls({ ...item, screenshots: item.readmePreview.screenshots }) } : undefined,
     metadataProvenance: item.metadataProvenance,
     compatibility: item.compatibility,
@@ -486,7 +487,7 @@ function searchFields(item, aliases) {
     .filter(Boolean).map(name => name.toLowerCase().replace(/[-_\s]+/g, ' '));
   const identifiers = text([item.id, item.name, item.repo?.name, item.displayName?.['zh-CN'], item.displayName?.en]);
   const labels = text([...aliases, item.repo?.owner, ...(item.tags || [])]);
-  const description = text([item.summary?.['zh-CN'], item.summary?.en, item.functionDescription?.['zh-CN'], item.functionDescription?.en]);
+  const description = text([item.summary?.['zh-CN'], item.summary?.en, catalogDescription(item)?.['zh-CN'], item.functionDescription?.en]);
   fields = { names, identifiers, labels, all: [identifiers, labels, description].join(' ') };
   searchFieldsCache.set(item, fields);
   return fields;
@@ -509,6 +510,28 @@ function groupRepositories(items) {
     else groups.set(key, { ...item, repositoryCount: 1 });
   }
   return [...groups.values()];
+}
+
+function interleave(items, key) {
+  const groups = new Map();
+  const rows = [];
+  for (const item of items) {
+    const group = key(item);
+    const index = groups.get(group) || 0;
+    groups.set(group, index + 1);
+    (rows[index] ??= []).push(item);
+  }
+  return rows.flat();
+}
+
+function recommendationPool(sorted) {
+  const unique = new Map();
+  for (const item of sorted) {
+    const key = item.repo?.url?.toLowerCase() || item.id;
+    if (!unique.has(key)) unique.set(key, item);
+  }
+  const domains = interleave(unique.values(), classifyCatalogDomain);
+  return interleave(domains, classifyCatalogSection);
 }
 
 export function filterCatalogItems(items, options) {
@@ -590,7 +613,7 @@ export function searchCatalog(
   }
 
   return {
-    items: groupByRepo ? groupRepositories(filtered) : filtered,
+    items: sort === 'recommended' ? recommendationPool(filtered) : groupByRepo ? groupRepositories(filtered) : filtered,
     matchCounts: counts.sectionCounts,
     domainCounts: counts.domainCounts,
     verifiedCount

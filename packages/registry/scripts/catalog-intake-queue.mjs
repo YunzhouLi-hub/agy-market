@@ -20,11 +20,22 @@ export function reusableVerdict(previous, candidate, commit) {
   return null;
 }
 
+function baselinePriority(item) {
+  if (item.compatibility || item.type === 'sidecar' || item.tags?.includes('antigravity-plugin')) return 2;
+  return item.tags?.includes('openvsx') ? 0 : 1;
+}
+
 export function baselineCandidates(base, existing, limit) {
   if (limit <= 0) return [];
   const seen = new Set(existing.map(c => JSON.stringify([c.url.toLowerCase(), c.subdir, c.ref])));
   const groups = { plugins: [], themes: [], skill: [], mcp: [] };
-  for (const item of base.items) {
+  const ranked = [...base.items].sort((a, b) =>
+    baselinePriority(b) - baselinePriority(a) ||
+    (b.featuredWeight || 0) - (a.featuredWeight || 0) ||
+    (b.stats?.stars || 0) - (a.stats?.stars || 0));
+  const sampled = new Set();
+  const remaining = new Map(Object.values(groups).map(group => [group, []]));
+  for (const item of ranked) {
     if (verifiedCatalogCommit(item) || item.type === 'patch' || item.sourceFormat === 'patch-script') continue;
     const section = classifyCatalogSection(item);
     const group = groups[section === 'themes' ? 'themes' : ['skill', 'mcp'].includes(item.type) ? item.type : 'plugins'];
@@ -34,13 +45,22 @@ export function baselineCandidates(base, existing, limit) {
     if (seen.has(JSON.stringify([url.toLowerCase(), subdir, '']))) continue;
     const key = JSON.stringify([url.toLowerCase(), subdir, defaultBranch]);
     if (seen.has(key)) continue;
+    const duplicate = sampled.has(url.toLowerCase());
+    if (duplicate && remaining.get(group).length >= limit) continue;
     seen.add(key);
     try {
-      group.push(normalizeCandidate({ url, subdir, branch: defaultBranch }, 'baseline'));
+      const candidate = normalizeCandidate({ url, subdir, branch: defaultBranch }, 'baseline');
+      if (duplicate) {
+        remaining.get(group).push(candidate);
+        continue;
+      }
+      group.push(candidate);
+      sampled.add(url.toLowerCase());
     } catch (error) {
       console.warn('[catalog] Ineligible baseline source', item.id, error.message);
     }
   }
+  for (const [group, others] of remaining) group.push(...others.slice(0, limit - group.length));
   const result = [];
   for (let i = 0; result.length < limit && i < limit; i++) {
     for (const group of Object.values(groups)) {
