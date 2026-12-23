@@ -197,20 +197,20 @@ async function fetchHostPluginsReadOnly() {
       body: JSON.stringify({}),
       signal: AbortSignal.timeout(2500)
     });
-    if (!res.ok) return new Map();
+    if (!res.ok) throw new Error('HTTP ' + res.status);
     const data = await res.json();
     const map = new Map();
     for (const plugin of data.plugins || []) {
-      const dirName = plugin.path ? path.basename(plugin.path) : '';
-      if (!dirName) continue;
-      map.set(dirName, {
-        hostEnabled: !plugin.disabled,
+      if (typeof plugin.path !== 'string' || !path.isAbsolute(plugin.path)) continue;
+      map.set(normalizePathKey(plugin.path), {
+        hostEnabled: typeof plugin.disabled === 'boolean' ? !plugin.disabled : null,
         isGlobal: Boolean(plugin.isGlobal),
         isBuiltin: String(plugin.path || '').includes('builtin')
       });
     }
     return map;
-  } catch {
+  } catch (error) {
+    console.warn('[agy-market:installed] GetAllPlugins failed; host enablement unknown', error.message);
     return new Map();
   }
 }
@@ -295,7 +295,7 @@ export async function listInstalledExtensions({ includeSharedSkills = true } = {
     const resolved = normalizePathKey(diskItem.targetPath);
     seenPaths.add(resolved);
     const managed = managedByPath.get(resolved);
-    const hostInfo = diskItem.type === 'plugin' ? hostPlugins.get(diskItem.installDirName) : null;
+    const hostInfo = diskItem.type === 'plugin' ? hostPlugins.get(resolved) : null;
     const declaredSlug = extractGitHubSlugFromUrl(diskItem.detectedRepoUrl);
     const declaredCatalog = byRepoSlug.get(declaredSlug);
     const needsSourceConfirmation = !managed || (isAdoptedRecord(managed) && !hasConfirmedAdoptedSource(managed));

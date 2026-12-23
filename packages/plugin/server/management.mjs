@@ -323,6 +323,7 @@ export function createManagementService({
     ]);
     if (retained?.errors?.length) components.history = { status: 'error', errors: retained.errors, error: { code: 'HISTORY_PARTIAL', message: '部分扩展历史读取失败' } };
     const tasks = (installs?.tasks || []).map((task) => ({ source: 'extension-install', id: task.taskId,
+      sourceLabel: /^(?:https:\/\/github\.com\/)?([\w.-]+(?:\/[\w.-]+)?)(?:[/?#]|$)/i.exec(task.options?.source || '')?.[1],
       status: task.status, phase: task.progress?.phase || task.status, createdAt: task.createdAt, updatedAt: task.updatedAt,
       error: task.error, completionWarning: task.completionWarning, activationGuide: task.activationGuide,
       canCancel: ['preparing', 'awaiting-confirmation'].includes(task.status),
@@ -335,7 +336,7 @@ export function createManagementService({
       id: entry.backupId, extensionId: entry.extensionId, status: entry.status, phase: entry.status,
       createdAt: entry.createdAt, version: entry.version, error: entry.error || (entry.unavailableReason ? { message: entry.unavailableReason } : undefined) });
     tasks.sort((a, b) => String(b.updatedAt || b.createdAt || '').localeCompare(String(a.updatedAt || a.createdAt || '')));
-    return { generatedAt: now(), tasks, selfUpdate: update, history: entries, historyScope: 'retained-backups', components,
+    return { generatedAt: now(), tasks, selfUpdate: update, history: entries, historyTotal: retained?.total ?? entries.length, historyScope: 'retained-backups', components,
       installedCount: installed?.length ?? null, hostManagement: getHostManagementCapabilities() };
   }
 

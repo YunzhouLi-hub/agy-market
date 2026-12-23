@@ -1,4 +1,5 @@
 import test from 'node:test';
+import { groupScanFindings } from '../web/src/scan-review.mjs';
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import os from 'node:os';
@@ -210,6 +211,8 @@ test('scanner explains incomplete coverage and keeps encoded data separate from 
   assert.equal(report.riskLevel, 'medium');
   assert.deepEqual(report.coverage, { scannedTextFiles: 3, unscannedTextFiles: 1, maxTextFileBytes: 2 * 1024 * 1024, excludedDependencyDirectoryCount: 0 });
   assert.equal(report.requiresCoverageReview, true);
+  const review = groupScanFindings(report, null);
+  assert.deepEqual(review.sections.review.map(row => row.file).sort(), ['app.html', 'oversize.js']);
   assert.deepEqual(report.findings.filter((finding) => finding.kind === 'coverage').map(({ file }) => file).sort(), ['app.html', 'oversize.js']);
   const encoded = report.findings.find((finding) => finding.ruleId === 'REVIEW_ENCODED_CONTENT');
   assert.match(encoded.evidence, /501/);
@@ -224,6 +227,7 @@ test('scanner provides a reason for patch policy and flags unreadable startup de
   await fs.writeFile(path.join(dir, 'README.md'), 'Patch instructions');
   const patch = await scanDirectory(dir);
   assert.equal(patch.requiresExplicitRiskAck, true);
+  assert.deepEqual(groupScanFindings(patch, null).sections.review.map(row => row.ruleId), ['POLICY_PATCH']);
   assert.deepEqual(patch.findings.map(({ ruleId, kind }) => [ruleId, kind]), [['POLICY_PATCH', 'policy']]);
 
   await fs.writeFile(path.join(dir, 'mcp_config.json'), '{"mcpServers":{}}');

@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { installPrepare, installCommit } from '../server/installer.mjs';
-import { deleteExtensionBackup, listExtensionBackups, listExtensionHistory, prepareExtensionRollback, commitExtensionRollback } from '../server/extension-history.mjs';
+import { cancelExtensionRollback, deleteExtensionBackup, listExtensionBackups, listExtensionHistory, prepareExtensionRollback, commitExtensionRollback } from '../server/extension-history.mjs';
 import { extensionUpdatePaths, prepareExtensionUpdate, reconcileExtensionUpdate, retainExtensionBackups,
   removeExtensionStorageDirectory, withExtensionInstallLease } from '../server/extension-update.mjs';
 import { getMarketPaths, loadInstalledState, saveInstalledState, saveSettings } from '../server/state.mjs';
@@ -34,6 +34,49 @@ async function install(version, files = {}) {
 
 const latest = async (id) => (await listExtensionBackups({ id })).backups[0];
 const commit = (review) => commitExtensionRollback({ rollbackId: review.rollbackId, acceptRollbackReview: true });
+
+test('取消回退只清理选中的预览，其他窗口的预览仍保护原备份', async (t) => {
+  await setup(t);
+  const { id, targetPath } = await install('1.0.0');
+  await install('2.0.0');
+  const backup = await latest(id);
+  const { backupId } = backup;
+  const a = await prepareExtensionRollback({ id, backupId });
+  const b = await prepareExtensionRollback({ id, backupId });
+  assert.equal(a.canCancel, true);
+  assert.equal((await latest(id)).canDelete, false);
+  await assert.rejects(cancelExtensionRollback({ ...a, id: 'other' }), /不匹配/);
+  await assert.rejects(cancelExtensionRollback({ ...a, backupId: 'other' }), /不匹配/);
+  await assert.rejects(cancelExtensionRollback({ ...a, rollbackId: '../outside' }), /编号/);
+  assert.equal((await cancelExtensionRollback(a)).status, 'cancelled');
+  await assert.rejects(commit(a));
+  assert.equal((await latest(id)).canDelete, false);
+  assert.equal((await cancelExtensionRollback(b)).status, 'cancelled');
+  assert.equal((await latest(id)).canDelete, true);
+  assert.equal(await fs.readFile(path.join(targetPath, 'program.txt'), 'utf8'), 'program-2.0.0');
+  assert.equal(await fs.readFile(path.join(backup.backupPath, 'program.txt'), 'utf8'), 'program-1.0.0');
+  const c = await prepareExtensionRollback({ id, backupId });
+  const receipt = await commit(c);
+  await assert.rejects(cancelExtensionRollback(c), /已提交/);
+  assert.deepEqual(await commit(c), receipt);
+});
+
+test('历史和完整备份按备份编号指向同一历史版本', async (t) => {
+  await setup(t);
+  const { id } = await install('1.0.0');
+  await install('1.1.0');
+  await install('2.0.0');
+  const history = await listExtensionHistory({ limit: 1 });
+  assert.equal(history.total, 2);
+  assert.equal(history.entries.length, 1);
+  const list = await listExtensionBackups({ id });
+  assert.equal(list.currentVersion, '2.0.0');
+  const entry = history.entries[0];
+  const backup = list.backups.find(item => item.backupId === entry.backupId);
+  assert.equal(backup.version, '1.1.0');
+  assert.equal(backup.version, entry.previousVersion);
+  assert.equal(backup.nextVersion, entry.version);
+});
 
 test('rollback restores old program and receipt while retaining current config, data, and extra files', async (t) => {
   await setup(t);

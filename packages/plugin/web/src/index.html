@@ -157,7 +157,7 @@
             </label>
             <label class="ai-switch" title="开启后按回车可由 AI 帮你挑选扩展（会消耗少许对话额度）">
               <input id="ai-search-check" type="checkbox" />
-              <span data-i18n="aiSearchLabel">AI 搜索</span>
+              <span data-i18n="aiSearchLabel">在对话中查找 · 消耗 Token</span>
             </label>
           </div>
 
@@ -184,6 +184,7 @@
 
         <!-- Category & Filter Bar (Pinned inside top sticky dock) -->
         <div class="cat-rail-wrap" id="filter-bar">
+          <div class="cat-pills hidden" id="search-sections" role="group"></div>
           <div class="cat-pills" id="cat-pills"></div>
           <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
             <select id="status-filter" class="mini-select" aria-label="安装状态">
@@ -206,13 +207,24 @@
             </select>
             <select id="sort-select" class="mini-select" aria-label="排序">
               <option value="featured" data-i18n="sortFeatured">综合推荐</option>
-              <option value="stars" data-i18n="sortStars">按 Star</option>
+              <option value="stars" data-i18n="sortStars">按仓库 Star</option>
               <option value="recent" data-i18n="sortRecent">最近更新</option>
             </select>
             <label class="mini-select catalog-verified-filter">
               <input id="verified-filter" type="checkbox" />
-              <span data-i18n="catalogVerifiedOnly">仅已核验</span>
+              <span data-i18n="catalogVerifiedOnly">仅已核验</span><span id="verified-count"></span>
             </label>
+            <label class="mini-select catalog-verified-filter" id="group-repos-label">
+              <input id="group-repos" type="checkbox" />
+              <span data-i18n="groupRepos">同仓库合并</span>
+            </label>
+            <button type="button" class="cat-pill active hidden" id="repository-filter"></button>
+            <button type="button" class="cat-pill hidden" id="clear-filters" data-i18n="clearFilters">清除筛选</button>
+            <button type="button" id="btn-rec-collapse" class="icon-btn rec-collapse-btn" style="height:26px;padding:0 10px;font-size:11px;" aria-expanded="false" aria-controls="rec-zone">
+              <span class="rec-chev" data-icon="ChevronRight"></span>
+              <span id="rec-collapse-text" data-i18n="recExpand">为你推荐</span>
+            </button>
+            <button type="button" class="cat-pill" id="catalog-health" data-i18n="catalogHealth">目录核验</button>
             <button type="button" id="btn-refresh" class="icon-btn catalog-refresh-btn" style="height:27px;padding:0 9px;font-size:11.5px;">
               <span data-icon="RefreshCw" aria-hidden="true"></span>
               <span data-i18n="btnRefreshCatalog">刷新市场目录</span>
@@ -225,7 +237,8 @@
       <section id="installed-manage-bar" class="glass-slab panel-card installed-manage-bar hidden">
         <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;">
           <div class="cat-pills" id="installed-groups" role="group" aria-label="已安装类型">
-            <button type="button" class="btn btn-emerald" data-inst-group="plugins" aria-pressed="true"><span data-i18n="installedPlugins">插件</span><span class="installed-group-count">0</span></button>
+            <button type="button" class="btn btn-emerald" data-inst-group="all" aria-pressed="true"><span data-i18n="installedAll">全部</span><span class="installed-group-count">0</span></button>
+            <button type="button" class="btn" data-inst-group="plugins" aria-pressed="false"><span data-i18n="installedPlugins">插件</span><span class="installed-group-count">0</span></button>
             <button type="button" class="btn" data-inst-group="skills-mcp" aria-pressed="false"><span>Skills &amp; MCP</span><span class="installed-group-count">0</span></button>
           </div>
           <div class="installed-manage-actions">
@@ -234,6 +247,7 @@
           </div>
         </div>
         <div class="cat-pills" id="installed-subfilters"></div>
+        <div class="host-receipt" data-i18n="hostReceipt">宿主启停信息只表示是否启用，实际运行状态未确认。</div>
         <div class="personal-group-filter">
           <label for="installed-personal-group" data-i18n="personalGroup">个人分组</label>
           <select id="installed-personal-group" class="mini-select"></select>
@@ -270,7 +284,96 @@
       </section>
 
       <div class="center-scroll-body" id="center-scroll-body">
-        <section id="catalog-intake" class="glass-slab catalog-intake" aria-labelledby="catalog-intake-title">
+        <!-- Collapsible Personalized Fan Recommendation Zone -->
+        <section class="rec-zone glass-slab hidden" id="rec-zone">
+          <div class="rec-zone-head">
+            <div class="rec-zone-title-wrap">
+              <span class="rec-zone-title">
+                <span data-icon="Sparkles"></span>
+                <span data-i18n="recTitle">为你推荐</span>
+              </span>
+              <span class="rec-reason-pill" id="rec-reason-pill">结合近期浏览与已装生态智能挑选</span>
+            </div>
+            <div class="rec-zone-actions">
+              <button id="rec-reset" class="icon-btn hidden" type="button" data-i18n="recReset">重置推荐偏好</button>
+              <button type="button" id="btn-rec-refresh" class="icon-btn" style="height:26px;padding:0 9px;font-size:11px;" title="换一批推荐">
+                <span data-icon="RefreshCw"></span>
+                <span data-i18n="recRefresh">换一批</span>
+              </button>
+            </div>
+          </div>
+          <div class="prism-void-stage" id="prism-stage">
+            <div class="prism-deck" id="prism-deck"></div>
+          </div>
+          <div id="rec-feedback" class="rec-feedback hidden">
+            <select class="mini-select" id="rec-target" aria-label="选择推荐条目"></select>
+            <span id="rec-why"></span>
+            <button type="button" class="icon-btn" id="rec-less" data-i18n="recLess">减少此类</button>
+            <button type="button" class="icon-btn" id="rec-hide" data-i18n="recHide">隐藏此仓库</button>
+          </div>
+        </section>
+
+        <!-- Main Dynamic Grid -->
+        <section id="catalog-grid" class="market-grid"></section>
+
+      <!-- Updates & Diagnostics / Settings & Backup Containers -->
+      <section id="view-updates" class="panel-stack hidden">
+        <div id="management-error" role="alert" class="scan-box danger" hidden></div>
+        <section id="recovery-actions" class="glass-slab panel-card" hidden></section>
+        <section id="install-tasks-panel" class="glass-slab panel-card hidden" aria-label="安装任务">
+          <details id="install-tasks-details" open>
+            <summary id="install-tasks-heading">安装任务</summary>
+            <p id="install-tasks-note" style="font-size:12px;">关闭页面后任务继续；需要安装确认的任务会等待你返回。</p>
+            <div id="install-tasks-error" role="alert" class="scan-box danger hidden"></div>
+            <div id="install-tasks-list" style="display:grid;gap:8px;max-height:280px;overflow:auto;"></div>
+            <button id="btn-refresh-install-tasks" class="btn" style="margin-top:8px;">刷新任务</button>
+          </details>
+        </section>
+
+
+        <div class="glass-slab panel-card">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;">
+            <strong data-i18n="updatesTitle">扩展更新</strong>
+            <button type="button" id="btn-check-updates" class="btn btn-emerald" data-i18n="btnCheckUpdates">检查扩展更新</button>
+          </div>
+          <div id="updates-status" style="font-size:12px;color:var(--text-2);" role="status" data-i18n="updatesEmpty">
+            点击右上角按钮检查所有已装社区扩展更新。
+          </div>
+          <details id="update-sources" hidden></details>
+          <div id="updates-list" style="font-size:12px;color:var(--text-2);"></div>
+        </div>
+        <section id="install-retries" class="glass-slab panel-card" hidden></section>
+        <div class="glass-slab panel-card">
+          <div class="panel-row">
+            <strong>AGY Market</strong>
+            <button type="button" id="btn-check-market-version" class="btn" data-i18n="btnCheckMarketVersion">检查 AGY Market 版本</button>
+          </div>
+          <div id="market-update-status" role="status" style="font-size:12px;color:var(--text-2);"></div>
+          <button type="button" id="btn-retry-market-view" class="btn hidden" data-i18n="marketUpdateRetryView">重试加载新版界面</button>
+        </div>
+        <div class="glass-slab panel-card" id="management-center">
+          <div class="management-heading">
+            <button type="button" id="btn-toggle-management" class="management-toggle" aria-expanded="false" aria-controls="management-content">
+              <span data-icon="ChevronRight" aria-hidden="true"></span><strong data-i18n="managementTitle">任务与历史</strong><span id="management-counts" class="management-counts" role="status"></span>
+            </button>
+            <button type="button" id="btn-refresh-management" class="btn" data-i18n="refreshManagement">刷新任务中心</button>
+          </div>
+          <div id="management-content" role="region" aria-labelledby="btn-toggle-management" hidden>
+            <div class="history-toolbar">
+              <div class="history-switch">
+                <button type="button" class="cat-pill" id="history-tasks" aria-pressed="true" aria-controls="management-history"></button>
+                <button type="button" class="cat-pill" id="history-backups" aria-pressed="false" aria-controls="management-history"></button>
+              </div>
+              <input type="search" class="field-input" id="history-search" />
+              <label><input type="checkbox" id="history-attention" /><span data-i18n="onlyAttention">仅看异常</span></label>
+            </div>
+            <p class="management-counts" id="history-description" role="status"></p>
+            <div id="management-history" class="management-list management-scroll" tabindex="0"></div>
+          </div>
+        </div>
+        <details class="glass-slab management-disclosure">
+          <summary data-i18n="catalogIntakeTitle">社区目录核验</summary>
+        <section id="catalog-intake" class="catalog-intake" aria-labelledby="catalog-intake-title">
           <div class="catalog-intake-header">
             <h2 id="catalog-intake-title" data-i18n="catalogIntakeTitle">社区目录核验</h2>
             <div class="catalog-intake-links">
@@ -294,120 +397,12 @@
           <div id="catalog-intake-attempts"></div>
         </section>
 
-        <!-- 4-Card KPI Row (Discover Plugins overview) -->
-        <section class="kpi-grid" id="kpi-section">
-          <article class="glass-slab kpi-card" data-kpi="plugins">
-            <div class="kpi-top">
-              <span class="kpi-label" data-i18n="kpiPlugins">社区插件库</span>
-              <span class="kpi-orb"><span data-icon="Layers"></span></span>
-            </div>
-            <div class="kpi-val-row"><span class="kpi-num" id="kpi-plugins-cnt">0</span><span class="kpi-unit">款插件</span></div>
-            <div class="kpi-sub"><span>与 Skills/MCP 独立分区</span></div>
-          </article>
-
-          <article class="glass-slab kpi-card" data-kpi="installed">
-            <div class="kpi-top">
-              <span class="kpi-label" data-i18n="kpiInstalled">已安装扩展</span>
-              <span class="kpi-orb"><span data-icon="Activity"></span></span>
-            </div>
-            <div class="kpi-val-row"><span class="kpi-num" id="kpi-installed">0</span><span class="kpi-unit">项纳管</span></div>
-            <div class="kpi-sub"><span>只读安全审计</span><span class="up">● 在线</span></div>
-          </article>
-
-          <article class="glass-slab kpi-card" data-kpi="skills-mcp">
-            <div class="kpi-top">
-              <span class="kpi-label">Skills &amp; MCP</span>
-              <span class="kpi-orb"><span data-icon="Sparkles"></span></span>
-            </div>
-            <div class="kpi-val-row"><span class="kpi-num" id="kpi-skills-cnt">0</span><span class="kpi-unit">项能力</span></div>
-            <div class="kpi-sub"><span>独立通道</span><span class="up">点击直达 →</span></div>
-          </article>
-
-          <article class="glass-slab kpi-card" data-kpi="themes">
-            <div class="kpi-top">
-              <span class="kpi-label" data-i18n="kpiThemes">主题与补丁</span>
-              <span class="kpi-orb danger"><span data-icon="ShieldAlert"></span></span>
-            </div>
-            <div class="kpi-val-row"><span class="kpi-num" id="kpi-themes-cnt">0</span><span class="kpi-unit">款外观</span></div>
-            <div class="kpi-sub"><span>支持无损快照</span><span class="warn">内核审计</span></div>
-          </article>
-        </section>
-
-        <!-- Collapsible Personalized Fan Recommendation Zone -->
-        <section class="rec-zone glass-slab" id="rec-zone">
-          <div class="rec-zone-head">
-            <div class="rec-zone-title-wrap">
-              <span class="rec-zone-title">
-                <span data-icon="Sparkles"></span>
-                <span data-i18n="recTitle">为你推荐</span>
-              </span>
-              <span class="rec-reason-pill" id="rec-reason-pill">结合近期浏览与已装生态智能挑选</span>
-            </div>
-            <div class="rec-zone-actions">
-              <button type="button" id="btn-rec-refresh" class="icon-btn" style="height:26px;padding:0 9px;font-size:11px;" title="换一批推荐">
-                <span data-icon="RefreshCw"></span>
-                <span data-i18n="recRefresh">换一批</span>
-              </button>
-              <button type="button" id="btn-rec-collapse" class="icon-btn rec-collapse-btn" style="height:26px;padding:0 10px;font-size:11px;" aria-expanded="true">
-                <span class="rec-chev" style="transform:rotate(90deg);" data-icon="ChevronRight"></span>
-                <span id="rec-collapse-text" data-i18n="recCollapse">收起推荐</span>
-              </button>
-            </div>
-          </div>
-          <div class="prism-void-stage" id="prism-stage">
-            <div class="prism-deck" id="prism-deck"></div>
-          </div>
-        </section>
-
-        <section id="install-tasks-panel" class="glass-slab panel-card hidden" aria-label="安装任务">
-          <details id="install-tasks-details">
-            <summary id="install-tasks-heading">安装任务</summary>
-            <p id="install-tasks-note" style="font-size:12px;">关闭页面后任务继续；需要安装确认的任务会等待你返回。</p>
-            <div id="install-tasks-error" role="alert" class="scan-box danger hidden"></div>
-            <div id="install-tasks-list" style="display:grid;gap:8px;max-height:280px;overflow:auto;"></div>
-            <button id="btn-refresh-install-tasks" class="btn" style="margin-top:8px;">刷新任务</button>
-          </details>
-        </section>
-
-        <!-- Main Dynamic Grid -->
-        <section id="catalog-grid" class="market-grid"></section>
-
-      <!-- Updates & Diagnostics / Settings & Backup Containers -->
-      <section id="view-updates" class="panel-stack hidden">
-        <div class="glass-slab panel-card" id="management-center">
-          <div class="management-heading">
-            <button type="button" id="btn-toggle-management" class="management-toggle" aria-expanded="false" aria-controls="management-content">
-              <span data-icon="ChevronRight" aria-hidden="true"></span><strong data-i18n="managementTitle">任务与历史</strong><span id="management-counts" class="management-counts" role="status"></span>
-            </button>
-            <button type="button" id="btn-refresh-management" class="btn" data-i18n="refreshManagement">刷新任务中心</button>
-          </div>
-          <div id="management-content" class="management-scroll" role="region" aria-labelledby="btn-toggle-management" tabindex="0" hidden>
-            <div id="management-error" role="alert" class="scan-box danger" hidden></div>
-            <div id="management-history" class="management-list"></div>
-          </div>
-        </div>
-        <div class="glass-slab panel-card">
-          <div class="panel-row">
-            <strong>AGY Market</strong>
-            <button type="button" id="btn-check-market-version" class="btn" data-i18n="btnCheckMarketVersion">检查 AGY Market 版本</button>
-          </div>
-          <div id="market-update-status" role="status" style="font-size:12px;color:var(--text-2);"></div>
-          <button type="button" id="btn-retry-market-view" class="btn hidden" data-i18n="marketUpdateRetryView">重试加载新版界面</button>
-        </div>
-        <div class="glass-slab panel-card">
-          <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;">
-            <strong data-i18n="updatesTitle">扩展更新</strong>
-            <button type="button" id="btn-check-updates" class="btn btn-emerald" data-i18n="btnCheckUpdates">检查扩展更新</button>
-          </div>
-          <div id="updates-status" style="font-size:12px;color:var(--text-2);" role="status" data-i18n="updatesEmpty">
-            点击右上角按钮检查所有已装社区扩展更新。
-          </div>
-          <details id="update-sources" hidden></details>
-          <div id="updates-list" style="font-size:12px;color:var(--text-2);"></div>
-        </div>
-        <div class="glass-slab panel-card">
+        </details>
+        <div id="diagnostics-error" role="alert" class="scan-box danger" hidden></div>
+        <details class="glass-slab management-disclosure" id="network-diagnostics">
+          <summary data-i18n="diagTitle">本机服务、网络与缓存诊断</summary>
+        <div class="panel-card">
           <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
-            <strong data-i18n="diagTitle">本机服务、网络熔断与缓存诊断</strong>
             <div style="display:flex;gap:6px;flex-wrap:wrap;">
               <button type="button" id="btn-refresh-diag" class="btn" style="padding:3px 10px;" data-i18n="btnRefreshDiag">刷新状态</button>
               <button type="button" id="btn-export-diagnostics" class="btn" data-i18n="exportDiagnostics">下载诊断 JSON</button>
@@ -419,7 +414,6 @@
               <button type="button" id="btn-clear-all-cache" class="btn" style="padding:3px 10px;" data-i18n="btnClearAllCache">清全量缓存并重建</button>
             </div>
           </div>
-          <div id="diagnostics-error" role="alert" class="scan-box danger" hidden></div>
           <div class="panel-row">
             <span data-i18n="diagBackendLabel">扩展市场后台服务</span>
             <span id="diag-mcp-status" style="color:var(--emerald-bright);font-size:11.5px;">● 已连接 · 本地极速运行（0 Token）</span>
@@ -449,31 +443,21 @@
             <span id="diag-config-protect" style="color:var(--emerald-bright);font-size:11.5px;" data-i18n-text="diagConfigProtectVal">● 严格只读，绝不擅自修改客户端核心配置</span>
           </div>
         </div>
+        </details>
       </section>
 
       <section id="view-settings" class="panel-stack hidden">
-        <div class="panel-grid">
+        <div class="settings-nav glass-slab">
+          <div class="settings-sections" role="group">
+            <button class="cat-pill" type="button" aria-pressed="true" aria-controls="settings-general" data-i18n="settingsGeneral">常用</button>
+            <button class="cat-pill" type="button" aria-pressed="false" aria-controls="settings-backup" data-i18n="settingsBackup">备份恢复</button>
+            <button class="cat-pill" type="button" aria-pressed="false" aria-controls="settings-network" data-i18n="settingsNetwork">网络与高级</button>
+          </div>
+          <button type="button" id="btn-save-settings" class="btn btn-emerald" data-i18n="btnSaveSettings">保存安装与更新</button>
+        </div>
+        <div id="settings-general" class="panel-grid">
           <div class="glass-slab panel-card">
-            <div style="display:flex;align-items:center;gap:8px;font-weight:650;">
-              <span data-icon="Globe"></span>
-              <span data-i18n="settingsNetTitle">多路 GitHub 网络加速设置</span>
-            </div>
-            <label style="font-size:11.5px;color:var(--text-2);" data-i18n="settingsProxyLabel">自定义 HTTPS 代理前缀（例如 https://ghfast.top/）</label>
-            <input id="setting-proxy" class="field-input" data-i18n-placeholder="settingsProxyPlaceholder" placeholder="留空则直连并自动回退内置镜像" />
-            <label for="setting-route-order" style="font-size:11.5px;color:var(--text-2);" data-i18n="settingsRouteOrderLabel">首次尝试线路的顺序</label>
-            <select id="setting-route-order" class="field-select">
-              <option value="proxy,direct,mirror">自定义代理 → 直连 GitHub → 内置镜像（默认）</option>
-              <option value="direct,mirror,proxy">直连 GitHub → 内置镜像 → 自定义代理</option>
-              <option value="mirror,proxy,direct">内置加速镜像 → 自定义代理 → 直连 GitHub</option>
-            </select>
-            <p style="font-size:11.5px;color:var(--text-2);" data-i18n="settingsRouteHelp">README、图标等公开内容优先使用同类请求最近验证成功的线路。带令牌的请求与官方安装包走直连，短暂断线时自动重试。</p>
-            <label style="font-size:11.5px;color:var(--text-2);" data-i18n="settingsMirrorsLabel">内置回退镜像列表（每行一个 https:// 前缀）</label>
-            <textarea id="setting-mirrors" class="field-textarea" placeholder="https://ghfast.top/&#10;https://ghproxy.net/"></textarea>
-            <label style="font-size:11.5px;color:var(--text-2);" data-i18n="settingsCatalogUrlLabel">云端索引地址</label>
-            <input id="setting-catalog-url" class="field-input" style="font-family:var(--font-mono);font-size:11.5px;" />
-            <label style="font-size:11.5px;color:var(--text-2);" data-i18n="settingsTokenLabel">GitHub 访问令牌（可选，提高下载限额与云同步用，永不外传）</label>
-            <input id="setting-token" class="field-input" type="password" autocomplete="new-password" placeholder="可选填写" />
-            <button type="button" id="btn-clear-token" class="btn" data-i18n="btnClearToken" hidden>清除已保存的令牌</button>
+            <strong data-i18n="settingsInstall">安装与更新</strong>
             <div class="panel-row">
               <span data-i18n="settingBlockScriptsLabel">默认禁用高危安装脚本（安全模式，绝不自动运行）</span>
               <button type="button" id="setting-block-scripts" class="toggle-switch on" aria-label="拦截高风险脚本"></button>
@@ -486,21 +470,28 @@
               <span id="setting-auto-market-updates-label" data-i18n="settingAutoMarketUpdatesLabel">自动更新 AGY Market 正式版</span>
               <button type="button" id="setting-auto-market-updates" class="toggle-switch" aria-labelledby="setting-auto-market-updates-label" aria-pressed="false"></button>
             </div>
-            <div style="display:flex;gap:8px;flex-wrap:wrap;padding-top:4px;">
-              <button id="btn-save-settings" class="btn btn-emerald" data-i18n="btnSaveSettings">保存设置</button>
-              <button id="btn-reset-settings" class="btn" data-i18n="btnResetSettings">恢复默认源</button>
-            </div>
           </div>
-
           <div class="glass-slab panel-card">
-            <div style="display:flex;align-items:center;gap:8px;font-weight:650;">
-              <span data-icon="Download"></span>
-              <span data-i18n="backupTitle">备份导出与 Dry-Run 恢复</span>
-            </div>
-            <div id="backup-export-summary" role="status" style="color:var(--text-2);font-size:12px"></div>
+            <strong data-i18n="settingsRetention">扩展回退备份</strong>
+            <span class="management-counts" data-i18n="settingsRetentionHint">成功更新或回退后清理较早的备份，保留待恢复和正在使用的备份。</span>
             <label for="setting-backup-retention" data-i18n="backupRetention">每个扩展保留备份数（1–20）</label>
             <div class="management-actions"><input id="setting-backup-retention" class="field-input" type="number" min="1" max="20" step="1" value="3" /><button id="btn-save-backup-retention" class="btn" data-i18n="saveBackupRetention">保存保留数量</button></div>
             <div id="backup-retention-status" role="status"></div>
+            <div><button id="btn-backup-history" type="button" class="btn" data-i18n="settingsHistory">查看备份历史</button></div>
+          </div>
+        </div>
+        <div id="settings-backup" class="panel-grid hidden">
+          <section class="glass-slab panel-card backup-guide">
+            <div><strong data-i18n="settingsRetention">扩展回退备份</strong>
+              <p class="management-counts" data-i18n="backupScope"></p></div>
+            <button type="button" class="btn" id="btn-recovery-history" data-i18n="settingsHistory">查看备份历史</button>
+          </section>
+          <div class="glass-slab panel-card">
+            <div style="display:flex;align-items:center;gap:8px;font-weight:650;">
+              <span data-icon="Download"></span>
+              <span data-i18n="backupTitle">清单导出与恢复预览</span>
+            </div>
+            <div id="backup-export-summary" role="status" style="color:var(--text-2);font-size:12px"></div>
             <div style="display:flex;gap:8px;flex-wrap:wrap;">
               <button id="btn-export-backup" class="btn" data-i18n="btnExportBackup">导出 JSON 清单</button>
               <button id="btn-download-backup" class="btn" data-i18n="btnDownloadBackup">下载 .json 文件</button>
@@ -541,7 +532,7 @@
             <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
               <div style="display:flex;align-items:center;gap:8px;font-weight:650;">
                 <span data-icon="RotateCcw"></span>
-                <span data-i18n="snapshotsTitle">高危补丁安装前快照（无损回滚）</span>
+                <span data-i18n="snapshotsTitle">高风险补丁安装前快照</span>
               </div>
               <button id="btn-reload-snaps" class="btn" style="padding:3px 10px;" data-i18n="btnReloadSnaps">刷新快照</button>
             </div>
@@ -555,16 +546,33 @@
             </div>
           </div>
         </div>
+        <div id="settings-network" class="panel-grid hidden">
+          <div class="glass-slab panel-card">
+            <div style="display:flex;align-items:center;gap:8px;font-weight:650;">
+              <span data-icon="Globe"></span>
+              <span data-i18n="settingsNetTitle">多路 GitHub 网络加速设置</span>
+            </div>
+            <label style="font-size:11.5px;color:var(--text-2);" data-i18n="settingsProxyLabel">自定义 HTTPS 代理前缀（例如 https://ghfast.top/）</label>
+            <input id="setting-proxy" class="field-input" data-i18n-placeholder="settingsProxyPlaceholder" placeholder="留空则直连并自动回退内置镜像" />
+            <label for="setting-route-order" style="font-size:11.5px;color:var(--text-2);" data-i18n="settingsRouteOrderLabel">首次尝试线路的顺序</label>
+            <select id="setting-route-order" class="field-select">
+              <option value="proxy,direct,mirror">自定义代理 → 直连 GitHub → 内置镜像（默认）</option>
+              <option value="direct,mirror,proxy">直连 GitHub → 内置镜像 → 自定义代理</option>
+              <option value="mirror,proxy,direct">内置加速镜像 → 自定义代理 → 直连 GitHub</option>
+            </select>
+            <p style="font-size:11.5px;color:var(--text-2);" data-i18n="settingsRouteHelp">README、图标等公开内容优先使用同类请求最近验证成功的线路。带令牌的请求与官方安装包走直连，短暂断线时自动重试。</p>
+            <label style="font-size:11.5px;color:var(--text-2);" data-i18n="settingsMirrorsLabel">内置回退镜像列表（每行一个 https:// 前缀）</label>
+            <textarea id="setting-mirrors" class="field-textarea" placeholder="https://ghfast.top/&#10;https://ghproxy.net/"></textarea>
+            <label style="font-size:11.5px;color:var(--text-2);" data-i18n="settingsCatalogUrlLabel">云端索引地址</label>
+            <input id="setting-catalog-url" class="field-input" style="font-family:var(--font-mono);font-size:11.5px;" />
+            <label style="font-size:11.5px;color:var(--text-2);" data-i18n="settingsTokenLabel">GitHub 访问令牌（可选，提高下载限额与云同步用，永不外传）</label>
+            <input id="setting-token" class="field-input" type="password" autocomplete="new-password" placeholder="可选填写" />
+            <button type="button" id="btn-clear-token" class="btn" data-i18n="btnClearToken" hidden>清除已保存的令牌</button>
+            <div><button id="btn-reset-settings" class="btn" data-i18n="btnResetSettings">恢复默认源</button></div>
+          </div>
+        </div>
       </section>
 
-      <!-- Bottom Runtime Timeline Strip -->
-      <section id="runtime-strip" class="glass-slab runtime-strip">
-        <div class="runtime-head">
-          <span style="font-weight:600;color:var(--text);">宿主运行轨道 · Antigravity MCP</span>
-          <span style="font-family:var(--font-mono);font-size:10.5px;color:var(--text-3);" id="runtime-summary">0 Token 静态索引 · 正在加载</span>
-        </div>
-        <div id="runtime-tracks" class="runtime-tracks"></div>
-      </section>
       </div><!-- /.center-scroll-body -->
 
       <!-- Bottom Pinned Pagination Dock -->
@@ -581,13 +589,14 @@
     </main>
 
     <!-- RIGHT FLOATING GLASS INSPECTOR PANEL -->
-    <aside class="glass-slab right-inspector" id="right-inspector">
+    <aside class="glass-slab right-inspector awaiting-selection" id="right-inspector">
       <div class="insp-head">
         <span class="insp-head-title">
           <span data-icon="Sparkles" style="color:var(--emerald-bright);"></span>
           <span data-i18n="inspectorTitle">智能详情</span>
         </span>
         <button id="insp-gh-btn" class="icon-btn" style="height:26px;padding:0 8px;font-size:11px;" title="打开 GitHub">GitHub ↗</button>
+        <button id="btn-insp-close" type="button" class="icon-btn" data-i18n="closeInspector">收起详情</button>
       </div>
 
       <div style="display:flex;flex-direction:column;gap:6px;">
@@ -674,8 +683,9 @@
         <progress id="scan-task-bytes" max="100" style="width:100%;accent-color:var(--emerald);"></progress>
       </div>
       <div id="scan-summary" style="font-size:11px;font-family:var(--font-mono);color:var(--text-3);word-break:break-all;"></div>
-      <div style="display:flex;flex-direction:column;gap:8px;overflow-y:auto;max-height:48vh;">
+      <div id="scan-review" class="scan-review">
         <div id="scan-version-card" class="scan-box info hidden" style="display:flex;flex-direction:column;gap:6px;"></div>
+        <div id="scan-overview" class="scan-overview"></div>
         <div id="scan-conversion" class="scan-box info hidden"></div>
         <div id="scan-local-files" class="scan-box info hidden"></div>
         <div id="scan-capabilities" class="scan-box hidden"></div>
@@ -763,6 +773,10 @@
       <div id="activation-message" style="font-size:12.5px;color:var(--text-2);line-height:1.6;"></div>
       <div id="activation-status" role="status" style="font-size:12px;white-space:pre-wrap;"></div>
       <div id="activation-warning" class="scan-box warn" role="alert" hidden></div>
+      <details id="activation-location" hidden>
+        <summary data-i18n="activationLocation">查看安装位置</summary>
+        <code id="activation-path"></code>
+      </details>
       <div id="activation-backup" hidden style="font-size:12px;color:var(--text-2);overflow-wrap:anywhere;"></div>
       <div id="activation-uri-row" class="hidden" style="align-items:center;justify-content:space-between;gap:8px;padding:8px 10px;border-radius:10px;background:var(--surface-2);border:1px solid var(--border);">
         <code id="activation-uri" style="font-size:11.5px;font-family:var(--font-mono);word-break:break-all;"></code>
@@ -797,7 +811,8 @@
           <button type="button" id="btn-save-annotation" class="btn btn-emerald" data-i18n="saveAnnotation">保存分组与备注</button>
         </section>
         <section class="management-section" aria-labelledby="extension-backup-title">
-          <h3 id="extension-backup-title" data-i18n="extensionBackups">可恢复备份</h3>
+          <h3 id="extension-backup-title" tabindex="-1" data-i18n="extensionBackups">扩展版本备份</h3>
+          <p class="management-counts" id="extension-backup-summary"></p>
           <div id="extension-backups" class="management-list"></div>
         </section>
         <details class="management-section extension-host-details">
@@ -887,9 +902,16 @@
       let catalogRetryTimer;
       let catalogIntakeState = { status: 'loading' };
       const repositoryMetadata = new Map();
-      let currentInstalledGroup = 'plugins';
+      let currentInstalledGroup = 'all';
+      try {
+        const group = localStorage.getItem('agy_market_installed_group');
+        if (['plugins', 'skills-mcp'].includes(group)) currentInstalledGroup = group;
+      } catch (error) {
+        console.warn('[agy-market:installed] Cannot restore group', error);
+      }
       let inspectedInstalledId = null;
       const installedViews = {
+        all: { filter: 'all', page: 1, personalGroup: '' },
         plugins: { filter: 'all', page: 1, personalGroup: '' },
         'skills-mcp': { filter: 'all', page: 1, personalGroup: '' }
       };
@@ -910,13 +932,13 @@
           return 20;
         }
       })();
-      let recCollapsed = (() => {
-        try {
-          return localStorage.getItem('agy_market_rec_collapsed') === '1';
-        } catch {
-          return false;
-        }
-      })();
+      let recCollapsed = true;
+      let expandedCategories = false;
+      const searchTerms = { catalog: '', installed: '', saved: '' };
+      const searchScope = page => ['installed', 'saved'].includes(page) ? page : 'catalog';
+      let catalogMatches = null;
+      let repositoryFilter = '';
+      let groupedPage = 1;
       let recRotateOffset = 0;
       let catalogItems = [];
       let catalogFilteredTotal = 0;
@@ -937,20 +959,23 @@
               domains: raw.domains && typeof raw.domains === 'object' ? raw.domains : {},
               tags: raw.tags && typeof raw.tags === 'object' ? raw.tags : {},
               owners: raw.owners && typeof raw.owners === 'object' ? raw.owners : {},
+              hiddenRepos: Array.isArray(raw.hiddenRepos) ? raw.hiddenRepos : [],
+              reducedDomains: Array.isArray(raw.reducedDomains) ? raw.reducedDomains : [],
               viewedIds: Array.isArray(raw.viewedIds) ? raw.viewedIds.slice(0, 24) : []
             };
           }
-        } catch {
-          // ignore storage restrictions
+        } catch (error) {
+          console.warn('[agy-market:recommendations] Cannot read preferences', error);
         }
-        return { queries: [], domains: {}, tags: {}, owners: {}, viewedIds: [] };
+        return { queries: [], domains: {}, tags: {}, owners: {}, viewedIds: [], hiddenRepos: [], reducedDomains: [] };
       })();
 
-      function persistBehaviorState() {
+      function persistBehaviorState(feedback = false) {
         try {
           localStorage.setItem(BEHAVIOR_STORAGE_KEY, JSON.stringify(behaviorState));
-        } catch {
-          // ignore storage restrictions
+        } catch (error) {
+          console.warn('[agy-market:recommendations] Cannot save preferences', error);
+          if (feedback) showToast(lang === 'en' ? 'Preferences apply only to this page.' : '偏好保存失败，仅在当前页面生效。', 'error');
         }
       }
 
@@ -1021,19 +1046,18 @@
           managePersonalGroups: '管理分组', createPersonalGroup: '新建分组', renamePersonalGroup: '重命名', deletePersonalGroup: '删除分组',
           personalGroupCancel: '取消', allPersonalGroups: '全部个人分组', ungroupedExtensions: '未分组', noPersonalGroups: '暂无个人分组。',
           extensionOrganization: '分组与备注', extensionHostStatus: '宿主启停与本地路径',
-          managementClose: '关闭', extensionBackups: '可恢复备份', exportDiagnostics: '下载诊断 JSON',
+          onlyAttention: '仅看异常', backupScope: '回退只替换扩展程序，保留当前配置、数据和额外文件。已删除的数据不会恢复。补丁修改的客户端文件需使用下方的补丁快照还原。',
+          managementClose: '关闭', extensionBackups: '扩展版本备份', exportDiagnostics: '下载诊断 JSON',
           reviewRecoveryBackup: '查看恢复备份', deleteExtensionBackup: '删除备份', reconcileExtensionBackup: '核对并结束上次更新',
           backupRetention: '每个扩展保留备份数（1–20）', saveBackupRetention: '保存保留数量',
           tabSettings: '设置与备份',
           hostWorkspace: '宿主工作区',
-          kpiPlugins: '社区插件库',
-          kpiInstalled: '已安装扩展',
-          kpiThemes: '主题与补丁',
           inlineTitle: '/find-plugin 推荐结果',
           btnOpenFullStore: '打开完整商店',
           searchPlaceholder: '搜索扩展、作者或粘贴 GitHub 链接…',
           installedSearchPlaceholder: '搜索当前分组...',
-          installedPlugins: '插件',
+          installedPlugins: '插件', installedAll: '全部', groupRepos: '同仓库合并', clearFilters: '清除筛选', catalogHealth: '目录核验',
+          hostReceipt: '宿主启停信息只表示是否启用，实际运行状态未确认。',
           installedWarnings: '已安装列表可能不完整',
           localImportTitle: '扫描本机扩展',
           localImportScope: '接入所选会将扩展添加到 Antigravity 全局配置。插件和技能复用原路径，MCP 凭据需要手动填写。',
@@ -1059,7 +1083,7 @@
           localImportFailed: '接入失败',
           localImportReference: '引用本机路径',
           localImportConfiguration: '写入 MCP 配置',
-          aiSearchLabel: 'AI 搜索',
+          aiSearchLabel: '在对话中查找 · 消耗 Token',
           filterAllStatus: '全部状态',
           catalogVerifiedOnly: '仅已核验',
           catalogVerifiedBadge: '安装已核验',
@@ -1100,14 +1124,14 @@
           riskHigh: '高风险',
           filterAllPlats: '全部平台',
           sortFeatured: '综合推荐',
-          sortStars: '按 Star',
+          sortStars: '按仓库 Star',
           sortRecent: '最近更新',
           btnSideload: '侧载安装',
           updatesTitle: '扩展更新',
           btnCheckUpdates: '检查扩展更新',
           btnCheckMarketVersion: '检查 AGY Market 版本',
           updatesEmpty: '点击右上角按钮检查所有已装社区扩展更新。',
-          inspectorTitle: '智能详情',
+          inspectorTitle: '智能详情', closeInspector: '收起详情',
           inspectorAdviceTitle: 'AI 适配与安全建议',
           btnViewReadme: '查看完整 README 与详情',
           btnScanInstall: '安全扫描并安装',
@@ -1115,8 +1139,8 @@
           btnCopyUrl: '复制 GitHub URL',
           recTitle: '为你推荐',
           recCollapse: '收起推荐',
-          recExpand: '展开推荐',
-          recRefresh: '换一批',
+          recExpand: '为你推荐',
+          recRefresh: '换一批', recHide: '隐藏此仓库', recLess: '减少此类', recReset: '重置推荐偏好',
           perPageLabel: '每页',
           prevPage: '上一页',
           nextPage: '下一页',
@@ -1132,9 +1156,13 @@
           settingsCatalogUrlLabel: '云端索引源（catalog.json URL）',
           settingsTokenLabel: '可选 GitHub PAT（提升侧载限额 / Gist 同步，永不导出至清单）',
           btnClearToken: '清除已保存的令牌',
-          btnSaveSettings: '保存设置',
+          activationLocation: '查看安装位置',
+          settingsGeneral: '常用', settingsBackup: '备份恢复', settingsNetwork: '网络与高级',
+          settingsInstall: '安装与更新', settingsRetention: '扩展回退备份', settingsHistory: '查看备份历史',
+          settingsRetentionHint: '成功更新或回退后清理较早的备份，保留待恢复和正在使用的备份。',
+          btnSaveSettings: '保存安装与更新', saveNetwork: '保存网络设置', saveCloud: '保存云同步设置',
           btnResetSettings: '恢复默认源',
-          backupTitle: '备份导出与 Dry-Run 恢复',
+          backupTitle: '清单导出与恢复预览',
           btnExportBackup: '导出 JSON 清单',
           btnDownloadBackup: '下载 .json 文件',
           btnUploadBackup: '从文件导入',
@@ -1149,7 +1177,7 @@
           webdavPassPlaceholder: '密码',
           btnDavPush: '上传 WebDAV',
           btnDavPull: '拉取 WebDAV 预览',
-          snapshotsTitle: '高危补丁安装前快照（无损回滚）',
+          snapshotsTitle: '高风险补丁安装前快照',
           btnReloadSnaps: '刷新快照',
           snapIdPlaceholder: '补丁标识',
           snapPathsPlaceholder: '保护文件路径（逗号分隔）',
@@ -1239,7 +1267,7 @@
           subtitle: 'Community Market · 0 Token',
           secDiscover: 'Discover',
           secManage: 'Manage',
-          tabPlugins: 'Plugins',
+          tabPlugins: 'Plugins', closeInspector: 'Close details',
           tabThemes: 'Themes & Patches',
           tabSkillsMcp: 'Skills & MCP',
           tabInstalled: 'Installed',
@@ -1250,19 +1278,18 @@
           managePersonalGroups: 'Manage groups', createPersonalGroup: 'Create group', renamePersonalGroup: 'Rename', deletePersonalGroup: 'Delete group',
           personalGroupCancel: 'Cancel', allPersonalGroups: 'All personal groups', ungroupedExtensions: 'Ungrouped', noPersonalGroups: 'No personal groups yet.',
           extensionOrganization: 'Group and note', extensionHostStatus: 'Host controls and local path',
-          managementClose: 'Close', extensionBackups: 'Restore backups', exportDiagnostics: 'Download diagnostics JSON',
+          onlyAttention: 'Issues only', backupScope: 'Rollback replaces extension code and keeps current settings, data and extra files. Deleted data stays deleted. Use patch snapshots below to restore client files.',
+          managementClose: 'Close', extensionBackups: 'Extension versions', exportDiagnostics: 'Download diagnostics JSON',
           reviewRecoveryBackup: 'Review recovery backup', deleteExtensionBackup: 'Delete backup', reconcileExtensionBackup: 'Verify and finish previous update',
           backupRetention: 'Backups retained per extension (1–20)', saveBackupRetention: 'Save retention',
           tabSettings: 'Settings & Backup',
           hostWorkspace: 'Host Workspace',
-          kpiPlugins: 'Plugin Library',
-          kpiInstalled: 'Installed',
-          kpiThemes: 'Themes & Patches',
           inlineTitle: '/find-plugin Suggestions',
           btnOpenFullStore: 'Open Full Market',
           searchPlaceholder: 'Search extensions, authors, or paste a GitHub URL…',
           installedSearchPlaceholder: 'Search this group...',
-          installedPlugins: 'Plugins',
+          installedPlugins: 'Plugins', installedAll: 'All', groupRepos: 'Group by repo', clearFilters: 'Clear filters', catalogHealth: 'Catalog report',
+          hostReceipt: 'Host enablement is shown when available. Runtime status is unconfirmed.',
           installedWarnings: 'The installed list may be incomplete',
           localImportTitle: 'Scan Local Extensions',
           localImportScope: 'Connect Selected adds extensions to the Antigravity global configuration. Plugins and skills keep their existing paths. Enter MCP credentials manually.',
@@ -1288,7 +1315,7 @@
           localImportFailed: 'Failed',
           localImportReference: 'Reuse local path',
           localImportConfiguration: 'Write MCP configuration',
-          aiSearchLabel: 'AI Search',
+          aiSearchLabel: 'Ask in chat · uses tokens',
           filterAllStatus: 'All Status',
           catalogVerifiedOnly: 'Verified only',
           catalogVerifiedBadge: 'Install verified',
@@ -1329,7 +1356,7 @@
           riskHigh: 'High',
           filterAllPlats: 'All OS',
           sortFeatured: 'Featured',
-          sortStars: 'Most Stars',
+          sortStars: 'Repository Stars',
           sortRecent: 'Recent',
           btnSideload: 'Sideload',
           updatesTitle: 'Extension Updates',
@@ -1344,8 +1371,8 @@
           btnCopyUrl: 'Copy GitHub URL',
           recTitle: 'Recommended for You',
           recCollapse: 'Collapse',
-          recExpand: 'Expand',
-          recRefresh: 'Refresh Picks',
+          recExpand: 'For you',
+          recRefresh: 'Refresh Picks', recHide: 'Hide repository', recLess: 'Show fewer like this', recReset: 'Reset feedback',
           perPageLabel: 'Per page',
           prevPage: 'Prev',
           nextPage: 'Next',
@@ -1361,9 +1388,13 @@
           settingsCatalogUrlLabel: 'Remote Catalog URL (catalog.json)',
           settingsTokenLabel: 'Optional GitHub PAT (Higher rate limit / Gist sync, never exported)',
           btnClearToken: 'Clear saved token',
-          btnSaveSettings: 'Save Settings',
+          activationLocation: 'View installation path',
+          settingsGeneral: 'General', settingsBackup: 'Backup & restore', settingsNetwork: 'Network & advanced',
+          settingsInstall: 'Installation & updates', settingsRetention: 'Rollback backups', settingsHistory: 'View backup history',
+          settingsRetentionHint: 'Older backups are pruned after a successful update or rollback. Backups in use or needed for recovery are kept.',
+          btnSaveSettings: 'Save install & update settings', saveNetwork: 'Save network settings', saveCloud: 'Save sync settings',
           btnResetSettings: 'Reset Defaults',
-          backupTitle: 'Backup Export & Dry-Run Restore',
+          backupTitle: 'Export & preview restore',
           btnExportBackup: 'Export JSON Manifest',
           btnDownloadBackup: 'Download .json',
           btnUploadBackup: 'Import File',
@@ -1378,7 +1409,7 @@
           webdavPassPlaceholder: 'Password',
           btnDavPush: 'Upload WebDAV',
           btnDavPull: 'Pull WebDAV',
-          snapshotsTitle: 'Pre-Patch Snapshots (Lossless Rollback)',
+          snapshotsTitle: 'Pre-Patch Snapshots',
           btnReloadSnaps: 'Refresh',
           snapIdPlaceholder: 'Patch ID',
           snapPathsPlaceholder: 'Target file paths (comma-separated)',
@@ -1498,7 +1529,6 @@
         syncRecCollapseUi();
         renderCatPills();
         renderCurrentView();
-        renderRuntimeStrip();
         setMarketUpdateState(marketUpdateState);
         renderCatalogIntake();
         if (managementOverview) renderManagementCenter(managementOverview);
@@ -1770,6 +1800,13 @@
       }
 
       function callAppTool(name, args = {}, options) {
+        if (name === 'asset_proxy') {
+          return imageCache.read(args.url, async () => {
+            const result = await Bridge.callTool(name, args, options);
+            if (!isImageDataUri(result?.dataUri)) throw new Error('Invalid image data');
+            return result.dataUri;
+          }).then(dataUri => ({ dataUri }));
+        }
         return Bridge.callTool(name, args, options);
       }
 
@@ -1782,12 +1819,7 @@
         slab.style.setProperty('--my', `${e.clientY - r.top}px`);
       });
 
-      function classifySection(item) {
-        if (!item) return 'plugins';
-        if (item.category === 'theme-patch' || item.type === 'patch') return 'themes';
-        if (item.type === 'mcp' || item.type === 'skill' || item.category === 'skills-mcp') return 'skills-mcp';
-        return 'plugins';
-      }
+      const classifySection = Bridge.classifyCatalogSection;
 
       function classifyDomain(item) {
         if (item.catalogDomain) return item.catalogDomain;
@@ -1815,8 +1847,24 @@
         return found ? (lang === 'en' ? found.en : found.zh) : (lang === 'en' ? 'Extension' : '扩展');
       }
 
-      const proxiedIconCache = new Map();
-      const iconInFlight = new Set();
+      const mediaLifetime = { ttlMs: 5 * 60_000, retryMs: 30_000 };
+      const imageCache = Bridge.createMediaCache({ maxEntries: 64, maxChars: 12 * 1024 * 1024, ...mediaLifetime });
+      const proxiedIconCache = Bridge.createMediaCache({ maxEntries: 256, maxChars: 4 * 1024 * 1024, ...mediaLifetime });
+      const readmePreviewCache = Bridge.createMediaCache({ maxEntries: 128, maxChars: 512 * 1024, ...mediaLifetime });
+
+      function clearMediaCaches() {
+        imageCache.clear();
+        proxiedIconCache.clear();
+        readmePreviewCache.clear();
+      }
+
+      function invalidateCatalogPages() {
+        catalogPageCache = new Map();
+        recommendPoolCache = [];
+        recommendPoolPromise = null;
+        featuredPluginsCache = [];
+        clearMediaCaches();
+      }
 
       function fallbackIconSvg(item, preferredGlyph = '') {
         if (preferredGlyph) return Bridge.iconSvg(preferredGlyph, 'w-3.5 h-3.5');
@@ -1833,10 +1881,9 @@
           /^data:image\/(?:png|jpeg|gif|webp|x-icon|avif|svg\+xml);base64,/.test(value);
       }
 
-      function applyResolvedIconToDom(id, dataUri) {
-        if (!id || !isImageDataUri(dataUri)) return;
-        const safeSelector = `[data-icon-id="${CSS.escape(id)}"]`;
-        document.querySelectorAll(safeSelector).forEach((el) => {
+      function applyResolvedIconToDom(id, dataUri, targets) {
+        targets.forEach((el) => {
+          if (!el.isConnected || el.dataset.iconId !== id) return;
           const img = document.createElement('img');
           img.alt = '';
           img.src = dataUri;
@@ -1853,11 +1900,6 @@
           const id = String(it.id);
           if (seen.has(id)) continue;
           seen.add(id);
-          if (proxiedIconCache.has(id)) {
-            applyResolvedIconToDom(id, proxiedIconCache.get(id));
-            continue;
-          }
-          if (iconInFlight.has(id)) continue;
           queue.push(it);
         }
         if (queue.length === 0) return;
@@ -1867,9 +1909,10 @@
           await Promise.allSettled(
             batch.map(async (it) => {
               const id = String(it.id);
-              iconInFlight.add(id);
+              const targets = [...document.querySelectorAll(`[data-icon-id="${CSS.escape(id)}"]`)];
+              if (!targets.length) return;
               try {
-                const res = await callAppTool('item_icon_proxy', {
+                const args = {
                   id,
                   iconUrl: it.iconUrl || it.matchedIconUrl || '',
                   repoOwner: it.repo?.owner || '',
@@ -1878,14 +1921,15 @@
                   subdir: it.repo?.subdir || '',
                   readmeUrl: it.readmeUrl || '',
                   localIconPath: it.localIconPath || ''
-                }, { background: true });
-                const dataUri = isImageDataUri(res?.dataUri) ? res.dataUri : '';
-                proxiedIconCache.set(id, dataUri);
-                if (dataUri) applyResolvedIconToDom(id, dataUri);
-              } catch {
-                proxiedIconCache.set(id, '');
-              } finally {
-                iconInFlight.delete(id);
+                };
+                const dataUri = await proxiedIconCache.read(JSON.stringify(args), async () => {
+                  const result = await callAppTool('item_icon_proxy', args, { background: true });
+                  if (result?.dataUri === '' || isImageDataUri(result?.dataUri)) return result.dataUri;
+                  throw new Error('Invalid icon data');
+                });
+                if (dataUri) applyResolvedIconToDom(id, dataUri, targets);
+              } catch (error) {
+                console.warn('[agy-market:catalog] Icon unavailable', id, error.message);
               }
             })
           );
@@ -1898,54 +1942,48 @@
         document.getElementById('cnt-skills').textContent = (sectionCounts['skills-mcp'] || 0).toLocaleString();
         document.getElementById('cnt-installed').textContent = String(installedItems.length);
         document.getElementById('cnt-saved').textContent = String(savedIds.size);
-
-        document.getElementById('kpi-plugins-cnt').textContent = (sectionCounts.plugins || 0).toLocaleString();
-        document.getElementById('kpi-skills-cnt').textContent = (sectionCounts['skills-mcp'] || 0).toLocaleString();
-        document.getElementById('kpi-themes-cnt').textContent = (sectionCounts.themes || 0).toLocaleString();
-        document.getElementById('kpi-installed').textContent = String(installedItems.length);
-        renderRuntimeStrip();
       }
 
-      function renderRuntimeStrip() {
-        const activeCount = installedItems.filter((i) => i.hostEnabled !== false).length;
-        document.getElementById('runtime-summary').textContent = lang === 'en'
-          ? `0 Token Static Index · ${(sectionCounts.all || 0).toLocaleString()} items · ${installedItems.length} installed (${activeCount} active)`
-          : `0 Token 静态索引 · 共 ${(sectionCounts.all || 0).toLocaleString()} 项 · 本机已装 ${installedItems.length} 项（活跃 ${activeCount}）`;
+      const sectionLabels = { plugins: 'tabPlugins', themes: 'tabThemes', 'skills-mcp': 'tabSkillsMcp' };
+      const filterSelects = ['status-filter', 'risk-filter', 'platform-filter'];
 
-        const tracks = installedItems.slice(0, 3);
-        const box = document.getElementById('runtime-tracks');
-        if (tracks.length === 0) {
-          box.innerHTML = `
-            <div class="track-row">
-              <span>${lang === 'en' ? 'Catalog Index' : '目录索引'}</span>
-              <div class="track-rail"><div class="track-bar emerald" style="left:4%;width:68%;">${lang === 'en' ? `AGY Market · ${(sectionCounts.all || 0).toLocaleString()} community items ready · 0 Token` : `AGY Market · ${(sectionCounts.all || 0).toLocaleString()} 社区扩展已就绪 · 0 Token`}</div></div>
-            </div>
-            <div class="track-row">
-              <span>${lang === 'en' ? 'Sandbox Guard' : '安全体检'}</span>
-              <div class="track-rail"><div class="track-bar" style="left:16%;width:52%;">${lang === 'en' ? 'Static Scanner · Zip-Slip & Sensitive Path Guard Online' : 'Static Scanner · Zip-Slip & 敏感路径拦截在线'}</div></div>
-            </div>
-          `;
-          return;
-        }
-        box.innerHTML = tracks
-          .map((item, idx) => {
-            const left = [6, 18, 32][idx % 3];
-            const width = [58, 50, 46][idx % 3];
-            const active = item.hostEnabled !== false;
-            const statusText = active ? 'Active' : (lang === 'en' ? 'Disabled' : '已停用');
-            const label = `${item.displayName || item.installDirName} · ${statusText}`;
-            const kindLabel = domainLabel(item);
-            return `
-              <div class="track-row">
-                <span style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(kindLabel)}</span>
-                <div class="track-rail"><div class="track-bar ${active ? (idx === 0 ? 'emerald' : '') : 'paused'}" style="left:${left}%;width:${width}%;">${escapeHtml(label)}</div></div>
-              </div>
-            `;
-          })
-          .join('');
+      function sectionButtons(onlyOther) {
+        const counts = catalogMatches?.matchCounts;
+        if (!counts || !catalogMatches.query || !sectionLabels[currentPage] || repositoryFilter) return '';
+        return Object.entries(sectionLabels)
+          .filter(([id]) => !onlyOther || (currentPage !== id && counts[id] > 0))
+          .map(([id, key]) => {
+            const button = document.createElement('button');
+            button.className = 'cat-pill' + (currentPage === id ? ' active' : '');
+            button.type = 'button';
+            button.dataset.searchSection = id;
+            button.setAttribute('aria-pressed', String(currentPage === id));
+            button.textContent = t(key) + ' ' + counts[id].toLocaleString();
+            return button.outerHTML;
+          }).join('');
+      }
+
+      function renderSearchControls() {
+        const en = lang === 'en';
+        const sections = document.getElementById('search-sections');
+        sections.setAttribute('aria-label', en ? 'Matching entries by section' : '各分区匹配条目');
+        sections.innerHTML = sectionButtons(false);
+        sections.classList.toggle('hidden', !sections.innerHTML);
+        const count = catalogMatches?.verifiedCount;
+        document.getElementById('verified-count').textContent = Number.isInteger(count) ? count.toLocaleString() : '';
+        document.getElementById('verified-filter').parentElement.title = t('catalogVerifiedHint');
+        const restricted = filterSelects.some(id => document.getElementById(id).value !== 'all') ||
+          currentSubCat !== 'all' || document.getElementById('verified-filter').checked || repositoryFilter ||
+          (currentPage !== 'saved' && document.getElementById('group-repos').checked);
+        document.getElementById('clear-filters').classList.toggle('hidden', !restricted);
+        document.getElementById('group-repos-label').classList.toggle('hidden', currentPage === 'saved' || !!repositoryFilter);
+        const repo = document.getElementById('repository-filter');
+        repo.classList.toggle('hidden', !repositoryFilter);
+        repo.textContent = (en ? 'Back to repos · ' : '返回仓库列表 · ') + repositoryFilter.split('/').pop() + ' ×';
       }
 
       function renderCatPills() {
+        renderSearchControls();
         const wrap = document.getElementById('cat-pills');
         let defs = [];
         let counts = {};
@@ -1963,8 +2001,10 @@
           return;
         }
 
-        wrap.innerHTML = defs
-          .filter((c) => c.id === 'all' || c.id === currentSubCat || counts[c.id] > 0)
+        const available = defs.filter(c => c.id === 'all' || c.id === currentSubCat || counts[c.id] > 0);
+        const limit = window.innerWidth <= 860 ? 3 : 5;
+        wrap.innerHTML = available
+          .filter((c, i) => expandedCategories || i < limit || currentSubCat === c.id)
           .map((c) => {
             const cnt = counts[c.id] ?? (c.id === 'all' ? sectionCounts[currentPage] : 0) ?? 0;
             const label = lang === 'en' ? c.en : c.zh;
@@ -1972,6 +2012,20 @@
             return `<button type="button" class="cat-pill ${active ? 'active' : ''}" data-subcat="${c.id}" aria-pressed="${active}"><span>${escapeHtml(label)}</span><span class="cat-pill-cnt">${Number(cnt).toLocaleString()}</span></button>`;
           })
           .join('');
+
+        if (available.length > limit) {
+          const more = document.createElement('button');
+          more.className = 'cat-pill';
+          more.type = 'button';
+          more.setAttribute('aria-expanded', String(expandedCategories));
+          more.textContent = expandedCategories ? (lang === 'en' ? 'Less −' : '收起 −') : (lang === 'en' ? 'More +' : '更多分类 +');
+          more.onclick = () => {
+            expandedCategories = !expandedCategories;
+            renderCatPills();
+            wrap.lastElementChild.focus();
+          };
+          wrap.append(more);
+        }
 
         wrap.querySelectorAll('[data-subcat]').forEach((btn) => {
           btn.addEventListener('click', () => {
@@ -1989,7 +2043,7 @@
         const btn = document.getElementById('btn-rec-collapse');
         const txt = document.getElementById('rec-collapse-text');
         if (!zone || !btn || !txt) return;
-        zone.classList.toggle('collapsed', recCollapsed);
+        zone.classList.toggle('hidden', recCollapsed || btn.classList.contains('hidden'));
         btn.setAttribute('aria-expanded', recCollapsed ? 'false' : 'true');
         txt.textContent = recCollapsed ? t('recExpand') : t('recCollapse');
       }
@@ -1997,31 +2051,41 @@
       async function ensureRecommendPool(force = false) {
         if (!force && recommendPoolCache.length >= 40) return recommendPoolCache;
         if (recommendPoolPromise && !force) return recommendPoolPromise;
-        recommendPoolPromise = callAppTool('catalog_list', {
+        const request = callAppTool('catalog_list', {
           section: 'all',
-          sort: 'featured',
+          sort: 'recommended',
           page: 1,
           pageSize: 120
         }, { background: true })
           .then((res) => {
+            if (recommendPoolPromise !== request) return recommendPoolCache;
             if (Array.isArray(res?.items) && res.items.length > 0) {
               recommendPoolCache = res.items;
             }
             return recommendPoolCache;
           })
-          .catch(() => recommendPoolCache)
+          .catch(error => {
+            console.error('[agy-market:catalog] Could not load recommendations', error);
+            showToast(humanizeError(error), 'error');
+            return recommendPoolCache;
+          })
           .finally(() => {
-            recommendPoolPromise = null;
+            if (recommendPoolPromise === request) recommendPoolPromise = null;
           });
-        return recommendPoolPromise;
+        recommendPoolPromise = request;
+        return request;
       }
+
+      const recommendationKey = item => item.repo?.url?.toLowerCase() || item.id;
 
       function computePersonalizedRecommendations() {
         const merged = new Map();
         for (const it of recommendPoolCache) merged.set(it.id, it);
         for (const it of catalogItems) merged.set(it.id, it);
         for (const it of featuredPluginsCache) merged.set(it.id, it);
-        const candidates = [...merged.values()];
+        const hidden = new Set(behaviorState.hiddenRepos);
+        const candidates = [...merged.values()].filter(item =>
+          !itemInSet(item, installedIds) && !hidden.has(recommendationKey(item)));
         if (candidates.length === 0) return { items: [], subtitle: '' };
 
         const enMode = lang === 'en';
@@ -2037,16 +2101,16 @@
 
         const scored = candidates.map((item) => {
           const dom = classifyDomain(item);
-          const sec = classifySection(item);
           const ownerKey = String(item.repo?.owner || '').toLowerCase();
-          const titleHay = `${item.name || ''} ${item.displayName?.['zh-CN'] || ''} ${item.displayName?.en || ''} ${item.summary?.['zh-CN'] || ''} ${item.summary?.en || ''} ${(item.tags || []).join(' ')}`.toLowerCase();
+          const titleHay = `${item.name || ''} ${item.displayName?.['zh-CN'] || ''} ${item.displayName?.en || ''} ${item.summary?.['zh-CN'] || ''} ${item.summary?.en || ''} ${item.functionDescription?.[lang] || ''} ${(item.tags || []).join(' ')}`.toLowerCase();
 
           let score = Math.log10((item.stats?.stars || 0) + 10) * 5 + (item.featuredWeight || 0) * 0.08;
-          let reason = enMode ? 'Community Pick' : '社区高星精选';
-
-          if (sec === 'plugins') score += 4;
-          if (installedIds.has(item.id)) score -= 36; // prefer recommending things not yet installed
-          if (savedIds.has(item.id)) score += 6;
+          let reason = item.verifiedCommit
+            ? (enMode ? 'Install verified' : '已核验安装')
+            : (enMode ? 'Community pick' : '社区推荐');
+          if (item.verifiedCommit) score += 6;
+          if (itemInSet(item, savedIds)) score += 6;
+          if (behaviorState.reducedDomains.includes(dom)) score -= 48;
 
           const matchedQuery = recentTerms.find((term) => titleHay.includes(term));
           if (matchedQuery) {
@@ -2062,13 +2126,10 @@
               reason = enMode ? 'Matches interests' : '契合关注话题';
             } else if ((activeDomains[dom] || 0) > 0) {
               score += Math.min(20, activeDomains[dom] * 3.5);
-              reason = enMode ? `More in ${domainLabel(item)}` : `常用·${domainLabel(item)}`;
+              reason = enMode ? 'Related category' : '常用分类';
             } else if ((behaviorState.owners[ownerKey] || 0) > 0) {
               score += 12;
               reason = enMode ? 'Same creator' : '同作者推荐';
-            } else if (installedItems.length > 0 && (item.sourceFormat === 'claude-plugin' || item.sourceFormat === 'gemini-extension')) {
-              score += 8;
-              reason = enMode ? 'Ecosystem match' : '适配已装生态';
             }
           }
 
@@ -2080,20 +2141,26 @@
 
         scored.sort((a, b) => b.score - a.score);
 
-        // Diversity-aware selection + optional rotate offset for "换一批"
-        const uniqueSelected = [];
-        const ownerCounts = new Map();
-        const rotatedPool = recRotateOffset > 0 && scored.length > 7
-          ? [...scored.slice(recRotateOffset % Math.min(scored.length, 21)), ...scored.slice(0, recRotateOffset % Math.min(scored.length, 21))]
-          : scored;
-
-        for (const entry of rotatedPool) {
-          const oc = ownerCounts.get(entry.ownerKey) || 0;
-          if (oc >= 2 && rotatedPool.length > 14) continue;
-          ownerCounts.set(entry.ownerKey, oc + 1);
-          uniqueSelected.push(entry);
-          if (uniqueSelected.length >= 7) break;
+        const seen = new Set();
+        const frequencies = new Map();
+        function priorCount(key) {
+          const count = frequencies.get(key) || 0;
+          frequencies.set(key, count + 1);
+          return count;
         }
+        const ranked = [];
+        for (const entry of scored) {
+          const key = recommendationKey(entry.item);
+          if (seen.has(key)) continue;
+          seen.add(key);
+          const penalty = 12 * priorCount('domain/' + entry.dom) +
+            8 * priorCount('author/' + entry.ownerKey) + 6 * priorCount('section/' + classifySection(entry.item));
+          ranked.push({ ...entry, rank: entry.score - penalty });
+        }
+        ranked.sort((a, b) => b.rank - a.rank);
+        const start = ranked.length ? recRotateOffset % ranked.length : 0;
+        const uniqueSelected = ranked.slice(start, start + 7);
+        if (start && uniqueSelected.length < 7) uniqueSelected.push(...ranked.slice(0, Math.min(start, 7 - uniqueSelected.length)));
 
         // Order center-out so top pick sits in sharp center, discoveries taper smoothly toward blurred fan edges
         const arranged = new Array(uniqueSelected.length);
@@ -2107,28 +2174,54 @@
           }
         }
 
-        const topDomEntry = Object.entries(activeDomains).sort((a, b) => b[1] - a[1])[0];
-        let subtitle = '';
-        if (recentTerms.length > 0) {
-          subtitle = enMode
-            ? `Based on recent searches (“${recentTerms[0]}”) & installed setup`
-            : `基于近期搜索「${recentTerms[0]}」与已装生态推荐`;
-        } else if (topDomEntry && topDomEntry[1] > 0) {
-          const sampleItem = uniqueSelected[0]?.item;
-          subtitle = enMode
-            ? `Tailored from your recent focus & ${installedItems.length} installed tools`
-            : `结合近期偏好与本机 ${installedItems.length} 项已装扩展为你挑选`;
-          if (sampleItem && !installedItems.length) {
-            subtitle = enMode ? 'Tailored from your recent browsing' : '结合你近期的浏览分类为你挑选';
-          }
-        } else {
-          subtitle = enMode
-            ? 'Curated highlights · Hover slightly longer to pull out & inspect'
-            : '高分生态推荐 · 滑动高亮，悬停片刻可抽出查看详情';
-        }
+        const subtitle = recentTerms.length
+          ? (enMode ? 'Based on recent searches and activity' : '结合近期搜索与浏览记录推荐')
+          : (enMode ? 'Explore uninstalled plugins, themes and skills' : '探索尚未安装的插件、主题和技能');
 
         return { items: arranged.filter(Boolean), subtitle };
       }
+
+      function renderRecommendationFeedback(recs) {
+        const en = lang === 'en';
+        const picker = document.getElementById('rec-target');
+        const less = document.getElementById('rec-less');
+        const hide = document.getElementById('rec-hide');
+        picker.setAttribute('aria-label', en ? 'Choose recommendation' : '选择推荐条目');
+        picker.replaceChildren(...recs.map(({ item }) => new Option(
+          cleanText(item.displayName?.[lang] || item.name), item.id)));
+        const selected = recs.findIndex(({ item }) => item.id === activePrismId);
+        picker.selectedIndex = selected >= 0 ? selected : Math.floor((recs.length - 1) / 2);
+        const current = () => recs[picker.selectedIndex];
+        picker.onchange = () => {
+          const { item, dom, reason } = current();
+          document.getElementById('rec-why').textContent = reason + ' · ' + domainLabel(item);
+          less.disabled = behaviorState.reducedDomains.includes(dom);
+          less.textContent = less.disabled ? (en ? 'Showing fewer' : '已减少此类') : t('recLess');
+          hide.title = item.repo?.url || item.id;
+        };
+        picker.onchange();
+        less.onclick = () => {
+          behaviorState.reducedDomains.push(current().dom);
+          applyFeedback();
+        };
+        hide.onclick = () => {
+          behaviorState.hiddenRepos.push(recommendationKey(current().item));
+          applyFeedback();
+        };
+      }
+
+      function applyFeedback() {
+        persistBehaviorState(true);
+        activePrismId = null;
+        recRotateOffset = 0;
+        renderPrismDeck();
+      }
+
+      document.getElementById('rec-reset').onclick = () => {
+        behaviorState.hiddenRepos = [];
+        behaviorState.reducedDomains = [];
+        applyFeedback();
+      };
 
       let fanHoverTimer = null;
 
@@ -2136,20 +2229,23 @@
         const zone = document.getElementById('rec-zone');
         const stage = document.getElementById('prism-stage');
         const q = document.getElementById('search-input').value.trim();
-        const showZone = currentPage === 'plugins' && currentSubCat === 'all' && !q && !document.getElementById('verified-filter').checked;
-        zone.classList.toggle('hidden', !showZone);
-        if (!showZone) return;
-
+        const showZone = currentPage === 'plugins' && currentSubCat === 'all' && !q && !repositoryFilter &&
+          !document.getElementById('verified-filter').checked && filterSelects.every(id => document.getElementById(id).value === 'all');
+        document.getElementById('btn-rec-collapse').classList.toggle('hidden', !showZone);
         syncRecCollapseUi();
+        if (!showZone || recCollapsed) return;
         const { items: recs, subtitle } = computePersonalizedRecommendations();
         const reasonPill = document.getElementById('rec-reason-pill');
-        if (reasonPill && subtitle) reasonPill.textContent = subtitle;
+        reasonPill.textContent = recs.length ? subtitle : (lang === 'en' ? 'No more suggestions' : '暂无其他推荐');
+        document.getElementById('rec-reset').classList.toggle('hidden', !behaviorState.hiddenRepos.length && !behaviorState.reducedDomains.length);
+        document.getElementById('rec-feedback').classList.toggle('hidden', !recs.length);
 
         if (recs.length === 0) {
           stage.classList.add('hidden');
           return;
         }
         stage.classList.remove('hidden');
+        renderRecommendationFeedback(recs);
 
         const deck = document.getElementById('prism-deck');
         stage.classList.toggle('has-active', Boolean(activePrismId));
@@ -2163,7 +2259,7 @@
             const d = idx - center;
             const norm = Math.abs(d) / maxDist; // 0 at center, 1 at outer wing
             const fanX = Math.round(d * 86);
-            const fanY = Math.round(d * d * 3.8);
+            const fanY = Math.round(d * d * 2.5);
             const fanRot = (d * 6.0).toFixed(2);
             const fanScale = (1 - norm * 0.10).toFixed(3);
             const fanOpacity = (1 - norm * 0.22).toFixed(2);
@@ -2172,7 +2268,7 @@
 
             const isAct = activePrismId === item.id;
             const title = cleanText(item.displayName?.[lang] || item.displayName?.['zh-CN'] || item.name);
-            const desc = cleanText(item.summary?.[lang] || item.summary?.['zh-CN'] || item.summary?.en || '');
+            const desc = cleanText(item.functionDescription?.[lang] || item.summary?.[lang] || item.summary?.['zh-CN'] || item.summary?.en || '');
             const stars = formatStars(item.stats?.stars || 0);
             return `
               <div
@@ -2182,7 +2278,7 @@
               >
                 <div style="display:flex;align-items:center;justify-content:space-between;gap:4px;">
                   <span class="orig-icon" data-icon-id="${escapeHtml(item.id)}" style="width:22px;height:22px;border-radius:6px;">${fallbackIconSvg(item)}</span>
-                  <span class="prism-plate-meta">★ ${stars}</span>
+                  <span class="prism-plate-meta">${lang === 'en' ? 'Repo' : '仓库'} ★ ${stars}</span>
                 </div>
                 <span class="prism-plate-reason">${escapeHtml(reason)}</span>
                 <div>
@@ -2298,6 +2394,9 @@
         const en = lang === 'en';
         const requirement = item.compatibilityRequirement?.[lang];
         if (requirement) return requirement;
+        if (!item.verifiedCommit && item.tags?.includes('openvsx')) {
+          return en ? 'Open VSX · Check Antigravity compatibility before installing' : 'Open VSX 扩展 · 安装前需检查 Antigravity 兼容性';
+        }
         if (item.compatibility === 'native-manifest') {
           const label = en ? 'Antigravity plugin manifest' : 'Antigravity 插件清单';
           return requirement ? `${label} · ${requirement}` : label;
@@ -2362,13 +2461,15 @@
         return `<div class="catalog-screenshots">${catalogScreenshotImages(item.screenshots || [])}</div>`;
       }
 
-      const readmePreviewCache = new Map();
       const screenshotObserver = new IntersectionObserver((entries, observer) => {
         const itemsById = new Map(catalogItems.map((item) => [item.id, item]));
         for (const { target, isIntersecting } of entries) {
           if (!target.isConnected || isIntersecting) observer.unobserve(target);
           const item = itemsById.get(target.dataset.cardId);
-          if (target.isConnected && isIntersecting && item) hydrateCatalogCardMedia(target, item);
+          if (target.isConnected && isIntersecting && item) {
+            void hydrateVisibleIcons([item]);
+            void hydrateCatalogCardMedia(target, item);
+          }
         }
       }, { rootMargin: '160px' });
 
@@ -2378,17 +2479,16 @@
         const known = [...media.querySelectorAll('img[data-catalog-image]')];
         const loaded = await Promise.all(known.map(loadCatalogScreenshot));
         if (!card.isConnected || loaded.some(Boolean) || !item.readmeUrl) return;
-        const key = item.id + '\n' + item.readmeUrl;
+        const key = JSON.stringify([item.id, item.readmeUrl, item.latest?.commitSha]);
         try {
-          if (!readmePreviewCache.has(key)) {
-            const { screenshots } = await callAppTool('catalog_preview_images', { id: item.id }, { background: true });
-            if (!Array.isArray(screenshots)) return;
-            if (readmePreviewCache.size >= 128) readmePreviewCache.delete(readmePreviewCache.keys().next().value);
-            readmePreviewCache.set(key, screenshots);
-          }
+          const screenshots = await readmePreviewCache.read(key, async () => {
+            const result = await callAppTool('catalog_preview_images', { id: item.id }, { background: true });
+            if (!Array.isArray(result?.screenshots)) throw new Error('Invalid preview list');
+            return result.screenshots;
+          });
           if (!card.isConnected) return;
           const failed = new Set(known.map((image) => image.dataset.catalogImage));
-          media.innerHTML = catalogScreenshotImages(readmePreviewCache.get(key).filter((url) => !failed.has(url)));
+          media.innerHTML = catalogScreenshotImages(screenshots.filter((url) => !failed.has(url)));
           await Promise.all([...media.querySelectorAll('img[data-catalog-image]')].map(loadCatalogScreenshot));
         } catch (error) {
           console.warn('[agy-market:catalog] README previews unavailable', item.id, error.message);
@@ -2416,12 +2516,13 @@
         if (!item) return;
         selectedItem = item;
         if (fromUser) {
+          document.getElementById('right-inspector').classList.remove('awaiting-selection');
           recordBehavior({ item, weight: 2 });
           if (classifySection(item) === 'plugins') activePrismId = item.id;
         }
 
         const title = cleanText(item.displayName?.[lang] || item.displayName?.['zh-CN'] || item.name);
-        const desc = cleanText(item.summary?.[lang] || item.summary?.['zh-CN'] || item.summary?.en || '');
+        const desc = cleanText(item.functionDescription?.[lang] || item.summary?.[lang] || item.summary?.['zh-CN'] || item.summary?.en || '');
         const risk = item.riskHint || 'medium';
         const riskLabel = risk === 'low' ? t('riskLow') : risk === 'high' ? t('riskHigh') : t('riskMed');
         const isInst = itemInSet(item, installedIds);
@@ -2452,7 +2553,7 @@
           <div class="insp-kv-row"><span class="insp-k">${enMode ? 'Author' : '开发者'}</span><span class="insp-v"><span class="mini-av">${escapeHtml(ownerInit)}</span>${escapeHtml(owner)}</span></div>
           <div class="insp-kv-row"><span class="insp-k">${enMode ? 'Section' : '所属分区'}</span><span class="insp-v">${escapeHtml(secLabel)}</span></div>
           <div class="insp-kv-row"><span class="insp-k">${enMode ? 'Category' : '功能分类'}</span><span class="insp-v"><span class="pill-tag">${escapeHtml(domainLabel(item))}</span></span></div>
-          <div class="insp-kv-row"><span class="insp-k">${enMode ? 'Version / Stars' : '版本 / Star'}</span><span id="insp-repo-meta" class="insp-v" style="font-family:var(--font-mono);"></span></div>
+          <div class="insp-kv-row"><span class="insp-k">${enMode ? 'Version / Repository Stars' : '版本 / 仓库 Star'}</span><span id="insp-repo-meta" class="insp-v" style="font-family:var(--font-mono);"></span></div>
           <div class="insp-kv-row"><span class="insp-k">${enMode ? 'Status' : '当前状态'}</span><span class="insp-v"><span class="dot-ind ${isInst ? 'dot-low' : 'dot-medium'}"></span>${isLinked ? t('localImportConnected') : isInst ? (enMode ? 'Installed' : '已落盘安装') : (enMode ? 'Not Installed' : '未安装')}</span></div>
         `;
         renderRepositoryMetadata(document.getElementById('insp-repo-meta'), item);
@@ -2461,8 +2562,8 @@
         const adv = document.getElementById('insp-advice');
         adv.innerHTML = risk === 'high'
           ? (enMode
-              ? '<li>High-risk patch or install script detected; create a pre-patch snapshot before committing</li><li>Supports 1-click lossless rollback anytime under Settings &amp; Backup</li>'
-              : '<li>检测到高风险补丁或脚本特征，确认安装时建议创建原文件快照</li><li>支持在「设置与备份」随时一键无损回滚</li>')
+              ? '<li>High-risk patch or install script detected; create a pre-patch snapshot before committing</li><li>Check restore options in Settings &amp; Backup when a snapshot is available</li>'
+              : '<li>检测到高风险补丁或脚本特征，确认安装时建议创建原文件快照</li><li>存在可用快照时，可在「设置与备份」检查还原条件</li>')
           : sec === 'skills-mcp'
             ? (enMode
                 ? '<li>Checks for an Antigravity-compatible configuration at install</li><li>Installs to a dedicated extension directory</li>'
@@ -2534,7 +2635,7 @@
         const stars = item.stats?.stars ?? item.stars ?? 0;
         const isSel = selectedItem?.id === item.id;
         const isIncompatibleOs = Boolean(
-          hostPlatform && Array.isArray(item.platforms) && item.platforms.length > 0 && !item.platforms.includes(hostPlatform)
+          ['windows', 'macos', 'linux'].includes(hostPlatform) && Array.isArray(item.platforms) && item.platforms.length > 0 && !item.platforms.includes(hostPlatform)
         );
         const enMode = lang === 'en';
         const isActiveTheme = currentPage === 'themes' && isInstalled && activeThemeId === item.id;
@@ -2561,7 +2662,7 @@
               <span>${escapeHtml(friendlyTypeLabel(item.type))}</span>
               <span>·</span>
               <span class="card-version" data-card-version="${escapeHtml(item.id)}">${escapeHtml(cardVersion(item))}</span>
-              ${stars > 0 ? `<span>·</span><span style="color:var(--text);">★ ${formatStars(stars)}</span>` : ''}
+              ${stars > 0 ? `<span>·</span><span style="color:var(--text);">${enMode ? 'Repo' : '仓库'} ★ ${formatStars(stars)}</span>` : ''}
             </div>
             <p class="card-desc">${escapeHtml(item.functionDescription?.[lang] || desc)}</p>
             ${catalogScreenshots(item, true)}
@@ -2576,6 +2677,7 @@
                 ${isIncompatibleOs ? `<span class="pill-tag"><span class="dot-ind dot-medium"></span>${enMode ? 'Only' : '仅支持'} ${escapeHtml(item.platforms.join('/'))}</span>` : ''}
                 ${item.repo?.subdir ? `<span class="pill-tag">${enMode ? 'Sub-Package' : '专项子包'}</span>` : ''}
               </div>
+              ${item.repositoryCount > 1 ? `<button class="btn" data-repo-items="${escapeHtml(item.repo.url)}">${enMode ? 'In this repo' : '同仓库'} ${item.repositoryCount} →</button>` : ''}
               <button class="btn" style="padding:2px 8px;font-size:10.5px;" data-detail="${escapeHtml(item.id)}">${enMode ? 'Details →' : '详情 →'}</button>
             </div>
           </article>
@@ -2621,7 +2723,7 @@
             const inst = installedItems.find((x) => x.id === activeThemeId);
             showActivationModal({
               message: inst?.targetPath
-                ? `已将此外观方案设为当前启用。本地补丁目录：${inst.targetPath}（请按该目录 README 步骤在客户端应用，随时可在「设置与备份」还原安装前快照）。`
+                ? `已将此外观方案设为当前启用。本地补丁目录：${inst.targetPath}。请按 README 步骤应用。修改客户端文件前，请先在「设置与备份 → 备份恢复」为相关文件创建补丁快照。`
                 : '已标记当前首选外观方案。'
             });
           });
@@ -2667,6 +2769,10 @@
         summary.textContent = lang === 'en'
           ? `Showing ${startIdx.toLocaleString()}–${endIdx.toLocaleString()} of ${totalCount.toLocaleString()} (Page ${page}/${totalPages})`
           : `第 ${startIdx.toLocaleString()}–${endIdx.toLocaleString()} 项 · 共 ${totalCount.toLocaleString()} 项（第 ${page} / ${totalPages} 页）`;
+
+        if (catalogMatches?.grouped && sectionLabels[currentPage]) {
+          summary.textContent = (lang === 'en' ? 'Repositories · ' : '按仓库 · ') + summary.textContent;
+        }
 
         // Build condensed page list: 1 ... p-1 p p+1 ... N
         const pages = [];
@@ -2956,7 +3062,7 @@
         const adoptAllBtn = document.getElementById('btn-adopt-all');
         const enMode = lang === 'en';
         const q = document.getElementById('search-input').value.trim().toLowerCase();
-        const groups = { plugins: [], 'skills-mcp': [] };
+        const groups = { all: installedItems, plugins: [], 'skills-mcp': [] };
         for (const item of installedItems) {
           const type = installedDisplayType(item);
           const group = type === 'skill' || type === 'mcp' ? 'skills-mcp' : 'plugins';
@@ -2991,7 +3097,8 @@
 
         const filters = [
           { id: 'all', label: enMode ? 'All' : '全部已装', items: groupItems },
-          { id: 'managed', label: enMode ? 'Managed' : '已接入纳管', items: groupItems.filter((item) => item.managed && !item.linked) },
+          { id: 'managed', label: enMode ? 'Managed' : '市场纳管', items: groupItems.filter((item) => item.managed && !item.linked) },
+          { id: 'linked', label: enMode ? 'Linked' : '引用接入', items: groupItems.filter((item) => item.linked) },
           { id: 'unmanaged', label: enMode ? 'Pending Adopt' : '待接入市场', items: pending },
           { id: 'matched', label: enMode ? 'Catalog Matched' : '已匹配社区目录', items: groupItems.filter((item) => item.matchedCatalogId) }
         ];
@@ -3093,6 +3200,8 @@
                 ${item.linked ? '' : item.suggestedSource || item.needsSourceConfirmation
                   ? `<span>·</span><span style="color:var(--med);">${enMode ? 'Source unconfirmed' : '来源待确认'}</span>`
                   : hasSource ? `<span>·</span><span style="color:#38bdf8;">${enMode ? 'Update source' : '已有更新来源'}</span>` : ''}
+                ${item.existsOnDisk === false ? `<span style="color:var(--high);">${enMode ? 'Missing on disk' : '安装目录缺失'}</span>` : ''}
+                ${typeof item.hostEnabled !== 'boolean' ? '<span>·</span><span>' + (enMode ? 'Host enablement unknown' : '宿主启停未知') + '</span>' : ''}
                 ${item.hostEnabled === true ? `<span>·</span><span style="color:var(--emerald-bright);">${enMode ? 'Enabled' : '宿主已启用'}</span>` : ''}
                 ${item.hostEnabled === false ? `<span>·</span><span style="color:var(--med);">${enMode ? 'Disabled' : '宿主已停用'}</span>` : ''}
               </div>
@@ -3119,7 +3228,7 @@
             const inst = installedItems.find((x) => x.id === card.getAttribute('data-inst-card'));
             if (!inst) return;
             inspectedInstalledId = inst.id;
-            inspector.classList.remove('installed-inspector-hidden');
+            inspector.classList.remove('installed-inspector-hidden', 'awaiting-selection');
             selectedItem = toPseudoCatalogItem(inst);
             grid.querySelectorAll('[data-inst-card]').forEach((el) => {
               el.classList.toggle('selected', el.getAttribute('data-inst-card') === inst.id);
@@ -3198,7 +3307,7 @@
         let restoreSnapshot = false;
         if (inst?.snapshotId) {
           restoreSnapshot = await showConfirm(
-            `检测到该扩展关联安装前快照（${inst.snapshotId}），是否在卸载时同步无损还原受影响的客户端文件？`,
+            `检测到该扩展关联安装前快照（${inst.snapshotId}），是否在卸载时同步还原受影响的客户端文件？`,
             '联动还原补丁快照'
           );
         }
@@ -3227,7 +3336,7 @@
           }
           if (result.cleanupWarning) message += ` 暂存文件清理失败：${result.cleanupWarning.path}。`;
         }
-        showActivationModal({ ...result.activationGuide, message });
+        showActivationModal({ ...result.activationGuide, targetPath: result.targetPath, message });
       }
 
       function renderCatalogGrid() {
@@ -3251,17 +3360,24 @@
           return;
         }
         if (catalogItems.length === 0) {
+          const otherSections = sectionButtons(true);
+          const canReset = !document.getElementById('clear-filters').classList.contains('hidden');
           const message = document.getElementById('verified-filter').checked
             ? t('catalogVerifiedEmpty')
-            : lang === 'en' ? 'No matching items found under current filters. Click "+ Sideload" to install from GitHub.' : '当前分区或筛选条件下暂无匹配项，可点击右上角“+ 侧载安装”。';
-          grid.innerHTML = `<div class="glass-slab" style="grid-column:1/-1;padding:28px;text-align:center;color:var(--text-3);">${escapeHtml(message)}</div>`;
+            : lang === 'en' ? 'No matches in this section.' : '当前分区没有匹配项。';
+          const hint = document.getElementById('verified-filter').checked ? t('catalogVerifiedHint') : '';
+          grid.innerHTML = '<div class="glass-slab catalog-empty"><strong>' + escapeHtml(message) + '</strong>' +
+            (hint ? '<p>' + escapeHtml(hint) + '</p>' : '') +
+            (otherSections ? '<p>' + (lang === 'en' ? 'View matches in' : '查看其他分区的结果') + '</p>' + otherSections : '') +
+            '<div class="catalog-empty-actions">' +
+            (canReset ? '<button class="btn" data-reset-filters>' + t('clearFilters') + '</button>' : '') +
+            '<button class="btn" data-empty-sideload>' + t('btnSideload') + '</button></div></div>';
           document.getElementById('pagination-bar').classList.add('hidden');
           return;
         }
         grid.innerHTML = catalogItems.map(cardHtml).join('');
         observeCatalogLayout(grid);
         bindCardActions(grid);
-        hydrateVisibleIcons(catalogItems).catch(() => {});
 
         renderPaginationBar({
           totalCount: catalogFilteredTotal,
@@ -3273,14 +3389,12 @@
       }
 
       async function loadCatalog(forceRefresh = false, page = 1, append = false) {
-        if (forceRefresh) {
-          readmePreviewCache.clear();
-          catalogPageCache = new Map();
-        }
+        if (forceRefresh) invalidateCatalogPages();
         const request = ++catalogLoadSeq;
         const requestedView = currentPage;
         const requestedCategory = currentSubCat;
-        const isCurrent = () => request === catalogLoadSeq && requestedView === currentPage;
+        const cache = catalogPageCache;
+        const isCurrent = () => cache === catalogPageCache && request === catalogLoadSeq && requestedView === currentPage;
         const startedAt = performance.now();
         currentCatalogPage = Math.max(1, page);
         const query = document.getElementById('search-input').value.trim();
@@ -3309,6 +3423,8 @@
             catalogLoadNotice = null;
             catalogItems = [];
             catalogFilteredTotal = 0;
+            catalogMatches = null;
+            renderCatPills();
             catalogTotalPages = 1;
             currentCatalogPage = 1;
             rememberMarketPosition();
@@ -3321,28 +3437,49 @@
           args.domain = requestedCategory;
         }
 
-        const cache = catalogPageCache;
-        const key = JSON.stringify(args);
-        const cached = forceRefresh ? null : cache.get(key);
+        if (args.section && document.getElementById('group-repos')?.checked) {
+          if (repositoryFilter) args.repository = repositoryFilter;
+          else args.groupByRepo = true;
+        }
         const syncAtRequest = catalogIntakeState;
-        const fromCache = cached?.expiresAt > Date.now();
-        let res = fromCache ? cached.result : null;
+        let fromCache = false;
+        let res;
+        let entry;
+        let key;
         try {
-          if (!res) {
+          if (statusFilter === 'updatable' && installedIds.size > 0 && !lastUpdateResults) {
             catalogLoadNotice = { view: requestedView, status: 'loading' };
             renderCatalogGrid();
-            if (statusFilter === 'updatable' && installedIds.size > 0 && !lastUpdateResults) {
-              await runUpdatesCheck({ silent: true, automatic: true });
-              if (!isCurrent()) return;
-              args.updatableIds = [...updatableIds];
-            }
-            res = await callAppTool('catalog_list', args);
+            await runUpdatesCheck({ silent: true, automatic: true });
+            if (!isCurrent()) return;
+            args.updatableIds = [...updatableIds];
+          }
+          key = JSON.stringify({ ...args, forceRefresh: false });
+          entry = cache.get(key);
+          cache.delete(key);
+          const reusable = entry?.pending || (entry?.expiresAt > Date.now() &&
+            (!syncAtRequest.generatedAt || (entry.result.generatedAt === syncAtRequest.generatedAt &&
+              entry.result.syncedAt === syncAtRequest.syncedAt)));
+          if (!reusable) {
+            entry = { pending: callAppTool('catalog_list', args) };
+          }
+          if (cache.size >= 32) cache.delete(cache.keys().next().value);
+          cache.set(key, entry);
+          fromCache = !entry.pending;
+          if (fromCache) {
+            res = entry.result;
+          } else {
+            catalogLoadNotice = { view: requestedView, status: 'loading' };
+            renderCatalogGrid();
+            res = await entry.pending;
             if (!Array.isArray(res?.items)) throw new Error('Unexpected catalog response');
             if (verifiedOnly && res.verifiedOnly !== true) throw new Error(t('catalogVerifiedUnsupported'));
-            if (cache.size >= 32) cache.delete(cache.keys().next().value);
-            cache.set(JSON.stringify({ ...args, forceRefresh: false }), { result: res, expiresAt: Date.now() + 5 * 60_000 });
+            entry.result = res;
+            entry.expiresAt = Date.now() + 5 * 60_000;
+            delete entry.pending;
           }
         } catch (err) {
+          if (entry && cache.get(key) === entry) cache.delete(key);
           console.error('[agy-market:catalog] Catalog list request failed', {
             view: requestedView, category: requestedCategory, page: args.page,
             elapsedMs: Math.round(performance.now() - startedAt), error: err
@@ -3358,7 +3495,13 @@
           return null;
         }
         if (!isCurrent()) return res;
+        if (!fromCache && syncAtRequest.generatedAt &&
+            (syncAtRequest.generatedAt !== res.generatedAt || syncAtRequest.syncedAt !== res.syncedAt)) {
+          invalidateCatalogPages();
+          catalogPageCache.set(key, entry);
+        }
         catalogLoadNotice = null;
+        catalogMatches = { query, matchCounts: res.matchCounts, verifiedCount: res.verifiedCount, grouped: !!args.groupByRepo };
         let incoming = res.items;
 
         const missingSectionSupport = !res.sectionCounts;
@@ -3395,13 +3538,8 @@
           featuredPluginsCache = incoming.slice(0, 7);
         }
 
-        // Warm recommendation candidate pool asynchronously without blocking initial render
-        if (!verifiedOnly && recommendPoolCache.length === 0) {
-          ensureRecommendPool(false).then((pool) => {
-            if (pool && pool.length > 0 && currentPage === 'plugins' && currentSubCat === 'all') {
-              renderPrismDeck();
-            }
-          });
+        if (currentPage === 'plugins' && !recCollapsed && !verifiedOnly && !query && recommendPoolCache.length === 0) {
+          ensureRecommendPool().then(renderPrismDeck);
         }
 
         if (!fromCache && catalogIntakeState === syncAtRequest) {
@@ -3428,14 +3566,18 @@
         const updatedSelection = selectedItem && catalogItems.find((item) => item.id === selectedItem.id);
         if (updatedSelection) {
           selectItem(updatedSelection, false);
-        } else if (!selectedItem || (catalogItems.length > 0 && !append)) {
-          const preferredFirst = catalogItems.find((x) => x.id === 'ink-q__agy-fast') || catalogItems[0];
-          if (preferredFirst) selectItem(preferredFirst, false);
+        } else {
+          selectedItem = null;
+          document.getElementById('right-inspector').classList.add('awaiting-selection');
         }
         return res;
       }
 
       function renderCatalogSyncStatus(res) {
+        if (res.sectionCounts) {
+          sectionCounts = res.sectionCounts;
+          updateCounters();
+        }
         clearTimeout(catalogRetryTimer);
         const wait = Date.parse(res.retryAt) - Date.now();
         if (wait > 0 && wait <= 6 * 3600000 && res.source !== 'preview-seed') {
@@ -3448,7 +3590,7 @@
           summary: res.intake,
           generatedAt: res.generatedAt, syncedAt: res.syncedAt,
           lastAttemptAt: res.lastAttemptAt, retryAt: res.retryAt,
-          stale: Boolean(res.staleWarning)
+          isStale: res.isStale, stale: Boolean(res.staleWarning)
         };
         renderCatalogIntake();
         const status = document.getElementById('diag-catalog-src');
@@ -3467,6 +3609,15 @@
 
       function renderCatalogIntake() {
         const { status, summary, stale } = catalogIntakeState;
+        const link = document.getElementById('catalog-health');
+        if (link) {
+          const failed = stale || status === 'failed' || status === 'invalid';
+          const outdated = catalogIntakeState.isStale;
+          link.textContent = failed ? (lang === 'en' ? 'Sync warning' : '同步告警')
+            : outdated ? (lang === 'en' ? 'Stale catalog' : '目录待同步') : t('catalogHealth');
+          link.classList.toggle('sync-warning', failed || outdated);
+          link.title = catalogIntakeState.generatedAt ? new Date(catalogIntakeState.generatedAt).toLocaleString(lang) : t('catalogHealth');
+        }
         const statusEl = document.getElementById('catalog-intake-status');
         const counts = document.getElementById('catalog-intake-counts');
         const discovery = document.getElementById('catalog-intake-discovery');
@@ -3587,6 +3738,7 @@
             : catalogRefresh;
         }
         catalogRefreshManual = announceSuccess;
+        const sourceAtStart = currentCatalogUrl;
         const startedAt = performance.now();
         const announcement = document.getElementById('catalog-refresh-status');
         const status = document.getElementById('diag-catalog-src');
@@ -3605,6 +3757,7 @@
             const res = await callAppTool('catalog_list', {
               forceRefresh: announceSuccess, refreshIfStale: !announceSuccess, page: 1, pageSize: 1
             });
+            if (sourceAtStart !== currentCatalogUrl) return;
             const changed = catalogIntakeState.generatedAt !== res.generatedAt || catalogIntakeState.syncedAt !== res.syncedAt;
             renderCatalogSyncStatus(res);
             document.getElementById('stale-banner-text').textContent = res.staleWarning || '';
@@ -3619,10 +3772,7 @@
               announcement.textContent = t('catalogRefreshFailed');
               if (!changed) return;
             }
-            recommendPoolCache = [];
-            featuredPluginsCache = [];
-            catalogPageCache = new Map();
-            readmePreviewCache.clear();
+            invalidateCatalogPages();
             if (['plugins', 'themes', 'skills-mcp', 'saved'].includes(currentPage)) {
               if (await loadCatalog(false, currentCatalogPage) === null) {
                 announcement.textContent = t('catalogLoadFailed');
@@ -3817,6 +3967,7 @@
           console.error('[agy-market:updates] Could not reload installed extensions after installation', error);
           showToast(humanizeError(error), 'error');
         }
+        if (currentPage === 'updates') await refreshManagementCenter();
         try {
           await refreshUpdateScheduleUI({ force: true });
         } catch (error) {
@@ -3828,21 +3979,21 @@
         const metaMap = lang === 'en'
           ? {
               plugins: ['Discover Plugins', 'Free Offline Browse · Auto Safety Check'],
-              themes: ['Themes & Appearance', 'Themes & i18n · Rollback Supported'],
+              themes: ['Themes & Appearance', 'Themes & i18n · Compatibility checked at install'],
               'skills-mcp': ['Skills & MCP', 'MCP Tools & Skills · Compatibility Checked at Install'],
               installed: ['Installed Extensions', 'Antigravity Global'],
               saved: ['Favorites', 'Your Saved Extensions & Tools'],
               updates: ['Tasks, Updates & Diagnostics', 'Install progress · Operation history · Restore backups'],
-              settings: ['Settings & Backup', 'Download Mirrors · Cloud Sync · Snapshots']
+              settings: ['Settings & Backup', 'Installation · Backup & restore · Network']
             }
           : {
               plugins: ['发现插件', '免费离线浏览 · 安装前自动体检'],
-              themes: ['主题与外观', '主题皮肤与汉化 · 支持无损回滚'],
+              themes: ['主题与外观', '主题皮肤与汉化 · 安装前检查适配性'],
               'skills-mcp': ['Skills & MCP', '工具与对话技能 · 安装前检查适配性'],
               installed: ['已安装管理', 'Antigravity 全局扩展'],
               saved: ['我的收藏', '你收藏的常用插件与扩展工具'],
               updates: ['任务、更新与诊断', '安装进度 · 操作历史 · 备份恢复'],
-              settings: ['设置与备份', '网络下载加速 · 云同步 · 原文件快照']
+              settings: ['设置与备份', '安装与更新 · 备份恢复 · 网络与高级']
             };
         const [h, s] = metaMap[currentPage] || metaMap.plugins;
         document.getElementById('stage-heading').textContent = h;
@@ -3850,8 +4001,9 @@
         document.getElementById('search-input').placeholder = t(currentPage === 'installed' ? 'installedSearchPlaceholder' : 'searchPlaceholder');
 
         const isCatalogLike = ['plugins', 'themes', 'skills-mcp', 'installed', 'saved'].includes(currentPage);
-        document.getElementById('catalog-intake').classList.toggle('hidden', !['plugins', 'themes', 'skills-mcp'].includes(currentPage));
-        document.getElementById('kpi-section').classList.toggle('hidden', currentPage !== 'plugins');
+        document.querySelector('.search-cluster').classList.toggle('hidden', !isCatalogLike);
+        document.querySelector('.ai-switch').classList.toggle('hidden', currentPage === 'installed');
+        document.getElementById('right-inspector').classList.toggle('hidden', !isCatalogLike);
         document.getElementById('filter-bar').classList.toggle('hidden', !['plugins', 'themes', 'skills-mcp', 'saved'].includes(currentPage));
         document.getElementById('center-stage').classList.toggle('installed-view', currentPage === 'installed');
         document.getElementById('installed-manage-bar').classList.toggle('hidden', currentPage !== 'installed');
@@ -3895,7 +4047,21 @@
 
       async function switchPage(page, position = catalogTabPositions.get(page)) {
         marketNavigationSeq += 1;
+        clearTimeout(searchDebounce);
+        if (currentPage !== page) {
+          catalogMatches = null;
+          selectedItem = null;
+          document.getElementById('right-inspector').classList.add('awaiting-selection');
+          expandedCategories = false;
+          repositoryFilter = '';
+        }
         currentPage = page;
+        const input = document.getElementById('search-input');
+        input.value = position?.query ?? searchTerms[searchScope(page)];
+        searchTerms[searchScope(page)] = input.value;
+        document.getElementById('btn-search-clear').classList.toggle('hidden', !input.value);
+        document.getElementById('sideload-banner').classList.add('hidden');
+        document.getElementById('center-scroll-body').scrollTop = 0;
         currentSubCat = position?.category || 'all';
         currentCatalogPage = position?.pageNumber || 1;
         if (page !== 'installed') inspectedInstalledId = null;
@@ -3933,7 +4099,6 @@
         const visibleSlice = catalogItems.slice(0, 3);
         grid.innerHTML = visibleSlice.map(cardHtml).join('');
         bindCardActions(grid);
-        hydrateVisibleIcons(visibleSlice).catch(() => {});
       }
 
       function handleInitialToolPayload(payload) {
@@ -3949,9 +4114,8 @@
       }
 
       function applyMarketLaunch(ui) {
-        if (ui.initialQuery !== undefined) document.getElementById('search-input').value = ui.initialQuery;
         const tabMap = { discover: 'plugins', installed: 'installed', updates: 'updates', settings: 'settings' };
-        return switchPage(tabMap[ui.initialTab] || 'plugins', { category: ui.initialCategory, pageNumber: 1 });
+        return switchPage(tabMap[ui.initialTab] || 'plugins', { category: ui.initialCategory, pageNumber: 1, query: ui.initialQuery });
       }
 
       function resolveRepoAssetUrl(rawUrl, item) {
@@ -4420,6 +4584,7 @@
           const batch = imgs.slice(i, i + 3);
           await Promise.allSettled(
             batch.map(async (img) => {
+              if (!img.isConnected) return;
               const src = img.getAttribute('data-proxy-src');
               if (!src) {
                 replaceBrokenImg(img);
@@ -4433,7 +4598,8 @@
                 } else {
                   replaceBrokenImg(img);
                 }
-              } catch {
+              } catch (error) {
+                console.warn('[agy-market:catalog] README image unavailable', error.message);
                 replaceBrokenImg(img);
               }
             })
@@ -4525,13 +4691,18 @@
         installTaskListRequest = (async () => {
           const panel = document.getElementById('install-tasks-panel');
           const errorBox = document.getElementById('install-tasks-error');
+          const retries = document.getElementById('install-retries');
           try {
             const response = await callAppTool('install_task_list');
             if (!Array.isArray(response.tasks)) throw new Error('Invalid install task list');
             const tasks = response.tasks;
-            panel.classList.toggle('hidden', tasks.length === 0);
+            const en = lang === 'en';
             errorBox.classList.add('hidden');
             const pending = tasks.filter((task) => ['queued', 'preparing', 'awaiting-confirmation', 'installing'].includes(task.status));
+            pending.sort((a, b) => Number(b.status === 'awaiting-confirmation') - Number(a.status === 'awaiting-confirmation'));
+            panel.classList.toggle('hidden', pending.length === 0);
+            const failed = tasks.filter(task => ['failed', 'interrupted'].includes(task.status));
+            retries.hidden = failed.length === 0;
             document.getElementById('install-tasks-heading').textContent = lang === 'en'
               ? `Install tasks · ${pending.length} pending` : `安装任务 · ${pending.length} 项待完成`;
             document.getElementById('install-tasks-note').textContent = lang === 'en'
@@ -4539,13 +4710,15 @@
               : '关闭页面后任务继续；需要安装确认的任务会等待你返回。';
             document.getElementById('btn-refresh-install-tasks').textContent = lang === 'en' ? 'Refresh tasks' : '刷新任务';
             const list = document.getElementById('install-tasks-list');
-            list.innerHTML = tasks.map((task) => `<div class="scan-box" style="display:flex;gap:8px;align-items:center;">
+            const taskRows = rows => rows.map((task) => `<div class="scan-box" style="display:flex;gap:8px;align-items:center;">
               <div style="min-width:0;flex:1;overflow-wrap:anywhere;"><strong>${escapeHtml(task.options?.source || task.taskId)}</strong>
               <div>${escapeHtml(Bridge.installTaskProgress(task, lang).text)}</div>
               ${task.error ? `<div style="color:var(--high);">${escapeHtml(task.error.message || task.error)}</div>` : ''}
               ${task.completionWarning ? `<div style="color:var(--med);">${escapeHtml(task.completionWarning.message || task.completionWarning)}</div>` : ''}</div>
-              <button class="btn" data-install-task="${escapeHtml(task.taskId)}">${lang === 'en' ? 'View' : '查看'}</button></div>`).join('');
-            list.querySelectorAll('[data-install-task]').forEach((button) => button.addEventListener('click', () => {
+              <button class="btn" data-install-task="${escapeHtml(task.taskId)}">${task.status === 'awaiting-confirmation' ? (en ? 'Review scan' : '查看体检并确认') : ['failed', 'interrupted'].includes(task.status) ? (en ? 'Review failure' : '查看失败详情') : (en ? 'Progress' : '查看进度')}</button></div>`).join('');
+            list.innerHTML = taskRows(pending);
+            retries.innerHTML = failed.length ? '<strong>' + (en ? 'Failed or interrupted installs' : '安装失败或中断') + ' · ' + failed.length + '</strong><div class="management-list action-list">' + taskRows(failed) + '</div>' : '';
+            document.querySelectorAll('[data-install-task]').forEach((button) => button.addEventListener('click', () => {
               const task = tasks.find((item) => item.taskId === button.dataset.installTask);
               startInstallPrepare(task.options.source, task.options.expectedUpdateTarget, { ...task.options, taskId: task.taskId });
             }));
@@ -4553,6 +4726,8 @@
               installTaskListTimer = setTimeout(refreshInstallTaskList, 2500);
             }
           } catch (error) {
+            retries.hidden = true;
+            document.getElementById('install-tasks-list').replaceChildren();
             console.error('[agy-market:install-tasks] Could not read task list', error);
             panel.classList.remove('hidden');
             document.getElementById('install-tasks-details').open = true;
@@ -4610,7 +4785,7 @@
         errEl.textContent = error || '';
         const review = document.getElementById('btn-scan-review-backup');
         review.classList.toggle('hidden', !recoveryId);
-        review.onclick = recoveryId ? () => { void openExtensionManagement(recoveryId); } : null;
+        review.onclick = recoveryId ? () => { void openExtensionManagement(recoveryId, { backups: true }); } : null;
         const confirmBtn = document.getElementById('btn-scan-confirm');
         confirmBtn.disabled = !allowConfirm || loading;
         confirmBtn.textContent = loading && loadingText.includes('落盘')
@@ -4620,30 +4795,43 @@
             : retry ? (lang === 'en' ? 'Retry Install' : '重试安装') : t('btnConfirmInstall');
       }
 
-      function renderScanFindings(report, diff) {
+      function renderScanFindings(report, diff, localFiles) {
         const list = document.getElementById('scan-findings');
         const en = lang === 'en';
-        const groups = new Map();
-        const rank = { high: 0, medium: 1, low: 2 };
+        const { sections, highCount } = Bridge.groupScanFindings(report, diff);
         const kindLabels = en
           ? { indicator: 'Code indicator', capability: 'Declared capability', coverage: 'Scan coverage', policy: 'Install policy' }
           : { indicator: '代码迹象', capability: '配置声明', coverage: '扫描覆盖', policy: '安装规则' };
-        const findingKey = (finding) => JSON.stringify([finding.ruleId, finding.file, finding.line, finding.evidence, finding.evidenceKey]);
-        const newFindings = new Set((diff?.newFindings || []).map(findingKey));
-        for (const finding of report.findings || []) {
-          const isNew = newFindings.has(findingKey(finding));
-          const key = JSON.stringify([finding.ruleId, finding.category, finding.severity, finding.file, isNew, finding.evidence]);
-          if (!groups.has(key)) groups.set(key, { ...finding, isNew, count: 0, lines: new Set() });
-          const group = groups.get(key);
-          group.count += 1;
-          if (finding.line > 0 && group.lines.size < 6) group.lines.add(finding.line);
-        }
-        const ordered = [...groups.values()].sort((a, b) => (rank[a.severity] ?? 2) - (rank[b.severity] ?? 2) || Number(b.isNew) - Number(a.isNew));
         const coverage = report.coverage;
         const coverageText = coverage ? (en
           ? `Text checked in ${coverage.scannedTextFiles} files. ${coverage.unscannedTextFiles} text files exceeded the ${coverage.maxTextFileBytes / 1048576} MiB limit.`
           : `已逐行检查 ${coverage.scannedTextFiles} 个文本文件，${coverage.unscannedTextFiles} 个文本文件超过 ${coverage.maxTextFileBytes / 1048576} MiB 上限。`) : '';
         const omittedDependencies = coverage?.excludedDependencyDirectoryCount || 0;
+        const metrics = [
+          [diff ? (en ? 'New findings' : '新增风险项') : (en ? 'Findings' : '风险项'),
+            diff ? diff.newFindingsCount : report.findings.length],
+          [diff ? (en ? 'New high risk' : '新增高风险') : (en ? 'High risk' : '高风险'), highCount, highCount > 0],
+          [en ? 'Local files kept' : '保留本地文件', localFiles?.preserved.length ?? '—'],
+          [en ? 'Not checked line by line' : '未逐行检查', coverage ? report.fileCount - coverage.scannedTextFiles : '—', coverage?.unscannedTextFiles > 0],
+          [en ? 'Excluded dependency dirs' : '未扫依赖目录', coverage ? omittedDependencies : '—', omittedDependencies > 0]
+        ];
+        document.getElementById('scan-overview').innerHTML = metrics.map(([label, value, warning]) =>
+          `<div><span>${label}</span><strong class="${warning ? 'review-warning' : ''}">${escapeHtml(String(value))}</strong></div>`).join('');
+        const highlights = sections.current.filter(f => f.severity === 'high').concat(sections.review);
+        if (highlights.length) {
+          const jump = document.createElement('button');
+          jump.type = 'button';
+          jump.className = 'review-jump';
+          const labels = [...new Set(highlights.map(f => friendlyRuleLabel(f.ruleId, f.category)))];
+          jump.textContent = (en ? 'Review ' : '需核对 · ') + labels.slice(0, 3).join(en ? ', ' : '、') + (labels.length > 3 ? '…' : '') + ' ↓';
+          jump.onclick = () => {
+            const section = list.querySelector('[data-scan-group="' + (highlights[0].kind === 'policy' || highlights[0].kind === 'coverage' ? 'review' : 'current') + '"]');
+            section.open = true;
+            section.querySelector('summary').focus({ preventScroll: true });
+            section.scrollIntoView({ block: 'start' });
+          };
+          document.getElementById('scan-overview').append(jump);
+        }
         list.innerHTML = `
           <div class="scan-box">
             ${report.simulated ? `<div>${en ? 'Offline preview uses sample scan results.' : '离线预览使用示例体检结果。'}</div>` : ''}
@@ -4652,36 +4840,53 @@
             <div>${en ? 'Static checks do not execute plugins or verify the behavior of external services and dependencies.' : '静态体检不会执行插件，也无法验证外部服务和依赖的实际行为。'}</div>
           </div>
           ${diff ? `<div class="scan-box">${en ? `${diff.newFindingsCount} new findings and ${diff.unchangedFindingsCount} carried over.` : `本次新增 ${diff.newFindingsCount} 项，另有 ${diff.unchangedFindingsCount} 项沿用原版本。`}</div>` : ''}
-          ${ordered.length ? '' : `<div class="scan-box ok">${en ? 'No findings in the scanned scope.' : '本次扫描范围内没有命中风险规则。'}</div>`}
+          ${report.findings.length ? '' : `<div class="scan-box ok">${en ? 'No findings in the scanned scope.' : '本次扫描范围内没有命中风险规则。'}</div>`}
         `;
-        const more = document.createElement('button');
-        more.type = 'button';
-        more.className = 'btn';
-        let offset = 0;
-        function showNext() {
-          const html = ordered.slice(offset, offset + 12).map((finding) => {
-            const severity = finding.severity === 'high' ? 'high' : finding.severity === 'medium' ? 'medium' : 'low';
-            const lines = [...finding.lines].sort((a, b) => a - b).join(', ');
-            return `
-              <div class="finding-item ${severity}">
-                <strong>${escapeHtml(friendlyRuleLabel(finding.ruleId, finding.category))}</strong>
-                <div class="finding-meta">${escapeHtml(t(severity === 'high' ? 'riskHigh' : severity === 'medium' ? 'riskMed' : 'riskLow'))} · ${escapeHtml(kindLabels[finding.kind] || (en ? 'Notice' : '提示'))}${finding.isNew ? (en ? ' · New' : ' · 本次新增') : ''}</div>
-                <div>${escapeHtml(finding.explanation)}</div>
-                ${finding.file ? `<div class="finding-meta">${escapeHtml(finding.file)}${lines ? ` (${lines})` : ''}${finding.count > 1 ? ` · ×${finding.count}` : ''}</div>` : ''}
-                ${finding.evidence ? `<code class="finding-evidence">${escapeHtml(finding.evidence)}</code>` : ''}
-                ${finding.action ? `<div>${escapeHtml(finding.action)}</div>` : ''}
-              </div>
-            `;
-          }).join('');
-          more.insertAdjacentHTML('beforebegin', html);
-          offset += 12;
-          if (offset >= ordered.length) more.remove();
-          else more.textContent = en ? `Show more (${ordered.length - offset})` : `查看更多（${ordered.length - offset}）`;
-        }
-        if (ordered.length) {
-          list.append(more);
+        const titles = {
+          review: en ? 'Install policy and scan limits' : '安装规则与扫描限制',
+          current: diff ? (en ? 'New findings' : '本次新增') : (en ? 'Findings' : '体检发现'),
+          high: en ? 'Previous · High risk' : '沿用原版本 · 高风险',
+          medium: en ? 'Previous · Medium risk' : '沿用原版本 · 中风险',
+          low: en ? 'Previous · Low risk' : '沿用原版本 · 低风险'
+        };
+        for (const [key, ordered] of Object.entries(sections)) {
+          if (!ordered.length) continue;
+          const section = document.createElement('details');
+          section.className = 'scan-group';
+          section.dataset.scanGroup = key;
+          section.open = key === 'review' || key === 'current';
+          const label = document.createElement('summary');
+          label.textContent = titles[key] + ' · ' + ordered.reduce((total, row) => total + row.count, 0);
+          section.append(label);
+          list.append(section);
+          const more = document.createElement('button');
+          more.type = 'button';
+          more.className = 'btn';
+          let offset = 0;
+          function showNext() {
+            const html = ordered.slice(offset, offset + 12).map((finding) => {
+              const severity = finding.severity === 'high' ? 'high' : finding.severity === 'medium' ? 'medium' : 'low';
+              const lines = [...finding.lines].sort((a, b) => a - b).join(', ');
+              return `
+                <div class="finding-item ${severity}">
+                  <strong>${escapeHtml(friendlyRuleLabel(finding.ruleId, finding.category))}</strong>
+                  <div class="finding-meta">${escapeHtml(t(severity === 'high' ? 'riskHigh' : severity === 'medium' ? 'riskMed' : 'riskLow'))} · ${escapeHtml(kindLabels[finding.kind] || (en ? 'Notice' : '提示'))}${finding.isNew ? (en ? ' · New' : ' · 本次新增') : ''}</div>
+                  <div>${escapeHtml(finding.explanation)}</div>
+                  ${finding.file ? `<div class="finding-meta">${escapeHtml(finding.file)}${lines ? ` (${lines})` : ''}${finding.count > 1 ? ` · ×${finding.count}` : ''}</div>` : ''}
+                  ${finding.evidence ? `<code class="finding-evidence">${escapeHtml(finding.evidence)}</code>` : ''}
+                  ${finding.action ? `<div>${escapeHtml(finding.action)}</div>` : ''}
+                </div>
+              `;
+            }).join('');
+            more.insertAdjacentHTML('beforebegin', html);
+            offset += 12;
+            if (offset >= ordered.length) more.remove();
+            else more.textContent = en ? `Show more (${ordered.length - offset})` : `查看更多（${ordered.length - offset}）`;
+          }
+          section.append(more);
           more.addEventListener('click', showNext);
-          showNext();
+          if (section.open) showNext();
+          else section.addEventListener('toggle', showNext, { once: true });
         }
       }
 
@@ -5052,7 +5257,7 @@
         const en = lang === 'en';
         box.innerHTML = `<strong>${en ? 'Local files to keep' : '将保留的本地文件'} · ${plan.preserved.length}</strong>
           ${plan.legacy ? `<p>${en ? 'This older installation has no package file record. Matching program files will be updated; extra files will be kept. Review the list before continuing.' : '旧安装没有包文件归属记录。同名程序文件将更新，额外文件将保留，请核对后继续。'}</p>` : ''}
-          <ul style="max-height:160px;overflow:auto;word-break:break-all;">${plan.preserved.map((file) => `<li>${escapeHtml(file.path)}</li>`).join('')}</ul>
+          ${plan.preserved.length ? `<details${plan.requiresReview ? ' open' : ''}><summary>${en ? 'Review filenames' : '核对文件清单'}</summary><ul class="scan-files">${plan.preserved.map(file => `<li>${escapeHtml(file.path)}</li>`).join('')}</ul></details>` : ''}
           ${plan.requiresReview ? `<label><input type="checkbox" id="local-files-ack" /> ${en ? 'I reviewed and want to keep these extra files.' : '我已核对并同意保留这些额外文件。'}</label>` : ''}`;
       }
 
@@ -5096,6 +5301,8 @@
         document.getElementById('high-risk-ack-text').textContent = t('highRiskAck');
         document.getElementById('btn-scan-cancel').textContent = t('btnCancel');
         document.getElementById('btn-scan-confirm').className = 'btn btn-emerald';
+        document.getElementById('scan-overview').textContent = '';
+        document.getElementById('scan-review').scrollTop = 0;
         const findingsElReset = document.getElementById('scan-findings');
         findingsElReset.classList.remove('hidden');
         findingsElReset.innerHTML = '';
@@ -5123,7 +5330,7 @@
           if (!prep || seq !== prepareSeq || !document.getElementById('scan-modal').open) return;
           if (prep.installedResult) {
             closeModal('scan-modal');
-            showActivationModal({ ...prep.installedResult.activationGuide, completionWarning: prep.installedResult.completionWarning });
+            showActivationModal({ ...prep.installedResult.activationGuide, targetPath: prep.installedResult.targetPath, completionWarning: prep.installedResult.completionWarning });
             await refreshAfterInstall();
             renderCurrentView();
             return;
@@ -5161,7 +5368,7 @@
             const tgtSha = uc.targetCommitSha ? uc.targetCommitSha.slice(0, 7) : '';
             const pubDate = uc.publishedAt ? String(uc.publishedAt).slice(0, 10) : '';
             const curVerText = uc.currentVersion ? `v${uc.currentVersion}` : (enMode ? 'Unknown' : '未记录版本号');
-            const tgtVerText = uc.targetVersion ? `v${uc.targetVersion}` : 'main';
+            const tgtVerText = uc.targetVersion ? `v${uc.targetVersion}` : (enMode ? 'No version recorded' : '未记录版本号');
 
             let boxCls = 'scan-box info';
             let statusHeadline = enMode ? 'Installed Extension · Source Comparison' : '已安装扩展 · 版本比对';
@@ -5172,8 +5379,8 @@
               statusSub = enMode ? 'Verify the target before replacing local files.' : '请核对目标版本和提交后再决定是否覆盖。';
               document.getElementById('btn-scan-confirm').textContent = enMode ? 'Review replacement' : '确认覆盖';
             } else if (uc.status === 'update-available') {
-              boxCls = 'scan-box ok';
-              statusHeadline = enMode ? '↑ Update Available' : '↑ 发现可用新版本（建议更新）';
+              boxCls = report.requiresExplicitRiskAck || report.requiresCoverageReview ? 'scan-box warn' : 'scan-box info';
+              statusHeadline = enMode ? 'Update available' : '发现可用新版本';
               document.getElementById('btn-scan-confirm').className = 'btn btn-emerald';
               document.getElementById('btn-scan-confirm').textContent = enMode ? 'Confirm Update' : '确认更新版本';
             } else if (isUpToDate) {
@@ -5202,11 +5409,11 @@
                 ${pubDate ? `<span style="font-size:11px;color:var(--text-3);">${enMode ? 'Updated' : '远端更新'}：${escapeHtml(pubDate)}</span>` : ''}
               </div>
               <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;font-size:11.5px;font-family:var(--font-mono);background:rgba(0,0,0,0.14);padding:7px 10px;border-radius:8px;">
-                <div><span style="color:var(--text-3);">${enMode ? 'Installed' : '我们的当前版本'}：</span><strong>${escapeHtml(curVerText)}</strong>${curSha ? ` <span style="color:var(--text-3);">(${escapeHtml(curSha)})</span>` : ` <span style="color:var(--text-3);">(${enMode ? 'no SHA' : '无提交SHA'})</span>`}</div>
-                <div><span style="color:var(--text-3);">${enMode ? 'Latest' : '远端最新版本'}：</span><strong style="color:var(--emerald-bright);">${escapeHtml(tgtVerText)}</strong>${tgtSha ? ` <span style="color:var(--text-3);">(${escapeHtml(tgtSha)})</span>` : ''}</div>
+                <div><span style="color:var(--text-3);">${enMode ? 'Installed' : '当前版本'}：</span><strong>${escapeHtml(curVerText)}</strong>${curSha ? ` <span style="color:var(--text-3);">(${escapeHtml(curSha)})</span>` : ` <span style="color:var(--text-3);">(${enMode ? 'no SHA' : '无提交SHA'})</span>`}</div>
+                <div><span style="color:var(--text-3);">${enMode ? 'Target' : '目标版本'}：</span><strong style="color:var(--emerald-bright);">${escapeHtml(tgtVerText)}</strong>${tgtSha ? ` <span style="color:var(--text-3);">(${escapeHtml(tgtSha)})</span>` : ''}</div>
               </div>
               ${statusSub ? `<div style="font-size:11px;color:var(--text-2);">${escapeHtml(statusSub)}</div>` : ''}
-              ${uc.whatChanged?.summary ? `<div style="font-size:11px;color:var(--text-2);background:rgba(0,0,0,0.12);padding:6px 9px;border-radius:7px;max-height:92px;overflow-y:auto;white-space:pre-wrap;font-family:var(--font-mono);"><strong style="font-family:inherit;">${escapeHtml(uc.whatChanged.title || (enMode ? 'Recent Changes' : '最近更新内容'))}：</strong>\n${escapeHtml(uc.whatChanged.summary)}${uc.whatChanged.warning ? `\n${escapeHtml(uc.whatChanged.warning)}` : ""}${uc.whatChanged.truncated ? `\n${enMode ? "Comparison is truncated" : "对比内容已截断"}` : ""}</div>` : ''}
+              ${uc.whatChanged?.summary ? `<details><summary>${escapeHtml(uc.whatChanged.title || (enMode ? "Changes" : "查看更新说明"))}</summary><div style="font-size:11px;color:var(--text-2);background:rgba(0,0,0,0.12);padding:6px 9px;border-radius:7px;max-height:92px;overflow-y:auto;white-space:pre-wrap;font-family:var(--font-mono);">${escapeHtml(uc.whatChanged.summary)}${uc.whatChanged.warning ? `\n${escapeHtml(uc.whatChanged.warning)}` : ""}${uc.whatChanged.truncated ? `\n${enMode ? "Comparison is truncated" : "对比内容已截断"}` : ""}</div></details>` : ''}
             `;
             verEl.classList.remove('hidden');
           } else if (verEl) {
@@ -5262,7 +5469,7 @@
             conflictEl.classList.add('hidden');
           }
 
-          renderScanFindings(report, isUpdateWithDiff ? uc.riskDiff : null);
+          renderScanFindings(report, isUpdateWithDiff ? uc.riskDiff : null, prep.localFiles);
           if (prep.hostValidation?.ran && !prep.hostValidation.valid) {
             const notice = document.createElement('div');
             notice.className = 'scan-box warn';
@@ -5302,6 +5509,10 @@
       function showActivationModal(guide) {
         if (!guide) return;
         document.getElementById('activation-message').textContent = guide.message || '操作已完成。';
+        const location = document.getElementById('activation-location');
+        location.hidden = !guide.targetPath;
+        location.open = false;
+        document.getElementById('activation-path').textContent = guide.targetPath || '';
         const warning = document.getElementById('activation-warning');
         warning.hidden = !guide.completionWarning;
         warning.textContent = guide.completionWarning ? (lang === 'en' ? 'Installed with a recovery warning: ' : '文件已落盘，恢复过程中有告警：') +
@@ -5309,6 +5520,9 @@
         const status = document.getElementById('activation-status');
         status.textContent = guide.hostLoad ? [
           guide.installedOnDisk ? (lang === 'en' ? 'Files: installed' : '文件：已落盘') : (lang === 'en' ? 'Files: check required' : '文件：需要检查'),
+          guide.packageValidation?.status === 'passed' ? (lang === 'en' ? 'Package validation passed' : '包校验通过')
+            : guide.packageValidation?.status === 'failed' ? (lang === 'en' ? 'Package validation failed' : '包校验失败')
+            : (lang === 'en' ? 'CLI validation unavailable' : '未执行 CLI 校验'),
           lang === 'en' ? 'Host loading: unconfirmed (no runtime receipt)' : '宿主加载：未确认（尚无运行回执）',
           ...(guide.packageValidation?.issues || []).map((issue) => typeof issue === 'string' ? issue : issue.message || JSON.stringify(issue)),
           guide.checkedAt ? (lang === 'en' ? 'Checked: ' : '核对时间：') + new Date(guide.checkedAt).toLocaleString() : ''
@@ -5533,27 +5747,100 @@
         return names[status]?.[lang === 'en' ? 1 : 0] || status || (lang === 'en' ? 'Unknown' : '未知');
       }
 
+      let historyMode = '';
+      let focusedBackup = '';
+      let managementRefreshSequence = 0;
+
+      function historyTime(value) {
+        if (!value) return lang === 'en' ? 'Unknown time' : '时间未知';
+        const time = new Date(value);
+        if (!Number.isFinite(time.getTime())) return String(value);
+        return time.toLocaleString(lang, { year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' });
+      }
+
+      function backupOperation(operation) {
+        if (operation === 'rollback') return lang === 'en' ? 'Rollback' : '回退';
+        return lang === 'en' ? 'Update' : '更新';
+      }
+
+      function historyName(entry) {
+        if (entry.source === 'market-self-update') return 'AGY Market';
+        const installed = entry.extensionId && installedItems.find(item => item.id === entry.extensionId);
+        return installed?.displayName || entry.extensionId || entry.sourceLabel || entry.id;
+      }
+
       function renderManagementCenter(overview) {
         const list = document.getElementById('management-history');
         const en = lang === 'en';
         const tasks = overview.tasks;
+        const recovery = document.getElementById('recovery-actions');
+        const required = tasks.filter(task => task.status === 'recovery-required');
+        recovery.hidden = required.length === 0;
+        recovery.innerHTML = required.length ? '<strong>' + (en ? 'Recovery required' : '待恢复') + ' · ' + required.length + '</strong><div class="management-list action-list">' +
+          required.map(task => `<div class="panel-row">
+            <div><strong>${escapeHtml(task.extensionId || 'AGY Market')}</strong>
+              <div class="management-failure">${escapeHtml(task.error?.message || task.error || (en ? 'Review the backup before retrying.' : '请先核对备份，再重试。'))}</div>
+            </div>
+            <button type="button" class="btn" data-recover="${escapeHtml(task.extensionId || '')}" data-backup-id="${escapeHtml(task.id)}">${en ? 'Review recovery' : '查看恢复选项'}</button>
+          </div>`).join('') + '</div>' : '';
+        recovery.querySelectorAll('[data-recover]').forEach(button => button.addEventListener('click', () => {
+          if (button.dataset.recover) openExtensionManagement(button.dataset.recover, { backups: true, backupId: button.dataset.backupId });
+          else startInstallPrepare(officialMarketUrl);
+        }));
         const history = overview.history;
         const failures = Object.entries(overview.components || {}).filter(([, value]) => value.status === 'error');
         const counts = document.getElementById('management-counts');
         counts.textContent = [en ? `${tasks.length} tasks` : `${tasks.length} 项任务`, en ? `${history.length} backups` : `${history.length} 份备份`,
           failures.length && (en ? `${failures.length} sources failed` : `${failures.length} 项读取失败`)].filter(Boolean).join(' · ');
-        list.innerHTML = tasks.map((task) => `<article class="management-entry">
-          <strong>${escapeHtml(task.extensionId || (task.source === 'market-self-update' ? 'AGY Market' : task.id))}</strong>
-          <span class="management-counts">${escapeHtml([managementStatus(task.status), task.phase && task.phase !== task.status ? managementStatus(task.phase) : ''].filter(Boolean).join(' · '))}</span>
-          ${task.error ? `<div class="management-failure">${escapeHtml(task.error.message || task.error)}</div>` : ''}
-          ${task.source === 'extension-install' ? `<button class="btn" data-management-task="${escapeHtml(task.id)}">${en ? 'View / resume task' : '查看 / 继续任务'}</button>` : ''}
-          ${task.source === 'market-self-update' ? `<button class="btn" data-management-self-update>${en ? 'View market update' : '查看市场更新'}</button>` : ''}
-        </article>`).join('') + `<h3>${en ? 'Backup history' : '备份历史'}</h3>` + history.map((entry) => `<article class="management-entry">
-          <strong>${escapeHtml(entry.extensionId || entry.id || '')}</strong>
-          <span class="management-counts">${escapeHtml([entry.version, entry.createdAt, entry.operation].filter(Boolean).join(' · '))}</span>
-          ${entry.unavailableReason ? `<div>${escapeHtml(entry.unavailableReason)}</div>` : ''}
-          <button class="btn" data-history-extension="${escapeHtml(entry.extensionId || entry.id || '')}">${en ? 'Review backups' : '查看备份'}</button>
-        </article>`).join('') + (!history.length ? `<p>${en ? 'No backup history yet.' : '暂无备份历史。'}</p>` : '');
+        if (!historyMode) historyMode = tasks.length ? 'tasks' : 'backups';
+        const backups = historyMode === 'backups';
+        const query = document.getElementById('history-search');
+        query.placeholder = en ? 'Search name, ID or version' : '搜索扩展名称、编号或版本';
+        query.setAttribute('aria-label', query.placeholder);
+        const term = query.value.trim().toLowerCase();
+        const issues = document.getElementById('history-attention').checked;
+        const taskButton = document.getElementById('history-tasks');
+        const backupButton = document.getElementById('history-backups');
+        taskButton.setAttribute('aria-pressed', String(!backups));
+        backupButton.setAttribute('aria-pressed', String(backups));
+        taskButton.textContent = (en ? 'Tasks' : '操作记录') + ' · ' + tasks.length;
+        backupButton.textContent = (en ? 'Backups' : '版本备份') + ' · ' + history.length;
+        const rows = (backups ? history : tasks).filter(entry => {
+          if (issues && !entry.error && !entry.completionWarning && !entry.unavailableReason &&
+              !['failed', 'interrupted', 'unavailable', 'recovery-required'].includes(entry.status)) return false;
+          return !term || [historyName(entry), entry.extensionId, entry.id, entry.backupId, entry.previousVersion, entry.version]
+            .some(value => String(value || '').toLowerCase().includes(term));
+        });
+        const total = overview.historyTotal ?? history.length;
+        const description = [en ? `${rows.length} shown` : `显示 ${rows.length} 条`];
+        if (backups) description.push(en ? 'Opening a backup verifies its files.' : '打开备份时核验文件完整性。');
+        if (total > history.length) description.push(en ? `Includes the latest ${history.length} of ${total} backups.` : `仅包含最近 ${history.length} 份备份，共 ${total} 份。`);
+        document.getElementById('history-description').textContent = description.join(' · ');
+        list.innerHTML = rows.map(entry => {
+          const name = historyName(entry);
+          const hasBackup = backups || ['extension-update', 'extension-rollback'].includes(entry.source);
+          const action = hasBackup ? backupOperation(entry.operation || (entry.source === 'extension-rollback' ? 'rollback' : 'update'))
+            : entry.source === 'extension-install' ? (en ? 'Install' : '安装') : (en ? 'Market update' : '市场更新');
+          const versions = backups ? [entry.previousVersion || '?', entry.version || '?'].join(' → ') : entry.version;
+          const note = entry.unavailableReason || entry.error?.message || entry.error || entry.completionWarning?.message;
+          const meta = [action, versions, historyTime(entry.updatedAt || entry.createdAt)].filter(Boolean).join(' · ');
+          const status = backups && entry.status === 'completed' ? (en ? 'Archived' : '已归档') : managementStatus(entry.status);
+          return `<article class="management-entry history-entry">
+            <div><strong>${escapeHtml(name)}</strong>
+              <span class="history-state">${escapeHtml(status)}</span>
+              <div class="management-counts">${escapeHtml(meta)}</div>
+              ${note ? `<div class="management-failure">${escapeHtml(note)}</div>` : ''}
+            </div>
+            ${hasBackup ? `<button class="btn" data-history-extension="${escapeHtml(entry.extensionId)}" data-backup-id="${escapeHtml(entry.backupId || entry.id)}">${en ? 'Review backup' : '查看备份'}</button>` : ''}
+            ${entry.source === 'extension-install' ? `<button class="btn" data-management-task="${escapeHtml(entry.id)}">${en ? 'View task' : '查看任务'}</button>` : ''}
+            ${entry.source === 'market-self-update' ? `<button class="btn" data-management-self-update>${en ? 'View update' : '查看市场更新'}</button>` : ''}
+          </article>`;
+        }).join('');
+        if (!rows.length) {
+          const empty = term || issues ? (en ? 'No matches.' : '没有符合筛选条件的记录。')
+            : backups ? (en ? 'No retained version backups.' : '暂无保留的版本备份。') : (en ? 'No tasks.' : '暂无操作记录。');
+          list.innerHTML = `<p class="management-empty">${failures.length ? (en ? 'Some records could not be read.' : '部分记录读取失败，请查看错误详情。') : empty}</p>`;
+        }
         list.querySelectorAll('[data-management-task]').forEach((button) => button.addEventListener('click', async () => {
           button.disabled = true;
           try {
@@ -5563,7 +5850,7 @@
           finally { button.disabled = false; }
         }));
         list.querySelectorAll('[data-management-self-update]').forEach((button) => button.addEventListener('click', () => startInstallPrepare(officialMarketUrl)));
-        list.querySelectorAll('[data-history-extension]').forEach((button) => button.addEventListener('click', () => openExtensionManagement(button.dataset.historyExtension)));
+        list.querySelectorAll('[data-history-extension]').forEach((button) => button.addEventListener('click', () => openExtensionManagement(button.dataset.historyExtension, { backups: true, backupId: button.dataset.backupId })));
         const errorBox = document.getElementById('management-error');
         errorBox.hidden = failures.length === 0;
         errorBox.textContent = failures.flatMap(([name, value]) => [
@@ -5581,21 +5868,31 @@
       }
 
       async function refreshManagementCenter() {
+        const sequence = ++managementRefreshSequence;
         try {
           const overview = await callAppTool('management_overview', {});
+          if (sequence !== managementRefreshSequence) return;
           if (!Array.isArray(overview?.tasks) || !Array.isArray(overview?.history)) throw new Error('Invalid management overview');
           managementOverview = overview;
           renderManagementCenter(overview);
         } catch (error) {
+          if (sequence !== managementRefreshSequence) return;
+          managementOverview = null;
+          document.getElementById('management-history').textContent = '';
+          document.getElementById('history-description').textContent = '';
           showManagementError('management-error', error);
           document.getElementById('management-counts').textContent = lang === 'en' ? 'Could not refresh' : '刷新失败';
         }
       }
 
-      async function openExtensionManagement(id) {
+      async function openExtensionManagement(id, { backups = false, backupId = '' } = {}) {
         if (managementBusy) return;
         const seq = ++managementOpenSequence;
         managementExtensionId = id;
+        focusedBackup = backupId;
+        const backupHeading = document.getElementById('extension-backup-title');
+        backupHeading.closest('section').className = backups ? 'management-section backups-first' : 'management-section';
+        document.getElementById('extension-backup-summary').textContent = '';
         const item = installedItems.find((entry) => entry.id === id);
         const controls = ['btn-save-annotation', 'extension-personal-group', 'extension-personal-note', 'btn-manage-groups-from-extension'];
         document.getElementById('extension-management-title').textContent = item?.displayName || id;
@@ -5619,6 +5916,7 @@
         document.getElementById('extension-backups').textContent = lang === 'en' ? 'Loading backups…' : '正在读取备份…';
         document.getElementById('extension-host-control').textContent = lang === 'en' ? 'Checking host capabilities…' : '正在读取宿主能力…';
         openModal('extension-management-modal');
+        if (backups) backupHeading.focus();
         const results = await Promise.allSettled([callAppTool('extension_backups', { id }), callAppTool('host_management_capabilities', {}), callAppTool('extension_annotations', {})]);
         if (seq !== managementOpenSequence) return;
         const errors = results.filter((result) => result.status === 'rejected').map((result) => humanizeError(result.reason));
@@ -5642,19 +5940,45 @@
       }
 
       function renderExtensionBackups(response, id) {
-        if (!Array.isArray(response?.backups)) throw new Error('Invalid extension backup list');
+        if (!Array.isArray(response?.backups) || (response.id && response.id !== id)) throw new Error('Invalid extension backup list');
         const list = document.getElementById('extension-backups');
-        list.innerHTML = response.backups.map((backup) => `<article class="management-entry">
-          <strong>${escapeHtml(backup.version || (lang === 'en' ? 'Unknown version' : '未知版本'))}</strong>
-          <span>${escapeHtml([backup.createdAt, backup.operation, backup.status && managementStatus(backup.status)].filter(Boolean).join(' · '))}</span>
-          ${backup.unavailableReason ? `<div>${escapeHtml(backup.unavailableReason)}</div>` : ''}
-          ${backup.deleteReason && backup.status !== 'recovery-required' ? `<div>${escapeHtml(backup.deleteReason)}</div>` : ''}
+        const en = lang === 'en';
+        const items = [...response.backups];
+        const rank = item => item.backupId === focusedBackup ? 0 : item.status === 'recovery-required' ? 1 : 2;
+        items.sort((a, b) => rank(a) - rank(b));
+        const usable = items.filter(item => item.canRollback === true).length;
+        const summary = document.getElementById('extension-backup-summary');
+        const current = response.currentVersion || (en ? 'Unknown' : '未知');
+        summary.textContent = en ? `Current version ${current} · ${usable} of ${items.length} available for review`
+          : `当前版本 ${current} · 共 ${items.length} 份，可预览回退 ${usable} 份`;
+        if (focusedBackup && !items.some(item => item.backupId === focusedBackup)) {
+          summary.textContent += en ? ' · The selected backup is no longer available.' : ' · 选中的备份已不存在，请重新选择。';
+        }
+        list.innerHTML = items.map(backup => {
+          const selected = backup.backupId === focusedBackup;
+          const version = backup.version || (en ? 'Unknown version' : '未知版本');
+          const state = backup.canRollback === true ? (en ? 'Ready to review' : '可预览回退') : managementStatus(backup.status);
+          const when = [backupOperation(backup.operation), backup.nextVersion && `${version} → ${backup.nextVersion}`, historyTime(backup.createdAt)].filter(Boolean).join(' · ');
+          return `<article class="management-entry backup-entry${selected ? ' backup-selected' : ''}">
           <div class="management-actions">
-            <button type="button" class="btn" data-rollback-backup="${escapeHtml(backup.backupId)}" ${backup.canRollback === true ? '' : 'disabled'}>${lang === 'en' ? 'Review rollback' : '预览回滚'}</button>
+            <strong>${escapeHtml(version)}</strong>
+            <span class="history-state">${escapeHtml(state)}</span>
+            ${selected ? `<span class="backup-selected-label">${en ? 'Selected' : '已选中'}</span>` : ''}
+          </div>
+          <span class="management-counts">${escapeHtml(when)}</span>
+          ${backup.unavailableReason ? `<div class="management-failure">${escapeHtml(backup.unavailableReason)}</div>` : ''}
+          ${backup.deleteReason && backup.status !== 'recovery-required' ? `<div>${escapeHtml(backup.deleteReason)}</div>` : ''}
+          <details><summary>${en ? 'Backup ID and location' : '备份编号与位置'}</summary>
+            <div>${escapeHtml(backup.backupId)}</div><div>${escapeHtml(backup.backupPath || '')}</div>
+          </details>
+          <div class="management-actions">
+            ${backup.canRollback === true ? `<button type="button" class="btn" data-rollback-backup="${escapeHtml(backup.backupId)}">${en ? 'Review rollback' : '预览回退'}</button>`
+              : `<span aria-disabled="true" class="management-counts">${en ? 'Rollback unavailable' : '暂不可回退'}</span>`}
             ${backup.canDelete === true ? `<button type="button" class="btn btn-danger" data-delete-backup="${escapeHtml(backup.backupId)}">${escapeHtml(t('deleteExtensionBackup'))}</button>` : ''}
             ${backup.canReconcile === true ? `<button type="button" class="btn btn-emerald" data-reconcile-backup="${escapeHtml(backup.backupId)}">${escapeHtml(t('reconcileExtensionBackup'))}</button>` : ''}
           </div>
-        </article>`).join('') || `<p>${lang === 'en' ? 'No retained backups.' : '暂无保留的备份。'}</p>`;
+        </article>`;
+        }).join('') || `<p class="management-empty">${en ? 'No version backups. A successful extension update creates a backup of the previous version.' : '暂无版本备份。市场成功更新扩展时会保留更新前的版本。'}</p>`;
         list.querySelectorAll('[data-rollback-backup]').forEach((button) => button.addEventListener('click', () => reviewExtensionRollback(id, button.dataset.rollbackBackup)));
         for (const button of list.querySelectorAll('[data-delete-backup], [data-reconcile-backup]')) {
           button.addEventListener('click', () => {
@@ -5672,9 +5996,11 @@
         receiptBox.hidden = true;
         document.getElementById('extension-management-error').hidden = true;
         try {
-          if (deleting && !await showConfirm(lang === 'en'
-            ? `Permanently delete this backup? You will lose the option to restore it.\n\n${backup.backupPath}`
-            : `永久删除这份备份后将无法用它回退。\n\n${backup.backupPath}`, t('deleteExtensionBackup'))) return;
+          if (deleting) {
+            const prompt = lang === 'en' ? 'Permanently delete this backup? You will lose the option to restore it.' : '永久删除这份备份后将无法用它回退。';
+            const details = [id, backup.version, historyTime(backup.createdAt)].filter(Boolean).join(' · ');
+            if (!await showConfirm([prompt, details, backup.backupPath].join('\n\n'), t('deleteExtensionBackup'))) return;
+          }
           button.textContent = deleting ? (lang === 'en' ? 'Deleting…' : '正在删除…') : (lang === 'en' ? 'Verifying…' : '正在核对…');
           const args = { id, backupId: backup.backupId };
           const result = deleting
@@ -5683,6 +6009,7 @@
           if (result?.id !== id || result.backupId !== args.backupId || result.status !== (deleting ? 'deleted' : 'reconciled')) {
             throw new Error('Invalid extension backup management receipt');
           }
+          if (deleting && focusedBackup === backup.backupId) focusedBackup = '';
           receiptBox.textContent = deleting ? (lang === 'en' ? 'Backup deleted.' : '备份已删除。')
             : (lang === 'en' ? 'Installed files verified. The previous transaction is closed. You can scan again.' : '已核对当前程序文件并归档备份，可以重新扫描更新。');
           receiptBox.hidden = false;
@@ -5699,21 +6026,40 @@
         const files = (preview.localFiles?.preserved || []).map((file) => file.path).join('\n');
         return [en ? 'Replace this extension with the verified backup?' : '将此扩展替换为已核验的备份？',
           `${preview.id}: ${preview.currentVersion || '?'} → ${preview.previousVersion || '?'}`,
+          en ? 'Only extension code will be replaced. Current settings, data and extra files stay in place. Deleted data stays deleted.' : '只回退扩展程序，保留当前配置、数据和额外文件。已删除的数据不会恢复。',
           en ? 'The current version will be backed up. Host loading remains unconfirmed.' : '当前版本会先备份。宿主加载状态仍需单独确认。',
           preview.localFiles?.legacy ? (en ? 'Legacy receipt: historical local program changes cannot be identified.' : '旧安装记录无法追溯历史程序文件修改。') : '',
           files ? `${en ? 'Local files preserved:' : '将保留本地文件：'}\n${files}` : '',
-          `${en ? 'Review expires:' : '确认有效期至：'} ${preview.expiresAt}`].filter(Boolean).join('\n\n');
+          `${en ? 'Review expires' : '确认有效期至'} ${historyTime(preview.expiresAt)}`].filter(Boolean).join('\n\n');
       }
 
       async function reviewExtensionRollback(id, backupId) {
         if (managementBusy) return;
         managementBusy = true;
+        const seq = managementOpenSequence;
         document.getElementById('extension-management-error').hidden = true;
         document.getElementById('extension-management-receipt').hidden = true;
         try {
           const preview = await callAppTool('extension_rollback_prepare', { id, backupId });
           if (!preview?.rollbackId || preview.id !== id || preview.backupId !== backupId || preview.risk?.requiresConfirmation !== true) throw new Error('Invalid rollback preview');
-          if (!await showConfirm(rollbackConfirmationText(preview), lang === 'en' ? 'Confirm extension rollback' : '确认扩展回滚')) return;
+          const confirmed = seq === managementOpenSequence &&
+            await showConfirm(rollbackConfirmationText(preview), lang === 'en' ? 'Confirm extension rollback' : '确认扩展回退');
+          if (!confirmed || seq !== managementOpenSequence) {
+            if (preview.canCancel === true) {
+              const cancelled = await callAppTool('extension_rollback_cancel', { id, backupId, rollbackId: preview.rollbackId });
+              if (cancelled?.status !== 'cancelled' || cancelled.rollbackId !== preview.rollbackId || cancelled.id !== id || cancelled.backupId !== backupId) {
+                throw new Error('Invalid rollback cancellation receipt');
+              }
+            }
+            if (seq === managementOpenSequence) {
+              const box = document.getElementById('extension-management-receipt');
+              box.textContent = preview.canCancel === true
+                ? (lang === 'en' ? 'Preview cancelled. Installed files and backup unchanged.' : '已取消预览。当前安装和原备份均未更改。')
+                : (lang === 'en' ? 'Preview closed. Backup protection expires at ' : '已关闭预览，备份保护将于以下时间到期 ') + historyTime(preview.expiresAt);
+              box.hidden = false;
+            }
+            return;
+          }
           const receipt = await callAppTool('extension_rollback_commit', { rollbackId: preview.rollbackId, acceptRollbackReview: true });
           if (receipt?.status !== 'rolled-back' || receipt.id !== id) throw new Error('Invalid rollback receipt');
           const box = document.getElementById('extension-management-receipt');
@@ -5721,6 +6067,10 @@
           box.textContent = `${lang === 'en' ? 'Rollback complete' : '回滚完成'} · ${receipt.version}\n${receipt.targetPath}\n${lang === 'en' ? 'Previous version backup:' : '操作前备份：'} ${receipt.backupExistingPath}`;
           await loadInstalled();
           renderCurrentView();
+          const current = installedItems.find(item => item.id === id);
+          if (current) document.getElementById('extension-management-meta').textContent =
+            [friendlyTypeLabel(installedDisplayType(current)), current.version && 'v' + String(current.version).replace(/^v/i, ''), current.managed && t('localImportConnected')].filter(Boolean).join(' · ');
+          focusedBackup = '';
           renderExtensionBackups(await callAppTool('extension_backups', { id }), id);
           await refreshManagementCenter();
         } catch (error) { showManagementError('extension-management-error', error); }
@@ -5778,10 +6128,7 @@
 
       function applyCatalogSource(url = '') {
         if (currentCatalogUrl !== undefined && currentCatalogUrl !== url) {
-          catalogPageCache = new Map();
-          readmePreviewCache.clear();
-          recommendPoolCache = [];
-          featuredPluginsCache = [];
+          invalidateCatalogPages();
         }
         currentCatalogUrl = url;
         document.getElementById('setting-catalog-url').value = url;
@@ -5844,6 +6191,7 @@
         document.getElementById('webdav-url').value = s.webdavUrl || '';
         document.getElementById('webdav-user').value = s.webdavUser || '';
         document.getElementById('setting-block-scripts').classList.toggle('on', s.blockInstallScripts !== false);
+        document.getElementById('setting-block-scripts').setAttribute('aria-pressed', String(s.blockInstallScripts !== false));
         const marketUpdateToggle = document.getElementById('setting-auto-market-updates');
         marketUpdateToggle.classList.toggle('on', s.autoInstallMarketUpdates === true);
         marketUpdateToggle.setAttribute('aria-pressed', String(s.autoInstallMarketUpdates === true));
@@ -6022,7 +6370,11 @@
             if (currentPage === 'installed') renderInstalledGrid();
           }
         }
-        if (state.lastError && !state.lastResult?.failedCount) document.getElementById('updates-status').textContent = `${t('installedUpdateCheckFailed')} · ${state.lastError}`;
+        if (state.lastError && !state.lastResult?.failedCount) {
+          const when = state.lastSuccessAt ? new Date(state.lastSuccessAt).toLocaleString(lang) : (lang === 'en' ? 'None' : '尚无');
+          const action = lang === 'en' ? 'Last successful check · ' + when + '. Select Check Updates to retry.' : '上次成功检查 · ' + when + '。点击“检查扩展更新”重试。';
+          document.getElementById('updates-status').textContent = t('installedUpdateCheckFailed') + ' · ' + state.lastError + ' · ' + action;
+        }
         const unread = state.notifications.filter((item) => !item.acknowledgedAt);
         document.getElementById('updates-bell-dot').classList.toggle('hidden', unread.length === 0);
         const unseen = unread.filter((item) => !shownUpdateNotifications.has(item.key));
@@ -6128,7 +6480,10 @@
         }
         const safeIds = new Set(plan.safeIds);
         const safeQueue = res.updates.filter((item) => !updateCheckError && !item.checkFailed && safeIds.has(item.id) && !manualReviewTargets.has(item.targetKey));
-        const pausedCount = res.updates.length - safeQueue.length;
+        const orderedUpdates = [...res.updates].sort((a, b) => Number(Boolean(a.checkFailed)) - Number(Boolean(b.checkFailed)));
+        const ready = updateCheckError ? 0 : res.updates.filter(item => !item.checkFailed).length;
+        const stale = res.updates.length - ready;
+        const pausedCount = ready - safeQueue.length;
         const skipped = res.skippedUpdates || [];
         updatableIds = new Set(res.updates.map((u) => u.id));
         document.getElementById('cnt-updates').textContent = String(res.updates.length);
@@ -6136,13 +6491,12 @@
         const coverage = res.coverage;
         const total = status => coverage.filter(row => row.status === status).length;
         const compared = coverage ? total('current') + total('update') + total('local-newer') : 0;
-        const ready = res.updates.filter(item => !item.checkFailed).length;
         const checked = coverage ? (enMode
           ? `Compared ${compared} · Available ${ready} · Unconfirmed sources ${total('unconfirmed')} · Missing data ${total('unavailable')} · Local newer ${total('local-newer')}`
           : `已比对 ${compared} 项 · 可更新 ${ready} 项 · 来源待确认 ${total('unconfirmed')} 项 · 缺少版本依据 ${total('unavailable')} 项 · 本机较新 ${total('local-newer')} 项`)
           : enMode
-          ? `Checked ${res.checkedCount || 0} managed extensions. ${res.updates.length} available.`
-          : `已检查 ${res.checkedCount || 0} 项纳管扩展，${res.updates.length} 项可更新。`;
+          ? `Checked ${res.checkedCount || 0} managed extensions. ${ready} available.`
+          : `已检查 ${res.checkedCount || 0} 项纳管扩展，${ready} 项可更新。`;
         status.textContent = [
           checked,
           res.failedCount ? (enMode ? `${res.failedCount} checks failed.` : `${res.failedCount} 项检查失败。`) : '',
@@ -6159,23 +6513,18 @@
         const failuresOpen = expandFailures ?? box.querySelector('details[data-check-failures]')?.open;
         box.innerHTML = `
           ${coverage && total('unavailable') ? `<details class="scan-box"><summary>${enMode ? 'Missing comparable version or commit' : '查看缺少可比版本或提交的扩展'}</summary><ul>${coverage.filter(row => row.status === 'unavailable').map(row => '<li>' + escapeHtml(row.id) + '</li>').join('')}</ul></details>` : ''}
-          ${(res.failedChecks || []).length ? `<details class="scan-box" data-check-failures${failuresOpen ? ' open' : ''}>
-            <summary>${enMode ? 'View failed checks and retry' : '查看检查失败原因并重试'}</summary>
-            <ul>${res.failedChecks.map((item) => `<li><strong>${escapeHtml(item.name)}</strong> · ${escapeHtml(failureStage[item.stage] || (enMode ? 'Check' : '检查'))} · ${escapeHtml(item.error)}${item.retryAt ? (enMode ? ' · Retry after ' : ' · 可重试时间 ') + escapeHtml(new Date(item.retryAt).toLocaleString(lang)) : ''}<br />${enMode ? 'Last successful check' : '上次成功检查'}：${escapeHtml(item.lastSuccessAt ? new Date(item.lastSuccessAt).toLocaleString(lang) : (enMode ? 'None' : '尚无'))}</li>`).join('')}</ul>
-            <button class="btn" id="btn-retry-update-checks">${enMode ? 'Retry failed checks' : '仅重试失败项'}</button>
-          </details>` : ''}
           ${res.updates.length ? `<div style="display:flex;align-items:center;justify-content:space-between;gap:10px;padding-bottom:10px;border-bottom:1px solid var(--border);flex-wrap:wrap;">
-            <strong>${enMode ? `Available for batch: ${safeQueue.length} · Manual review: ${pausedCount}` : `可批量更新 ${safeQueue.length} 项，需单独确认 ${pausedCount} 项`}</strong>
+            <strong>${enMode ? `Available for batch: ${safeQueue.length} · Manual review: ${pausedCount}` : `可批量更新 ${safeQueue.length} 项，需单独确认 ${pausedCount} 项`}${stale ? (enMode ? ` · Recheck: ${stale}` : ` · 待重新核验 ${stale} 项`) : ''}</strong>
             ${safeQueue.length > 0 ? `<button id="btn-run-safe-updates" class="btn btn-emerald">${enMode ? `Update Safe Queue (${safeQueue.length})` : `一键更新 (${safeQueue.length})`}</button>` : ''}
           </div>` : ''}
           ${res.updates.length ? `<div style="display:flex;flex-direction:column;gap:8px;padding-top:10px;">
-            ${res.updates.map((u) => `
+            ${orderedUpdates.map((u) => `
               <div class="panel-row" style="flex-direction:column;align-items:stretch;gap:6px;">
                 <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
                   <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
                     <strong>${escapeHtml(u.name)}</strong>
                     <span style="font-size:11px;color:var(--text-3);">${escapeHtml(u.currentVersion)} → ${escapeHtml(u.latestVersion)}</span>
-                    ${u.checkFailed ? `<span class="pill-tag">${enMode ? 'Previous result · Recheck required' : '上次结果 · 待重新核验'}</span>` : ''}
+                    ${u.checkFailed || updateCheckError ? `<span class="pill-tag">${enMode ? 'Previous result · Recheck required' : '上次结果 · 待重新核验'}</span>` : ''}
                     ${u.previousRisk && u.latestRiskHint && u.previousRisk !== u.latestRiskHint ? `<span class="pill-tag">${enMode ? 'Risk changed' : '风险变动'}：${escapeHtml(friendlyRiskWord(u.previousRisk))} → ${escapeHtml(friendlyRiskWord(u.latestRiskHint))}</span>` : ''}
                     ${Array.isArray(u.addedCapabilities) && u.addedCapabilities.length > 0 ? `<span class="pill-tag"><span class="dot-ind dot-high"></span>${enMode ? 'New permissions' : '新增能力'}：${escapeHtml(u.addedCapabilities.map(friendlyCapLabel).join('、'))}</span>` : ''}
                     ${Array.isArray(u.latestCapabilities) && u.latestCapabilities.length > 0 ? `<span class="pill-tag">${escapeHtml(u.latestCapabilities.slice(0, 3).map(friendlyCapLabel).join(' · '))}</span>` : ''}
@@ -6193,6 +6542,11 @@
               </div>
             `).join('')}
           </div>` : ''}
+          ${(res.failedChecks || []).length ? `<details class="scan-box" data-check-failures${failuresOpen ? ' open' : ''}>
+            <summary>${enMode ? 'View failed checks and retry' : '查看检查失败原因并重试'}</summary>
+            <ul>${res.failedChecks.map((item) => `<li><strong>${escapeHtml(item.name)}</strong> · ${escapeHtml(failureStage[item.stage] || (enMode ? 'Check' : '检查'))} · ${escapeHtml(item.error)}${item.retryAt ? (enMode ? ' · Retry after ' : ' · 可重试时间 ') + escapeHtml(new Date(item.retryAt).toLocaleString(lang)) : ''}<br />${enMode ? 'Last successful check' : '上次成功检查'}：${escapeHtml(item.lastSuccessAt ? new Date(item.lastSuccessAt).toLocaleString(lang) : (enMode ? 'None' : '尚无'))}</li>`).join('')}</ul>
+            <button class="btn" id="btn-retry-update-checks">${enMode ? 'Retry failed checks' : '仅重试失败项'}</button>
+          </details>` : ''}
           ${skipped.length ? `<details data-skipped${skippedOpen ? ' open' : ''}>
             <summary>${enMode ? `Skipped updates (${skipped.length})` : `已跳过 (${skipped.length})`}</summary>
             ${skipped.map((u) => `<div class="panel-row">
@@ -6449,6 +6803,8 @@
           const group = button.dataset.instGroup;
           if (currentInstalledGroup === group) return;
           currentInstalledGroup = group;
+          try { localStorage.setItem('agy_market_installed_group', group); }
+          catch (error) { console.warn('[agy-market:installed] Cannot save group', error); }
           scrollCatalogTop();
           renderInstalledGrid();
         });
@@ -6456,10 +6812,6 @@
       document.querySelectorAll('[data-page]').forEach((b) => {
         b.addEventListener('click', () => switchPage(b.getAttribute('data-page')));
       });
-      document.querySelectorAll('[data-kpi]').forEach((card) => {
-        card.addEventListener('click', () => switchPage(card.getAttribute('data-kpi')));
-      });
-
       const toggleTheme = async () => {
         const next = document.documentElement.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
         try { applyThemeUi((await callAppTool('settings_set', { theme: next })).theme); }
@@ -6484,27 +6836,12 @@
         } catch (error) { showToast(humanizeError(error), 'error'); }
       });
 
-      document.getElementById('btn-kbd-focus').addEventListener('click', () => {
-        const input = document.getElementById('search-input');
-        const q = input.value.trim();
-        if (!q) {
-          input.focus();
-          return;
-        }
-        if (document.getElementById('ai-search-check').checked) {
-          input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
-          return;
-        }
-        if (currentPage === 'installed') {
-          resetInstalledPages();
-          renderInstalledGrid();
-        } else if (['plugins', 'themes', 'skills-mcp', 'saved'].includes(currentPage)) {
-          loadCatalog(false, 1, false);
-        }
-      });
+      document.getElementById('btn-kbd-focus').addEventListener('click', submitSearch);
       document.getElementById('btn-search-clear').addEventListener('click', () => {
         const input = document.getElementById('search-input');
+        clearTimeout(searchDebounce);
         input.value = '';
+        searchTerms[searchScope(currentPage)] = '';
         document.getElementById('btn-search-clear').classList.add('hidden');
         document.getElementById('sideload-banner').classList.add('hidden');
         input.focus();
@@ -6536,31 +6873,59 @@
         }
       });
 
-      document.getElementById('search-input').addEventListener('input', (e) => {
+      const searchBox = document.getElementById('search-input');
+      searchBox.addEventListener('compositionstart', () => {
+        clearTimeout(searchDebounce);
+        catalogLoadSeq++;
+      });
+      searchBox.addEventListener('compositionend', onSearchInput);
+      searchBox.addEventListener('input', onSearchInput);
+      function onSearchInput(e) {
+        clearTimeout(searchDebounce);
+        if (e.isComposing) return;
         const raw = e.target.value;
+        searchTerms[searchScope(currentPage)] = raw;
+        catalogLoadSeq++;
         const v = raw.trim();
         document.getElementById('btn-search-clear').classList.toggle('hidden', raw.length === 0);
         const isGh = /^https?:\/\/github\.com\/[^/]+\/[^/]+/i.test(v);
         document.getElementById('sideload-banner').classList.toggle('hidden', !isGh);
         if (isGh) document.getElementById('sideload-url-text').textContent = v;
-        resetInstalledPages();
+        if (currentPage === 'installed') resetInstalledPages();
+        else {
+          catalogMatches = null;
+          renderSearchControls();
+          scrollCatalogTop();
+          renderPrismDeck();
+        }
 
+        if (v) searchDebounce = setTimeout(runLocalSearch, 180);
+        else runLocalSearch();
+      }
+
+      function runLocalSearch() {
         clearTimeout(searchDebounce);
-        searchDebounce = setTimeout(() => {
-          if (v.length >= 2 && !isGh) recordBehavior({ query: v, weight: 2 });
-          if (currentPage === 'installed') {
-            renderInstalledGrid();
-          } else if (['plugins', 'themes', 'skills-mcp', 'saved'].includes(currentPage)) {
-            loadCatalog(false, 1, false);
-          }
-        }, 180);
+        const query = searchBox.value.trim();
+        if (query.length >= 2) recordBehavior({ query, weight: 2 });
+        if (currentPage === 'installed') {
+          resetInstalledPages();
+          renderInstalledGrid();
+        } else if (['plugins', 'themes', 'skills-mcp', 'saved'].includes(currentPage)) {
+          return loadCatalog(false, 1, false);
+        }
+      }
+
+      searchBox.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter' && !e.isComposing && e.keyCode !== 229) void submitSearch();
       });
 
-      document.getElementById('search-input').addEventListener('keydown', async (e) => {
-        if (e.key !== 'Enter') return;
-        if (!document.getElementById('ai-search-check').checked) return;
-        const q = e.target.value.trim();
-        if (!q) return;
+      async function submitSearch() {
+        const q = searchBox.value.trim();
+        if (!q) return searchBox.focus();
+        if (currentPage === 'installed' || !document.getElementById('ai-search-check').checked) {
+          return runLocalSearch();
+        }
+        const navigation = marketNavigationSeq;
         const cmd = `/find-plugin ${q}`;
         try {
           const res = await Bridge.sendChatMessage(cmd);
@@ -6568,17 +6933,23 @@
             showToast(lang === 'en' ? `Sent to chat: ${cmd}` : `已发送至对话：${cmd}`);
             return;
           }
-        } catch {
-          // fallback
+        } catch (error) {
+          console.warn('[agy-market:search] Could not send search to host', error.message);
         }
+        if (navigation !== marketNavigationSeq || searchBox.value.trim() !== q) return;
         const view = currentPage;
-        const pending = loadCatalog(false, 1, false);
+        const pending = runLocalSearch();
         const request = catalogLoadSeq;
         const result = await pending;
         if (!result || request !== catalogLoadSeq || view !== currentPage) return;
-        navigator.clipboard?.writeText(cmd).catch(() => {});
-        showToast(lang === 'en' ? `Filtered in-store & copied ${cmd} for chat` : `已在商店内精准匹配并复制对话指令：${cmd}`);
-      });
+        try {
+          await navigator.clipboard.writeText(cmd);
+          showToast(lang === 'en' ? `Filtered in-store & copied ${cmd} for chat` : `已筛选市场并复制对话指令：${cmd}`);
+        } catch (error) {
+          console.warn('[agy-market:search] Clipboard write failed', error.message);
+          showToast(lang === 'en' ? `Filtered locally. Copy manually: ${cmd}` : `已筛选市场，复制失败，请手动复制 ${cmd}`, 'error');
+        }
+      }
 
       document.getElementById('btn-quick-sideload').addEventListener('click', () => {
         const url = document.getElementById('search-input').value.trim();
@@ -6598,12 +6969,50 @@
         });
       });
 
+      function clearCatalogFilters() {
+        for (const id of filterSelects) document.getElementById(id).value = 'all';
+        document.getElementById('verified-filter').checked = false;
+        document.getElementById('group-repos').checked = false;
+        currentSubCat = 'all';
+        repositoryFilter = '';
+        scrollCatalogTop();
+        loadCatalog(false, 1);
+      }
+
+      document.getElementById('center-stage').addEventListener('click', (event) => {
+        const button = event.target.closest('button');
+        if (!button) return;
+        const section = button.dataset.searchSection;
+        if (section) {
+          repositoryFilter = '';
+          switchPage(section, { category: 'all', pageNumber: 1 });
+        } else if (button.dataset.repoItems) {
+          groupedPage = currentCatalogPage;
+          repositoryFilter = button.dataset.repoItems;
+          scrollCatalogTop();
+          loadCatalog(false, 1);
+        } else if (button.id === 'repository-filter') {
+          repositoryFilter = '';
+          scrollCatalogTop();
+          loadCatalog(false, groupedPage);
+        } else if (button.id === 'clear-filters' || button.hasAttribute('data-reset-filters')) {
+          clearCatalogFilters();
+        } else if (button.hasAttribute('data-empty-sideload')) {
+          document.getElementById('btn-sideload').click();
+        }
+      });
+
+      document.getElementById('catalog-health').addEventListener('click', async () => {
+        await switchPage('updates');
+        if (currentPage === 'updates') document.getElementById('catalog-intake').scrollIntoView({ block: 'start' });
+      });
+
       document.getElementById('verified-filter').addEventListener('change', () => {
         renderPrismDeck();
         loadCatalog(false, 1, false);
       });
 
-      ['status-filter', 'risk-filter', 'platform-filter', 'sort-select'].forEach((id) =>
+      [...filterSelects, 'sort-select', 'group-repos'].forEach((id) =>
         document.getElementById(id).addEventListener('change', async () => {
           loadCatalog(false, 1, false);
         })
@@ -6613,11 +7022,12 @@
 
       document.getElementById('btn-rec-collapse').addEventListener('click', () => {
         recCollapsed = !recCollapsed;
-        try { localStorage.setItem('agy_market_rec_collapsed', recCollapsed ? '1' : '0'); } catch {}
-        syncRecCollapseUi();
+        renderPrismDeck();
+        if (!recCollapsed) ensureRecommendPool().then(renderPrismDeck);
       });
 
       document.getElementById('btn-rec-refresh').addEventListener('click', async () => {
+        activePrismId = null;
         recRotateOffset += 7;
         await ensureRecommendPool(recommendPoolCache.length === 0);
         renderPrismDeck();
@@ -6650,6 +7060,15 @@
         document.getElementById('right-inspector').classList.remove('hidden');
         document.getElementById('view-inline').classList.add('hidden');
         switchPage('plugins');
+      });
+
+      document.getElementById('btn-insp-close').addEventListener('click', () => {
+        selectedItem = null;
+        inspectedInstalledId = null;
+        activePrismId = null;
+        document.getElementById('right-inspector').classList.add('awaiting-selection');
+        document.querySelectorAll('#catalog-grid .selected').forEach(card => card.classList.remove('selected'));
+        renderPrismDeck();
       });
 
       document.getElementById('btn-detail-close').addEventListener('click', () => closeModal('detail-modal'));
@@ -6788,7 +7207,7 @@
           closeModal('scan-modal');
           activeJob = null;
           if (res.snapshotId) showToast(`已创建安装前快照：${res.snapshotId}`);
-          showActivationModal({ ...res.activationGuide, completionWarning: res.completionWarning });
+          showActivationModal({ ...res.activationGuide, targetPath: res.targetPath, completionWarning: res.completionWarning });
           await refreshAfterInstall();
           renderCurrentView();
           if (selectedItem) selectItem(selectedItem, false);
@@ -6903,17 +7322,13 @@
       document.getElementById('btn-refresh-catalog').addEventListener('click', () => refreshMarketCatalog({ announceSuccess: true }));
       document.getElementById('btn-clear-asset-cache').addEventListener('click', async () => {
         await callAppTool('cache_clear', { assets: true, catalog: false });
-        proxiedIconCache.clear();
+        clearMediaCaches();
         showToast(lang === 'en' ? 'Network circuit breakers reset & icon cache cleared.' : '已重置网络熔断状态并清空本机图标缓存');
         await loadDiagnostics();
       });
       document.getElementById('btn-clear-all-cache').addEventListener('click', async () => {
         await callAppTool('cache_clear', { assets: true, catalog: true });
-        proxiedIconCache.clear();
-        recommendPoolCache = [];
-        featuredPluginsCache = [];
-        catalogPageCache = new Map();
-        readmePreviewCache.clear();
+        invalidateCatalogPages();
         showToast(lang === 'en' ? 'All caches cleared, syncing fresh catalog...' : '已清空全量缓存，正在重新拉取云端最新目录...');
         await refreshMarketCatalog({ announceSuccess: true });
         await loadDiagnostics();
@@ -6939,8 +7354,46 @@
       });
       document.getElementById('btn-check-market-version').addEventListener('click', () => startInstallPrepare(officialMarketUrl));
       document.getElementById('btn-reload-snaps').addEventListener('click', loadSnapshots);
+      let settingsSection = 'settings-general';
+      const settingsButtons = document.querySelectorAll('.settings-sections button');
+      for (const button of settingsButtons) {
+        button.addEventListener('click', () => {
+          settingsSection = button.getAttribute('aria-controls');
+          for (const tab of settingsButtons) {
+            tab.setAttribute('aria-pressed', String(button === tab));
+            document.getElementById(tab.getAttribute('aria-controls')).classList.toggle('hidden', button !== tab);
+          }
+          const save = document.getElementById('btn-save-settings');
+          save.dataset.i18n = settingsSection === 'settings-network' ? 'saveNetwork' : settingsSection === 'settings-backup' ? 'saveCloud' : 'btnSaveSettings';
+          save.textContent = t(save.dataset.i18n);
+          document.getElementById('view-settings').scrollIntoView({ block: 'start' });
+        });
+      }
+      function showHistoryMode(mode) {
+        historyMode = mode;
+        if (managementOverview) renderManagementCenter(managementOverview);
+        document.getElementById('management-history').scrollTop = 0;
+      }
+      document.getElementById('history-tasks').addEventListener('click', () => showHistoryMode('tasks'));
+      document.getElementById('history-backups').addEventListener('click', () => showHistoryMode('backups'));
+      document.getElementById('history-search').addEventListener('input', () => showHistoryMode(historyMode));
+      document.getElementById('history-attention').addEventListener('change', () => showHistoryMode(historyMode));
+      async function openBackupHistory() {
+        historyMode = 'backups';
+        document.getElementById('history-search').value = '';
+        document.getElementById('history-attention').checked = false;
+        await switchPage('updates');
+        if (currentPage !== 'updates') return;
+        const toggle = document.getElementById('btn-toggle-management');
+        if (toggle.getAttribute('aria-expanded') !== 'true') toggle.click();
+        document.getElementById('history-backups').focus();
+        document.getElementById('management-history').scrollTop = 0;
+        document.getElementById('management-center').scrollIntoView({ block: 'start' });
+      }
+      document.getElementById('btn-backup-history').addEventListener('click', openBackupHistory);
+      document.getElementById('btn-recovery-history').addEventListener('click', openBackupHistory);
       document.getElementById('setting-block-scripts').addEventListener('click', (e) => {
-        e.currentTarget.classList.toggle('on');
+        e.currentTarget.setAttribute('aria-pressed', String(e.currentTarget.classList.toggle('on')));
       });
       document.getElementById('setting-auto-market-updates').addEventListener('click', (e) => {
         const selected = e.currentTarget.classList.toggle('on');
@@ -6952,24 +7405,29 @@
           const routeOrderRaw = document.getElementById('setting-route-order')?.value || 'proxy,direct,mirror';
           const routeOrder = routeOrderRaw.split(',').map((s) => s.trim()).filter(Boolean);
           const token = document.getElementById('setting-token').value.trim();
-          const saved = await saveFormChanges({
+          const section = settingsSection;
+          const saved = await saveFormChanges(section === 'settings-network' ? {
             proxyPrefix: document.getElementById('setting-proxy').value.trim(),
             routeOrder,
             mirrors,
             catalogUrl: document.getElementById('setting-catalog-url').value.trim(),
-            ...(token ? { githubToken: token } : {}),
+            ...(token ? { githubToken: token } : {})
+          } : section === 'settings-backup' ? {
             gistId: document.getElementById('gist-id').value.trim(),
             webdavUrl: document.getElementById('webdav-url').value.trim(),
-            webdavUser: document.getElementById('webdav-user').value.trim(),
+            webdavUser: document.getElementById('webdav-user').value.trim()
+          } : {
             blockInstallScripts: document.getElementById('setting-block-scripts').classList.contains('on'),
             autoInstallMarketUpdates: document.getElementById('setting-auto-market-updates').classList.contains('on')
           });
-          if (formBaseline.catalogUrl !== saved.catalogUrl) {
-            savedFields.catalogUrl = saved.settingsRevision;
-            formBaseline.catalogUrl = saved.catalogUrl;
+          if (section === 'settings-network') {
+            if (formBaseline.catalogUrl !== saved.catalogUrl) {
+              savedFields.catalogUrl = saved.settingsRevision;
+              formBaseline.catalogUrl = saved.catalogUrl;
+            }
+            applyCatalogSource(saved.catalogUrl);
+            showGitHubTokenStatus(saved.hasGitHubToken);
           }
-          applyCatalogSource(saved.catalogUrl);
-          showGitHubTokenStatus(saved.hasGitHubToken);
           scheduleAutomaticUpdates(saved);
           document.getElementById('webdav-url-status').hidden = !saved.webdavUrlNeedsReview;
           showToast(lang === 'en' ? 'Settings saved locally.' : '设置已安全保存至本机。');
@@ -7166,12 +7624,24 @@
             document.getElementById('env-chip').textContent = 'MCP 已连接';
           }
           if (document.body.classList.contains('inline-mode-body')) return;
+          if (!initialCatalog && catalogIntakeState.status === 'loading') {
+            try {
+              const snapshot = await callAppTool('catalog_list', { pageSize: 1 });
+              if (catalogIntakeState.status === 'loading') renderCatalogSyncStatus(snapshot);
+            } catch (error) {
+              console.error('[agy-market:catalog] Cannot read local catalog summary', error);
+              if (catalogIntakeState.status === 'loading') {
+                catalogIntakeState = { status: 'failed' };
+                renderCatalogIntake();
+              }
+            }
+          }
           renderCurrentView();
           await Promise.all([refreshInstallTaskList(), initializeUpdateScheduleUI()]);
           if (selectedItem) selectItem(selectedItem, false);
           loadDiagnostics().catch(() => {});
           if (hostPlatform !== 'browser' && initialCatalog?.source !== 'preview-seed') {
-            if (initialCatalog?.isStale && !document.hidden) refreshMarketCatalog();
+            if (catalogIntakeState.isStale && !document.hidden) refreshMarketCatalog();
             setInterval(() => { if (!document.hidden) refreshMarketCatalog(); }, 6 * 60 * 60 * 1000);
           }
         })

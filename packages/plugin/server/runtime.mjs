@@ -5,7 +5,7 @@ import path from 'node:path';
 import readline from 'node:readline';
 import { fileURLToPath } from 'node:url';
 import { probeAgyCli } from './agy-bridge.mjs';
-import { PLUGIN_DOMAINS, verifiedCatalogCommit } from '../../shared/src/index.mjs';
+import { PLUGIN_DOMAINS } from '../../shared/src/index.mjs';
 import {
   applyBackupPreferences,
   createPatchSnapshot,
@@ -22,10 +22,10 @@ import {
 import {
   catalogIntakePresentation,
   catalogPresentation,
-  computeSectionAndDomainCounts,
   fetchCatalogPreviewImages,
   fetchReadme,
   filterCatalogItems,
+  searchCatalogSnapshot,
   getCatalog,
   getCatalogRepositoryMetadata,
   invalidateCatalogMemoryCache
@@ -43,7 +43,7 @@ import {
   initializeInstallTasks, shutdownInstallTasks, getProtectedInstallJobIds
 } from './install-tasks.mjs';
 import { cancelMarketSelfUpdate, getMarketUpdateStatus, stageMarketSelfUpdate } from './market-self-update.mjs';
-import { listExtensionBackups, deleteExtensionBackup, reconcileExtensionBackup, prepareExtensionRollback, commitExtensionRollback } from './extension-history.mjs';
+import { listExtensionBackups, deleteExtensionBackup, reconcileExtensionBackup, prepareExtensionRollback, cancelExtensionRollback, commitExtensionRollback } from './extension-history.mjs';
 import {
   getManagementOverview, getExtensionAnnotations, setExtensionAnnotation, changeExtensionGroup,
   buildDiagnosticReport, getHostManagementCapabilities
@@ -206,6 +206,8 @@ export const TOOL_DEFINITIONS = [
         riskHint: { type: 'string' },
         statusFilter: { type: 'string', enum: ['all', 'installed', 'not-installed', 'updatable'] },
         verifiedOnly: { type: 'boolean' },
+        groupByRepo: { type: 'boolean' },
+        repository: { type: 'string' },
         installedIds: { type: 'array', items: { type: 'string' } },
         updatableIds: { type: 'array', items: { type: 'string' } },
         sort: { type: 'string' },
@@ -381,6 +383,14 @@ export const TOOL_DEFINITIONS = [
     description: '核验备份并生成保留本地文件的回退预览（App-only）',
     inputSchema: { type: 'object', additionalProperties: false, required: ['id', 'backupId'], properties: {
       id: { type: 'string' }, backupId: { type: 'string' }
+    } },
+    _meta: { ui: { visibility: ['app'] } }
+  },
+  {
+    name: 'extension_rollback_cancel',
+    description: '取消未提交的回退预览，仅清理对应预览暂存目录（App-only）',
+    inputSchema: { type: 'object', additionalProperties: false, required: ['id', 'backupId', 'rollbackId'], properties: {
+      id: { type: 'string' }, backupId: { type: 'string' }, rollbackId: { type: 'string' }
     } },
     _meta: { ui: { visibility: ['app'] } }
   },
@@ -749,6 +759,7 @@ export async function handleToolCall(name, args = {}) {
     case 'extension_backup_delete': return deleteExtensionBackup(args);
     case 'extension_backup_reconcile': return reconcileExtensionBackup(args);
     case 'extension_rollback_prepare': return prepareExtensionRollback(args);
+    case 'extension_rollback_cancel': return cancelExtensionRollback(args);
     case 'extension_rollback_commit': return commitExtensionRollback(args);
     case 'open_market': {
       const { catalog, source, syncedAt } = await getCatalog({ preferLocal: true });
@@ -829,15 +840,8 @@ export async function handleToolCall(name, args = {}) {
         console.error('[agy-market:catalog] Invalid intake summary', { source: res.source, generatedAt: res.catalog.generatedAt });
       }
       const verifiedOnly = args.verifiedOnly === true;
-      const filtered = filterCatalogItems(res.catalog.items, args);
-      const categoryCounts = { all: res.catalog.itemCount };
-      for (const item of res.catalog.items) {
-        categoryCounts[item.category] = (categoryCounts[item.category] || 0) + 1;
-      }
-      const { sectionCounts, domainCounts } = computeSectionAndDomainCounts(res.catalog.items);
-      const filteredDomainCounts = verifiedOnly
-        ? computeSectionAndDomainCounts(res.catalog.items.filter(verifiedCatalogCommit)).domainCounts
-        : domainCounts;
+      const { items: filtered, matchCounts, domainCounts, verifiedCount, sectionCounts, categoryCounts } =
+        searchCatalogSnapshot(res.catalog, args);
       const pageSize = args.pageSize === 0 ? filtered.length || 1 : Math.min(Math.max(Number(args.pageSize) || 20, 1), 200);
       const totalPages = Math.max(1, Math.ceil(filtered.length / pageSize));
       const page = Math.min(Math.max(Number(args.page) || 1, 1), totalPages);
@@ -854,6 +858,8 @@ export async function handleToolCall(name, args = {}) {
         staleWarning: res.staleWarning,
         ...intake,
         verifiedOnly,
+        matchCounts,
+        verifiedCount,
         items,
         totalCount: res.catalog.itemCount,
         filteredCount: filtered.length,
@@ -863,7 +869,7 @@ export async function handleToolCall(name, args = {}) {
         categoryCounts,
         sectionCounts,
         pluginDomains: PLUGIN_DOMAINS,
-        domainCounts: filteredDomainCounts
+        domainCounts
       };
     }
     case 'catalog_preview_images': {

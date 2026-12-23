@@ -42,6 +42,23 @@ test('a recent download cannot outrank a newer seed or replace a newer local sna
   assert.throws(()=>market.validateRemoteSnapshot(older,{...local,source:'cache'},false),/older/);
 });
 
+test('并发读取复用同一份已校验目录，切换快照和清除缓存后重新读取', async t => {
+  const {seed, cache} = await setup(t);
+  const stamp = Date.parse(seed.generatedAt) + 1000;
+  await cache(new Date(stamp).toISOString());
+  const read = () => market.getCatalog({preferLocal:true});
+  const [a, b, c] = await Promise.all([read(), read(), read()]);
+  assert.equal(a.source, 'cache');
+  assert.equal(a.catalog, b.catalog);
+  assert.equal(a.catalog, c.catalog);
+  await cache(new Date(stamp + 1000).toISOString());
+  const next = await read();
+  assert.notEqual(next.catalog, a.catalog);
+  assert.equal(next.catalog.generatedAt, new Date(stamp + 1000).toISOString());
+  market.invalidateCatalogMemoryCache();
+  assert.notEqual((await read()).catalog, next.catalog);
+});
+
 test('a second window sees a newly committed cache without starting a new sync', async t => {
   const {cache} = await setup(t);
   await market.getCatalog({preferLocal:true});

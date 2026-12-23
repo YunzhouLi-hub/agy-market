@@ -180,3 +180,17 @@ test('a stale alias cannot replace newer verification for the same resolved bran
     assert.equal(result.items[0].latest.commitSha,recent.latest.commitSha);
   }
 });
+
+test('历史核验优先有清单线索的条目，分散仓库并保留低优先级候选', () => {
+  const item = (name, tags, stars, subdir = '') => ({
+    type: 'plugin', category: 'workflow', tags, stats: { stars },
+    repo: { url: 'https://github.com/example/' + name, defaultBranch: 'main', subdir }
+  });
+  const base = { items: [
+    item('external', ['openvsx'], 999), item('second', ['antigravity-plugin'], 5),
+    item('first', ['antigravity-plugin'], 10), item('first', ['antigravity-plugin'], 9, 'tools')
+  ] };
+  const first = queue.baselineCandidates(base, [], 3);
+  assert.deepEqual(first.map(row => row.name), ['first', 'second', 'external']);
+  assert.deepEqual(queue.baselineCandidates(base, first, 3).map(row => row.subdir), ['tools']);
+});

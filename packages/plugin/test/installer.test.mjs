@@ -1,4 +1,5 @@
 import test from 'node:test';
+import { groupScanFindings } from '../web/src/scan-review.mjs';
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import os from 'node:os';
@@ -549,6 +550,10 @@ test('installPrepare computes riskDiff showing only newly added findings on upda
     assert.equal(prep2.updateComparison.riskDiff.unchangedFindingsCount, 2);
     assert.equal(prep2.updateComparison.riskDiff.newFindingsCount, 1);
     assert.equal(prep2.updateComparison.riskDiff.newFindings[0].file, 'c.sh');
+    const review = groupScanFindings(prep2.scanReport, prep2.updateComparison.riskDiff);
+    assert.deepEqual(review.sections.current.map(row => row.file), ['c.sh']);
+    assert.equal(review.highCount, 1);
+    assert.deepEqual(review.sections.high.map(row => row.file).sort(), ['a.js', 'b.js']);
 
     // v1.2.0 keeps ONLY a.js & b.js -> 0 new findings
     const updNoNewRisk = createTarGzBuffer([
@@ -562,6 +567,9 @@ test('installPrepare computes riskDiff showing only newly added findings on upda
       fetchImpl: null
     });
     assert.equal(prep3.updateComparison.riskDiff.newFindingsCount, 0);
+    const unchanged = groupScanFindings(prep3.scanReport, prep3.updateComparison.riskDiff);
+    assert.equal(unchanged.highCount, 0);
+    assert.deepEqual(unchanged.sections.current, []);
     assert.equal(prep3.updateComparison.riskDiff.unchangedFindingsCount, 2);
   } finally {
     if (prevHome === undefined) delete process.env.AGY_MARKET_HOME_OVERRIDE;

@@ -1,4 +1,6 @@
 #!/usr/bin/env node
+import { groupScanFindings } from '../packages/plugin/web/src/scan-review.mjs';
+import { createMediaCache } from '../packages/plugin/web/src/media-cache.mjs';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { pathToFileURL, fileURLToPath } from 'node:url';
@@ -90,11 +92,7 @@ function buildMockBridgeScript(iconMap, sampleItems, sectionCounts, domainCounts
       const sectionCounts = window.__PREVIEW_SEC_COUNTS__;
       const domainCounts = window.__PREVIEW_DOM_COUNTS__;
 
-      function secOf(item) {
-        if (item.category === 'theme-patch' || item.type === 'patch') return 'themes';
-        if (item.type === 'mcp' || item.type === 'skill' || item.category === 'skills-mcp') return 'skills-mcp';
-        return 'plugins';
-      }
+      const secOf = ${classifyCatalogSection.toString()};
       function domOf(item) {
         const s = secOf(item);
         if (s === 'skills-mcp') return item.type === 'mcp' ? 'mcp' : 'skill';
@@ -226,6 +224,9 @@ function buildMockBridgeScript(iconMap, sampleItems, sectionCounts, domainCounts
       }
 
       return {
+        groupScanFindings: ${groupScanFindings.toString()},
+        createMediaCache: ${createMediaCache.toString()},
+        classifyCatalogSection: secOf,
         iconSvg,
         initBridge: async () => ({ mode: 'standalone-html-preview' }),
         openExternalLink: (url) => { if (url) window.open(url, '_blank', 'noopener,noreferrer'); },

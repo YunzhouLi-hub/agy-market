@@ -89,17 +89,12 @@ export function extractCatalogReadmePreview(markdown, repo) {
     .replace(/<(script|style|iframe|object|svg)\b[^>]*>[\s\S]*?(?:<\/\1\s*>|$)/gi, '')
     .replace(/<!--[\s\S]*?(?:-->|$)/g, '')
     .replace(/```[\s\S]*?(?:```|$)/g, '');
-  const screenshots = [];
   const base = `https://raw.githubusercontent.com/${repo.owner}/${repo.name}/${encodeURIComponent(repo.defaultBranch || 'main')}/${repo.subdir ? repo.subdir + '/' : ''}`;
-  const add = (input) => {
-    if (screenshots.length >= 3 || !input || /^(?:data|javascript|file|http):/i.test(input) || input.startsWith('//')) return;
-    let value;
-    try { value = new URL(input, base).href; } catch { return; }
-    const safe = catalogScreenshotUrls({ repo, screenshots: [value] })[0];
-    if (safe && !screenshots.includes(safe)) screenshots.push(safe);
-  };
-  for (const match of source.matchAll(/!\[[^\]\n]*\]\(\s*<?([^\s)>]+)>?(?:\s+"[^"]*")?\s*\)|<img\b[^>]*\bsrc\s*=\s*["']([^"']+)["'][^>]*>/gi)) add(match[1] || match[2]);
-  const text = source.replace(/<[^>]*>/g, ' ')
+  const screenshots = extractCatalogScreenshots(source, { repo }, base);
+  const text = source
+    .replace(/^ {0,3}\[[^\]\n]+\]:[ \t]*\S+.*$/gm, '')
+    .replace(/!\[[^\]\n]*\]\[[^\]\n]*\]/g, '')
+    .replace(/<[^>]*>/g, ' ')
     .replace(/!\[[^\]]*\]\([^)]*\)/g, '')
     .replace(/\[([^\]]+)\]\([^)]*\)/g, '$1')
     .replace(/^[ \t]*[#>*-]+\s*/gm, '').replace(/[`*_~]/g, '')
@@ -111,6 +106,7 @@ const previewDecoration = /(?:^|[\s/._-])(?:badges?|logos?|icons?|avatars?|spons
 
 export function extractCatalogScreenshots(markdown, item, baseUrl) {
   const content = String(markdown || '').slice(0, 150_000)
+    .replace(/<(script|style|iframe|object|svg)\b[^>]*>[\s\S]*?(?:<\/\1\s*>|$)/gi, '')
     .replace(/<!--[\s\S]*?(?:-->|$)/g, '')
     .replace(/^ {0,3}(`{3,}|~{3,})[^\n]*\n[\s\S]*?(?:^ {0,3}\1[`~]*[ \t]*\r?$|$(?![\s\S]))/gm, '')
     .replace(/(`+)[^`\n]+?\1/g, '');
@@ -124,21 +120,24 @@ export function extractCatalogScreenshots(markdown, item, baseUrl) {
   const repoPath = '/' + item.repo?.owner + '/' + item.repo?.name + '/';
   const screenshots = [];
   for (const [, alt, bracketed, plain, reference, attrs] of content.matchAll(
-    /!\[([^\]\n]*)\](?:\(\s*(?:<([^>\n]+)>|([^\s)]+))(?:\s+["'][^"'\n]*["'])?\s*\)|\[([^\]\n]*)\])?|<img\b([^>]+)>/gi
+    /!\[([^\]\n]*)\](?:\(\s*(?:<([^>\n]+)>|([^\s)]+))(?:\s+["'][^"'\n]*["'])?\s*\)|\[([^\]\n]*)\])?|<(?:img|source)\b([^>]+)>/gi
   )) {
     const attributes = new Map();
     for (const [, name, doubleQuoted, singleQuoted, unquoted] of (attrs || '').matchAll(
-      /(?:^|\s)(src|alt|width|height)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/gi
+      /(?:^|\s)(src|srcset|alt|width|height)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/gi
     )) {
       attributes.set(name.toLowerCase(), doubleQuoted ?? singleQuoted ?? unquoted);
     }
-    const src = attrs ? attributes.get('src') : bracketed || plain || references.get(refKey(reference || alt));
+    const src = attrs
+      ? attributes.get('src') || attributes.get('srcset')?.trim().split(/[\s,]/, 1)[0]
+      : bracketed || plain || references.get(refKey(reference || alt));
     const dimensions = [attributes.get('width'), attributes.get('height')];
     if (!src || src.length > 1024 || dimensions.some((size) => Number(size) > 0 && Number(size) <= 40)) continue;
     let url;
     try {
       const raw = src.trim().replace(/&amp;/g, '&').replace(/\\ /g, ' ');
-      const rootAsset = raw.startsWith('/') && !raw.startsWith('//');
+      if (raw.startsWith('//')) continue;
+      const rootAsset = raw.startsWith('/');
       const branch = encodeURIComponent(item.repo?.defaultBranch || 'main');
       url = rootAsset
         ? new URL('https://raw.githubusercontent.com' + repoPath + branch + raw)
@@ -153,6 +152,7 @@ export function extractCatalogScreenshots(markdown, item, baseUrl) {
         url = new URL('https://raw.githubusercontent.com' + repoPath + path.replace(/^(?:blob|raw)\//, ''));
       }
     }
+    if (url.hostname === 'raw.githubusercontent.com' && url.search === '?raw=true') url.search = '';
     const assetPath = url.pathname.toLowerCase().startsWith(repoPath.toLowerCase())
       ? url.pathname.slice(repoPath.length).split('/').slice(1).join('/') : url.pathname;
     if (previewDecoration.test(assetPath + ' ' + (alt || attributes.get('alt') || ''))) continue;
@@ -210,6 +210,12 @@ export function removeCatalogAliases(items) {
     });
   }
   return [...unique.values()];
+}
+
+export function classifyCatalogSection(item) {
+  if (item?.type === 'skill' || item?.type === 'mcp') return 'skills-mcp';
+  if (item?.type === 'patch' || item?.category === 'theme-patch') return 'themes';
+  return item?.category === 'skills-mcp' ? 'skills-mcp' : 'plugins';
 }
 
 export function catalogAliasIds(item) {
