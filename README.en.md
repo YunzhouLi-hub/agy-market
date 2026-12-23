@@ -8,7 +8,7 @@
 
 Offline Catalog, Personalized Recommendations, Existing Extension Adoption, Static Security Review & Multi-Mirror Acceleration
 
-[![Version](https://img.shields.io/badge/Version-v0.1.30-3b82f6?style=flat-square)](packages/plugin/plugin.json)
+[![Version](https://img.shields.io/badge/Version-v0.2.0-3b82f6?style=flat-square)](packages/plugin/plugin.json)
 [![CI](https://github.com/YunzhouLi-hub/agy-market/actions/workflows/ci.yml/badge.svg?style=flat-square)](https://github.com/YunzhouLi-hub/agy-market/actions/workflows/ci.yml)
 [![License](https://img.shields.io/badge/License-MIT-10b981?style=flat-square)](LICENSE)
 [![Catalog](https://img.shields.io/badge/Catalog-latest-0ea5e9?style=flat-square)](https://github.com/YunzhouLi-hub/agy-market/releases/tag/catalog-latest)
@@ -79,7 +79,7 @@ For a global AGY Market installation, select **Download and install update** in 
 
 Each release ZIP includes the latest [public catalog](https://github.com/YunzhouLi-hub/agy-market/releases/tag/catalog-latest) available at build time. You can browse and search plugins, themes, skills and MCP servers offline on first launch. Installing extensions requires a connection. Catalog updates sync independently of application releases. The development installation below uses the repository's bundled catalog.
 
-- **Version**: `v0.1.30`
+- **Version**: `v0.2.0`
 - **Runtime**: `Node.js >= 18.18.0` (`20+` recommended, zero runtime `node_modules` dependencies inside the plugin)
 - **Platforms**: `Windows` / `macOS` / `Linux`
 

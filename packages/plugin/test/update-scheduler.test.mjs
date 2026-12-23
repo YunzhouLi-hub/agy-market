@@ -315,6 +315,44 @@ test('scoped manual checks merge other results and scope whole-check errors to t
   assert.deepEqual((await scheduler.getStatus()).lastResult.batchPlan.safeIds, ['two']);
 });
 
+test('install receipts retire only matching failed checks and their persisted summary', async t => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'agy-failed-receipts-'));
+  t.after(() => fs.rm(root, { recursive: true, force: true }));
+  const paths = { root, installedFile: path.join(root, 'installed.json'), settingsFile: path.join(root, 'settings.json') };
+  const records = Object.fromEntries(['one', 'two'].map(id => [id, { id, type: 'plugin', updatedAt: '2026-12-22T00:00:00Z' }]));
+  const failedChecks = Object.values(records).map(record => ({
+    id: record.id, installationFingerprint: installationFingerprint(record), error: 'HTTP 403', stage: 'rate-limit'
+  }));
+  const scheduler = createUpdateScheduler({ paths });
+  const state = await scheduler.getStatus();
+  const file = path.join(root, 'update-schedule.json');
+  const save = () => fs.writeFile(paths.installedFile, JSON.stringify({ records }));
+  state.lastResult = {
+    checkedAt: new Date().toISOString(), checkedCount: 2, updates: [], skippedUpdates: [],
+    coverage: failedChecks.map(row => ({ ...row, status: 'failed' })), failedChecks, failedCount: 2
+  };
+  state.lastError = 'one: HTTP 403; two: HTTP 403';
+  await fs.writeFile(file, JSON.stringify(state));
+  await save();
+  assert.equal((await scheduler.getStatus()).lastResult.failedCount, 2);
+  records.one.lastUpdateJobId = 'new-install';
+  await save();
+  const partial = await scheduler.getStatus();
+  assert.deepEqual(partial.lastResult.failedChecks.map(row => row.id), ['two']);
+  assert.equal(partial.lastError, 'two: HTTP 403');
+  records.two.lastUpdateJobId = 'another-install';
+  await save();
+  await scheduler.refresh();
+  const saved = JSON.parse(await fs.readFile(file, 'utf8'));
+  assert.equal(saved.lastError, '');
+  assert.equal(saved.lastResult.failedCount, 0);
+  assert.deepEqual(saved.lastResult.coverage, []);
+  assert.equal(saved.lastSuccessAt, '');
+  state.lastError = 'catalog unavailable';
+  await fs.writeFile(file, JSON.stringify(state));
+  assert.equal((await scheduler.getStatus()).lastError, 'catalog unavailable');
+});
+
 test('status removes changed or uninstalled entries without waiting for the next scheduled check', async (t) => {
   const f = await fixture(t);
   const scheduler = f.create({ checkUpdates: async () => f.result([f.update('one'), f.update('two')]) });
