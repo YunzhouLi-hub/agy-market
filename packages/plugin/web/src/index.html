@@ -313,8 +313,15 @@
           </div>
         </section>
 
+        <!-- Main Dynamic Grid -->
+        <section id="catalog-grid" class="market-grid"></section>
+
+      <!-- Updates & Diagnostics / Settings & Backup Containers -->
+      <section id="view-updates" class="panel-stack hidden">
+        <div id="management-error" role="alert" class="scan-box danger" hidden></div>
+        <section id="recovery-actions" class="glass-slab panel-card" hidden></section>
         <section id="install-tasks-panel" class="glass-slab panel-card hidden" aria-label="安装任务">
-          <details id="install-tasks-details">
+          <details id="install-tasks-details" open>
             <summary id="install-tasks-heading">安装任务</summary>
             <p id="install-tasks-note" style="font-size:12px;">关闭页面后任务继续；需要安装确认的任务会等待你返回。</p>
             <div id="install-tasks-error" role="alert" class="scan-box danger hidden"></div>
@@ -323,12 +330,41 @@
           </details>
         </section>
 
-        <!-- Main Dynamic Grid -->
-        <section id="catalog-grid" class="market-grid"></section>
 
-      <!-- Updates & Diagnostics / Settings & Backup Containers -->
-      <section id="view-updates" class="panel-stack hidden">
-        <section id="catalog-intake" class="glass-slab catalog-intake" aria-labelledby="catalog-intake-title">
+        <div class="glass-slab panel-card">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;">
+            <strong data-i18n="updatesTitle">扩展更新</strong>
+            <button type="button" id="btn-check-updates" class="btn btn-emerald" data-i18n="btnCheckUpdates">检查扩展更新</button>
+          </div>
+          <div id="updates-status" style="font-size:12px;color:var(--text-2);" role="status" data-i18n="updatesEmpty">
+            点击右上角按钮检查所有已装社区扩展更新。
+          </div>
+          <details id="update-sources" hidden></details>
+          <div id="updates-list" style="font-size:12px;color:var(--text-2);"></div>
+        </div>
+        <section id="install-retries" class="glass-slab panel-card" hidden></section>
+        <div class="glass-slab panel-card">
+          <div class="panel-row">
+            <strong>AGY Market</strong>
+            <button type="button" id="btn-check-market-version" class="btn" data-i18n="btnCheckMarketVersion">检查 AGY Market 版本</button>
+          </div>
+          <div id="market-update-status" role="status" style="font-size:12px;color:var(--text-2);"></div>
+          <button type="button" id="btn-retry-market-view" class="btn hidden" data-i18n="marketUpdateRetryView">重试加载新版界面</button>
+        </div>
+        <div class="glass-slab panel-card" id="management-center">
+          <div class="management-heading">
+            <button type="button" id="btn-toggle-management" class="management-toggle" aria-expanded="false" aria-controls="management-content">
+              <span data-icon="ChevronRight" aria-hidden="true"></span><strong data-i18n="managementTitle">任务与历史</strong><span id="management-counts" class="management-counts" role="status"></span>
+            </button>
+            <button type="button" id="btn-refresh-management" class="btn" data-i18n="refreshManagement">刷新任务中心</button>
+          </div>
+          <div id="management-content" class="management-scroll" role="region" aria-labelledby="btn-toggle-management" tabindex="0" hidden>
+            <div id="management-history" class="management-list"></div>
+          </div>
+        </div>
+        <details class="glass-slab management-disclosure">
+          <summary data-i18n="catalogIntakeTitle">社区目录核验</summary>
+        <section id="catalog-intake" class="catalog-intake" aria-labelledby="catalog-intake-title">
           <div class="catalog-intake-header">
             <h2 id="catalog-intake-title" data-i18n="catalogIntakeTitle">社区目录核验</h2>
             <div class="catalog-intake-links">
@@ -352,40 +388,12 @@
           <div id="catalog-intake-attempts"></div>
         </section>
 
-        <div class="glass-slab panel-card" id="management-center">
-          <div class="management-heading">
-            <button type="button" id="btn-toggle-management" class="management-toggle" aria-expanded="false" aria-controls="management-content">
-              <span data-icon="ChevronRight" aria-hidden="true"></span><strong data-i18n="managementTitle">任务与历史</strong><span id="management-counts" class="management-counts" role="status"></span>
-            </button>
-            <button type="button" id="btn-refresh-management" class="btn" data-i18n="refreshManagement">刷新任务中心</button>
-          </div>
-          <div id="management-content" class="management-scroll" role="region" aria-labelledby="btn-toggle-management" tabindex="0" hidden>
-            <div id="management-error" role="alert" class="scan-box danger" hidden></div>
-            <div id="management-history" class="management-list"></div>
-          </div>
-        </div>
-        <div class="glass-slab panel-card">
-          <div class="panel-row">
-            <strong>AGY Market</strong>
-            <button type="button" id="btn-check-market-version" class="btn" data-i18n="btnCheckMarketVersion">检查 AGY Market 版本</button>
-          </div>
-          <div id="market-update-status" role="status" style="font-size:12px;color:var(--text-2);"></div>
-          <button type="button" id="btn-retry-market-view" class="btn hidden" data-i18n="marketUpdateRetryView">重试加载新版界面</button>
-        </div>
-        <div class="glass-slab panel-card">
-          <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;">
-            <strong data-i18n="updatesTitle">扩展更新</strong>
-            <button type="button" id="btn-check-updates" class="btn btn-emerald" data-i18n="btnCheckUpdates">检查扩展更新</button>
-          </div>
-          <div id="updates-status" style="font-size:12px;color:var(--text-2);" role="status" data-i18n="updatesEmpty">
-            点击右上角按钮检查所有已装社区扩展更新。
-          </div>
-          <details id="update-sources" hidden></details>
-          <div id="updates-list" style="font-size:12px;color:var(--text-2);"></div>
-        </div>
-        <div class="glass-slab panel-card">
+        </details>
+        <div id="diagnostics-error" role="alert" class="scan-box danger" hidden></div>
+        <details class="glass-slab management-disclosure" id="network-diagnostics">
+          <summary data-i18n="diagTitle">本机服务、网络与缓存诊断</summary>
+        <div class="panel-card">
           <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
-            <strong data-i18n="diagTitle">本机服务、网络熔断与缓存诊断</strong>
             <div style="display:flex;gap:6px;flex-wrap:wrap;">
               <button type="button" id="btn-refresh-diag" class="btn" style="padding:3px 10px;" data-i18n="btnRefreshDiag">刷新状态</button>
               <button type="button" id="btn-export-diagnostics" class="btn" data-i18n="exportDiagnostics">下载诊断 JSON</button>
@@ -397,7 +405,6 @@
               <button type="button" id="btn-clear-all-cache" class="btn" style="padding:3px 10px;" data-i18n="btnClearAllCache">清全量缓存并重建</button>
             </div>
           </div>
-          <div id="diagnostics-error" role="alert" class="scan-box danger" hidden></div>
           <div class="panel-row">
             <span data-i18n="diagBackendLabel">扩展市场后台服务</span>
             <span id="diag-mcp-status" style="color:var(--emerald-bright);font-size:11.5px;">● 已连接 · 本地极速运行（0 Token）</span>
@@ -427,31 +434,21 @@
             <span id="diag-config-protect" style="color:var(--emerald-bright);font-size:11.5px;" data-i18n-text="diagConfigProtectVal">● 严格只读，绝不擅自修改客户端核心配置</span>
           </div>
         </div>
+        </details>
       </section>
 
       <section id="view-settings" class="panel-stack hidden">
-        <div class="panel-grid">
+        <div class="settings-nav glass-slab">
+          <div class="settings-sections" role="group">
+            <button class="cat-pill" type="button" aria-pressed="true" aria-controls="settings-general" data-i18n="settingsGeneral">常用</button>
+            <button class="cat-pill" type="button" aria-pressed="false" aria-controls="settings-backup" data-i18n="settingsBackup">备份恢复</button>
+            <button class="cat-pill" type="button" aria-pressed="false" aria-controls="settings-network" data-i18n="settingsNetwork">网络与高级</button>
+          </div>
+          <button type="button" id="btn-save-settings" class="btn btn-emerald" data-i18n="btnSaveSettings">保存安装与更新</button>
+        </div>
+        <div id="settings-general" class="panel-grid">
           <div class="glass-slab panel-card">
-            <div style="display:flex;align-items:center;gap:8px;font-weight:650;">
-              <span data-icon="Globe"></span>
-              <span data-i18n="settingsNetTitle">多路 GitHub 网络加速设置</span>
-            </div>
-            <label style="font-size:11.5px;color:var(--text-2);" data-i18n="settingsProxyLabel">自定义 HTTPS 代理前缀（例如 https://ghfast.top/）</label>
-            <input id="setting-proxy" class="field-input" data-i18n-placeholder="settingsProxyPlaceholder" placeholder="留空则直连并自动回退内置镜像" />
-            <label for="setting-route-order" style="font-size:11.5px;color:var(--text-2);" data-i18n="settingsRouteOrderLabel">首次尝试线路的顺序</label>
-            <select id="setting-route-order" class="field-select">
-              <option value="proxy,direct,mirror">自定义代理 → 直连 GitHub → 内置镜像（默认）</option>
-              <option value="direct,mirror,proxy">直连 GitHub → 内置镜像 → 自定义代理</option>
-              <option value="mirror,proxy,direct">内置加速镜像 → 自定义代理 → 直连 GitHub</option>
-            </select>
-            <p style="font-size:11.5px;color:var(--text-2);" data-i18n="settingsRouteHelp">README、图标等公开内容优先使用同类请求最近验证成功的线路。带令牌的请求与官方安装包走直连，短暂断线时自动重试。</p>
-            <label style="font-size:11.5px;color:var(--text-2);" data-i18n="settingsMirrorsLabel">内置回退镜像列表（每行一个 https:// 前缀）</label>
-            <textarea id="setting-mirrors" class="field-textarea" placeholder="https://ghfast.top/&#10;https://ghproxy.net/"></textarea>
-            <label style="font-size:11.5px;color:var(--text-2);" data-i18n="settingsCatalogUrlLabel">云端索引地址</label>
-            <input id="setting-catalog-url" class="field-input" style="font-family:var(--font-mono);font-size:11.5px;" />
-            <label style="font-size:11.5px;color:var(--text-2);" data-i18n="settingsTokenLabel">GitHub 访问令牌（可选，提高下载限额与云同步用，永不外传）</label>
-            <input id="setting-token" class="field-input" type="password" autocomplete="new-password" placeholder="可选填写" />
-            <button type="button" id="btn-clear-token" class="btn" data-i18n="btnClearToken" hidden>清除已保存的令牌</button>
+            <strong data-i18n="settingsInstall">安装与更新</strong>
             <div class="panel-row">
               <span data-i18n="settingBlockScriptsLabel">默认禁用高危安装脚本（安全模式，绝不自动运行）</span>
               <button type="button" id="setting-block-scripts" class="toggle-switch on" aria-label="拦截高风险脚本"></button>
@@ -464,21 +461,23 @@
               <span id="setting-auto-market-updates-label" data-i18n="settingAutoMarketUpdatesLabel">自动更新 AGY Market 正式版</span>
               <button type="button" id="setting-auto-market-updates" class="toggle-switch" aria-labelledby="setting-auto-market-updates-label" aria-pressed="false"></button>
             </div>
-            <div style="display:flex;gap:8px;flex-wrap:wrap;padding-top:4px;">
-              <button id="btn-save-settings" class="btn btn-emerald" data-i18n="btnSaveSettings">保存设置</button>
-              <button id="btn-reset-settings" class="btn" data-i18n="btnResetSettings">恢复默认源</button>
-            </div>
           </div>
-
           <div class="glass-slab panel-card">
-            <div style="display:flex;align-items:center;gap:8px;font-weight:650;">
-              <span data-icon="Download"></span>
-              <span data-i18n="backupTitle">备份导出与 Dry-Run 恢复</span>
-            </div>
-            <div id="backup-export-summary" role="status" style="color:var(--text-2);font-size:12px"></div>
+            <strong data-i18n="settingsRetention">扩展回退备份</strong>
+            <span class="management-counts" data-i18n="settingsRetentionHint">成功更新或回退后清理较早的备份，保留待恢复和正在使用的备份。</span>
             <label for="setting-backup-retention" data-i18n="backupRetention">每个扩展保留备份数（1–20）</label>
             <div class="management-actions"><input id="setting-backup-retention" class="field-input" type="number" min="1" max="20" step="1" value="3" /><button id="btn-save-backup-retention" class="btn" data-i18n="saveBackupRetention">保存保留数量</button></div>
             <div id="backup-retention-status" role="status"></div>
+            <div><button id="btn-backup-history" type="button" class="btn" data-i18n="settingsHistory">查看备份历史</button></div>
+          </div>
+        </div>
+        <div id="settings-backup" class="panel-grid hidden">
+          <div class="glass-slab panel-card">
+            <div style="display:flex;align-items:center;gap:8px;font-weight:650;">
+              <span data-icon="Download"></span>
+              <span data-i18n="backupTitle">清单导出与恢复预览</span>
+            </div>
+            <div id="backup-export-summary" role="status" style="color:var(--text-2);font-size:12px"></div>
             <div style="display:flex;gap:8px;flex-wrap:wrap;">
               <button id="btn-export-backup" class="btn" data-i18n="btnExportBackup">导出 JSON 清单</button>
               <button id="btn-download-backup" class="btn" data-i18n="btnDownloadBackup">下载 .json 文件</button>
@@ -531,6 +530,31 @@
             <div id="snapshots-list" style="display:flex;flex-direction:column;gap:8px;font-size:12px;color:var(--text-2);" data-i18n="snapshotsEmpty">
               暂无补丁快照记录。
             </div>
+          </div>
+        </div>
+        <div id="settings-network" class="panel-grid hidden">
+          <div class="glass-slab panel-card">
+            <div style="display:flex;align-items:center;gap:8px;font-weight:650;">
+              <span data-icon="Globe"></span>
+              <span data-i18n="settingsNetTitle">多路 GitHub 网络加速设置</span>
+            </div>
+            <label style="font-size:11.5px;color:var(--text-2);" data-i18n="settingsProxyLabel">自定义 HTTPS 代理前缀（例如 https://ghfast.top/）</label>
+            <input id="setting-proxy" class="field-input" data-i18n-placeholder="settingsProxyPlaceholder" placeholder="留空则直连并自动回退内置镜像" />
+            <label for="setting-route-order" style="font-size:11.5px;color:var(--text-2);" data-i18n="settingsRouteOrderLabel">首次尝试线路的顺序</label>
+            <select id="setting-route-order" class="field-select">
+              <option value="proxy,direct,mirror">自定义代理 → 直连 GitHub → 内置镜像（默认）</option>
+              <option value="direct,mirror,proxy">直连 GitHub → 内置镜像 → 自定义代理</option>
+              <option value="mirror,proxy,direct">内置加速镜像 → 自定义代理 → 直连 GitHub</option>
+            </select>
+            <p style="font-size:11.5px;color:var(--text-2);" data-i18n="settingsRouteHelp">README、图标等公开内容优先使用同类请求最近验证成功的线路。带令牌的请求与官方安装包走直连，短暂断线时自动重试。</p>
+            <label style="font-size:11.5px;color:var(--text-2);" data-i18n="settingsMirrorsLabel">内置回退镜像列表（每行一个 https:// 前缀）</label>
+            <textarea id="setting-mirrors" class="field-textarea" placeholder="https://ghfast.top/&#10;https://ghproxy.net/"></textarea>
+            <label style="font-size:11.5px;color:var(--text-2);" data-i18n="settingsCatalogUrlLabel">云端索引地址</label>
+            <input id="setting-catalog-url" class="field-input" style="font-family:var(--font-mono);font-size:11.5px;" />
+            <label style="font-size:11.5px;color:var(--text-2);" data-i18n="settingsTokenLabel">GitHub 访问令牌（可选，提高下载限额与云同步用，永不外传）</label>
+            <input id="setting-token" class="field-input" type="password" autocomplete="new-password" placeholder="可选填写" />
+            <button type="button" id="btn-clear-token" class="btn" data-i18n="btnClearToken" hidden>清除已保存的令牌</button>
+            <div><button id="btn-reset-settings" class="btn" data-i18n="btnResetSettings">恢复默认源</button></div>
           </div>
         </div>
       </section>
@@ -645,8 +669,9 @@
         <progress id="scan-task-bytes" max="100" style="width:100%;accent-color:var(--emerald);"></progress>
       </div>
       <div id="scan-summary" style="font-size:11px;font-family:var(--font-mono);color:var(--text-3);word-break:break-all;"></div>
-      <div style="display:flex;flex-direction:column;gap:8px;overflow-y:auto;max-height:48vh;">
+      <div id="scan-review" class="scan-review">
         <div id="scan-version-card" class="scan-box info hidden" style="display:flex;flex-direction:column;gap:6px;"></div>
+        <div id="scan-overview" class="scan-overview"></div>
         <div id="scan-conversion" class="scan-box info hidden"></div>
         <div id="scan-local-files" class="scan-box info hidden"></div>
         <div id="scan-capabilities" class="scan-box hidden"></div>
@@ -734,6 +759,10 @@
       <div id="activation-message" style="font-size:12.5px;color:var(--text-2);line-height:1.6;"></div>
       <div id="activation-status" role="status" style="font-size:12px;white-space:pre-wrap;"></div>
       <div id="activation-warning" class="scan-box warn" role="alert" hidden></div>
+      <details id="activation-location" hidden>
+        <summary data-i18n="activationLocation">查看安装位置</summary>
+        <code id="activation-path"></code>
+      </details>
       <div id="activation-backup" hidden style="font-size:12px;color:var(--text-2);overflow-wrap:anywhere;"></div>
       <div id="activation-uri-row" class="hidden" style="align-items:center;justify-content:space-between;gap:8px;padding:8px 10px;border-radius:10px;background:var(--surface-2);border:1px solid var(--border);">
         <code id="activation-uri" style="font-size:11.5px;font-family:var(--font-mono);word-break:break-all;"></code>
@@ -1111,9 +1140,13 @@
           settingsCatalogUrlLabel: '云端索引源（catalog.json URL）',
           settingsTokenLabel: '可选 GitHub PAT（提升侧载限额 / Gist 同步，永不导出至清单）',
           btnClearToken: '清除已保存的令牌',
-          btnSaveSettings: '保存设置',
+          activationLocation: '查看安装位置',
+          settingsGeneral: '常用', settingsBackup: '备份恢复', settingsNetwork: '网络与高级',
+          settingsInstall: '安装与更新', settingsRetention: '扩展回退备份', settingsHistory: '查看备份历史',
+          settingsRetentionHint: '成功更新或回退后清理较早的备份，保留待恢复和正在使用的备份。',
+          btnSaveSettings: '保存安装与更新', saveNetwork: '保存网络设置', saveCloud: '保存云同步设置',
           btnResetSettings: '恢复默认源',
-          backupTitle: '备份导出与 Dry-Run 恢复',
+          backupTitle: '清单导出与恢复预览',
           btnExportBackup: '导出 JSON 清单',
           btnDownloadBackup: '下载 .json 文件',
           btnUploadBackup: '从文件导入',
@@ -1338,9 +1371,13 @@
           settingsCatalogUrlLabel: 'Remote Catalog URL (catalog.json)',
           settingsTokenLabel: 'Optional GitHub PAT (Higher rate limit / Gist sync, never exported)',
           btnClearToken: 'Clear saved token',
-          btnSaveSettings: 'Save Settings',
+          activationLocation: 'View installation path',
+          settingsGeneral: 'General', settingsBackup: 'Backup & restore', settingsNetwork: 'Network & advanced',
+          settingsInstall: 'Installation & updates', settingsRetention: 'Rollback backups', settingsHistory: 'View backup history',
+          settingsRetentionHint: 'Older backups are pruned after a successful update or rollback. Backups in use or needed for recovery are kept.',
+          btnSaveSettings: 'Save install & update settings', saveNetwork: 'Save network settings', saveCloud: 'Save sync settings',
           btnResetSettings: 'Reset Defaults',
-          backupTitle: 'Backup Export & Dry-Run Restore',
+          backupTitle: 'Export & preview restore',
           btnExportBackup: 'Export JSON Manifest',
           btnDownloadBackup: 'Download .json',
           btnUploadBackup: 'Import File',
@@ -3260,7 +3297,7 @@
           }
           if (result.cleanupWarning) message += ` 暂存文件清理失败：${result.cleanupWarning.path}。`;
         }
-        showActivationModal({ ...result.activationGuide, message });
+        showActivationModal({ ...result.activationGuide, targetPath: result.targetPath, message });
       }
 
       function renderCatalogGrid() {
@@ -3872,7 +3909,7 @@
               installed: ['Installed Extensions', 'Antigravity Global'],
               saved: ['Favorites', 'Your Saved Extensions & Tools'],
               updates: ['Tasks, Updates & Diagnostics', 'Install progress · Operation history · Restore backups'],
-              settings: ['Settings & Backup', 'Download Mirrors · Cloud Sync · Snapshots']
+              settings: ['Settings & Backup', 'Installation · Backup & restore · Network']
             }
           : {
               plugins: ['发现插件', '免费离线浏览 · 安装前自动体检'],
@@ -3881,7 +3918,7 @@
               installed: ['已安装管理', 'Antigravity 全局扩展'],
               saved: ['我的收藏', '你收藏的常用插件与扩展工具'],
               updates: ['任务、更新与诊断', '安装进度 · 操作历史 · 备份恢复'],
-              settings: ['设置与备份', '网络下载加速 · 云同步 · 原文件快照']
+              settings: ['设置与备份', '安装与更新 · 备份恢复 · 网络与高级']
             };
         const [h, s] = metaMap[currentPage] || metaMap.plugins;
         document.getElementById('stage-heading').textContent = h;
@@ -4578,13 +4615,18 @@
         installTaskListRequest = (async () => {
           const panel = document.getElementById('install-tasks-panel');
           const errorBox = document.getElementById('install-tasks-error');
+          const retries = document.getElementById('install-retries');
           try {
             const response = await callAppTool('install_task_list');
             if (!Array.isArray(response.tasks)) throw new Error('Invalid install task list');
             const tasks = response.tasks;
-            panel.classList.toggle('hidden', tasks.length === 0);
+            const en = lang === 'en';
             errorBox.classList.add('hidden');
             const pending = tasks.filter((task) => ['queued', 'preparing', 'awaiting-confirmation', 'installing'].includes(task.status));
+            pending.sort((a, b) => Number(b.status === 'awaiting-confirmation') - Number(a.status === 'awaiting-confirmation'));
+            panel.classList.toggle('hidden', pending.length === 0);
+            const failed = tasks.filter(task => ['failed', 'interrupted'].includes(task.status));
+            retries.hidden = failed.length === 0;
             document.getElementById('install-tasks-heading').textContent = lang === 'en'
               ? `Install tasks · ${pending.length} pending` : `安装任务 · ${pending.length} 项待完成`;
             document.getElementById('install-tasks-note').textContent = lang === 'en'
@@ -4592,13 +4634,15 @@
               : '关闭页面后任务继续；需要安装确认的任务会等待你返回。';
             document.getElementById('btn-refresh-install-tasks').textContent = lang === 'en' ? 'Refresh tasks' : '刷新任务';
             const list = document.getElementById('install-tasks-list');
-            list.innerHTML = tasks.map((task) => `<div class="scan-box" style="display:flex;gap:8px;align-items:center;">
+            const taskRows = rows => rows.map((task) => `<div class="scan-box" style="display:flex;gap:8px;align-items:center;">
               <div style="min-width:0;flex:1;overflow-wrap:anywhere;"><strong>${escapeHtml(task.options?.source || task.taskId)}</strong>
               <div>${escapeHtml(Bridge.installTaskProgress(task, lang).text)}</div>
               ${task.error ? `<div style="color:var(--high);">${escapeHtml(task.error.message || task.error)}</div>` : ''}
               ${task.completionWarning ? `<div style="color:var(--med);">${escapeHtml(task.completionWarning.message || task.completionWarning)}</div>` : ''}</div>
-              <button class="btn" data-install-task="${escapeHtml(task.taskId)}">${lang === 'en' ? 'View' : '查看'}</button></div>`).join('');
-            list.querySelectorAll('[data-install-task]').forEach((button) => button.addEventListener('click', () => {
+              <button class="btn" data-install-task="${escapeHtml(task.taskId)}">${task.status === 'awaiting-confirmation' ? (en ? 'Review scan' : '查看体检并确认') : ['failed', 'interrupted'].includes(task.status) ? (en ? 'Review failure' : '查看失败详情') : (en ? 'Progress' : '查看进度')}</button></div>`).join('');
+            list.innerHTML = taskRows(pending);
+            retries.innerHTML = failed.length ? '<strong>' + (en ? 'Failed or interrupted installs' : '安装失败或中断') + ' · ' + failed.length + '</strong><div class="management-list action-list">' + taskRows(failed) + '</div>' : '';
+            document.querySelectorAll('[data-install-task]').forEach((button) => button.addEventListener('click', () => {
               const task = tasks.find((item) => item.taskId === button.dataset.installTask);
               startInstallPrepare(task.options.source, task.options.expectedUpdateTarget, { ...task.options, taskId: task.taskId });
             }));
@@ -4606,6 +4650,8 @@
               installTaskListTimer = setTimeout(refreshInstallTaskList, 2500);
             }
           } catch (error) {
+            retries.hidden = true;
+            document.getElementById('install-tasks-list').replaceChildren();
             console.error('[agy-market:install-tasks] Could not read task list', error);
             panel.classList.remove('hidden');
             document.getElementById('install-tasks-details').open = true;
@@ -4673,30 +4719,43 @@
             : retry ? (lang === 'en' ? 'Retry Install' : '重试安装') : t('btnConfirmInstall');
       }
 
-      function renderScanFindings(report, diff) {
+      function renderScanFindings(report, diff, localFiles) {
         const list = document.getElementById('scan-findings');
         const en = lang === 'en';
-        const groups = new Map();
-        const rank = { high: 0, medium: 1, low: 2 };
+        const { sections, highCount } = Bridge.groupScanFindings(report, diff);
         const kindLabels = en
           ? { indicator: 'Code indicator', capability: 'Declared capability', coverage: 'Scan coverage', policy: 'Install policy' }
           : { indicator: '代码迹象', capability: '配置声明', coverage: '扫描覆盖', policy: '安装规则' };
-        const findingKey = (finding) => JSON.stringify([finding.ruleId, finding.file, finding.line, finding.evidence, finding.evidenceKey]);
-        const newFindings = new Set((diff?.newFindings || []).map(findingKey));
-        for (const finding of report.findings || []) {
-          const isNew = newFindings.has(findingKey(finding));
-          const key = JSON.stringify([finding.ruleId, finding.category, finding.severity, finding.file, isNew, finding.evidence]);
-          if (!groups.has(key)) groups.set(key, { ...finding, isNew, count: 0, lines: new Set() });
-          const group = groups.get(key);
-          group.count += 1;
-          if (finding.line > 0 && group.lines.size < 6) group.lines.add(finding.line);
-        }
-        const ordered = [...groups.values()].sort((a, b) => (rank[a.severity] ?? 2) - (rank[b.severity] ?? 2) || Number(b.isNew) - Number(a.isNew));
         const coverage = report.coverage;
         const coverageText = coverage ? (en
           ? `Text checked in ${coverage.scannedTextFiles} files. ${coverage.unscannedTextFiles} text files exceeded the ${coverage.maxTextFileBytes / 1048576} MiB limit.`
           : `已逐行检查 ${coverage.scannedTextFiles} 个文本文件，${coverage.unscannedTextFiles} 个文本文件超过 ${coverage.maxTextFileBytes / 1048576} MiB 上限。`) : '';
         const omittedDependencies = coverage?.excludedDependencyDirectoryCount || 0;
+        const metrics = [
+          [diff ? (en ? 'New findings' : '新增风险项') : (en ? 'Findings' : '风险项'),
+            diff ? diff.newFindingsCount : report.findings.length],
+          [diff ? (en ? 'New high risk' : '新增高风险') : (en ? 'High risk' : '高风险'), highCount, highCount > 0],
+          [en ? 'Local files kept' : '保留本地文件', localFiles?.preserved.length ?? '—'],
+          [en ? 'Not checked line by line' : '未逐行检查', coverage ? report.fileCount - coverage.scannedTextFiles : '—', coverage?.unscannedTextFiles > 0],
+          [en ? 'Excluded dependency dirs' : '未扫依赖目录', coverage ? omittedDependencies : '—', omittedDependencies > 0]
+        ];
+        document.getElementById('scan-overview').innerHTML = metrics.map(([label, value, warning]) =>
+          `<div><span>${label}</span><strong class="${warning ? 'review-warning' : ''}">${escapeHtml(String(value))}</strong></div>`).join('');
+        const highlights = sections.current.filter(f => f.severity === 'high').concat(sections.review);
+        if (highlights.length) {
+          const jump = document.createElement('button');
+          jump.type = 'button';
+          jump.className = 'review-jump';
+          const labels = [...new Set(highlights.map(f => friendlyRuleLabel(f.ruleId, f.category)))];
+          jump.textContent = (en ? 'Review ' : '需核对 · ') + labels.slice(0, 3).join(en ? ', ' : '、') + (labels.length > 3 ? '…' : '') + ' ↓';
+          jump.onclick = () => {
+            const section = list.querySelector('[data-scan-group="' + (highlights[0].kind === 'policy' || highlights[0].kind === 'coverage' ? 'review' : 'current') + '"]');
+            section.open = true;
+            section.querySelector('summary').focus({ preventScroll: true });
+            section.scrollIntoView({ block: 'start' });
+          };
+          document.getElementById('scan-overview').append(jump);
+        }
         list.innerHTML = `
           <div class="scan-box">
             ${report.simulated ? `<div>${en ? 'Offline preview uses sample scan results.' : '离线预览使用示例体检结果。'}</div>` : ''}
@@ -4705,36 +4764,53 @@
             <div>${en ? 'Static checks do not execute plugins or verify the behavior of external services and dependencies.' : '静态体检不会执行插件，也无法验证外部服务和依赖的实际行为。'}</div>
           </div>
           ${diff ? `<div class="scan-box">${en ? `${diff.newFindingsCount} new findings and ${diff.unchangedFindingsCount} carried over.` : `本次新增 ${diff.newFindingsCount} 项，另有 ${diff.unchangedFindingsCount} 项沿用原版本。`}</div>` : ''}
-          ${ordered.length ? '' : `<div class="scan-box ok">${en ? 'No findings in the scanned scope.' : '本次扫描范围内没有命中风险规则。'}</div>`}
+          ${report.findings.length ? '' : `<div class="scan-box ok">${en ? 'No findings in the scanned scope.' : '本次扫描范围内没有命中风险规则。'}</div>`}
         `;
-        const more = document.createElement('button');
-        more.type = 'button';
-        more.className = 'btn';
-        let offset = 0;
-        function showNext() {
-          const html = ordered.slice(offset, offset + 12).map((finding) => {
-            const severity = finding.severity === 'high' ? 'high' : finding.severity === 'medium' ? 'medium' : 'low';
-            const lines = [...finding.lines].sort((a, b) => a - b).join(', ');
-            return `
-              <div class="finding-item ${severity}">
-                <strong>${escapeHtml(friendlyRuleLabel(finding.ruleId, finding.category))}</strong>
-                <div class="finding-meta">${escapeHtml(t(severity === 'high' ? 'riskHigh' : severity === 'medium' ? 'riskMed' : 'riskLow'))} · ${escapeHtml(kindLabels[finding.kind] || (en ? 'Notice' : '提示'))}${finding.isNew ? (en ? ' · New' : ' · 本次新增') : ''}</div>
-                <div>${escapeHtml(finding.explanation)}</div>
-                ${finding.file ? `<div class="finding-meta">${escapeHtml(finding.file)}${lines ? ` (${lines})` : ''}${finding.count > 1 ? ` · ×${finding.count}` : ''}</div>` : ''}
-                ${finding.evidence ? `<code class="finding-evidence">${escapeHtml(finding.evidence)}</code>` : ''}
-                ${finding.action ? `<div>${escapeHtml(finding.action)}</div>` : ''}
-              </div>
-            `;
-          }).join('');
-          more.insertAdjacentHTML('beforebegin', html);
-          offset += 12;
-          if (offset >= ordered.length) more.remove();
-          else more.textContent = en ? `Show more (${ordered.length - offset})` : `查看更多（${ordered.length - offset}）`;
-        }
-        if (ordered.length) {
-          list.append(more);
+        const titles = {
+          review: en ? 'Install policy and scan limits' : '安装规则与扫描限制',
+          current: diff ? (en ? 'New findings' : '本次新增') : (en ? 'Findings' : '体检发现'),
+          high: en ? 'Previous · High risk' : '沿用原版本 · 高风险',
+          medium: en ? 'Previous · Medium risk' : '沿用原版本 · 中风险',
+          low: en ? 'Previous · Low risk' : '沿用原版本 · 低风险'
+        };
+        for (const [key, ordered] of Object.entries(sections)) {
+          if (!ordered.length) continue;
+          const section = document.createElement('details');
+          section.className = 'scan-group';
+          section.dataset.scanGroup = key;
+          section.open = key === 'review' || key === 'current';
+          const label = document.createElement('summary');
+          label.textContent = titles[key] + ' · ' + ordered.reduce((total, row) => total + row.count, 0);
+          section.append(label);
+          list.append(section);
+          const more = document.createElement('button');
+          more.type = 'button';
+          more.className = 'btn';
+          let offset = 0;
+          function showNext() {
+            const html = ordered.slice(offset, offset + 12).map((finding) => {
+              const severity = finding.severity === 'high' ? 'high' : finding.severity === 'medium' ? 'medium' : 'low';
+              const lines = [...finding.lines].sort((a, b) => a - b).join(', ');
+              return `
+                <div class="finding-item ${severity}">
+                  <strong>${escapeHtml(friendlyRuleLabel(finding.ruleId, finding.category))}</strong>
+                  <div class="finding-meta">${escapeHtml(t(severity === 'high' ? 'riskHigh' : severity === 'medium' ? 'riskMed' : 'riskLow'))} · ${escapeHtml(kindLabels[finding.kind] || (en ? 'Notice' : '提示'))}${finding.isNew ? (en ? ' · New' : ' · 本次新增') : ''}</div>
+                  <div>${escapeHtml(finding.explanation)}</div>
+                  ${finding.file ? `<div class="finding-meta">${escapeHtml(finding.file)}${lines ? ` (${lines})` : ''}${finding.count > 1 ? ` · ×${finding.count}` : ''}</div>` : ''}
+                  ${finding.evidence ? `<code class="finding-evidence">${escapeHtml(finding.evidence)}</code>` : ''}
+                  ${finding.action ? `<div>${escapeHtml(finding.action)}</div>` : ''}
+                </div>
+              `;
+            }).join('');
+            more.insertAdjacentHTML('beforebegin', html);
+            offset += 12;
+            if (offset >= ordered.length) more.remove();
+            else more.textContent = en ? `Show more (${ordered.length - offset})` : `查看更多（${ordered.length - offset}）`;
+          }
+          section.append(more);
           more.addEventListener('click', showNext);
-          showNext();
+          if (section.open) showNext();
+          else section.addEventListener('toggle', showNext, { once: true });
         }
       }
 
@@ -5105,7 +5181,7 @@
         const en = lang === 'en';
         box.innerHTML = `<strong>${en ? 'Local files to keep' : '将保留的本地文件'} · ${plan.preserved.length}</strong>
           ${plan.legacy ? `<p>${en ? 'This older installation has no package file record. Matching program files will be updated; extra files will be kept. Review the list before continuing.' : '旧安装没有包文件归属记录。同名程序文件将更新，额外文件将保留，请核对后继续。'}</p>` : ''}
-          <ul style="max-height:160px;overflow:auto;word-break:break-all;">${plan.preserved.map((file) => `<li>${escapeHtml(file.path)}</li>`).join('')}</ul>
+          ${plan.preserved.length ? `<details${plan.requiresReview ? ' open' : ''}><summary>${en ? 'Review filenames' : '核对文件清单'}</summary><ul class="scan-files">${plan.preserved.map(file => `<li>${escapeHtml(file.path)}</li>`).join('')}</ul></details>` : ''}
           ${plan.requiresReview ? `<label><input type="checkbox" id="local-files-ack" /> ${en ? 'I reviewed and want to keep these extra files.' : '我已核对并同意保留这些额外文件。'}</label>` : ''}`;
       }
 
@@ -5149,6 +5225,8 @@
         document.getElementById('high-risk-ack-text').textContent = t('highRiskAck');
         document.getElementById('btn-scan-cancel').textContent = t('btnCancel');
         document.getElementById('btn-scan-confirm').className = 'btn btn-emerald';
+        document.getElementById('scan-overview').textContent = '';
+        document.getElementById('scan-review').scrollTop = 0;
         const findingsElReset = document.getElementById('scan-findings');
         findingsElReset.classList.remove('hidden');
         findingsElReset.innerHTML = '';
@@ -5176,7 +5254,7 @@
           if (!prep || seq !== prepareSeq || !document.getElementById('scan-modal').open) return;
           if (prep.installedResult) {
             closeModal('scan-modal');
-            showActivationModal({ ...prep.installedResult.activationGuide, completionWarning: prep.installedResult.completionWarning });
+            showActivationModal({ ...prep.installedResult.activationGuide, targetPath: prep.installedResult.targetPath, completionWarning: prep.installedResult.completionWarning });
             await loadInstalled();
             renderCurrentView();
             return;
@@ -5214,7 +5292,7 @@
             const tgtSha = uc.targetCommitSha ? uc.targetCommitSha.slice(0, 7) : '';
             const pubDate = uc.publishedAt ? String(uc.publishedAt).slice(0, 10) : '';
             const curVerText = uc.currentVersion ? `v${uc.currentVersion}` : (enMode ? 'Unknown' : '未记录版本号');
-            const tgtVerText = uc.targetVersion ? `v${uc.targetVersion}` : 'main';
+            const tgtVerText = uc.targetVersion ? `v${uc.targetVersion}` : (enMode ? 'No version recorded' : '未记录版本号');
 
             let boxCls = 'scan-box info';
             let statusHeadline = enMode ? 'Installed Extension · Source Comparison' : '已安装扩展 · 版本比对';
@@ -5225,8 +5303,8 @@
               statusSub = enMode ? 'Verify the target before replacing local files.' : '请核对目标版本和提交后再决定是否覆盖。';
               document.getElementById('btn-scan-confirm').textContent = enMode ? 'Review replacement' : '确认覆盖';
             } else if (uc.status === 'update-available') {
-              boxCls = 'scan-box ok';
-              statusHeadline = enMode ? '↑ Update Available' : '↑ 发现可用新版本（建议更新）';
+              boxCls = report.requiresExplicitRiskAck || report.requiresCoverageReview ? 'scan-box warn' : 'scan-box info';
+              statusHeadline = enMode ? 'Update available' : '发现可用新版本';
               document.getElementById('btn-scan-confirm').className = 'btn btn-emerald';
               document.getElementById('btn-scan-confirm').textContent = enMode ? 'Confirm Update' : '确认更新版本';
             } else if (isUpToDate) {
@@ -5255,11 +5333,11 @@
                 ${pubDate ? `<span style="font-size:11px;color:var(--text-3);">${enMode ? 'Updated' : '远端更新'}：${escapeHtml(pubDate)}</span>` : ''}
               </div>
               <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;font-size:11.5px;font-family:var(--font-mono);background:rgba(0,0,0,0.14);padding:7px 10px;border-radius:8px;">
-                <div><span style="color:var(--text-3);">${enMode ? 'Installed' : '我们的当前版本'}：</span><strong>${escapeHtml(curVerText)}</strong>${curSha ? ` <span style="color:var(--text-3);">(${escapeHtml(curSha)})</span>` : ` <span style="color:var(--text-3);">(${enMode ? 'no SHA' : '无提交SHA'})</span>`}</div>
-                <div><span style="color:var(--text-3);">${enMode ? 'Latest' : '远端最新版本'}：</span><strong style="color:var(--emerald-bright);">${escapeHtml(tgtVerText)}</strong>${tgtSha ? ` <span style="color:var(--text-3);">(${escapeHtml(tgtSha)})</span>` : ''}</div>
+                <div><span style="color:var(--text-3);">${enMode ? 'Installed' : '当前版本'}：</span><strong>${escapeHtml(curVerText)}</strong>${curSha ? ` <span style="color:var(--text-3);">(${escapeHtml(curSha)})</span>` : ` <span style="color:var(--text-3);">(${enMode ? 'no SHA' : '无提交SHA'})</span>`}</div>
+                <div><span style="color:var(--text-3);">${enMode ? 'Target' : '目标版本'}：</span><strong style="color:var(--emerald-bright);">${escapeHtml(tgtVerText)}</strong>${tgtSha ? ` <span style="color:var(--text-3);">(${escapeHtml(tgtSha)})</span>` : ''}</div>
               </div>
               ${statusSub ? `<div style="font-size:11px;color:var(--text-2);">${escapeHtml(statusSub)}</div>` : ''}
-              ${uc.whatChanged?.summary ? `<div style="font-size:11px;color:var(--text-2);background:rgba(0,0,0,0.12);padding:6px 9px;border-radius:7px;max-height:92px;overflow-y:auto;white-space:pre-wrap;font-family:var(--font-mono);"><strong style="font-family:inherit;">${escapeHtml(uc.whatChanged.title || (enMode ? 'Recent Changes' : '最近更新内容'))}：</strong>\n${escapeHtml(uc.whatChanged.summary)}${uc.whatChanged.warning ? `\n${escapeHtml(uc.whatChanged.warning)}` : ""}${uc.whatChanged.truncated ? `\n${enMode ? "Comparison is truncated" : "对比内容已截断"}` : ""}</div>` : ''}
+              ${uc.whatChanged?.summary ? `<details><summary>${escapeHtml(uc.whatChanged.title || (enMode ? "Changes" : "查看更新说明"))}</summary><div style="font-size:11px;color:var(--text-2);background:rgba(0,0,0,0.12);padding:6px 9px;border-radius:7px;max-height:92px;overflow-y:auto;white-space:pre-wrap;font-family:var(--font-mono);">${escapeHtml(uc.whatChanged.summary)}${uc.whatChanged.warning ? `\n${escapeHtml(uc.whatChanged.warning)}` : ""}${uc.whatChanged.truncated ? `\n${enMode ? "Comparison is truncated" : "对比内容已截断"}` : ""}</div></details>` : ''}
             `;
             verEl.classList.remove('hidden');
           } else if (verEl) {
@@ -5315,7 +5393,7 @@
             conflictEl.classList.add('hidden');
           }
 
-          renderScanFindings(report, isUpdateWithDiff ? uc.riskDiff : null);
+          renderScanFindings(report, isUpdateWithDiff ? uc.riskDiff : null, prep.localFiles);
           if (prep.hostValidation?.ran && !prep.hostValidation.valid) {
             const notice = document.createElement('div');
             notice.className = 'scan-box warn';
@@ -5355,6 +5433,10 @@
       function showActivationModal(guide) {
         if (!guide) return;
         document.getElementById('activation-message').textContent = guide.message || '操作已完成。';
+        const location = document.getElementById('activation-location');
+        location.hidden = !guide.targetPath;
+        location.open = false;
+        document.getElementById('activation-path').textContent = guide.targetPath || '';
         const warning = document.getElementById('activation-warning');
         warning.hidden = !guide.completionWarning;
         warning.textContent = guide.completionWarning ? (lang === 'en' ? 'Installed with a recovery warning: ' : '文件已落盘，恢复过程中有告警：') +
@@ -5362,6 +5444,9 @@
         const status = document.getElementById('activation-status');
         status.textContent = guide.hostLoad ? [
           guide.installedOnDisk ? (lang === 'en' ? 'Files: installed' : '文件：已落盘') : (lang === 'en' ? 'Files: check required' : '文件：需要检查'),
+          guide.packageValidation?.status === 'passed' ? (lang === 'en' ? 'Package validation passed' : '包校验通过')
+            : guide.packageValidation?.status === 'failed' ? (lang === 'en' ? 'Package validation failed' : '包校验失败')
+            : (lang === 'en' ? 'CLI validation unavailable' : '未执行 CLI 校验'),
           lang === 'en' ? 'Host loading: unconfirmed (no runtime receipt)' : '宿主加载：未确认（尚无运行回执）',
           ...(guide.packageValidation?.issues || []).map((issue) => typeof issue === 'string' ? issue : issue.message || JSON.stringify(issue)),
           guide.checkedAt ? (lang === 'en' ? 'Checked: ' : '核对时间：') + new Date(guide.checkedAt).toLocaleString() : ''
@@ -5590,6 +5675,20 @@
         const list = document.getElementById('management-history');
         const en = lang === 'en';
         const tasks = overview.tasks;
+        const recovery = document.getElementById('recovery-actions');
+        const required = tasks.filter(task => task.status === 'recovery-required');
+        recovery.hidden = required.length === 0;
+        recovery.innerHTML = required.length ? '<strong>' + (en ? 'Recovery required' : '待恢复') + ' · ' + required.length + '</strong><div class="management-list action-list">' +
+          required.map(task => `<div class="panel-row">
+            <div><strong>${escapeHtml(task.extensionId || 'AGY Market')}</strong>
+              <div class="management-failure">${escapeHtml(task.error?.message || task.error || (en ? 'Review the backup before retrying.' : '请先核对备份，再重试。'))}</div>
+            </div>
+            <button type="button" class="btn" data-recover="${escapeHtml(task.extensionId || '')}">${en ? 'Review recovery' : '查看恢复选项'}</button>
+          </div>`).join('') + '</div>' : '';
+        recovery.querySelectorAll('[data-recover]').forEach(button => button.addEventListener('click', () => {
+          if (button.dataset.recover) openExtensionManagement(button.dataset.recover);
+          else startInstallPrepare(officialMarketUrl);
+        }));
         const history = overview.history;
         const failures = Object.entries(overview.components || {}).filter(([, value]) => value.status === 'error');
         const counts = document.getElementById('management-counts');
@@ -5897,6 +5996,7 @@
         document.getElementById('webdav-url').value = s.webdavUrl || '';
         document.getElementById('webdav-user').value = s.webdavUser || '';
         document.getElementById('setting-block-scripts').classList.toggle('on', s.blockInstallScripts !== false);
+        document.getElementById('setting-block-scripts').setAttribute('aria-pressed', String(s.blockInstallScripts !== false));
         const marketUpdateToggle = document.getElementById('setting-auto-market-updates');
         marketUpdateToggle.classList.toggle('on', s.autoInstallMarketUpdates === true);
         marketUpdateToggle.setAttribute('aria-pressed', String(s.autoInstallMarketUpdates === true));
@@ -6075,7 +6175,11 @@
             if (currentPage === 'installed') renderInstalledGrid();
           }
         }
-        if (state.lastError && !state.lastResult?.failedCount) document.getElementById('updates-status').textContent = `${t('installedUpdateCheckFailed')} · ${state.lastError}`;
+        if (state.lastError && !state.lastResult?.failedCount) {
+          const when = state.lastSuccessAt ? new Date(state.lastSuccessAt).toLocaleString(lang) : (lang === 'en' ? 'None' : '尚无');
+          const action = lang === 'en' ? 'Last successful check · ' + when + '. Select Check Updates to retry.' : '上次成功检查 · ' + when + '。点击“检查扩展更新”重试。';
+          document.getElementById('updates-status').textContent = t('installedUpdateCheckFailed') + ' · ' + state.lastError + ' · ' + action;
+        }
         const unread = state.notifications.filter((item) => !item.acknowledgedAt);
         document.getElementById('updates-bell-dot').classList.toggle('hidden', unread.length === 0);
         const unseen = unread.filter((item) => !shownUpdateNotifications.has(item.key));
@@ -6181,7 +6285,10 @@
         }
         const safeIds = new Set(plan.safeIds);
         const safeQueue = res.updates.filter((item) => !updateCheckError && !item.checkFailed && safeIds.has(item.id) && !manualReviewTargets.has(item.targetKey));
-        const pausedCount = res.updates.length - safeQueue.length;
+        const orderedUpdates = [...res.updates].sort((a, b) => Number(Boolean(a.checkFailed)) - Number(Boolean(b.checkFailed)));
+        const ready = updateCheckError ? 0 : res.updates.filter(item => !item.checkFailed).length;
+        const stale = res.updates.length - ready;
+        const pausedCount = ready - safeQueue.length;
         const skipped = res.skippedUpdates || [];
         updatableIds = new Set(res.updates.map((u) => u.id));
         document.getElementById('cnt-updates').textContent = String(res.updates.length);
@@ -6189,13 +6296,12 @@
         const coverage = res.coverage;
         const total = status => coverage.filter(row => row.status === status).length;
         const compared = coverage ? total('current') + total('update') + total('local-newer') : 0;
-        const ready = res.updates.filter(item => !item.checkFailed).length;
         const checked = coverage ? (enMode
           ? `Compared ${compared} · Available ${ready} · Unconfirmed sources ${total('unconfirmed')} · Missing data ${total('unavailable')} · Local newer ${total('local-newer')}`
           : `已比对 ${compared} 项 · 可更新 ${ready} 项 · 来源待确认 ${total('unconfirmed')} 项 · 缺少版本依据 ${total('unavailable')} 项 · 本机较新 ${total('local-newer')} 项`)
           : enMode
-          ? `Checked ${res.checkedCount || 0} managed extensions. ${res.updates.length} available.`
-          : `已检查 ${res.checkedCount || 0} 项纳管扩展，${res.updates.length} 项可更新。`;
+          ? `Checked ${res.checkedCount || 0} managed extensions. ${ready} available.`
+          : `已检查 ${res.checkedCount || 0} 项纳管扩展，${ready} 项可更新。`;
         status.textContent = [
           checked,
           res.failedCount ? (enMode ? `${res.failedCount} checks failed.` : `${res.failedCount} 项检查失败。`) : '',
@@ -6211,23 +6317,18 @@
         const skippedOpen = Boolean(box.querySelector('details[data-skipped]')?.open);
         box.innerHTML = `
           ${coverage && total('unavailable') ? `<details class="scan-box"><summary>${enMode ? 'Missing comparable version or commit' : '查看缺少可比版本或提交的扩展'}</summary><ul>${coverage.filter(row => row.status === 'unavailable').map(row => '<li>' + escapeHtml(row.id) + '</li>').join('')}</ul></details>` : ''}
-          ${(res.failedChecks || []).length ? `<div class="scan-box warn">
-            <strong>${enMode ? 'Some checks failed; previous results are retained' : '部分检查失败，已保留上次结果'}</strong>
-            <ul>${res.failedChecks.map((item) => `<li><strong>${escapeHtml(item.name)}</strong> · ${escapeHtml(failureStage[item.stage] || (enMode ? 'Check' : '检查'))} · ${escapeHtml(item.error)}${item.retryAt ? (enMode ? ' · Retry after ' : ' · 可重试时间 ') + escapeHtml(new Date(item.retryAt).toLocaleString(lang)) : ''}<br />${enMode ? 'Last successful check' : '上次成功检查'}：${escapeHtml(item.lastSuccessAt ? new Date(item.lastSuccessAt).toLocaleString(lang) : (enMode ? 'None' : '尚无'))}</li>`).join('')}</ul>
-            <button class="btn" id="btn-retry-update-checks">${enMode ? 'Retry failed checks' : '仅重试失败项'}</button>
-          </div>` : ''}
           ${res.updates.length ? `<div style="display:flex;align-items:center;justify-content:space-between;gap:10px;padding-bottom:10px;border-bottom:1px solid var(--border);flex-wrap:wrap;">
-            <strong>${enMode ? `Available for batch: ${safeQueue.length} · Manual review: ${pausedCount}` : `可批量更新 ${safeQueue.length} 项，需单独确认 ${pausedCount} 项`}</strong>
+            <strong>${enMode ? `Available for batch: ${safeQueue.length} · Manual review: ${pausedCount}` : `可批量更新 ${safeQueue.length} 项，需单独确认 ${pausedCount} 项`}${stale ? (enMode ? ` · Recheck: ${stale}` : ` · 待重新核验 ${stale} 项`) : ''}</strong>
             ${safeQueue.length > 0 ? `<button id="btn-run-safe-updates" class="btn btn-emerald">${enMode ? `Update Safe Queue (${safeQueue.length})` : `一键更新 (${safeQueue.length})`}</button>` : ''}
           </div>` : ''}
           ${res.updates.length ? `<div style="display:flex;flex-direction:column;gap:8px;padding-top:10px;">
-            ${res.updates.map((u) => `
+            ${orderedUpdates.map((u) => `
               <div class="panel-row" style="flex-direction:column;align-items:stretch;gap:6px;">
                 <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
                   <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
                     <strong>${escapeHtml(u.name)}</strong>
                     <span style="font-size:11px;color:var(--text-3);">${escapeHtml(u.currentVersion)} → ${escapeHtml(u.latestVersion)}</span>
-                    ${u.checkFailed ? `<span class="pill-tag">${enMode ? 'Previous result · Recheck required' : '上次结果 · 待重新核验'}</span>` : ''}
+                    ${u.checkFailed || updateCheckError ? `<span class="pill-tag">${enMode ? 'Previous result · Recheck required' : '上次结果 · 待重新核验'}</span>` : ''}
                     ${u.previousRisk && u.latestRiskHint && u.previousRisk !== u.latestRiskHint ? `<span class="pill-tag">${enMode ? 'Risk changed' : '风险变动'}：${escapeHtml(friendlyRiskWord(u.previousRisk))} → ${escapeHtml(friendlyRiskWord(u.latestRiskHint))}</span>` : ''}
                     ${Array.isArray(u.addedCapabilities) && u.addedCapabilities.length > 0 ? `<span class="pill-tag"><span class="dot-ind dot-high"></span>${enMode ? 'New permissions' : '新增能力'}：${escapeHtml(u.addedCapabilities.map(friendlyCapLabel).join('、'))}</span>` : ''}
                     ${Array.isArray(u.latestCapabilities) && u.latestCapabilities.length > 0 ? `<span class="pill-tag">${escapeHtml(u.latestCapabilities.slice(0, 3).map(friendlyCapLabel).join(' · '))}</span>` : ''}
@@ -6244,6 +6345,11 @@
                 ${u.whatChanged?.summary ? `<div style="font-size:11px;font-family:var(--font-mono);color:var(--text-3);">${escapeHtml(u.whatChanged.title || "")} · ${escapeHtml(u.whatChanged.summary.slice(0, 240))}${u.whatChanged.warning ? ` · ${escapeHtml(u.whatChanged.warning)}` : ""}${u.whatChanged.truncated ? ` · ${enMode ? "Comparison is truncated" : "对比内容已截断"}` : ""}</div>` : ''}
               </div>
             `).join('')}
+          </div>` : ''}
+          ${(res.failedChecks || []).length ? `<div class="scan-box warn">
+            <strong>${enMode ? 'Some checks failed; previous results are retained' : '部分检查失败，已保留上次结果'}</strong>
+            <ul>${res.failedChecks.map((item) => `<li><strong>${escapeHtml(item.name)}</strong> · ${escapeHtml(failureStage[item.stage] || (enMode ? 'Check' : '检查'))} · ${escapeHtml(item.error)}${item.retryAt ? (enMode ? ' · Retry after ' : ' · 可重试时间 ') + escapeHtml(new Date(item.retryAt).toLocaleString(lang)) : ''}<br />${enMode ? 'Last successful check' : '上次成功检查'}：${escapeHtml(item.lastSuccessAt ? new Date(item.lastSuccessAt).toLocaleString(lang) : (enMode ? 'None' : '尚无'))}</li>`).join('')}</ul>
+            <button class="btn" id="btn-retry-update-checks">${enMode ? 'Retry failed checks' : '仅重试失败项'}</button>
           </div>` : ''}
           ${skipped.length ? `<details data-skipped${skippedOpen ? ' open' : ''}>
             <summary>${enMode ? `Skipped updates (${skipped.length})` : `已跳过 (${skipped.length})`}</summary>
@@ -6900,7 +7006,7 @@
           closeModal('scan-modal');
           activeJob = null;
           if (res.snapshotId) showToast(`已创建安装前快照：${res.snapshotId}`);
-          showActivationModal({ ...res.activationGuide, completionWarning: res.completionWarning });
+          showActivationModal({ ...res.activationGuide, targetPath: res.targetPath, completionWarning: res.completionWarning });
           await loadInstalled();
           renderCurrentView();
           if (lastUpdateResults) runUpdatesCheck({ silent: true });
@@ -7052,8 +7158,31 @@
       });
       document.getElementById('btn-check-market-version').addEventListener('click', () => startInstallPrepare(officialMarketUrl));
       document.getElementById('btn-reload-snaps').addEventListener('click', loadSnapshots);
+      let settingsSection = 'settings-general';
+      const settingsButtons = document.querySelectorAll('.settings-sections button');
+      for (const button of settingsButtons) {
+        button.addEventListener('click', () => {
+          settingsSection = button.getAttribute('aria-controls');
+          for (const tab of settingsButtons) {
+            tab.setAttribute('aria-pressed', String(button === tab));
+            document.getElementById(tab.getAttribute('aria-controls')).classList.toggle('hidden', button !== tab);
+          }
+          const save = document.getElementById('btn-save-settings');
+          save.dataset.i18n = settingsSection === 'settings-network' ? 'saveNetwork' : settingsSection === 'settings-backup' ? 'saveCloud' : 'btnSaveSettings';
+          save.textContent = t(save.dataset.i18n);
+          document.getElementById('view-settings').scrollIntoView({ block: 'start' });
+        });
+      }
+      document.getElementById('btn-backup-history').addEventListener('click', async () => {
+        await switchPage('updates');
+        if (currentPage !== 'updates') return;
+        const toggle = document.getElementById('btn-toggle-management');
+        if (toggle.getAttribute('aria-expanded') !== 'true') toggle.click();
+        toggle.focus();
+        document.getElementById('management-center').scrollIntoView({ block: 'start' });
+      });
       document.getElementById('setting-block-scripts').addEventListener('click', (e) => {
-        e.currentTarget.classList.toggle('on');
+        e.currentTarget.setAttribute('aria-pressed', String(e.currentTarget.classList.toggle('on')));
       });
       document.getElementById('setting-auto-market-updates').addEventListener('click', (e) => {
         const selected = e.currentTarget.classList.toggle('on');
@@ -7065,24 +7194,29 @@
           const routeOrderRaw = document.getElementById('setting-route-order')?.value || 'proxy,direct,mirror';
           const routeOrder = routeOrderRaw.split(',').map((s) => s.trim()).filter(Boolean);
           const token = document.getElementById('setting-token').value.trim();
-          const saved = await saveFormChanges({
+          const section = settingsSection;
+          const saved = await saveFormChanges(section === 'settings-network' ? {
             proxyPrefix: document.getElementById('setting-proxy').value.trim(),
             routeOrder,
             mirrors,
             catalogUrl: document.getElementById('setting-catalog-url').value.trim(),
-            ...(token ? { githubToken: token } : {}),
+            ...(token ? { githubToken: token } : {})
+          } : section === 'settings-backup' ? {
             gistId: document.getElementById('gist-id').value.trim(),
             webdavUrl: document.getElementById('webdav-url').value.trim(),
-            webdavUser: document.getElementById('webdav-user').value.trim(),
+            webdavUser: document.getElementById('webdav-user').value.trim()
+          } : {
             blockInstallScripts: document.getElementById('setting-block-scripts').classList.contains('on'),
             autoInstallMarketUpdates: document.getElementById('setting-auto-market-updates').classList.contains('on')
           });
-          if (formBaseline.catalogUrl !== saved.catalogUrl) {
-            savedFields.catalogUrl = saved.settingsRevision;
-            formBaseline.catalogUrl = saved.catalogUrl;
+          if (section === 'settings-network') {
+            if (formBaseline.catalogUrl !== saved.catalogUrl) {
+              savedFields.catalogUrl = saved.settingsRevision;
+              formBaseline.catalogUrl = saved.catalogUrl;
+            }
+            applyCatalogSource(saved.catalogUrl);
+            showGitHubTokenStatus(saved.hasGitHubToken);
           }
-          applyCatalogSource(saved.catalogUrl);
-          showGitHubTokenStatus(saved.hasGitHubToken);
           scheduleAutomaticUpdates(saved);
           document.getElementById('webdav-url-status').hidden = !saved.webdavUrlNeedsReview;
           showToast(lang === 'en' ? 'Settings saved locally.' : '设置已安全保存至本机。');
