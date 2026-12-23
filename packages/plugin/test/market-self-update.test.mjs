@@ -490,6 +490,37 @@ test('a stale cleanup cannot retire the next staged update', async (t) => {
   assert.deepEqual(await readMarketUpdateJson(stateFile), current);
 });
 
+test('Windows preserves the previous update state while locked and publishes once released', {
+  skip: process.platform !== 'win32', timeout: 15000
+}, async (t) => {
+  const home = await fs.mkdtemp(path.join(os.tmpdir(), 'agy-state-lock-'));
+  const file = path.join(home, 'state.json');
+  const queued = { jobId: randomUUID(), status: 'queued' };
+  const ready = { ...queued, ready: true };
+  await writeMarketUpdateJson(file, queued);
+  const holder = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', `
+    $ErrorActionPreference = 'Stop'
+    $stream = [IO.File]::Open($env:AGY_TEST_STATE, 'Open', 'Read', 'Read')
+    try { [Console]::WriteLine('locked'); [Console]::ReadLine() } finally { $stream.Dispose() }
+  `], { windowsHide: true, env: { ...process.env, AGY_TEST_STATE: file }, stdio: ['pipe', 'pipe', 'inherit'] });
+  const exited = once(holder, 'exit');
+  t.after(async () => {
+    holder.stdin.end();
+    await exited;
+    await fs.rm(home, { recursive: true, force: true });
+  });
+  const signal = await Promise.race([once(holder.stdout, 'data'), exited]);
+  assert.equal(String(signal[0]).trim(), 'locked');
+  await assert.rejects(writeMarketUpdateJson(file, ready), { code: /^(EPERM|EACCES|EBUSY)$/ });
+  assert.deepEqual(await readMarketUpdateJson(file), queued);
+  assert.deepEqual(await fs.readdir(home), ['state.json']);
+  const release = delay(200).then(() => holder.stdin.end());
+  await writeMarketUpdateJson(file, ready);
+  await release;
+  assert.deepEqual(await readMarketUpdateJson(file), ready);
+  assert.deepEqual(await fs.readdir(home), ['state.json']);
+});
+
 test('Windows retires a finished update after another process releases pending', {
   skip: process.platform !== 'win32', timeout: 10000
 }, async (t) => {
