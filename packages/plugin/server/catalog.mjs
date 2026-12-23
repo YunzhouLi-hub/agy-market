@@ -21,6 +21,7 @@ const catalogRefreshes = new Map();
 const readmeCache = new Map();
 const repositoryMetadataCache = new Map();
 const searchFieldsCache = new WeakMap();
+const snapshotIndexes = new WeakMap();
 const OFFICIAL_CATALOG_URL = 'https://github.com/YunzhouLi-hub/agy-market/releases/download/catalog-latest/catalog.json';
 const INTAKE_COUNT_FIELDS = ['checked', 'accepted', 'rejected', 'reviewRequired', 'deferred', 'pending', 'verifiedTotal'];
 const INTAKE_DISCOVERY_FIELDS = ['dshProbes', 'dshCandidates', 'discoveryWarnings'];
@@ -150,8 +151,22 @@ async function readLocal(paths, url, meta) {
 }
 
 function remember(key, meta, local) {
-  memoryCatalog = { key, revision:JSON.stringify(meta), local };
+  memoryCatalog = { key, revision: JSON.stringify(meta), read: Promise.resolve(local) };
   return statusOf(local.snapshot, meta, local.warnings);
+}
+
+async function readLocalOnce(paths, url, key, meta) {
+  const revision = JSON.stringify(meta);
+  if (memoryCatalog?.key === key && memoryCatalog.revision === revision) return memoryCatalog.read;
+  const entry = { key, revision, read: readLocal(paths, url, meta) };
+  memoryCatalog = entry;
+  let local;
+  try {
+    local = await entry.read;
+    return local;
+  } finally {
+    if (!local?.snapshot && memoryCatalog === entry) memoryCatalog = null;
+  }
 }
 
 async function withRefreshLease(root, operation) {
@@ -223,10 +238,9 @@ export async function getCatalog({ forceRefresh = false, preferLocal = false, re
   const key = JSON.stringify([paths.root, url]);
   const meta = sourceMeta(await readSyncState(paths), url);
   if (!forceRefresh) {
-    const local = memoryCatalog?.key === key && memoryCatalog.revision === JSON.stringify(meta)
-      ? memoryCatalog.local : await readLocal(paths, url, meta);
+    const local = await readLocalOnce(paths, url, key, meta);
     if (local.snapshot) {
-      const current = remember(key, meta, local);
+      const current = statusOf(local.snapshot, meta, local.warnings);
       if (refreshIfStale) {
         if (!current.isStale || Date.parse(meta.retryAt) > Date.now()) return { ...current, refreshStatus:'reused' };
       } else if (preferLocal || current.source !== 'bundled-seed' || meta.sha256 || Date.parse(meta.retryAt) > Date.now()) {
@@ -479,14 +493,14 @@ export function computeSectionAndDomainCounts(items) {
   return counts;
 }
 
-function searchFields(item, aliases) {
+function searchFields(item) {
   let fields = searchFieldsCache.get(item);
   if (fields) return fields;
   const text = values => values.filter(Boolean).join(' ').toLowerCase();
   const names = [item.name, item.displayName?.['zh-CN'], item.displayName?.en, item.id, item.repo?.name]
     .filter(Boolean).map(name => name.toLowerCase().replace(/[-_\s]+/g, ' '));
   const identifiers = text([item.id, item.name, item.repo?.name, item.displayName?.['zh-CN'], item.displayName?.en]);
-  const labels = text([...aliases, item.repo?.owner, ...(item.tags || [])]);
+  const labels = text([...catalogAliasIds(item), item.repo?.owner, ...(item.tags || [])]);
   const description = text([item.summary?.['zh-CN'], item.summary?.en, catalogDescription(item)?.['zh-CN'], item.functionDescription?.en]);
   fields = { names, identifiers, labels, all: [identifiers, labels, description].join(' ') };
   searchFieldsCache.set(item, fields);
@@ -538,7 +552,40 @@ export function filterCatalogItems(items, options) {
   return searchCatalog(items, options).items;
 }
 
-export function searchCatalog(
+function snapshotIndex(items) {
+  const cached = snapshotIndexes.get(items);
+  if (cached) return cached;
+  const all = emptyCatalogCounts();
+  const verified = emptyCatalogCounts();
+  const categories = { all: items.length };
+  const rows = items.map(item => {
+    const section = classifyCatalogSection(item);
+    const domain = classifyCatalogDomain(item);
+    const checked = Boolean(verifiedCatalogCommit(item));
+    countCatalogItem(all, section, domain);
+    if (checked) countCatalogItem(verified, section, domain);
+    categories[item.category] = (categories[item.category] || 0) + 1;
+    return { section, domain, checked };
+  });
+  const index = { rows, all, verified, categories };
+  snapshotIndexes.set(items, index);
+  return index;
+}
+
+export function searchCatalogSnapshot(catalog, options) {
+  const index = snapshotIndex(catalog.items);
+  return {
+    ...searchItems(catalog.items, options, index),
+    sectionCounts: { ...index.all.sectionCounts },
+    categoryCounts: { ...index.categories }
+  };
+}
+
+export function searchCatalog(items, options) {
+  return searchItems(items, options, null);
+}
+
+function searchItems(
   items,
   {
     query = '',
@@ -556,23 +603,26 @@ export function searchCatalog(
     updatableIds = null,
     sort = 'featured',
     ids = null
-  } = {}
+  } = {},
+  index
 ) {
   const q = String(query || '').trim().toLowerCase();
   const tokens = q.split(/\s+/);
   const phrase = q.replace(/[-_\s]+/g, ' ').trim();
   const scores = new Map();
-  const counts = emptyCatalogCounts();
   const repoKey = repository.toLowerCase();
   let verifiedCount = 0;
   const idSet = Array.isArray(ids) ? new Set(ids) : null;
   const instSet = Array.isArray(installedIds) ? new Set(installedIds) : null;
   const updSet = Array.isArray(updatableIds) ? new Set(updatableIds) : null;
-  const filtered = items.filter((item) => {
+  const reuseCounts = index && !q && !repoKey && !idSet &&
+    [category, type, platform, riskHint, statusFilter].every(value => !value || value === 'all');
+  const counts = reuseCounts ? structuredClone(verifiedOnly ? index.verified : index.all) : emptyCatalogCounts();
+  const filtered = items.filter((item, position) => {
     if (repoKey && item.repo?.url?.toLowerCase() !== repoKey) return false;
-    const aliases = q || idSet || instSet || updSet ? catalogAliasIds(item) : [];
+    const aliases = idSet || instSet || updSet ? catalogAliasIds(item) : [];
     if (idSet && !idSet.has(item.id) && !aliases.some((id) => idSet.has(id))) return false;
-    const installed = instSet?.has(item.id) || aliases.some((id) => instSet?.has(id));
+    const installed = instSet && (instSet.has(item.id) || aliases.some((id) => instSet.has(id)));
     if (statusFilter === 'installed' && instSet && !installed) return false;
     if (statusFilter === 'not-installed' && installed) return false;
     if (statusFilter === 'updatable' && !updSet?.has(item.id) && !aliases.some((id) => updSet?.has(id))) return false;
@@ -581,15 +631,16 @@ export function searchCatalog(
     if (platform && platform !== 'all' && !(item.platforms || []).includes(platform)) return false;
     if (riskHint && riskHint !== 'all' && item.riskHint !== riskHint) return false;
     if (q) {
-      const score = relevance(searchFields(item, aliases), phrase, tokens);
+      const score = relevance(searchFields(item), phrase, tokens);
       if (!score) return false;
       scores.set(item, score);
     }
-    const verified = Boolean(verifiedCatalogCommit(item));
-    const itemSection = classifyCatalogSection(item);
+    const row = index?.rows[position];
+    const verified = row?.checked ?? Boolean(verifiedCatalogCommit(item));
     if (verifiedOnly && !verified) return false;
-    const itemDomain = classifyCatalogDomain(item);
-    countCatalogItem(counts, itemSection, itemDomain);
+    const itemSection = row?.section ?? classifyCatalogSection(item);
+    const itemDomain = row?.domain ?? classifyCatalogDomain(item);
+    if (!reuseCounts) countCatalogItem(counts, itemSection, itemDomain);
     if (section && section !== 'all' && itemSection !== section) return false;
     if (domain && domain !== 'all' && itemDomain !== domain) return false;
     if (verified) verifiedCount++;

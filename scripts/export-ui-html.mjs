@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 import { groupScanFindings } from '../packages/plugin/web/src/scan-review.mjs';
+import { createMediaCache } from '../packages/plugin/web/src/media-cache.mjs';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { pathToFileURL, fileURLToPath } from 'node:url';
@@ -224,6 +225,7 @@ function buildMockBridgeScript(iconMap, sampleItems, sectionCounts, domainCounts
 
       return {
         groupScanFindings: ${groupScanFindings.toString()},
+        createMediaCache: ${createMediaCache.toString()},
         classifyCatalogSection: secOf,
         iconSvg,
         initBridge: async () => ({ mode: 'standalone-html-preview' }),

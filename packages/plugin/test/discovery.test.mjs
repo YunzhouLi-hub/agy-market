@@ -1,10 +1,38 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import test from 'node:test';
-import { catalogPresentation, classifyCatalogSection, filterCatalogItems, searchCatalog } from '../server/catalog.mjs';
+import { catalogPresentation, classifyCatalogSection, filterCatalogItems, searchCatalog, searchCatalogSnapshot } from '../server/catalog.mjs';
 import { parseSickn33SkillsIndex } from '../../registry/scripts/build-catalog.mjs';
 
 const { items } = JSON.parse(await readFile(new URL('../../registry/data/catalog.json', import.meta.url), 'utf8'));
+
+test('快照索引保留全局计数和筛选结果，换源时即便时间相同也不复用', () => {
+  const catalog = { items, generatedAt: '2026-01-01T00:00:00Z' };
+  const totals = searchCatalog(items);
+  const ids = items.slice(0, 10).map(item => item.id);
+  for (const options of [
+    { section: 'plugins', domain: 'development' },
+    { section: 'skills-mcp', verifiedOnly: true, groupByRepo: true },
+    { query: 'obsidian', sort: 'stars' },
+    { ids }, { repository: items[0].repo.url },
+    { statusFilter: 'installed', installedIds: ids },
+    { statusFilter: 'updatable', updatableIds: ids },
+    { riskHint: 'low', platform: 'windows' },
+    { category: items[0].category, type: items[0].type },
+    { section: 'themes' }
+  ]) {
+    const { sectionCounts, categoryCounts, ...results } = searchCatalogSnapshot(catalog, options);
+    assert.deepEqual(results, searchCatalog(items, options));
+    assert.deepEqual(sectionCounts, totals.matchCounts);
+    assert.equal(categoryCounts.all, items.length);
+    results.domainCounts.plugins.all = -1;
+    sectionCounts.all = -1;
+  }
+  const smaller = searchCatalogSnapshot({ ...catalog, items: items.slice(0, 2) }, {});
+  assert.equal(smaller.sectionCounts.all, 2);
+  assert.equal(smaller.matchCounts.all, 2);
+  assert.equal(smaller.categoryCounts.all, 2);
+});
 
 test('完整名称优先于简介，用户选择 Star 时按仓库星数排序', () => {
   const options = { section: 'plugins', query: 'Obsidian Prism' };

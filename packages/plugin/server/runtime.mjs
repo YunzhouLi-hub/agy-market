@@ -5,7 +5,7 @@ import path from 'node:path';
 import readline from 'node:readline';
 import { fileURLToPath } from 'node:url';
 import { probeAgyCli } from './agy-bridge.mjs';
-import { PLUGIN_DOMAINS, classifyCatalogSection } from '../../shared/src/index.mjs';
+import { PLUGIN_DOMAINS } from '../../shared/src/index.mjs';
 import {
   applyBackupPreferences,
   createPatchSnapshot,
@@ -25,7 +25,7 @@ import {
   fetchCatalogPreviewImages,
   fetchReadme,
   filterCatalogItems,
-  searchCatalog,
+  searchCatalogSnapshot,
   getCatalog,
   getCatalogRepositoryMetadata,
   invalidateCatalogMemoryCache
@@ -831,13 +831,8 @@ export async function handleToolCall(name, args = {}) {
         console.error('[agy-market:catalog] Invalid intake summary', { source: res.source, generatedAt: res.catalog.generatedAt });
       }
       const verifiedOnly = args.verifiedOnly === true;
-      const { items: filtered, matchCounts, domainCounts, verifiedCount } = searchCatalog(res.catalog.items, args);
-      const sectionCounts = { all: res.catalog.items.length, plugins: 0, themes: 0, 'skills-mcp': 0 };
-      const categoryCounts = { all: res.catalog.itemCount };
-      for (const item of res.catalog.items) {
-        sectionCounts[classifyCatalogSection(item)]++;
-        categoryCounts[item.category] = (categoryCounts[item.category] || 0) + 1;
-      }
+      const { items: filtered, matchCounts, domainCounts, verifiedCount, sectionCounts, categoryCounts } =
+        searchCatalogSnapshot(res.catalog, args);
       const pageSize = args.pageSize === 0 ? filtered.length || 1 : Math.min(Math.max(Number(args.pageSize) || 20, 1), 200);
       const totalPages = Math.max(1, Math.ceil(filtered.length / pageSize));
       const page = Math.min(Math.max(Number(args.page) || 1, 1), totalPages);
