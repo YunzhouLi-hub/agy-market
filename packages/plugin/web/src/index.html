@@ -358,8 +358,17 @@
             </button>
             <button type="button" id="btn-refresh-management" class="btn" data-i18n="refreshManagement">刷新任务中心</button>
           </div>
-          <div id="management-content" class="management-scroll" role="region" aria-labelledby="btn-toggle-management" tabindex="0" hidden>
-            <div id="management-history" class="management-list"></div>
+          <div id="management-content" role="region" aria-labelledby="btn-toggle-management" hidden>
+            <div class="history-toolbar">
+              <div class="history-switch">
+                <button type="button" class="cat-pill" id="history-tasks" aria-pressed="true" aria-controls="management-history"></button>
+                <button type="button" class="cat-pill" id="history-backups" aria-pressed="false" aria-controls="management-history"></button>
+              </div>
+              <input type="search" class="field-input" id="history-search" />
+              <label><input type="checkbox" id="history-attention" /><span data-i18n="onlyAttention">仅看异常</span></label>
+            </div>
+            <p class="management-counts" id="history-description" role="status"></p>
+            <div id="management-history" class="management-list management-scroll" tabindex="0"></div>
           </div>
         </div>
         <details class="glass-slab management-disclosure">
@@ -472,6 +481,11 @@
           </div>
         </div>
         <div id="settings-backup" class="panel-grid hidden">
+          <section class="glass-slab panel-card backup-guide">
+            <div><strong data-i18n="settingsRetention">扩展回退备份</strong>
+              <p class="management-counts" data-i18n="backupScope"></p></div>
+            <button type="button" class="btn" id="btn-recovery-history" data-i18n="settingsHistory">查看备份历史</button>
+          </section>
           <div class="glass-slab panel-card">
             <div style="display:flex;align-items:center;gap:8px;font-weight:650;">
               <span data-icon="Download"></span>
@@ -797,7 +811,8 @@
           <button type="button" id="btn-save-annotation" class="btn btn-emerald" data-i18n="saveAnnotation">保存分组与备注</button>
         </section>
         <section class="management-section" aria-labelledby="extension-backup-title">
-          <h3 id="extension-backup-title" data-i18n="extensionBackups">可恢复备份</h3>
+          <h3 id="extension-backup-title" tabindex="-1" data-i18n="extensionBackups">扩展版本备份</h3>
+          <p class="management-counts" id="extension-backup-summary"></p>
           <div id="extension-backups" class="management-list"></div>
         </section>
         <details class="management-section extension-host-details">
@@ -1031,7 +1046,8 @@
           managePersonalGroups: '管理分组', createPersonalGroup: '新建分组', renamePersonalGroup: '重命名', deletePersonalGroup: '删除分组',
           personalGroupCancel: '取消', allPersonalGroups: '全部个人分组', ungroupedExtensions: '未分组', noPersonalGroups: '暂无个人分组。',
           extensionOrganization: '分组与备注', extensionHostStatus: '宿主启停与本地路径',
-          managementClose: '关闭', extensionBackups: '可恢复备份', exportDiagnostics: '下载诊断 JSON',
+          onlyAttention: '仅看异常', backupScope: '回退只替换扩展程序，保留当前配置、数据和额外文件。已删除的数据不会恢复。补丁修改的客户端文件需使用下方的补丁快照还原。',
+          managementClose: '关闭', extensionBackups: '扩展版本备份', exportDiagnostics: '下载诊断 JSON',
           reviewRecoveryBackup: '查看恢复备份', deleteExtensionBackup: '删除备份', reconcileExtensionBackup: '核对并结束上次更新',
           backupRetention: '每个扩展保留备份数（1–20）', saveBackupRetention: '保存保留数量',
           tabSettings: '设置与备份',
@@ -1262,7 +1278,8 @@
           managePersonalGroups: 'Manage groups', createPersonalGroup: 'Create group', renamePersonalGroup: 'Rename', deletePersonalGroup: 'Delete group',
           personalGroupCancel: 'Cancel', allPersonalGroups: 'All personal groups', ungroupedExtensions: 'Ungrouped', noPersonalGroups: 'No personal groups yet.',
           extensionOrganization: 'Group and note', extensionHostStatus: 'Host controls and local path',
-          managementClose: 'Close', extensionBackups: 'Restore backups', exportDiagnostics: 'Download diagnostics JSON',
+          onlyAttention: 'Issues only', backupScope: 'Rollback replaces extension code and keeps current settings, data and extra files. Deleted data stays deleted. Use patch snapshots below to restore client files.',
+          managementClose: 'Close', extensionBackups: 'Extension versions', exportDiagnostics: 'Download diagnostics JSON',
           reviewRecoveryBackup: 'Review recovery backup', deleteExtensionBackup: 'Delete backup', reconcileExtensionBackup: 'Verify and finish previous update',
           backupRetention: 'Backups retained per extension (1–20)', saveBackupRetention: 'Save retention',
           tabSettings: 'Settings & Backup',
@@ -2706,7 +2723,7 @@
             const inst = installedItems.find((x) => x.id === activeThemeId);
             showActivationModal({
               message: inst?.targetPath
-                ? `已将此外观方案设为当前启用。本地补丁目录：${inst.targetPath}（请按该目录 README 步骤在客户端应用，随时可在「设置与备份」还原安装前快照）。`
+                ? `已将此外观方案设为当前启用。本地补丁目录：${inst.targetPath}。请按 README 步骤应用。修改客户端文件前，请先在「设置与备份 → 备份恢复」为相关文件创建补丁快照。`
                 : '已标记当前首选外观方案。'
             });
           });
@@ -4750,7 +4767,7 @@
         errEl.textContent = error || '';
         const review = document.getElementById('btn-scan-review-backup');
         review.classList.toggle('hidden', !recoveryId);
-        review.onclick = recoveryId ? () => { void openExtensionManagement(recoveryId); } : null;
+        review.onclick = recoveryId ? () => { void openExtensionManagement(recoveryId, { backups: true }); } : null;
         const confirmBtn = document.getElementById('btn-scan-confirm');
         confirmBtn.disabled = !allowConfirm || loading;
         confirmBtn.textContent = loading && loadingText.includes('落盘')
@@ -5712,6 +5729,28 @@
         return names[status]?.[lang === 'en' ? 1 : 0] || status || (lang === 'en' ? 'Unknown' : '未知');
       }
 
+      let historyMode = '';
+      let focusedBackup = '';
+      let managementRefreshSequence = 0;
+
+      function historyTime(value) {
+        if (!value) return lang === 'en' ? 'Unknown time' : '时间未知';
+        const time = new Date(value);
+        if (!Number.isFinite(time.getTime())) return String(value);
+        return time.toLocaleString(lang, { year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' });
+      }
+
+      function backupOperation(operation) {
+        if (operation === 'rollback') return lang === 'en' ? 'Rollback' : '回退';
+        return lang === 'en' ? 'Update' : '更新';
+      }
+
+      function historyName(entry) {
+        if (entry.source === 'market-self-update') return 'AGY Market';
+        const installed = entry.extensionId && installedItems.find(item => item.id === entry.extensionId);
+        return installed?.displayName || entry.extensionId || entry.sourceLabel || entry.id;
+      }
+
       function renderManagementCenter(overview) {
         const list = document.getElementById('management-history');
         const en = lang === 'en';
@@ -5724,10 +5763,10 @@
             <div><strong>${escapeHtml(task.extensionId || 'AGY Market')}</strong>
               <div class="management-failure">${escapeHtml(task.error?.message || task.error || (en ? 'Review the backup before retrying.' : '请先核对备份，再重试。'))}</div>
             </div>
-            <button type="button" class="btn" data-recover="${escapeHtml(task.extensionId || '')}">${en ? 'Review recovery' : '查看恢复选项'}</button>
+            <button type="button" class="btn" data-recover="${escapeHtml(task.extensionId || '')}" data-backup-id="${escapeHtml(task.id)}">${en ? 'Review recovery' : '查看恢复选项'}</button>
           </div>`).join('') + '</div>' : '';
         recovery.querySelectorAll('[data-recover]').forEach(button => button.addEventListener('click', () => {
-          if (button.dataset.recover) openExtensionManagement(button.dataset.recover);
+          if (button.dataset.recover) openExtensionManagement(button.dataset.recover, { backups: true, backupId: button.dataset.backupId });
           else startInstallPrepare(officialMarketUrl);
         }));
         const history = overview.history;
@@ -5735,18 +5774,55 @@
         const counts = document.getElementById('management-counts');
         counts.textContent = [en ? `${tasks.length} tasks` : `${tasks.length} 项任务`, en ? `${history.length} backups` : `${history.length} 份备份`,
           failures.length && (en ? `${failures.length} sources failed` : `${failures.length} 项读取失败`)].filter(Boolean).join(' · ');
-        list.innerHTML = tasks.map((task) => `<article class="management-entry">
-          <strong>${escapeHtml(task.extensionId || (task.source === 'market-self-update' ? 'AGY Market' : task.id))}</strong>
-          <span class="management-counts">${escapeHtml([managementStatus(task.status), task.phase && task.phase !== task.status ? managementStatus(task.phase) : ''].filter(Boolean).join(' · '))}</span>
-          ${task.error ? `<div class="management-failure">${escapeHtml(task.error.message || task.error)}</div>` : ''}
-          ${task.source === 'extension-install' ? `<button class="btn" data-management-task="${escapeHtml(task.id)}">${en ? 'View / resume task' : '查看 / 继续任务'}</button>` : ''}
-          ${task.source === 'market-self-update' ? `<button class="btn" data-management-self-update>${en ? 'View market update' : '查看市场更新'}</button>` : ''}
-        </article>`).join('') + `<h3>${en ? 'Backup history' : '备份历史'}</h3>` + history.map((entry) => `<article class="management-entry">
-          <strong>${escapeHtml(entry.extensionId || entry.id || '')}</strong>
-          <span class="management-counts">${escapeHtml([entry.version, entry.createdAt, entry.operation].filter(Boolean).join(' · '))}</span>
-          ${entry.unavailableReason ? `<div>${escapeHtml(entry.unavailableReason)}</div>` : ''}
-          <button class="btn" data-history-extension="${escapeHtml(entry.extensionId || entry.id || '')}">${en ? 'Review backups' : '查看备份'}</button>
-        </article>`).join('') + (!history.length ? `<p>${en ? 'No backup history yet.' : '暂无备份历史。'}</p>` : '');
+        if (!historyMode) historyMode = tasks.length ? 'tasks' : 'backups';
+        const backups = historyMode === 'backups';
+        const query = document.getElementById('history-search');
+        query.placeholder = en ? 'Search name, ID or version' : '搜索扩展名称、编号或版本';
+        query.setAttribute('aria-label', query.placeholder);
+        const term = query.value.trim().toLowerCase();
+        const issues = document.getElementById('history-attention').checked;
+        const taskButton = document.getElementById('history-tasks');
+        const backupButton = document.getElementById('history-backups');
+        taskButton.setAttribute('aria-pressed', String(!backups));
+        backupButton.setAttribute('aria-pressed', String(backups));
+        taskButton.textContent = (en ? 'Tasks' : '操作记录') + ' · ' + tasks.length;
+        backupButton.textContent = (en ? 'Backups' : '版本备份') + ' · ' + history.length;
+        const rows = (backups ? history : tasks).filter(entry => {
+          if (issues && !entry.error && !entry.completionWarning && !entry.unavailableReason &&
+              !['failed', 'interrupted', 'unavailable', 'recovery-required'].includes(entry.status)) return false;
+          return !term || [historyName(entry), entry.extensionId, entry.id, entry.backupId, entry.previousVersion, entry.version]
+            .some(value => String(value || '').toLowerCase().includes(term));
+        });
+        const total = overview.historyTotal ?? history.length;
+        const description = [en ? `${rows.length} shown` : `显示 ${rows.length} 条`];
+        if (backups) description.push(en ? 'Opening a backup verifies its files.' : '打开备份时核验文件完整性。');
+        if (total > history.length) description.push(en ? `Includes the latest ${history.length} of ${total} backups.` : `仅包含最近 ${history.length} 份备份，共 ${total} 份。`);
+        document.getElementById('history-description').textContent = description.join(' · ');
+        list.innerHTML = rows.map(entry => {
+          const name = historyName(entry);
+          const hasBackup = backups || ['extension-update', 'extension-rollback'].includes(entry.source);
+          const action = hasBackup ? backupOperation(entry.operation || (entry.source === 'extension-rollback' ? 'rollback' : 'update'))
+            : entry.source === 'extension-install' ? (en ? 'Install' : '安装') : (en ? 'Market update' : '市场更新');
+          const versions = backups ? [entry.previousVersion || '?', entry.version || '?'].join(' → ') : entry.version;
+          const note = entry.unavailableReason || entry.error?.message || entry.error || entry.completionWarning?.message;
+          const meta = [action, versions, historyTime(entry.updatedAt || entry.createdAt)].filter(Boolean).join(' · ');
+          const status = backups && entry.status === 'completed' ? (en ? 'Archived' : '已归档') : managementStatus(entry.status);
+          return `<article class="management-entry history-entry">
+            <div><strong>${escapeHtml(name)}</strong>
+              <span class="history-state">${escapeHtml(status)}</span>
+              <div class="management-counts">${escapeHtml(meta)}</div>
+              ${note ? `<div class="management-failure">${escapeHtml(note)}</div>` : ''}
+            </div>
+            ${hasBackup ? `<button class="btn" data-history-extension="${escapeHtml(entry.extensionId)}" data-backup-id="${escapeHtml(entry.backupId || entry.id)}">${en ? 'Review backup' : '查看备份'}</button>` : ''}
+            ${entry.source === 'extension-install' ? `<button class="btn" data-management-task="${escapeHtml(entry.id)}">${en ? 'View task' : '查看任务'}</button>` : ''}
+            ${entry.source === 'market-self-update' ? `<button class="btn" data-management-self-update>${en ? 'View update' : '查看市场更新'}</button>` : ''}
+          </article>`;
+        }).join('');
+        if (!rows.length) {
+          const empty = term || issues ? (en ? 'No matches.' : '没有符合筛选条件的记录。')
+            : backups ? (en ? 'No retained version backups.' : '暂无保留的版本备份。') : (en ? 'No tasks.' : '暂无操作记录。');
+          list.innerHTML = `<p class="management-empty">${failures.length ? (en ? 'Some records could not be read.' : '部分记录读取失败，请查看错误详情。') : empty}</p>`;
+        }
         list.querySelectorAll('[data-management-task]').forEach((button) => button.addEventListener('click', async () => {
           button.disabled = true;
           try {
@@ -5756,7 +5832,7 @@
           finally { button.disabled = false; }
         }));
         list.querySelectorAll('[data-management-self-update]').forEach((button) => button.addEventListener('click', () => startInstallPrepare(officialMarketUrl)));
-        list.querySelectorAll('[data-history-extension]').forEach((button) => button.addEventListener('click', () => openExtensionManagement(button.dataset.historyExtension)));
+        list.querySelectorAll('[data-history-extension]').forEach((button) => button.addEventListener('click', () => openExtensionManagement(button.dataset.historyExtension, { backups: true, backupId: button.dataset.backupId })));
         const errorBox = document.getElementById('management-error');
         errorBox.hidden = failures.length === 0;
         errorBox.textContent = failures.flatMap(([name, value]) => [
@@ -5774,21 +5850,31 @@
       }
 
       async function refreshManagementCenter() {
+        const sequence = ++managementRefreshSequence;
         try {
           const overview = await callAppTool('management_overview', {});
+          if (sequence !== managementRefreshSequence) return;
           if (!Array.isArray(overview?.tasks) || !Array.isArray(overview?.history)) throw new Error('Invalid management overview');
           managementOverview = overview;
           renderManagementCenter(overview);
         } catch (error) {
+          if (sequence !== managementRefreshSequence) return;
+          managementOverview = null;
+          document.getElementById('management-history').textContent = '';
+          document.getElementById('history-description').textContent = '';
           showManagementError('management-error', error);
           document.getElementById('management-counts').textContent = lang === 'en' ? 'Could not refresh' : '刷新失败';
         }
       }
 
-      async function openExtensionManagement(id) {
+      async function openExtensionManagement(id, { backups = false, backupId = '' } = {}) {
         if (managementBusy) return;
         const seq = ++managementOpenSequence;
         managementExtensionId = id;
+        focusedBackup = backupId;
+        const backupHeading = document.getElementById('extension-backup-title');
+        backupHeading.closest('section').className = backups ? 'management-section backups-first' : 'management-section';
+        document.getElementById('extension-backup-summary').textContent = '';
         const item = installedItems.find((entry) => entry.id === id);
         const controls = ['btn-save-annotation', 'extension-personal-group', 'extension-personal-note', 'btn-manage-groups-from-extension'];
         document.getElementById('extension-management-title').textContent = item?.displayName || id;
@@ -5812,6 +5898,7 @@
         document.getElementById('extension-backups').textContent = lang === 'en' ? 'Loading backups…' : '正在读取备份…';
         document.getElementById('extension-host-control').textContent = lang === 'en' ? 'Checking host capabilities…' : '正在读取宿主能力…';
         openModal('extension-management-modal');
+        if (backups) backupHeading.focus();
         const results = await Promise.allSettled([callAppTool('extension_backups', { id }), callAppTool('host_management_capabilities', {}), callAppTool('extension_annotations', {})]);
         if (seq !== managementOpenSequence) return;
         const errors = results.filter((result) => result.status === 'rejected').map((result) => humanizeError(result.reason));
@@ -5835,19 +5922,45 @@
       }
 
       function renderExtensionBackups(response, id) {
-        if (!Array.isArray(response?.backups)) throw new Error('Invalid extension backup list');
+        if (!Array.isArray(response?.backups) || (response.id && response.id !== id)) throw new Error('Invalid extension backup list');
         const list = document.getElementById('extension-backups');
-        list.innerHTML = response.backups.map((backup) => `<article class="management-entry">
-          <strong>${escapeHtml(backup.version || (lang === 'en' ? 'Unknown version' : '未知版本'))}</strong>
-          <span>${escapeHtml([backup.createdAt, backup.operation, backup.status && managementStatus(backup.status)].filter(Boolean).join(' · '))}</span>
-          ${backup.unavailableReason ? `<div>${escapeHtml(backup.unavailableReason)}</div>` : ''}
-          ${backup.deleteReason && backup.status !== 'recovery-required' ? `<div>${escapeHtml(backup.deleteReason)}</div>` : ''}
+        const en = lang === 'en';
+        const items = [...response.backups];
+        const rank = item => item.backupId === focusedBackup ? 0 : item.status === 'recovery-required' ? 1 : 2;
+        items.sort((a, b) => rank(a) - rank(b));
+        const usable = items.filter(item => item.canRollback === true).length;
+        const summary = document.getElementById('extension-backup-summary');
+        const current = response.currentVersion || (en ? 'Unknown' : '未知');
+        summary.textContent = en ? `Current version ${current} · ${usable} of ${items.length} available for review`
+          : `当前版本 ${current} · 共 ${items.length} 份，可预览回退 ${usable} 份`;
+        if (focusedBackup && !items.some(item => item.backupId === focusedBackup)) {
+          summary.textContent += en ? ' · The selected backup is no longer available.' : ' · 选中的备份已不存在，请重新选择。';
+        }
+        list.innerHTML = items.map(backup => {
+          const selected = backup.backupId === focusedBackup;
+          const version = backup.version || (en ? 'Unknown version' : '未知版本');
+          const state = backup.canRollback === true ? (en ? 'Ready to review' : '可预览回退') : managementStatus(backup.status);
+          const when = [backupOperation(backup.operation), backup.nextVersion && `${version} → ${backup.nextVersion}`, historyTime(backup.createdAt)].filter(Boolean).join(' · ');
+          return `<article class="management-entry backup-entry${selected ? ' backup-selected' : ''}">
           <div class="management-actions">
-            <button type="button" class="btn" data-rollback-backup="${escapeHtml(backup.backupId)}" ${backup.canRollback === true ? '' : 'disabled'}>${lang === 'en' ? 'Review rollback' : '预览回滚'}</button>
+            <strong>${escapeHtml(version)}</strong>
+            <span class="history-state">${escapeHtml(state)}</span>
+            ${selected ? `<span class="backup-selected-label">${en ? 'Selected' : '已选中'}</span>` : ''}
+          </div>
+          <span class="management-counts">${escapeHtml(when)}</span>
+          ${backup.unavailableReason ? `<div class="management-failure">${escapeHtml(backup.unavailableReason)}</div>` : ''}
+          ${backup.deleteReason && backup.status !== 'recovery-required' ? `<div>${escapeHtml(backup.deleteReason)}</div>` : ''}
+          <details><summary>${en ? 'Backup ID and location' : '备份编号与位置'}</summary>
+            <div>${escapeHtml(backup.backupId)}</div><div>${escapeHtml(backup.backupPath || '')}</div>
+          </details>
+          <div class="management-actions">
+            ${backup.canRollback === true ? `<button type="button" class="btn" data-rollback-backup="${escapeHtml(backup.backupId)}">${en ? 'Review rollback' : '预览回退'}</button>`
+              : `<span aria-disabled="true" class="management-counts">${en ? 'Rollback unavailable' : '暂不可回退'}</span>`}
             ${backup.canDelete === true ? `<button type="button" class="btn btn-danger" data-delete-backup="${escapeHtml(backup.backupId)}">${escapeHtml(t('deleteExtensionBackup'))}</button>` : ''}
             ${backup.canReconcile === true ? `<button type="button" class="btn btn-emerald" data-reconcile-backup="${escapeHtml(backup.backupId)}">${escapeHtml(t('reconcileExtensionBackup'))}</button>` : ''}
           </div>
-        </article>`).join('') || `<p>${lang === 'en' ? 'No retained backups.' : '暂无保留的备份。'}</p>`;
+        </article>`;
+        }).join('') || `<p class="management-empty">${en ? 'No version backups. A successful extension update creates a backup of the previous version.' : '暂无版本备份。市场成功更新扩展时会保留更新前的版本。'}</p>`;
         list.querySelectorAll('[data-rollback-backup]').forEach((button) => button.addEventListener('click', () => reviewExtensionRollback(id, button.dataset.rollbackBackup)));
         for (const button of list.querySelectorAll('[data-delete-backup], [data-reconcile-backup]')) {
           button.addEventListener('click', () => {
@@ -5865,9 +5978,11 @@
         receiptBox.hidden = true;
         document.getElementById('extension-management-error').hidden = true;
         try {
-          if (deleting && !await showConfirm(lang === 'en'
-            ? `Permanently delete this backup? You will lose the option to restore it.\n\n${backup.backupPath}`
-            : `永久删除这份备份后将无法用它回退。\n\n${backup.backupPath}`, t('deleteExtensionBackup'))) return;
+          if (deleting) {
+            const prompt = lang === 'en' ? 'Permanently delete this backup? You will lose the option to restore it.' : '永久删除这份备份后将无法用它回退。';
+            const details = [id, backup.version, historyTime(backup.createdAt)].filter(Boolean).join(' · ');
+            if (!await showConfirm([prompt, details, backup.backupPath].join('\n\n'), t('deleteExtensionBackup'))) return;
+          }
           button.textContent = deleting ? (lang === 'en' ? 'Deleting…' : '正在删除…') : (lang === 'en' ? 'Verifying…' : '正在核对…');
           const args = { id, backupId: backup.backupId };
           const result = deleting
@@ -5876,6 +5991,7 @@
           if (result?.id !== id || result.backupId !== args.backupId || result.status !== (deleting ? 'deleted' : 'reconciled')) {
             throw new Error('Invalid extension backup management receipt');
           }
+          if (deleting && focusedBackup === backup.backupId) focusedBackup = '';
           receiptBox.textContent = deleting ? (lang === 'en' ? 'Backup deleted.' : '备份已删除。')
             : (lang === 'en' ? 'Installed files verified. The previous transaction is closed. You can scan again.' : '已核对当前程序文件并归档备份，可以重新扫描更新。');
           receiptBox.hidden = false;
@@ -5892,21 +6008,40 @@
         const files = (preview.localFiles?.preserved || []).map((file) => file.path).join('\n');
         return [en ? 'Replace this extension with the verified backup?' : '将此扩展替换为已核验的备份？',
           `${preview.id}: ${preview.currentVersion || '?'} → ${preview.previousVersion || '?'}`,
+          en ? 'Only extension code will be replaced. Current settings, data and extra files stay in place. Deleted data stays deleted.' : '只回退扩展程序，保留当前配置、数据和额外文件。已删除的数据不会恢复。',
           en ? 'The current version will be backed up. Host loading remains unconfirmed.' : '当前版本会先备份。宿主加载状态仍需单独确认。',
           preview.localFiles?.legacy ? (en ? 'Legacy receipt: historical local program changes cannot be identified.' : '旧安装记录无法追溯历史程序文件修改。') : '',
           files ? `${en ? 'Local files preserved:' : '将保留本地文件：'}\n${files}` : '',
-          `${en ? 'Review expires:' : '确认有效期至：'} ${preview.expiresAt}`].filter(Boolean).join('\n\n');
+          `${en ? 'Review expires' : '确认有效期至'} ${historyTime(preview.expiresAt)}`].filter(Boolean).join('\n\n');
       }
 
       async function reviewExtensionRollback(id, backupId) {
         if (managementBusy) return;
         managementBusy = true;
+        const seq = managementOpenSequence;
         document.getElementById('extension-management-error').hidden = true;
         document.getElementById('extension-management-receipt').hidden = true;
         try {
           const preview = await callAppTool('extension_rollback_prepare', { id, backupId });
           if (!preview?.rollbackId || preview.id !== id || preview.backupId !== backupId || preview.risk?.requiresConfirmation !== true) throw new Error('Invalid rollback preview');
-          if (!await showConfirm(rollbackConfirmationText(preview), lang === 'en' ? 'Confirm extension rollback' : '确认扩展回滚')) return;
+          const confirmed = seq === managementOpenSequence &&
+            await showConfirm(rollbackConfirmationText(preview), lang === 'en' ? 'Confirm extension rollback' : '确认扩展回退');
+          if (!confirmed || seq !== managementOpenSequence) {
+            if (preview.canCancel === true) {
+              const cancelled = await callAppTool('extension_rollback_cancel', { id, backupId, rollbackId: preview.rollbackId });
+              if (cancelled?.status !== 'cancelled' || cancelled.rollbackId !== preview.rollbackId || cancelled.id !== id || cancelled.backupId !== backupId) {
+                throw new Error('Invalid rollback cancellation receipt');
+              }
+            }
+            if (seq === managementOpenSequence) {
+              const box = document.getElementById('extension-management-receipt');
+              box.textContent = preview.canCancel === true
+                ? (lang === 'en' ? 'Preview cancelled. Installed files and backup unchanged.' : '已取消预览。当前安装和原备份均未更改。')
+                : (lang === 'en' ? 'Preview closed. Backup protection expires at ' : '已关闭预览，备份保护将于以下时间到期 ') + historyTime(preview.expiresAt);
+              box.hidden = false;
+            }
+            return;
+          }
           const receipt = await callAppTool('extension_rollback_commit', { rollbackId: preview.rollbackId, acceptRollbackReview: true });
           if (receipt?.status !== 'rolled-back' || receipt.id !== id) throw new Error('Invalid rollback receipt');
           const box = document.getElementById('extension-management-receipt');
@@ -5914,6 +6049,10 @@
           box.textContent = `${lang === 'en' ? 'Rollback complete' : '回滚完成'} · ${receipt.version}\n${receipt.targetPath}\n${lang === 'en' ? 'Previous version backup:' : '操作前备份：'} ${receipt.backupExistingPath}`;
           await loadInstalled();
           renderCurrentView();
+          const current = installedItems.find(item => item.id === id);
+          if (current) document.getElementById('extension-management-meta').textContent =
+            [friendlyTypeLabel(installedDisplayType(current)), current.version && 'v' + String(current.version).replace(/^v/i, ''), current.managed && t('localImportConnected')].filter(Boolean).join(' · ');
+          focusedBackup = '';
           renderExtensionBackups(await callAppTool('extension_backups', { id }), id);
           await refreshManagementCenter();
         } catch (error) { showManagementError('extension-management-error', error); }
@@ -7216,14 +7355,29 @@
           document.getElementById('view-settings').scrollIntoView({ block: 'start' });
         });
       }
-      document.getElementById('btn-backup-history').addEventListener('click', async () => {
+      function showHistoryMode(mode) {
+        historyMode = mode;
+        if (managementOverview) renderManagementCenter(managementOverview);
+        document.getElementById('management-history').scrollTop = 0;
+      }
+      document.getElementById('history-tasks').addEventListener('click', () => showHistoryMode('tasks'));
+      document.getElementById('history-backups').addEventListener('click', () => showHistoryMode('backups'));
+      document.getElementById('history-search').addEventListener('input', () => showHistoryMode(historyMode));
+      document.getElementById('history-attention').addEventListener('change', () => showHistoryMode(historyMode));
+      async function openBackupHistory() {
+        historyMode = 'backups';
+        document.getElementById('history-search').value = '';
+        document.getElementById('history-attention').checked = false;
         await switchPage('updates');
         if (currentPage !== 'updates') return;
         const toggle = document.getElementById('btn-toggle-management');
         if (toggle.getAttribute('aria-expanded') !== 'true') toggle.click();
-        toggle.focus();
+        document.getElementById('history-backups').focus();
+        document.getElementById('management-history').scrollTop = 0;
         document.getElementById('management-center').scrollIntoView({ block: 'start' });
-      });
+      }
+      document.getElementById('btn-backup-history').addEventListener('click', openBackupHistory);
+      document.getElementById('btn-recovery-history').addEventListener('click', openBackupHistory);
       document.getElementById('setting-block-scripts').addEventListener('click', (e) => {
         e.currentTarget.setAttribute('aria-pressed', String(e.currentTarget.classList.toggle('on')));
       });

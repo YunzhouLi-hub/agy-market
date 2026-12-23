@@ -91,12 +91,13 @@ export async function listExtensionBackups({ id }) {
     const record = await ownerFor(id, state);
     const entries = await readExtensionBackupEntries(record.targetPath);
     const protectedIds = entries.some((entry) => !entry.pending) ? await protectedExtensionBackupIds(record.targetPath, id) : new Set();
-    return { id, retentionCount: (await loadSettings()).backupRetentionCount ?? 3,
+    return { id, currentVersion: record.source?.installedVersion || '', retentionCount: (await loadSettings()).backupRetentionCount ?? 3,
       backups: entries.map((entry) => {
         const reason = unavailable(entry, record);
         const deleteReason = backupDeletionReason(entry, record, protectedIds);
         return { backupId: entry.backupId, createdAt: entry.journal?.completedAt || entry.journal?.createdAt || null,
           version: entry.journal?.previousRecord?.source?.installedVersion || '',
+          nextVersion: entry.journal?.nextRecord?.source?.installedVersion || '',
           source: entry.journal?.previousRecord?.source || null, targetPath: record.targetPath, backupPath: path.join(entry.root, 'package'),
           operation: entry.journal?.operation || 'update', canRollback: !reason, canDelete: !deleteReason, deleteReason,
           canReconcile: entry.pending && !entry.error && entry.journal?.extensionId === id &&
@@ -153,19 +154,20 @@ export async function listExtensionHistory({ limit = 100 } = {}) {
       if (!record?.targetPath || !path.isAbsolute(record.targetPath)) throw new Error('安装记录缺少有效目标路径');
       for (const entry of await readExtensionBackupEntries(record.targetPath, { verifyPackage: false })) {
         if (entry.error) errors.push({ extensionId, error: entry.error, backupId: entry.backupId });
-        entries.push({ extensionId, backupId: entry.backupId,
+        const unavailableReason = unavailable(entry, record);
+        entries.push({ extensionId, backupId: entry.backupId, unavailableReason,
           createdAt: entry.journal?.completedAt || entry.journal?.createdAt || null,
           version: entry.journal?.nextRecord?.source?.installedVersion || '',
           previousVersion: entry.journal?.previousRecord?.source?.installedVersion || '',
           operation: entry.journal?.operation || 'update',
-          status: entry.pending ? 'recovery-required' : entry.error || entry.journal?.phase !== 'completed' ? 'unavailable' : 'completed' });
+          status: entry.pending ? 'recovery-required' : unavailableReason ? 'unavailable' : 'completed' });
       }
     } catch (error) {
       errors.push({ extensionId, error: error.message });
     }
   }
   entries.sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')) || b.backupId.localeCompare(a.backupId));
-  return { entries: entries.slice(0, limit), errors, scope: 'retained-backups' };
+  return { entries: entries.slice(0, limit), total: entries.length, errors, scope: 'retained-backups' };
 }
 
 async function previewPaths(rollbackId) {
@@ -239,10 +241,32 @@ export async function prepareExtensionRollback({ id, backupId }) {
       await atomicWriteJson(preview.review, review);
       trace('prepared', { id, rollbackId, backupId, preservedFiles: localFiles.preserved.length });
       const { recordFingerprint, currentDigest, stagingDigest, backupDigest, journalFingerprint, ...result } = review;
-      return result;
+      return { ...result, canCancel: true };
     } catch (error) {
       await removeExtensionStorageDirectory(preview.root, preview.directory);
       trace('prepare-failed', { id, rollbackId, error: error.message });
+      throw error;
+    }
+  });
+}
+
+export async function cancelExtensionRollback({ id, backupId, rollbackId }) {
+  return withExtensionInstallLease(async () => {
+    const preview = await previewPaths(rollbackId);
+    try {
+      await assertMarketUpdateDir(preview.directory);
+      const review = await readMarketUpdateJson(preview.review);
+      if (!review || review.rollbackId !== rollbackId || !id || review.id !== id || !backupId || review.backupId !== backupId) {
+        throw new Error('回退预览与扩展或备份不匹配');
+      }
+      if (review.result || review.committedDigest || (await loadInstalledState()).records[id]?.lastUpdateJobId === rollbackId) {
+        throw new Error('回退已提交，无法取消预览');
+      }
+      await removeExtensionStorageDirectory(preview.root, preview.directory);
+      trace('preview-cancelled', { id, backupId, rollbackId });
+      return { id, backupId, rollbackId, status: 'cancelled' };
+    } catch (error) {
+      trace('cancel-failed', { id, backupId, rollbackId, error: error.message });
       throw error;
     }
   });

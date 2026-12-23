@@ -43,7 +43,7 @@ import {
   initializeInstallTasks, shutdownInstallTasks, getProtectedInstallJobIds
 } from './install-tasks.mjs';
 import { cancelMarketSelfUpdate, getMarketUpdateStatus, stageMarketSelfUpdate } from './market-self-update.mjs';
-import { listExtensionBackups, deleteExtensionBackup, reconcileExtensionBackup, prepareExtensionRollback, commitExtensionRollback } from './extension-history.mjs';
+import { listExtensionBackups, deleteExtensionBackup, reconcileExtensionBackup, prepareExtensionRollback, cancelExtensionRollback, commitExtensionRollback } from './extension-history.mjs';
 import {
   getManagementOverview, getExtensionAnnotations, setExtensionAnnotation, changeExtensionGroup,
   buildDiagnosticReport, getHostManagementCapabilities
@@ -383,6 +383,14 @@ export const TOOL_DEFINITIONS = [
     description: '核验备份并生成保留本地文件的回退预览（App-only）',
     inputSchema: { type: 'object', additionalProperties: false, required: ['id', 'backupId'], properties: {
       id: { type: 'string' }, backupId: { type: 'string' }
+    } },
+    _meta: { ui: { visibility: ['app'] } }
+  },
+  {
+    name: 'extension_rollback_cancel',
+    description: '取消未提交的回退预览，仅清理对应预览暂存目录（App-only）',
+    inputSchema: { type: 'object', additionalProperties: false, required: ['id', 'backupId', 'rollbackId'], properties: {
+      id: { type: 'string' }, backupId: { type: 'string' }, rollbackId: { type: 'string' }
     } },
     _meta: { ui: { visibility: ['app'] } }
   },
@@ -751,6 +759,7 @@ export async function handleToolCall(name, args = {}) {
     case 'extension_backup_delete': return deleteExtensionBackup(args);
     case 'extension_backup_reconcile': return reconcileExtensionBackup(args);
     case 'extension_rollback_prepare': return prepareExtensionRollback(args);
+    case 'extension_rollback_cancel': return cancelExtensionRollback(args);
     case 'extension_rollback_commit': return commitExtensionRollback(args);
     case 'open_market': {
       const { catalog, source, syncedAt } = await getCatalog({ preferLocal: true });
