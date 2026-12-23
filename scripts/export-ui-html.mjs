@@ -90,11 +90,7 @@ function buildMockBridgeScript(iconMap, sampleItems, sectionCounts, domainCounts
       const sectionCounts = window.__PREVIEW_SEC_COUNTS__;
       const domainCounts = window.__PREVIEW_DOM_COUNTS__;
 
-      function secOf(item) {
-        if (item.category === 'theme-patch' || item.type === 'patch') return 'themes';
-        if (item.type === 'mcp' || item.type === 'skill' || item.category === 'skills-mcp') return 'skills-mcp';
-        return 'plugins';
-      }
+      const secOf = ${classifyCatalogSection.toString()};
       function domOf(item) {
         const s = secOf(item);
         if (s === 'skills-mcp') return item.type === 'mcp' ? 'mcp' : 'skill';
@@ -226,6 +222,7 @@ function buildMockBridgeScript(iconMap, sampleItems, sectionCounts, domainCounts
       }
 
       return {
+        classifyCatalogSection: secOf,
         iconSvg,
         initBridge: async () => ({ mode: 'standalone-html-preview' }),
         openExternalLink: (url) => { if (url) window.open(url, '_blank', 'noopener,noreferrer'); },

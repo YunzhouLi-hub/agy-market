@@ -5,7 +5,7 @@ import path from 'node:path';
 import readline from 'node:readline';
 import { fileURLToPath } from 'node:url';
 import { probeAgyCli } from './agy-bridge.mjs';
-import { PLUGIN_DOMAINS, verifiedCatalogCommit } from '../../shared/src/index.mjs';
+import { PLUGIN_DOMAINS, classifyCatalogSection } from '../../shared/src/index.mjs';
 import {
   applyBackupPreferences,
   createPatchSnapshot,
@@ -22,10 +22,10 @@ import {
 import {
   catalogIntakePresentation,
   catalogPresentation,
-  computeSectionAndDomainCounts,
   fetchCatalogPreviewImages,
   fetchReadme,
   filterCatalogItems,
+  searchCatalog,
   getCatalog,
   getCatalogRepositoryMetadata,
   invalidateCatalogMemoryCache
@@ -206,6 +206,8 @@ export const TOOL_DEFINITIONS = [
         riskHint: { type: 'string' },
         statusFilter: { type: 'string', enum: ['all', 'installed', 'not-installed', 'updatable'] },
         verifiedOnly: { type: 'boolean' },
+        groupByRepo: { type: 'boolean' },
+        repository: { type: 'string' },
         installedIds: { type: 'array', items: { type: 'string' } },
         updatableIds: { type: 'array', items: { type: 'string' } },
         sort: { type: 'string' },
@@ -829,15 +831,13 @@ export async function handleToolCall(name, args = {}) {
         console.error('[agy-market:catalog] Invalid intake summary', { source: res.source, generatedAt: res.catalog.generatedAt });
       }
       const verifiedOnly = args.verifiedOnly === true;
-      const filtered = filterCatalogItems(res.catalog.items, args);
+      const { items: filtered, matchCounts, domainCounts, verifiedCount } = searchCatalog(res.catalog.items, args);
+      const sectionCounts = { all: res.catalog.items.length, plugins: 0, themes: 0, 'skills-mcp': 0 };
       const categoryCounts = { all: res.catalog.itemCount };
       for (const item of res.catalog.items) {
+        sectionCounts[classifyCatalogSection(item)]++;
         categoryCounts[item.category] = (categoryCounts[item.category] || 0) + 1;
       }
-      const { sectionCounts, domainCounts } = computeSectionAndDomainCounts(res.catalog.items);
-      const filteredDomainCounts = verifiedOnly
-        ? computeSectionAndDomainCounts(res.catalog.items.filter(verifiedCatalogCommit)).domainCounts
-        : domainCounts;
       const pageSize = args.pageSize === 0 ? filtered.length || 1 : Math.min(Math.max(Number(args.pageSize) || 20, 1), 200);
       const totalPages = Math.max(1, Math.ceil(filtered.length / pageSize));
       const page = Math.min(Math.max(Number(args.page) || 1, 1), totalPages);
@@ -854,6 +854,8 @@ export async function handleToolCall(name, args = {}) {
         staleWarning: res.staleWarning,
         ...intake,
         verifiedOnly,
+        matchCounts,
+        verifiedCount,
         items,
         totalCount: res.catalog.itemCount,
         filteredCount: filtered.length,
@@ -863,7 +865,7 @@ export async function handleToolCall(name, args = {}) {
         categoryCounts,
         sectionCounts,
         pluginDomains: PLUGIN_DOMAINS,
-        domainCounts: filteredDomainCounts
+        domainCounts
       };
     }
     case 'catalog_preview_images': {

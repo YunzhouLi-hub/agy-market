@@ -296,3 +296,5 @@ export async function sendChatMessage(text) {
   });
   return { sent: true };
 }
+
+export { classifyCatalogSection } from '../../../shared/src/index.mjs';

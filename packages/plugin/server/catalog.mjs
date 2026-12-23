@@ -4,7 +4,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { catalogAliasIds, catalogScreenshotUrls, extractCatalogScreenshots, migrateRankedCatalogTitles, PLUGIN_DOMAINS, removeCatalogAliases, validateCatalog, verifiedCatalogCommit } from '../../shared/src/index.mjs';
+import { classifyCatalogSection, catalogAliasIds, catalogScreenshotUrls, extractCatalogScreenshots, migrateRankedCatalogTitles, PLUGIN_DOMAINS, removeCatalogAliases, validateCatalog, verifiedCatalogCommit } from '../../shared/src/index.mjs';
 import { fetchWithFallback } from './network.mjs';
 import { atomicWriteJson, ensureMarketDirs, getMarketPaths, loadSettings, readJsonSafe } from './state.mjs';
 
@@ -19,7 +19,7 @@ let bundledSeedCache = null;
 const catalogRefreshes = new Map();
 const readmeCache = new Map();
 const repositoryMetadataCache = new Map();
-const haystackCache = new WeakMap();
+const searchFieldsCache = new WeakMap();
 const OFFICIAL_CATALOG_URL = 'https://github.com/YunzhouLi-hub/agy-market/releases/download/catalog-latest/catalog.json';
 const INTAKE_COUNT_FIELDS = ['checked', 'accepted', 'rejected', 'reviewRequired', 'deferred', 'pending', 'verifiedTotal'];
 const INTAKE_DISCOVERY_FIELDS = ['dshProbes', 'dshCandidates', 'discoveryWarnings'];
@@ -294,12 +294,7 @@ export async function getCatalogRepositoryMetadata(id, { fetchImpl } = {}) {
   return { metadata: { ...await entry.request, repoUrl: repo.url } };
 }
 
-export function classifyCatalogSection(item) {
-  if (!item) return 'plugins';
-  if (item.category === 'theme-patch' || item.type === 'patch') return 'themes';
-  if (item.type === 'mcp' || item.type === 'skill' || item.category === 'skills-mcp') return 'skills-mcp';
-  return 'plugins';
-}
+export { classifyCatalogSection };
 
 export function classifyCatalogDomain(item) {
   const sec = classifyCatalogSection(item);
@@ -459,26 +454,68 @@ function presentIntakeBatch(batch) {
   return result;
 }
 
-export function computeSectionAndDomainCounts(items) {
-  const sectionCounts = { all: items.length, plugins: 0, themes: 0, 'skills-mcp': 0 };
+function emptyCatalogCounts() {
+  const sectionCounts = { all: 0, plugins: 0, themes: 0, 'skills-mcp': 0 };
   const domainCounts = {
     plugins: Object.fromEntries(PLUGIN_DOMAINS.map(({ id }) => [id, 0])),
     'skills-mcp': { all: 0, mcp: 0, skill: 0 },
     themes: { all: 0, theme: 0, patch: 0 }
   };
-  for (const item of items) {
-    const sec = classifyCatalogSection(item);
-    const dom = classifyCatalogDomain(item);
-    sectionCounts[sec] = (sectionCounts[sec] || 0) + 1;
-    if (domainCounts[sec]) {
-      domainCounts[sec].all += 1;
-      domainCounts[sec][dom] = (domainCounts[sec][dom] || 0) + 1;
-    }
-  }
   return { sectionCounts, domainCounts };
 }
 
-export function filterCatalogItems(
+function countCatalogItem(counts, section, domain) {
+  counts.sectionCounts.all++;
+  counts.sectionCounts[section]++;
+  const domains = counts.domainCounts[section];
+  domains.all++;
+  domains[domain] = (domains[domain] || 0) + 1;
+}
+
+export function computeSectionAndDomainCounts(items) {
+  const counts = emptyCatalogCounts();
+  for (const item of items) countCatalogItem(counts, classifyCatalogSection(item), classifyCatalogDomain(item));
+  return counts;
+}
+
+function searchFields(item, aliases) {
+  let fields = searchFieldsCache.get(item);
+  if (fields) return fields;
+  const text = values => values.filter(Boolean).join(' ').toLowerCase();
+  const names = [item.name, item.displayName?.['zh-CN'], item.displayName?.en, item.id, item.repo?.name]
+    .filter(Boolean).map(name => name.toLowerCase().replace(/[-_\s]+/g, ' '));
+  const identifiers = text([item.id, item.name, item.repo?.name, item.displayName?.['zh-CN'], item.displayName?.en]);
+  const labels = text([...aliases, item.repo?.owner, ...(item.tags || [])]);
+  const description = text([item.summary?.['zh-CN'], item.summary?.en, item.functionDescription?.['zh-CN'], item.functionDescription?.en]);
+  fields = { names, identifiers, labels, all: [identifiers, labels, description].join(' ') };
+  searchFieldsCache.set(item, fields);
+  return fields;
+}
+
+function relevance(fields, phrase, tokens) {
+  if (phrase && fields.names.includes(phrase)) return 5;
+  if (phrase && fields.names.some(name => name.startsWith(phrase))) return 4;
+  if (tokens.every(token => fields.identifiers.includes(token))) return 3;
+  if (tokens.every(token => fields.labels.includes(token))) return 2;
+  return tokens.every(token => fields.all.includes(token)) ? 1 : 0;
+}
+
+function groupRepositories(items) {
+  const groups = new Map();
+  for (const item of items) {
+    const key = item.repo?.url?.toLowerCase() || item.id;
+    const group = groups.get(key);
+    if (group) group.repositoryCount++;
+    else groups.set(key, { ...item, repositoryCount: 1 });
+  }
+  return [...groups.values()];
+}
+
+export function filterCatalogItems(items, options) {
+  return searchCatalog(items, options).items;
+}
+
+export function searchCatalog(
   items,
   {
     query = '',
@@ -490,6 +527,8 @@ export function filterCatalogItems(
     riskHint = 'all',
     statusFilter = 'all',
     verifiedOnly = false,
+    groupByRepo = false,
+    repository = '',
     installedIds = null,
     updatableIds = null,
     sort = 'featured',
@@ -497,43 +536,41 @@ export function filterCatalogItems(
   } = {}
 ) {
   const q = String(query || '').trim().toLowerCase();
+  const tokens = q.split(/\s+/);
+  const phrase = q.replace(/[-_\s]+/g, ' ').trim();
+  const scores = new Map();
+  const counts = emptyCatalogCounts();
+  const repoKey = repository.toLowerCase();
+  let verifiedCount = 0;
   const idSet = Array.isArray(ids) ? new Set(ids) : null;
   const instSet = Array.isArray(installedIds) ? new Set(installedIds) : null;
   const updSet = Array.isArray(updatableIds) ? new Set(updatableIds) : null;
   const filtered = items.filter((item) => {
-    if (verifiedOnly === true && !verifiedCatalogCommit(item)) return false;
-    const aliases = catalogAliasIds(item);
+    if (repoKey && item.repo?.url?.toLowerCase() !== repoKey) return false;
+    const aliases = q || idSet || instSet || updSet ? catalogAliasIds(item) : [];
     if (idSet && !idSet.has(item.id) && !aliases.some((id) => idSet.has(id))) return false;
     const installed = instSet?.has(item.id) || aliases.some((id) => instSet?.has(id));
     if (statusFilter === 'installed' && instSet && !installed) return false;
     if (statusFilter === 'not-installed' && installed) return false;
     if (statusFilter === 'updatable' && !updSet?.has(item.id) && !aliases.some((id) => updSet?.has(id))) return false;
-    if (section && section !== 'all' && classifyCatalogSection(item) !== section) return false;
-    if (domain && domain !== 'all' && classifyCatalogDomain(item) !== domain) return false;
     if (category && category !== 'all' && item.category !== category) return false;
     if (type && type !== 'all' && item.type !== type) return false;
     if (platform && platform !== 'all' && !(item.platforms || []).includes(platform)) return false;
     if (riskHint && riskHint !== 'all' && item.riskHint !== riskHint) return false;
-    if (!q) return true;
-    let haystack = haystackCache.get(item);
-    if (haystack === undefined) {
-      haystack = [
-        item.id,
-        item.name,
-        item.displayName?.['zh-CN'],
-        item.displayName?.en,
-        item.summary?.['zh-CN'],
-        item.summary?.en,
-        item.repo?.owner,
-        ...(item.tags || [])
-      ]
-        .filter(Boolean)
-        .join(' ')
-        .toLowerCase();
-      haystackCache.set(item, haystack);
+    if (q) {
+      const score = relevance(searchFields(item, aliases), phrase, tokens);
+      if (!score) return false;
+      scores.set(item, score);
     }
-    const tokens = q.split(/\s+/).filter(Boolean);
-    return tokens.every((tok) => haystack.includes(tok));
+    const verified = Boolean(verifiedCatalogCommit(item));
+    const itemSection = classifyCatalogSection(item);
+    if (verifiedOnly && !verified) return false;
+    const itemDomain = classifyCatalogDomain(item);
+    countCatalogItem(counts, itemSection, itemDomain);
+    if (section && section !== 'all' && itemSection !== section) return false;
+    if (domain && domain !== 'all' && itemDomain !== domain) return false;
+    if (verified) verifiedCount++;
+    return true;
   });
 
   if (sort === 'stars') {
@@ -544,13 +581,20 @@ export function filterCatalogItems(
     );
   } else {
     filtered.sort((a, b) => {
+      const rank = q ? scores.get(b) - scores.get(a) : 0;
+      if (rank) return rank;
       const w = (b.featuredWeight || 0) - (a.featuredWeight || 0);
       if (w !== 0) return w;
       return (b.stats?.stars || 0) - (a.stats?.stars || 0);
     });
   }
 
-  return filtered;
+  return {
+    items: groupByRepo ? groupRepositories(filtered) : filtered,
+    matchCounts: counts.sectionCounts,
+    domainCounts: counts.domainCounts,
+    verifiedCount
+  };
 }
 
 export function sanitizeReadmeText(markdown) {

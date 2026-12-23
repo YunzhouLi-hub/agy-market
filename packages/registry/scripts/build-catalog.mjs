@@ -74,7 +74,7 @@ function normalizeSkillCategory(rawCat = '', fallback = 'skills-mcp') {
   const c = String(rawCat || '').toLowerCase();
   if (/monitor|telemetry|observability|perf|analytics/.test(c)) return 'monitor';
   if (/security|auth|account|env|infra|devops|kubernetes|docker/.test(c)) return 'account-env';
-  if (/theme|style|css|appearance|i18n|local/.test(c)) return 'theme-patch';
+  if (/\b(?:themes?|styles?|css|appearance|i18n|locali[sz]ation)\b/.test(c)) return 'theme-patch';
   if (/design|ui|ux|frontend|workflow|dev|prod|test|git|database|code|automation/.test(c)) return 'workflow';
   return fallback;
 }

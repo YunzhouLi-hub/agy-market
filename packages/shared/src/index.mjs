@@ -212,6 +212,12 @@ export function removeCatalogAliases(items) {
   return [...unique.values()];
 }
 
+export function classifyCatalogSection(item) {
+  if (item?.type === 'skill' || item?.type === 'mcp') return 'skills-mcp';
+  if (item?.type === 'patch' || item?.category === 'theme-patch') return 'themes';
+  return item?.category === 'skills-mcp' ? 'skills-mcp' : 'plugins';
+}
+
 export function catalogAliasIds(item) {
   const aliases = Array.isArray(item.catalogAliases)
     ? item.catalogAliases.filter((id) => typeof id === 'string' && /^[\w.-]{1,250}$/.test(id)).slice(0, 20)
