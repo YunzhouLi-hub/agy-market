@@ -3767,9 +3767,10 @@
         const updates = lastUpdateResults.updates.filter(keep);
         const ids = new Set(updates.map((item) => item.id));
         const failedChecks = (lastUpdateResults.failedChecks || []).filter(keep);
+        const coverage = lastUpdateResults.coverage?.filter(keep);
         const safeIds = lastUpdateResults.batchPlan.safeIds.filter((id) => ids.has(id));
         lastUpdateResults = { ...lastUpdateResults, updates, updateCount: updates.length, failedChecks,
-          coverage: lastUpdateResults.coverage?.filter(keep),
+          coverage, checkedCount: coverage?.filter(row => row.status !== 'unconfirmed').length ?? lastUpdateResults.checkedCount,
           failedCount: failedChecks.length, skippedUpdates: (lastUpdateResults.skippedUpdates || []).filter(keep),
           batchPlan: { ...lastUpdateResults.batchPlan, safeIds, pausedCount: updates.length - safeIds.length } };
         renderUpdateResults(lastUpdateResults);
@@ -3805,6 +3806,22 @@
         linkedIds = new Set([...connectedIds].filter((id) => !nativeIds.has(id)));
         installedLoadedAt = Date.now();
         updateCounters();
+      }
+
+      async function refreshAfterInstall() {
+        const failures = document.querySelector('details[data-check-failures]');
+        if (failures) failures.open = false;
+        try {
+          await loadInstalled();
+        } catch (error) {
+          console.error('[agy-market:updates] Could not reload installed extensions after installation', error);
+          showToast(humanizeError(error), 'error');
+        }
+        try {
+          await refreshUpdateScheduleUI({ force: true });
+        } catch (error) {
+          showToast(humanizeError(error), 'error');
+        }
       }
 
       function renderCurrentView({ renderCatalog = true } = {}) {
@@ -5107,7 +5124,7 @@
           if (prep.installedResult) {
             closeModal('scan-modal');
             showActivationModal({ ...prep.installedResult.activationGuide, completionWarning: prep.installedResult.completionWarning });
-            await loadInstalled();
+            await refreshAfterInstall();
             renderCurrentView();
             return;
           }
@@ -6083,7 +6100,7 @@
         try {
           const checked = await callAppTool('updates_check', { refreshCatalog: true, ...(ids ? { ids } : {}) });
           const res = ids ? (await callAppTool('updates_schedule_status', {})).lastResult : checked;
-          renderUpdateResults(res);
+          renderUpdateResults(res, { expandFailures: !silent });
           lastUpdateResults = res;
           if (currentPage === 'installed') renderInstalledGrid();
         } catch (error) {
@@ -6100,7 +6117,7 @@
         }
       }
 
-      function renderUpdateResults(res) {
+      function renderUpdateResults(res, { expandFailures } = {}) {
         if (!Array.isArray(res?.updates)) throw new Error('Invalid updates_check response: missing update list');
         const box = document.getElementById('updates-list');
         const status = document.getElementById('updates-status');
@@ -6139,13 +6156,14 @@
           'rate-limit': enMode ? 'Rate limit' : '请求限流'
         };
         const skippedOpen = Boolean(box.querySelector('details[data-skipped]')?.open);
+        const failuresOpen = expandFailures ?? box.querySelector('details[data-check-failures]')?.open;
         box.innerHTML = `
           ${coverage && total('unavailable') ? `<details class="scan-box"><summary>${enMode ? 'Missing comparable version or commit' : '查看缺少可比版本或提交的扩展'}</summary><ul>${coverage.filter(row => row.status === 'unavailable').map(row => '<li>' + escapeHtml(row.id) + '</li>').join('')}</ul></details>` : ''}
-          ${(res.failedChecks || []).length ? `<div class="scan-box warn">
-            <strong>${enMode ? 'Some checks failed; previous results are retained' : '部分检查失败，已保留上次结果'}</strong>
+          ${(res.failedChecks || []).length ? `<details class="scan-box" data-check-failures${failuresOpen ? ' open' : ''}>
+            <summary>${enMode ? 'View failed checks and retry' : '查看检查失败原因并重试'}</summary>
             <ul>${res.failedChecks.map((item) => `<li><strong>${escapeHtml(item.name)}</strong> · ${escapeHtml(failureStage[item.stage] || (enMode ? 'Check' : '检查'))} · ${escapeHtml(item.error)}${item.retryAt ? (enMode ? ' · Retry after ' : ' · 可重试时间 ') + escapeHtml(new Date(item.retryAt).toLocaleString(lang)) : ''}<br />${enMode ? 'Last successful check' : '上次成功检查'}：${escapeHtml(item.lastSuccessAt ? new Date(item.lastSuccessAt).toLocaleString(lang) : (enMode ? 'None' : '尚无'))}</li>`).join('')}</ul>
             <button class="btn" id="btn-retry-update-checks">${enMode ? 'Retry failed checks' : '仅重试失败项'}</button>
-          </div>` : ''}
+          </details>` : ''}
           ${res.updates.length ? `<div style="display:flex;align-items:center;justify-content:space-between;gap:10px;padding-bottom:10px;border-bottom:1px solid var(--border);flex-wrap:wrap;">
             <strong>${enMode ? `Available for batch: ${safeQueue.length} · Manual review: ${pausedCount}` : `可批量更新 ${safeQueue.length} 项，需单独确认 ${pausedCount} 项`}</strong>
             ${safeQueue.length > 0 ? `<button id="btn-run-safe-updates" class="btn btn-emerald">${enMode ? `Update Safe Queue (${safeQueue.length})` : `一键更新 (${safeQueue.length})`}</button>` : ''}
@@ -6245,20 +6263,16 @@
             };
             try {
               await Promise.all(Array.from({ length: concurrency }, () => worker()));
-              await loadInstalled();
-            } catch (error) {
-              console.error('[agy-market:updates] Could not refresh installed extensions after batch update', error);
-              showToast(humanizeError(error), 'error');
+              if (doneCount) await refreshAfterInstall();
             } finally {
               batchUpdateRunning = false;
               renderInstalledUpdateCheck();
-              document.getElementById('btn-check-updates').disabled = false;
-              box.querySelectorAll('button').forEach((button) => { button.disabled = false; });
+              document.getElementById('btn-check-updates').disabled = Boolean(updateScheduleState?.running);
+              renderUpdateResults(lastUpdateResults);
             }
             showToast(enMode
               ? `Updated ${doneCount} · ${reviewQueue.length} require review · ${failedCount} failed`
               : `已更新 ${doneCount} 项，${reviewQueue.length} 项需确认，${failedCount} 项失败`);
-            await runUpdatesCheck();
             if (reviewQueue.length) await startInstallPrepare(reviewQueue[0].id, reviewQueue[0].targetKey, { checkForUpdate: true });
           });
         }
@@ -6775,9 +6789,8 @@
           activeJob = null;
           if (res.snapshotId) showToast(`已创建安装前快照：${res.snapshotId}`);
           showActivationModal({ ...res.activationGuide, completionWarning: res.completionWarning });
-          await loadInstalled();
+          await refreshAfterInstall();
           renderCurrentView();
-          if (lastUpdateResults) runUpdatesCheck({ silent: true });
           if (selectedItem) selectItem(selectedItem, false);
         } catch (err) {
           if (seq !== prepareSeq || !document.getElementById('scan-modal').open) return;

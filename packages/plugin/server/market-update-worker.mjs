@@ -52,16 +52,30 @@ export async function readMarketUpdateJson(file) {
   }
 }
 
+async function waitForWindowsRename(error, attempt, target, jobId) {
+  if (process.platform !== 'win32' || !['EPERM', 'EACCES', 'EBUSY'].includes(error.code) || attempt >= 6) return false;
+  const delayMs = 30 * 2 ** attempt;
+  console.warn('[agy-market:self-update] Retrying Windows rename', {
+    jobId, target, attempt: attempt + 1, code: error.code, delayMs
+  });
+  await delay(delayMs);
+  return true;
+}
+
 export async function writeMarketUpdateJson(file, data) {
   const temporary = file + '.' + randomUUID();
   await fs.writeFile(temporary, JSON.stringify(data) + '\n', { flag: 'wx', mode: 0o600 });
-  try {
-    await fs.rename(temporary, file);
-  } catch (error) {
-    await fs.unlink(temporary).catch((cleanupError) => {
-      console.error('[agy-market:self-update] Could not clean state file:', cleanupError.message);
-    });
-    throw error;
+  for (let attempt = 0; ; attempt++) {
+    try {
+      await fs.rename(temporary, file);
+      return;
+    } catch (error) {
+      if (await waitForWindowsRename(error, attempt, file, data?.jobId)) continue;
+      await fs.unlink(temporary).catch((cleanupError) => {
+        console.error('[agy-market:self-update] Could not clean state file:', cleanupError.message);
+      });
+      throw error;
+    }
   }
 }
 
@@ -376,14 +390,7 @@ export async function clearMarketUpdateJob(jobDir, result) {
       await fs.rename(jobDir, retired);
       break;
     } catch (error) {
-      // Startup and status readers can briefly hold handles inside pending on Windows.
-      if (process.platform === 'win32' && ['EPERM', 'EACCES', 'EBUSY'].includes(error.code) && attempt < 6) {
-        console.warn('[agy-market:self-update] Waiting to detach staging directory', {
-          jobId: result.jobId, attempt: attempt + 1, code: error.code, jobDir
-        });
-        await delay(30 * 2 ** attempt);
-        continue;
-      }
+      if (await waitForWindowsRename(error, attempt, jobDir, result.jobId)) continue;
       console.error('[agy-market:self-update] Could not detach the finished staging directory:', result.jobId, error.message);
       await writeMarketUpdateJson(stateFile, result);
       return;

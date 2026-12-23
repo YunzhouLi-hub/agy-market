@@ -105,16 +105,24 @@ function updateNotifications(state, now) {
   state.notifications = (state.lastResult?.updates || []).map((item) => ({ ...item, ...receipts.get(notificationKey(item)) }));
 }
 
+function failureSummary(failures) {
+  return failures.map((item) => `${item.id}: ${item.error}`).join('; ');
+}
+
 function pruneResults(state, records, now) {
   if (!state.lastResult) return;
+  const previousFailures = state.lastResult.failedChecks;
   const current = (item) => item.installationFingerprint === installationFingerprint(records[item.id]);
   state.lastResult = summarizeResult({
     ...state.lastResult,
     coverage: state.lastResult.coverage?.filter(current),
     updates: state.lastResult.updates.filter(current),
     skippedUpdates: state.lastResult.skippedUpdates.filter(current),
-    failedChecks: state.lastResult.failedChecks.filter(current)
+    failedChecks: previousFailures.filter(current)
   });
+  if (previousFailures.length !== state.lastResult.failedCount && state.lastError === failureSummary(previousFailures)) {
+    state.lastError = failureSummary(state.lastResult.failedChecks);
+  }
   updateNotifications(state, now);
 }
 
@@ -316,8 +324,7 @@ export function createUpdateScheduler(dependencies = {}) {
           updates: merge('updates'), skippedUpdates: merge('skippedUpdates'), failedChecks: merge('failedChecks')
         });
         await reconcileResults(state);
-        state.lastError = state.lastResult.failedCount
-          ? state.lastResult.failedChecks.map((item) => `${item.id}: ${item.error}`).join('; ') : '';
+        state.lastError = failureSummary(state.lastResult.failedChecks);
         if (!ids && !state.lastResult.failedCount) state.lastSuccessAt = timestamp();
       } catch (error) {
         state.lastError = error.message || String(error);

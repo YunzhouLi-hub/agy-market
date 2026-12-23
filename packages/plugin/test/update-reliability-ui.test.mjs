@@ -51,6 +51,10 @@ test('update center retains stale cards, shows failure details and provides a wo
   };
   render(result);
   const markup = get('updates-list').innerHTML;
+  assert.match(markup, /<details class="scan-box" data-check-failures>/);
+  assert.doesNotMatch(markup, /scan-box warn/);
+  render(result, { expandFailures: true });
+  assert.match(get('updates-list').innerHTML, /data-check-failures open>/);
   assert.match(markup, /上次结果 · 待重新核验/);
   assert.match(markup, /&lt;offline>/);
   assert.match(markup, /上次成功检查/);
@@ -62,6 +66,7 @@ test('update center retains stale cards, shows failure details and provides a wo
   result.failedChecks = [];
   result.failedCount = 0;
   render(result);
+  assert.doesNotMatch(get('updates-list').innerHTML, /data-check-failures|btn-retry-update-checks/);
   assert.match(get('updates-list').innerHTML, /id="btn-run-safe-updates"/);
   assert.doesNotMatch(get('updates-list').innerHTML, /data-update-id="demo" disabled/);
   context.updateCheckError = 'request failed';
@@ -73,6 +78,7 @@ test('refreshing installed entries removes uninstalled and changed-source offers
   const updates = ['keep', 'removed', 'changed'].map((id) => ({ id, installationFingerprint: id + '-old' }));
   const context = {
     lastUpdateResults: { updates, skippedUpdates: [...updates], failedChecks: [...updates],
+      coverage: updates.map(row => ({ ...row, status: 'failed' })), checkedCount: 3,
       batchPlan: { safeIds: updates.map((item) => item.id), concurrencyLimit: 2, pausedCount: 0 } },
     renderUpdateResults(result) { context.rendered = result; }
   };
@@ -87,4 +93,6 @@ test('refreshing installed entries removes uninstalled and changed-source offers
   assert.deepEqual(Array.from(context.rendered.batchPlan.safeIds), ['keep']);
   assert.equal(context.rendered.skippedUpdates.length, 1);
   assert.equal(context.rendered.failedChecks.length, 1);
+  assert.equal(context.rendered.failedCount, 1);
+  assert.equal(context.rendered.checkedCount, 1);
 });
