@@ -44,7 +44,7 @@ const versions = [extensionFixture(1), extensionFixture(2)];
 const official = 'https://github.com/YunzhouLi-hub/agy-market/releases/download/v' + TARGET_VERSION;
 const assetName = `agy-market-v${TARGET_VERSION}.zip`;
 const json = (value) => ({ bytes: Buffer.from(JSON.stringify(value)), type: 'application/json' });
-function responseFor(input, method = 'GET') {
+function responseFor(input, method = 'GET', headers = {}) {
   const url = String(input);
   if (method !== 'GET') throw blocked('method', method);
   const control = JSON.parse(fs.readFileSync(path.join(root, 'control.json'), 'utf8'));
@@ -75,17 +75,31 @@ function responseFor(input, method = 'GET') {
   for (const base of versions) for (const target of versions) {
     routes.set(`https://api.github.com/repos/${FIXTURE_REPO}/compare/${base.commit.sha}...${target.commit.sha}?per_page=10`, () => json({ base_commit: base.commit, status: base === target ? 'identical' : 'ahead', total_commits: base === target ? 0 : 1, commits: base === target ? [] : [target.commit] }));
   }
+  if (control.releaseRateLimitSeconds) {
+    routes.set('https://api.github.com/repos/YunzhouLi-hub/agy-market/releases?per_page=20', () => ({
+      ...json({ message: 'API rate limit exceeded' }), status: 403,
+      headers: { 'x-ratelimit-remaining': '0', 'x-ratelimit-reset': String(Math.ceil(Date.now() / 1000) + control.releaseRateLimitSeconds) }
+    }));
+    routes.set('https://github.com/YunzhouLi-hub/agy-market/releases/latest/download/sha256sums.txt', () => ({
+      type: 'text/plain', bytes: Buffer.from(''), status: 302, headers: { location: official + '/sha256sums.txt' }
+    }));
+    if (control.invalidReleaseChecksum) {
+      routes.set(official + '/sha256sums.txt', () => ({ type: 'text/plain', bytes: Buffer.from('invalid') }));
+    }
+  }
   const route = routes.get(url);
   if (!route) throw blocked('URL', url);
   const response = route();
-  trace('fixture-request', { url, extensionVersion: control.extensionVersion, bytes: response.bytes.length });
+  const authenticated = new Headers(headers).has('authorization');
+  if (authenticated && new URL(url).origin !== 'https://api.github.com') throw blocked('credential destination', url);
+  trace('fixture-request', { url, authenticated, extensionVersion: control.extensionVersion, bytes: response.bytes.length });
   return response;
 }
 
 globalThis.fetch = async (input, options = {}) => {
   options.signal?.throwIfAborted();
-  const result = responseFor(input instanceof Request ? input.url : input, options.method || (input instanceof Request ? input.method : 'GET'));
-  return new Response(result.bytes, { status: 200, headers: { 'content-type': result.type, 'content-length': String(result.bytes.length) } });
+  const result = responseFor(input instanceof Request ? input.url : input, options.method || (input instanceof Request ? input.method : 'GET'), options.headers);
+  return new Response(result.bytes, { status: result.status || 200, headers: { 'content-type': result.type, 'content-length': String(result.bytes.length), ...result.headers } });
 };
 const allowedHosts = new Set(['api.github.com', 'github.com', 'raw.githubusercontent.com']);
 dns.lookup = async (host, options = {}) => {
@@ -108,10 +122,10 @@ function request(input, options, callback) {
       try {
         options.signal?.throwIfAborted();
         if (!(typeof input === 'string' || input instanceof URL)) throw blocked('request options', 'object form');
-        const result = responseFor(input, options.method || 'GET');
+        const result = responseFor(input, options.method || 'GET', options.headers);
         body = Readable.from([result.bytes]);
-        body.statusCode = 200;
-        body.headers = { 'content-type': result.type, 'content-length': String(result.bytes.length) };
+        body.statusCode = result.status || 200;
+        body.headers = { 'content-type': result.type, 'content-length': String(result.bytes.length), ...result.headers };
         callback?.(body);
         req.emit('response', body);
       } catch (error) { req.emit('error', error); }
