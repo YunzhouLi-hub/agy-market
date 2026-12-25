@@ -75,13 +75,18 @@ function responseFor(input, method = 'GET', headers = {}) {
   for (const base of versions) for (const target of versions) {
     routes.set(`https://api.github.com/repos/${FIXTURE_REPO}/compare/${base.commit.sha}...${target.commit.sha}?per_page=10`, () => json({ base_commit: base.commit, status: base === target ? 'identical' : 'ahead', total_commits: base === target ? 0 : 1, commits: base === target ? [] : [target.commit] }));
   }
+  if (control.releaseMetadataEmpty || control.releaseRateLimitSeconds) {
+    routes.set('https://github.com/YunzhouLi-hub/agy-market/releases/latest/download/sha256sums.txt', () => ({
+      type: 'text/plain', bytes: Buffer.from(''), status: 302, headers: { location: official + '/sha256sums.txt' }
+    }));
+  }
+  if (control.releaseMetadataEmpty) {
+    routes.set('https://api.github.com/repos/YunzhouLi-hub/agy-market/releases?per_page=20', () => json([]));
+  }
   if (control.releaseRateLimitSeconds) {
     routes.set('https://api.github.com/repos/YunzhouLi-hub/agy-market/releases?per_page=20', () => ({
       ...json({ message: 'API rate limit exceeded' }), status: 403,
       headers: { 'x-ratelimit-remaining': '0', 'x-ratelimit-reset': String(Math.ceil(Date.now() / 1000) + control.releaseRateLimitSeconds) }
-    }));
-    routes.set('https://github.com/YunzhouLi-hub/agy-market/releases/latest/download/sha256sums.txt', () => ({
-      type: 'text/plain', bytes: Buffer.from(''), status: 302, headers: { location: official + '/sha256sums.txt' }
     }));
     if (control.invalidReleaseChecksum) {
       routes.set(official + '/sha256sums.txt', () => ({ type: 'text/plain', bytes: Buffer.from('invalid') }));

@@ -172,6 +172,11 @@
           </div>
         </header>
 
+        <div id="market-release-banner" class="sideload-banner hidden">
+          <strong id="market-release-notice" role="status"></strong>
+          <button type="button" id="btn-market-install-now" class="btn btn-emerald"></button>
+        </div>
+
         <div id="stale-banner" class="stale-banner hidden">
           <span id="stale-banner-text"></span>
           <button id="btn-dismiss-stale" class="btn" style="padding:2px 8px;font-size:11px;">知道了</button>
@@ -349,6 +354,7 @@
             <button type="button" id="btn-check-market-version" class="btn" data-i18n="btnCheckMarketVersion">检查 AGY Market 版本</button>
           </div>
           <div id="market-update-status" role="status" style="font-size:12px;color:var(--text-2);"></div>
+          <div id="market-check-error" class="error-text hidden" role="status"></div>
           <button type="button" id="btn-retry-market-view" class="btn hidden" data-i18n="marketUpdateRetryView">重试加载新版界面</button>
         </div>
         <div class="glass-slab panel-card" id="management-center">
@@ -470,6 +476,7 @@
               <span id="setting-auto-market-updates-label" data-i18n="settingAutoMarketUpdatesLabel">自动更新 AGY Market 正式版</span>
               <button type="button" id="setting-auto-market-updates" class="toggle-switch" aria-labelledby="setting-auto-market-updates-label" aria-pressed="false"></button>
             </div>
+            <span class="management-counts" data-i18n="marketReleaseHint">市场打开时自动检查正式版，发现新版后在顶部提醒。开启此项后自动下载并安装。</span>
           </div>
           <div class="glass-slab panel-card">
             <strong data-i18n="settingsRetention">扩展回退备份</strong>
@@ -1226,6 +1233,8 @@
           updateInterval12: '每 12 小时',
           updateInterval24: '每 24 小时',
           settingAutoMarketUpdatesLabel: '自动更新 AGY Market 正式版',
+          marketReleaseHint: '市场打开时自动检查正式版，发现新版后在顶部提醒。开启此项后自动下载并安装。',
+          marketInstallNow: '立即更新',
           marketUpdateInstall: '下载并安装更新',
           marketUpdateRetry: '重新下载',
           marketUpdateCheckAgain: '重新检查版本',
@@ -1250,7 +1259,7 @@
           marketUpdateRefreshFailed: '已安装更新，加载新版界面失败。可在「更新与诊断」重试。',
           marketUpdateRetryView: '重试加载新版界面',
           marketUpdateFailed: 'AGY Market 更新未完成',
-          marketUpdateAvailable: '发现 AGY Market 正式版',
+          marketUpdateAvailable: 'AGY Market 有新版本',
           marketUpdateUnsupported: '应用内安装支持 Antigravity 全局目录中的 AGY Market。',
           conflictTitle: '检测到同名手动安装目录冲突',
           conflictAbort: '取消安装（保留原有手动目录）',
@@ -1458,6 +1467,8 @@
           updateInterval12: 'Every 12 hours',
           updateInterval24: 'Every 24 hours',
           settingAutoMarketUpdatesLabel: 'Automatically update AGY Market to the latest release',
+          marketReleaseHint: 'Market checks for releases while open and shows a notice at the top. Enable this option to download and install updates automatically.',
+          marketInstallNow: 'Update now',
           marketUpdateInstall: 'Download and install update',
           marketUpdateRetry: 'Download again',
           marketUpdateCheckAgain: 'Check release again',
@@ -4896,7 +4907,10 @@
       let marketCancelPending = false;
       let marketCancelError = '';
       let marketUpdatePollTimer = null;
-      let lastMarketReleaseNotice = '';
+      let availableMarketVersion = '';
+      let marketCheckError = '';
+      let marketCheckSequence = 0;
+      let automaticAttemptUntil = 0;
       const marketViewVersion = document.querySelector('meta[name="agy-market-version"]').content;
       let marketViewReload = null;
 
@@ -4906,7 +4920,6 @@
           return t(marketViewRefreshFailed(state) ? 'marketUpdateRefreshFailed' : 'marketUpdateRefreshing');
         }
         switch (state.status) {
-          case 'available': return `${t('marketUpdateAvailable')} v${state.version}`;
           case 'preparing':
             if (state.progress?.phase === 'downloading') return t('marketUpdateDownloading');
             if (state.progress?.phase === 'verifying') return t('marketUpdateVerifying');
@@ -5011,6 +5024,8 @@
         const previous = marketUpdateState;
         if (state.jobId !== marketUpdateState.jobId || state.status === 'cancelled') marketCancelError = '';
         marketUpdateState = state;
+        if (state.status === 'installed' && state.version === availableMarketVersion) availableMarketVersion = '';
+        renderMarketReleaseNotice();
         renderMarketVersionStatus(state);
         if (previous.activation === 'hot' && isMarketUpdateActive(previous) && !isMarketUpdateActive(state)) {
           const inVersionModal = document.querySelector('#scan-modal[open] [data-market-update-status]');
@@ -5032,7 +5047,7 @@
         if (!status) return;
         const state = marketUpdateState;
         const releaseMatches = (state.status !== 'release-changed' || state.release?.latestVersion === card.dataset.marketReleaseVersion)
-          && (!['installed', 'available'].includes(state.status) || (state.version && state.version === card.dataset.marketReleaseVersion));
+          && (state.status !== 'installed' || (state.version && state.version === card.dataset.marketReleaseVersion));
         const message = marketCancelPending ? t('marketUpdateCancelling') : releaseMatches ? marketUpdateMessage(state) : '';
         if (status.textContent !== message) status.textContent = message;
         card.querySelector('[data-market-view-retry]').classList.toggle('hidden', !marketViewRefreshFailed(state));
@@ -5077,7 +5092,7 @@
       }
 
       function scheduleMarketUpdatePoll() {
-        const shouldPoll = () => marketUpdateState.activation === 'hot' ||
+        const shouldPoll = () => marketUpdateState.activation === 'hot' || marketUpdateState.status === 'preparing' ||
           Boolean(document.querySelector('#scan-modal[open] [data-market-download]'));
         if (marketUpdatePollTimer !== null || !isMarketUpdateActive(marketUpdateState) || !shouldPoll()) return;
         marketUpdatePollTimer = setTimeout(async () => {
@@ -5106,10 +5121,10 @@
         const previous = marketUpdateState;
         try {
           const state = await callAppTool('market_update_status');
-          if (marketUpdateState === previous && !marketUpdateRequest && !marketCancelPending &&
-              (state.status !== 'idle' || marketUpdateState.status !== 'available')) {
-            setMarketUpdateState(state);
+          if (marketUpdateState === previous && !marketUpdateRequest && !marketCancelPending) {
+            setMarketUpdateState(previous.activation && previous.jobId === state.jobId ? { ...state, activation: previous.activation } : state);
           }
+          return state;
         } catch (error) {
           console.error('[agy-market:self-update] Could not read status', error);
           if (marketUpdateState === previous && !marketUpdateRequest && !marketCancelPending && !isMarketUpdateActive(previous)) {
@@ -5120,6 +5135,7 @@
 
       function stageMarketUpdate(version, automatic = false) {
         if (marketUpdateRequest) return marketUpdateRequest;
+        marketCheckSequence++;
         const modalSeq = prepareSeq;
         const sameReleaseModal = () => modalSeq === prepareSeq &&
           document.querySelector('#scan-modal[open] [data-market-update-status]');
@@ -5129,6 +5145,7 @@
           try {
             const state = await callAppTool('market_update_stage', { expectedVersion: version, automatic });
             if (marketUpdateState.status === 'cancelled' && marketUpdateState.jobId === state.jobId) return marketUpdateState;
+            if (state.status === 'release-changed') recordMarketRelease(state.release);
             setMarketUpdateState(state);
             if (state.status === 'release-changed' && sameReleaseModal()) {
               renderOfficialMarketRelease(state.release);
@@ -5151,6 +5168,7 @@
             }
           } finally {
             marketUpdateRequest = null;
+            renderMarketReleaseNotice();
             renderMarketDownloadProgress();
           }
           return marketUpdateState;
@@ -5163,6 +5181,7 @@
         if (!jobId || !canCancel || marketCancelPending) return;
         marketCancelPending = true;
         marketCancelError = '';
+        renderMarketReleaseNotice();
         renderMarketDownloadProgress();
         let failed = false;
         try {
@@ -5171,15 +5190,14 @@
           failed = true;
           console.error('[agy-market:self-update] Could not cancel the update', jobId, error);
           marketCancelError = `${t('marketUpdateCancelFailed')} · ${humanizeError(error)}`;
+          if (!document.getElementById('scan-modal').open) showToast(marketCancelError, 'error');
         } finally {
           marketCancelPending = false;
+          renderMarketReleaseNotice();
           renderMarketDownloadProgress();
         }
         if (failed) await loadMarketUpdateStatus();
       }
-
-      let releaseRetryTimer;
-      document.getElementById('scan-modal').addEventListener('close', () => clearTimeout(releaseRetryTimer));
 
       function releaseCheckDetails(release) {
         const en = lang === 'en';
@@ -5201,8 +5219,7 @@
         ].filter(Boolean).join(' ');
       }
 
-      function renderOfficialMarketRelease(release, allowRetry = true) {
-        clearTimeout(releaseRetryTimer);
+      function renderOfficialMarketRelease(release) {
         const en = lang === 'en';
         const titles = en
           ? { 'up-to-date': 'Already on the latest official release', 'update-available': 'New official release available', ahead: 'Installed version is ahead of the latest official release', unavailable: 'Could not check the latest release' }
@@ -5235,16 +5252,10 @@
           retry.textContent = t('marketUpdateCheckAgain');
           retry.addEventListener('click', () => startInstallPrepare(officialMarketUrl));
           card.append(retry);
-          const delay = Date.parse(release.apiIssue?.retryAt) - Date.now();
-          if (allowRetry && delay > 0 && delay < 24 * 60 * 60_000) {
-            const seq = prepareSeq;
+          if (release.nextCheckAt) {
+            const time = new Date(release.nextCheckAt).toLocaleTimeString(lang);
             card.querySelector('[data-release-details]').textContent += en
-              ? ' Keep this dialog open to retry once after the reset.' : ' 保持窗口打开，额度恢复后将自动重试一次。';
-            releaseRetryTimer = setTimeout(() => {
-              if (seq === prepareSeq && retry.isConnected && document.getElementById('scan-modal').open && !isMarketUpdateActive(marketUpdateState)) {
-                startInstallPrepare(officialMarketUrl, undefined, { releaseRetry: true });
-              }
-            }, delay + 1000);
+              ? ' Next retry while visible at ' + time + '.' : ' 市场在前台时将于 ' + time + ' 自动重试。';
           }
         }
         if (release.status === 'update-available' && marketUpdateState.status !== 'unsupported') {
@@ -5306,7 +5317,7 @@
           ${plan.requiresReview ? `<label><input type="checkbox" id="local-files-ack" /> ${en ? 'I reviewed and want to keep these extra files.' : '我已核对并同意保留这些额外文件。'}</label>` : ''}`;
       }
 
-      async function startInstallPrepare(source, expectedUpdateTarget, { checkForUpdate = false, taskId, releaseRetry = false } = {}) {
+      async function startInstallPrepare(source, expectedUpdateTarget, { checkForUpdate = false, taskId } = {}) {
         if (!taskId && linkedIds.has(source)) {
           showToast(t('localImportConnected'));
           return;
@@ -5363,7 +5374,9 @@
         try {
           let prep;
           if (source === officialMarketUrl && !expectedUpdateTarget) {
+            const checkSeq = ++marketCheckSequence;
             const [officialRelease] = await Promise.all([callAppTool('market_update_check'), loadMarketUpdateStatus()]);
+            if (checkSeq === marketCheckSequence) recordMarketRelease(officialRelease);
             prep = { officialRelease };
           } else {
             prep = await prepareInstallTask({
@@ -5381,7 +5394,7 @@
             return;
           }
           if (prep.officialRelease) {
-            renderOfficialMarketRelease(prep.officialRelease, !releaseRetry);
+            renderOfficialMarketRelease(prep.officialRelease);
             return;
           }
           if (prep.latestInstalledVersion) {
@@ -6288,32 +6301,64 @@
       const shownUpdateNotifications = new Set();
       const manualReviewTargets = new Set();
 
+      function marketInstallBlocked() {
+        return marketUpdateState.status === 'unsupported' || marketCancelPending || !!marketUpdateRequest ||
+          !!marketViewReload || (marketUpdateState.backupPath && ['failed', 'interrupted'].includes(marketUpdateState.status));
+      }
+
+      function renderMarketReleaseNotice() {
+        const banner = document.getElementById('market-release-banner');
+        const button = document.getElementById('btn-market-install-now');
+        const active = isMarketUpdateActive(marketUpdateState);
+        const show = active || (availableMarketVersion && !marketInstallBlocked());
+        banner.classList.toggle('hidden', !show);
+        document.getElementById('market-release-notice').textContent = active ? marketUpdateMessage(marketUpdateState)
+          : show ? t('marketUpdateAvailable') + ' v' + availableMarketVersion : '';
+        const canCancel = marketUpdateState.status === 'preparing' && marketUpdateState.canCancel;
+        button.textContent = t(canCancel ? 'marketUpdateCancelDownload' : 'marketInstallNow');
+        button.classList.toggle('hidden', active && !canCancel);
+        button.disabled = !show || marketCancelPending || (active && !canCancel);
+        const error = document.getElementById('market-check-error');
+        error.textContent = marketCheckError;
+        error.classList.toggle('hidden', !marketCheckError);
+      }
+
+      function recordMarketRelease(release) {
+        if (release.status === 'unavailable') {
+          marketCheckError = releaseCheckDetails(release) || (lang === 'en' ? 'Release check unavailable' : '暂时无法查询最新正式版');
+          console.warn('[agy-market:self-update] Release check unavailable', marketCheckError);
+        } else {
+          marketCheckError = '';
+          if (availableMarketVersion !== release.latestVersion) automaticAttemptUntil = 0;
+          availableMarketVersion = release.status === 'update-available' ? release.latestVersion : '';
+        }
+        renderMarketReleaseNotice();
+        scheduleMarketCheck(release.nextCheckAt ? Math.max(1000, release.nextCheckAt - Date.now()) : 5 * 60_000);
+      }
+
       async function checkAutomaticMarketUpdate() {
+        if (document.hidden || document.body.classList.contains('inline-mode-body')) return;
+        const seq = ++marketCheckSequence;
+        scheduleMarketCheck(5 * 60_000);
         try {
-          await loadMarketUpdateStatus();
-          if (marketUpdateState.backupPath && ['failed', 'interrupted'].includes(marketUpdateState.status)) return;
-          if (marketUpdateState.status === 'unsupported' || isMarketUpdateActive(marketUpdateState)) return;
-          const previous = marketUpdateState;
-          const release = await callAppTool('market_update_check', { automatic: true });
-          if (marketUpdateState !== previous || marketUpdateRequest || marketCancelPending) return;
-          if (!automaticMarketInstall && !automaticExtensionCheck) return;
-          if (release.status === 'unavailable') {
-            console.warn('[agy-market:self-update] Automatic check unavailable', releaseCheckDetails(release));
-            const delay = Date.parse(release.apiIssue?.retryAt) - Date.now();
-            if (delay > 0 && delay < 6 * 60 * 60_000) scheduleMarketCheck(delay + 1000);
-            return;
+          const status = await loadMarketUpdateStatus();
+          if (!status || seq !== marketCheckSequence || marketInstallBlocked() || isMarketUpdateActive(marketUpdateState)) return;
+          const release = await callAppTool('market_update_check', { automatic: true }, { background: true });
+          if (seq !== marketCheckSequence || marketInstallBlocked() || isMarketUpdateActive(marketUpdateState)) return;
+          recordMarketRelease(release);
+          const openCard = document.querySelector('#scan-modal[open] #scan-version-card:has([data-market-update-status])');
+          if (openCard && (openCard.classList.contains('warn') || openCard.dataset.marketReleaseVersion !== release.latestVersion)) {
+            renderOfficialMarketRelease(release);
           }
-          if (release.status !== 'update-available') return;
-          if (previous.status === 'cancelled' && previous.version === release.latestVersion) return;
-          if (automaticMarketInstall) {
-            await stageMarketUpdate(release.latestVersion, true);
-          } else if (lastMarketReleaseNotice !== release.latestVersion) {
-            lastMarketReleaseNotice = release.latestVersion;
-            setMarketUpdateState({ status: 'available', version: release.latestVersion });
-            showToast(marketUpdateMessage(marketUpdateState));
-          }
+          if (release.status !== 'update-available' || !automaticMarketInstall || document.hidden || Date.now() < automaticAttemptUntil) return;
+          if (marketUpdateState.status === 'cancelled' && marketUpdateState.version === release.latestVersion) return;
+          automaticAttemptUntil = release.nextCheckAt || Date.now() + 5 * 60_000;
+          await stageMarketUpdate(release.latestVersion, true);
         } catch (error) {
           console.error('[agy-market:self-update] Automatic check failed', error);
+          if (seq !== marketCheckSequence) return;
+          marketCheckError = humanizeError(error);
+          renderMarketReleaseNotice();
         }
       }
 
@@ -6383,25 +6428,18 @@
         const nextInterval = validInterval ? interval : null;
         automaticExtensionCheck = settings.autoCheckUpdates === true;
         updateCheckIntervalHours = nextInterval;
+        const enableInstall = !automaticMarketInstall && settings.autoInstallMarketUpdates === true;
         automaticMarketInstall = settings.autoInstallMarketUpdates === true;
         updateCheckSettingsLoaded = true;
         updateCheckSettingsError = validInterval ? '' : (lang === 'en' ? 'Select a valid check interval' : '请选择有效的检查周期');
         if (!validInterval) console.error('[agy-market:updates] Invalid updateCheckIntervalHours in settings');
-        if (!automaticExtensionCheck && !automaticMarketInstall) {
-          clearTimeout(marketUpdateTimer);
-          marketUpdateTimer = null;
-        } else if (marketUpdateTimer === null) {
-          scheduleMarketCheck(30 * 1000);
-        }
+        if (marketUpdateTimer === null || enableInstall) scheduleMarketCheck(1000);
         renderInstalledUpdateCheck();
       }
 
       function scheduleMarketCheck(delay) {
         clearTimeout(marketUpdateTimer);
-        marketUpdateTimer = setTimeout(() => {
-          scheduleMarketCheck(6 * 60 * 60_000);
-          checkAutomaticMarketUpdate();
-        }, delay);
+        marketUpdateTimer = setTimeout(checkAutomaticMarketUpdate, delay);
       }
 
       function applyUpdateScheduleStatus(state) {
@@ -7409,6 +7447,12 @@
         saveUpdateCheckSettings({ updateCheckIntervalHours: Number(event.currentTarget.value) });
       });
       document.getElementById('btn-check-market-version').addEventListener('click', () => startInstallPrepare(officialMarketUrl));
+      document.getElementById('btn-market-install-now').addEventListener('click', () => {
+        if (marketUpdateState.status === 'preparing' && marketUpdateState.canCancel) return void cancelMarketUpdate();
+        if (availableMarketVersion && !marketInstallBlocked() && !isMarketUpdateActive(marketUpdateState)) {
+          void stageMarketUpdate(availableMarketVersion);
+        }
+      });
       document.getElementById('btn-reload-snaps').addEventListener('click', loadSnapshots);
       let settingsSection = 'settings-general';
       const settingsButtons = document.querySelectorAll('.settings-sections button');
@@ -7485,6 +7529,7 @@
             showGitHubTokenStatus(saved.hasGitHubToken);
           }
           scheduleAutomaticUpdates(saved);
+          if (section === 'settings-network') scheduleMarketCheck(1000);
           document.getElementById('webdav-url-status').hidden = !saved.webdavUrlNeedsReview;
           showToast(lang === 'en' ? 'Settings saved locally.' : '设置已安全保存至本机。');
         } catch (err) {
@@ -7642,7 +7687,7 @@
         .then(async () => {
           document.addEventListener('visibilitychange', () => {
             if (document.hidden) return;
-            void loadMarketUpdateStatus();
+            void checkAutomaticMarketUpdate();
             if (hostPlatform !== 'browser' && !document.body.classList.contains('inline-mode-body')) void refreshMarketCatalog();
           });
           const navigationAtStart = marketNavigationSeq;
@@ -7650,7 +7695,10 @@
             console.warn('[agy-market:catalog] Could not restore page position', error.message);
             return null;
           });
-          const settingsRequest = loadSettingsUI().catch(() => null);
+          const settingsRequest = loadSettingsUI().catch(() => {
+            scheduleMarketCheck(1000);
+            return null;
+          });
           const startup = Promise.all([
             callAppTool('host_env_info', {}).catch(() => null),
             settingsRequest,

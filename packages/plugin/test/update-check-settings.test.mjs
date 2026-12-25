@@ -122,8 +122,10 @@ test('extension settings never schedule browser checks and retain the independen
   assert.equal(context.marketUpdateTimer, market);
   assert.match(context.updateCheckSettingsError, /valid check interval/);
   schedule({ autoCheckUpdates: false, updateCheckIntervalHours: 6, autoInstallMarketUpdates: false });
-  assert.equal(context.marketUpdateTimer, null);
-  assert.equal(timers.size, 0);
+  assert.equal(context.marketUpdateTimer, market);
+  assert.equal(timers.size, 1);
+  assert.equal(timers.get(market).delay, 1000);
+  assert.equal(timers.get(market).callback, context.checkAutomaticMarketUpdate);
 });
 
 async function scheduleUI(state, overrides = {}) {
