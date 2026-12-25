@@ -8,7 +8,7 @@
 
 离线扩展目录、个性化推荐、已有扩展一键纳管、安装前静态体检、快照回滚与多路加速
 
-[![Version](https://img.shields.io/badge/Version-v0.2.1-3b82f6?style=flat-square)](packages/plugin/plugin.json)
+[![Version](https://img.shields.io/badge/Version-v0.2.2-3b82f6?style=flat-square)](packages/plugin/plugin.json)
 [![CI](https://github.com/YunzhouLi-hub/agy-market/actions/workflows/ci.yml/badge.svg?style=flat-square)](https://github.com/YunzhouLi-hub/agy-market/actions/workflows/ci.yml)
 [![License](https://img.shields.io/badge/License-MIT-10b981?style=flat-square)](LICENSE)
 [![Catalog](https://img.shields.io/badge/Catalog-latest-0ea5e9?style=flat-square)](https://github.com/YunzhouLi-hub/agy-market/releases/tag/catalog-latest)
@@ -90,7 +90,7 @@
 
 社区扩展更新会先备份旧版，再保留根目录 `config.json`、`.env`/`.env.*`（不含 example/sample/template）以及 `data/` 下的文件。安装包之外的额外文件也会保留，并列出供用户确认。本地修改过的程序文件或新版包与本地文件冲突时，会停止并显示冲突路径。旧安装没有文件归属记录时，同名程序文件仍会更新，额外文件须确认后保留；完整旧版备份存于扩展目录旁的 `.agy-extension-updates`。
 
-全局安装的 AGY Market 支持在版本检查结果中点击 **「下载并安装更新」**。安装包通过官方 SHA-256 校验后，后台保留 MCP 连接、等待在途请求完成，再切换到新版运行进程。更新成功后市场页面自动加载新版，无需重启 Antigravity 或手动刷新 MCP。安装或页面加载失败会显示具体状态，支持按提示重试。旧版本备份和安装日志位于插件目录旁的 `.agy-market-self-update`。也可以在 **「设置与备份」** 中单独打开 **「自动安装 AGY Market 正式版」**，自动下载并安装新的正式版；此开关默认关闭。
+全局安装的 AGY Market 打开后自动检查市场正式版。页面在前台时每 30 分钟检查一次，回到前台会复用有效结果。发现新版后，点击顶部的 **「立即更新」** 即可热更新。希望自动下载安装时，可在 **「设置与备份」** 中开启 **「自动更新 AGY Market 正式版」**，默认关闭。GitHub API 查询失败时会尝试官方发布的校验文件。两个来源都失败时，**「更新与诊断」** 会显示原因，页面在前台时 5 分钟内自动重试。手动检查会跳过结果缓存。安装包通过 SHA-256 校验后，后台保留 MCP 连接并切换运行进程，市场页面自动加载新版。旧版本备份和安装日志位于插件目录旁的 `.agy-market-self-update`。
 
 ---
 
@@ -102,7 +102,7 @@
 
 ### 版本与环境要求
 
-- **当前版本**：`v0.2.1`
+- **当前版本**：`v0.2.2`
 - **Node.js**：`>= 18.18.0`（推荐 `20+`，构建产物**零外部运行依赖**，不含 `node_modules`）
 - **支持平台**：`Windows` / `macOS` / `Linux`
 
@@ -185,7 +185,7 @@ npm run validate
 
 > Full standalone English documentation: **[README.en.md](./README.en.md)**
 
-**AGY Market** (`v0.2.1`) is an in-app community extension marketplace for **Google Antigravity** built on the SEP-1865 MCP Apps protocol with zero external runtime dependencies.
+**AGY Market** (`v0.2.2`) is an in-app community extension marketplace for **Google Antigravity** built on the SEP-1865 MCP Apps protocol with zero external runtime dependencies.
 
 - **Obsidian Liquid-Glass UI**: Supports full left sidebar (`global`), right auxiliary pane (`aux_pane`), and `/find-plugin` inline chat cards with Dark/Light themes and EN/中文 switching.
 - **Behavior-Driven Fan Recommendations & Sticky Pagination**: Local 0-token recommendation fan with 2s hover-dwell zoom extract, collapsible header, sticky top search/filter bar, and bottom-pinned `20 / 50 / 100` pagination.

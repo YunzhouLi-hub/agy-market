@@ -8,7 +8,7 @@
 
 Offline Catalog, Personalized Recommendations, Existing Extension Adoption, Static Security Review & Multi-Mirror Acceleration
 
-[![Version](https://img.shields.io/badge/Version-v0.2.1-3b82f6?style=flat-square)](packages/plugin/plugin.json)
+[![Version](https://img.shields.io/badge/Version-v0.2.2-3b82f6?style=flat-square)](packages/plugin/plugin.json)
 [![CI](https://github.com/YunzhouLi-hub/agy-market/actions/workflows/ci.yml/badge.svg?style=flat-square)](https://github.com/YunzhouLi-hub/agy-market/actions/workflows/ci.yml)
 [![License](https://img.shields.io/badge/License-MIT-10b981?style=flat-square)](LICENSE)
 [![Catalog](https://img.shields.io/badge/Catalog-latest-0ea5e9?style=flat-square)](https://github.com/YunzhouLi-hub/agy-market/releases/tag/catalog-latest)
@@ -67,9 +67,9 @@ Extensions and skills placed on disk manually prior to installing AGY Market can
 3. **Unified Management**: Adopted items support details, backup export, and uninstall. Use **Confirm source** to verify the repository, branch, and subdirectory before enabling updates. Records adopted by earlier versions also require confirmation.
 4. **Connect Extensions from Other Local Agents**: The Installed view starts with Antigravity global extensions. Select **Scan Local Extensions**, review the results, and connect compatible selections. Skills and native plugins use Antigravity discovery manifests to reuse their source folders. Standalone MCP servers add only a connection definition. Conflicting, incompatible, and credential-bearing entries show why they need follow-up.
 
-In **Updates & Diagnostics**, use **Check AGY Market Version** for the market's own releases. The extension update list supports individual scans, batch updates, and skipping a specific version or commit. After enabling automatic checks in **Settings & Backup**, AGY Market checks about 30 seconds after opening and repeats every 6 hours. Batch updates scan each extension before installation and leave items that need confirmation in the list.
+AGY Market checks for new stable releases when opened and every 30 minutes while visible. Returning to the page reuses a fresh result. Select **Update now** in the banner to install a release. **Check AGY Market Version** in **Updates & Diagnostics** bypasses cached results. If the GitHub API fails, the market checks the official release checksum file. If both sources fail, the page shows the errors and retries within five minutes while visible. Extension checks are configured separately under **Installed**.
 
-For a global AGY Market installation, select **Download and install update** in the version check dialog. Once the official package passes SHA-256 verification, exit Antigravity, wait a few seconds, and reopen it. **Updates & Diagnostics** shows the installation result. Local backups and the installation log are in the adjacent `.agy-market-self-update` directory. To download stable releases automatically and install them when Antigravity exits, enable **Automatically install AGY Market releases** in **Settings & Backup**. This setting is off by default.
+For a global installation, enable **Automatically update AGY Market to the latest release** in **Settings & Backup** to install stable releases automatically. This option is off by default. After SHA-256 verification, the background service switches versions and reloads the market page while Antigravity stays open. Backups and installation logs are stored in the adjacent `.agy-market-self-update` directory.
 
 ---
 
@@ -79,7 +79,7 @@ For a global AGY Market installation, select **Download and install update** in 
 
 Each release ZIP includes the latest [public catalog](https://github.com/YunzhouLi-hub/agy-market/releases/tag/catalog-latest) available at build time. You can browse and search plugins, themes, skills and MCP servers offline on first launch. Installing extensions requires a connection. Catalog updates sync independently of application releases. The development installation below uses the repository's bundled catalog.
 
-- **Version**: `v0.2.1`
+- **Version**: `v0.2.2`
 - **Runtime**: `Node.js >= 18.18.0` (`20+` recommended, zero runtime `node_modules` dependencies inside the plugin)
 - **Platforms**: `Windows` / `macOS` / `Linux`
 

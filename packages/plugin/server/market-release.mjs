@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import fs from 'node:fs/promises';
-import { fetchWithFallback, isTransientNetworkError } from './network.mjs';
+import { fetchWithFallback } from './network.mjs';
 import { getMarketPaths, loadSettings } from './state.mjs';
 import { OFFICIAL_MARKET_REPOSITORY } from './update-policy.mjs';
 
@@ -58,9 +58,6 @@ async function lookupVersion(state, token, signal, fetchImpl) {
       apiIssue = issue(error);
       console.warn('[agy-market:updates] Official release API failed', apiIssue);
       if (apiIssue.retryAt) state.rateLimit = apiIssue;
-      else if (!isTransientNetworkError(error) && ![401, 403].includes(error.httpStatus) && error.code !== 'ENOTFOUND') {
-        return { apiIssue };
-      }
     }
   }
 
@@ -90,13 +87,17 @@ async function queryRelease(state, token, options) {
   }
   if (state.pending) return state.pending;
   const cached = state.cached;
-  if (cached && Date.now() < (automatic ? cached.autoUntil : cached.until)) return cached.result;
+  if (automatic && cached && Date.now() < cached.nextCheckAt) return cached;
   state.pending = lookupVersion(state, token).then(result => {
     const now = Date.now();
     const retry = Date.parse(result.apiIssue?.retryAt);
-    const autoUntil = result.latestVersion ? now + 360 * minute : retry > now ? retry : now + 15 * minute;
-    state.cached = { result, autoUntil, until: result.latestVersion ? now + minute : 0 };
-    return result;
+    // The public checksum can recover while the API is still rate limited.
+    const nextCheckAt = result.latestVersion ? now + 30 * minute
+      : Math.min(now + 5 * minute, retry > now ? retry + 1000 : Infinity);
+    state.cached = { ...result, nextCheckAt };
+    console.error('[agy-market:updates] Market release check', automatic ? 'automatic' : 'manual',
+      result.latestVersion || 'unavailable', 'next', new Date(nextCheckAt).toISOString());
+    return state.cached;
   }).finally(() => { state.pending = undefined; });
   return state.pending;
 }
