@@ -1,4 +1,5 @@
 import fs from 'node:fs/promises';
+import { createHash } from 'node:crypto';
 import { backupRestore } from './backup-restore.mjs';
 import os from 'node:os';
 import path from 'node:path';
@@ -129,10 +130,18 @@ export const TOOL_DEFINITIONS = [
   },
   {
     name: 'market_view_state',
-    description: '保存或恢复本机市场页面位置（App-only）',
+    description: '保存或恢复本机市场页面位置或插件文档语言（App-only）',
     inputSchema: {
       type: 'object',
       properties: {
+        readmePreference: {
+          type: 'object',
+          required: ['id'],
+          properties: {
+            id: { type: 'string', minLength: 1, maxLength: 512 },
+            language: { type: 'string', enum: ['auto', 'zh-CN', 'en'] }
+          }
+        },
         view: {
           type: 'object',
           required: ['page', 'category', 'pageNumber'],
@@ -760,6 +769,18 @@ export async function handleToolCall(name, args = {}) {
       };
     }
     case 'market_view_state': {
+      if (args.readmePreference !== undefined) {
+        const { id, language } = args.readmePreference ?? {};
+        if (args.view !== undefined || typeof id !== 'string' || !id.trim() || id.length > 512) {
+          throw new Error('Invalid README preference request');
+        }
+        const key = createHash('sha256').update(id).digest('hex');
+        const file = path.join(getMarketPaths().root, 'readme-languages', key + '.json');
+        const value = language === undefined ? await readJsonSafe(file, 'auto') : language;
+        if (!['auto', 'zh-CN', 'en'].includes(value)) throw new Error('Invalid README language');
+        if (language !== undefined) await atomicWriteJson(file, value);
+        return { language: value };
+      }
       const file = path.join(getMarketPaths().root, 'market-view.json');
       if (args.view === undefined) {
         await pendingViewWrite;

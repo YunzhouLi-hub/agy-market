@@ -667,6 +667,12 @@
         <button id="btn-detail-install" class="btn btn-emerald" data-i18n="btnScanInstall">安全扫描并安装</button>
         <button id="btn-detail-close" class="btn" style="margin-left:auto;" data-i18n="btnClose">关闭</button>
       </div>
+      <div id="detail-readme-nav" hidden>
+        <button id="detail-readme-back" class="btn"></button>
+        <span id="detail-readme-title" dir="auto"></span>
+        <button id="detail-readme-auto" class="btn" hidden></button>
+        <button id="detail-readme-top" class="btn"></button>
+      </div>
       <div id="detail-readme-status" role="status" hidden></div>
       <div id="detail-readme" class="agy-readme"></div>
     </div>
@@ -4145,28 +4151,7 @@
         const clean = String(rawUrl || '').trim();
         if (!clean || /^javascript:/i.test(clean)) return '';
         if (/^https?:\/\//i.test(clean)) return clean;
-        const asset = Bridge.resolveReadmeFile(clean, item);
-        if (asset) return asset.href;
-        const owner = item?.repo?.owner;
-        const name = item?.repo?.name;
-        const branch = item?.repo?.defaultBranch || 'main';
-        if (!owner || !name) return '';
-        const subdir = item?.repo?.subdir ? `${item.repo.subdir.replace(/^\/+|\/+$/g, '')}/` : '';
-        const rel = clean.replace(/^\.?\//, '');
-        return `https://raw.githubusercontent.com/${owner}/${name}/${branch}/${subdir}${rel}`;
-      }
-
-      function resolveRepoLinkUrl(rawUrl, item) {
-        const clean = String(rawUrl || '').trim();
-        if (!clean || /^javascript:/i.test(clean)) return '';
-        if (clean.startsWith('#')) return clean;
-        if (/^https?:\/\//i.test(clean)) return clean;
-        const owner = item?.repo?.owner;
-        const name = item?.repo?.name;
-        const branch = item?.repo?.defaultBranch || 'main';
-        if (!owner || !name) return '';
-        const rel = clean.replace(/^\.?\//, '');
-        return `https://github.com/${owner}/${name}/blob/${branch}/${rel}`;
+        return Bridge.resolveReadmeFile(clean, item)?.href || '';
       }
 
       function parseHtmlAttributes(attrText) {
@@ -4303,19 +4288,10 @@
         // 8. Inline renderer handling nested linked badges, reference links, images, and emphasis
         const linkTokens = [];
         const makeLinkToken = (innerHtml, rawHref, isBadgeWrap = false) => {
-          const readmeUrl = Bridge.resolveReadmeLink(rawHref, item);
-          const resolvedHref = readmeUrl || resolveRepoLinkUrl(rawHref, item);
-          if (!resolvedHref) return innerHtml;
           const idx = linkTokens.length;
-          if (resolvedHref.startsWith('#')) {
-            linkTokens.push(
-              `<a href="#" data-anchor="${escapeHtml(resolvedHref.slice(1))}"${isBadgeWrap ? ' class="readme-badge-link"' : ''}>${innerHtml}</a>`
-            );
-          } else {
-            linkTokens.push(
-              `<a href="#" ${readmeUrl ? 'data-readme-url' : 'data-ext-url'}="${escapeHtml(resolvedHref)}"${isBadgeWrap ? ' class="readme-badge-link"' : ''}>${innerHtml}</a>`
-            );
-          }
+          linkTokens.push(
+            `<a href="#" data-doc-href="${escapeHtml(rawHref)}"${isBadgeWrap ? ' class="readme-badge-link"' : ''}>${innerHtml}</a>`
+          );
           return `@@LINKTOK_${idx}@@`;
         };
 
@@ -4576,27 +4552,7 @@
         return out.join('');
       }
 
-      async function hydrateReadmeContainer(container, item) {
-        container.querySelectorAll('a[data-readme-url]').forEach((link) => {
-          link.addEventListener('click', (event) => {
-            event.preventDefault();
-            loadDetailReadme(item, link.dataset.readmeUrl);
-          });
-        });
-        container.querySelectorAll('a[data-ext-url]').forEach((a) => {
-          a.addEventListener('click', (e) => {
-            e.preventDefault();
-            Bridge.openExternalLink(a.getAttribute('data-ext-url'));
-          });
-        });
-        container.querySelectorAll('a[data-anchor]').forEach((a) => {
-          a.addEventListener('click', (e) => {
-            e.preventDefault();
-            const targetSlug = slugifyHeading(a.getAttribute('data-anchor'));
-            const el = targetSlug ? container.querySelector(`#readme-h-${CSS.escape(targetSlug)}`) : null;
-            if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
-          });
-        });
+      async function hydrateReadmeImages(container) {
 
         const imgs = Array.from(container.querySelectorAll('img[data-proxy-src]')).slice(0, 30);
         const replaceBrokenImg = (img) => {
@@ -4639,41 +4595,9 @@
         }
       }
 
-      let detailReadmeSeq = 0;
-      async function loadDetailReadme(item, readmeUrl, initial = false) {
-        const seq = ++detailReadmeSeq;
-        const container = document.getElementById('detail-readme');
-        const status = document.getElementById('detail-readme-status');
-        const current = () => seq === detailReadmeSeq && document.getElementById('detail-modal').open;
-        const loading = lang === 'en' ? 'Loading README…' : '正在加载 README…';
-        status.hidden = initial;
-        status.textContent = initial ? '' : loading;
-        if (initial) container.textContent = loading;
-        container.setAttribute('aria-busy', 'true');
-        try {
-          const res = await callAppTool('catalog_readme', { readmeUrl });
-          if (!current()) return;
-          if (res.fallback || !res.markdown?.trim()) throw new Error('README unavailable');
-          const documentItem = { ...item, readmeUrl };
-          container.innerHTML = renderSafeMarkdown(res.markdown, documentItem);
-          container.scrollTop = 0;
-          status.hidden = true;
-          status.textContent = '';
-          hydrateReadmeContainer(container, documentItem).catch((error) => {
-            console.error('[agy-market:catalog] README setup failed', item.id, error);
-          });
-        } catch (error) {
-          if (!current()) return;
-          console.warn('[agy-market:catalog] README load failed', item.id, readmeUrl, error);
-          if (initial) container.textContent = cleanText(item.summary?.[lang] || item.summary?.['zh-CN'] || '');
-          status.textContent = initial
-            ? (lang === 'en' ? 'Could not load the README.' : '无法加载 README。')
-            : (lang === 'en' ? 'Could not switch languages. Click the language link to retry.' : '语言切换失败，请再次点击语言链接重试。');
-          status.hidden = false;
-        } finally {
-          if (seq === detailReadmeSeq) container.removeAttribute('aria-busy');
-        }
-      }
+      const readmeView = Bridge.createReadmeView({
+        callAppTool, renderSafeMarkdown, hydrateReadmeImages, slugifyHeading, openExternalLink: Bridge.openExternalLink
+      });
 
       async function openDetailModal(item, updateAction = null) {
         if (!item) return;
@@ -4710,7 +4634,7 @@
         screenshots.innerHTML = catalogScreenshots(item);
         openModal('detail-modal');
         screenshots.querySelectorAll('img[data-catalog-image]').forEach(loadCatalogScreenshot);
-        await loadDetailReadme(item, item.readmeUrl, true);
+        await readmeView.open(item, lang);
       }
 
       let prepareSeq = 0;

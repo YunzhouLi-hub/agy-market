@@ -1,0 +1,191 @@
+import { documentLanguage, resolveReadmeLink } from './readme-links.mjs';
+
+export function createReadmeView({ callAppTool, renderSafeMarkdown, hydrateReadmeImages, slugifyHeading, openExternalLink }) {
+  const dialog = document.getElementById('detail-modal');
+  const body = document.getElementById('detail-readme');
+  const status = document.getElementById('detail-readme-status');
+  const nav = document.getElementById('detail-readme-nav');
+  const back = document.getElementById('detail-readme-back');
+  const top = document.getElementById('detail-readme-top');
+  const follow = document.getElementById('detail-readme-auto');
+  const title = document.getElementById('detail-readme-title');
+  let sequence = 0;
+
+  async function open(item, lang) {
+    const en = lang === 'en';
+    const history = [];
+    const root = { url: item.readmeUrl };
+    let current;
+    let preference = 'auto';
+    let preferenceError = '';
+    async function languageSetting(language) {
+      const result = await callAppTool('market_view_state', { readmePreference: { id: item.id, language } });
+      if (!['auto', 'en', 'zh-CN'].includes(result.language)) throw new Error('Missing document language');
+      return result.language;
+    }
+
+    async function loadPreference() {
+      if (!item.id) return;
+      try {
+        preference = await languageSetting();
+        preferenceError = '';
+      } catch (error) {
+        console.warn('[agy-market:catalog] README preference read failed', item.id, error);
+        preferenceError = en ? 'Could not read language preference.' : '读取文档语言偏好失败。';
+      }
+    }
+
+    function notice(message = '', retry) {
+      status.textContent = message || preferenceError;
+      status.hidden = !status.textContent;
+      if (!retry) return;
+      const button = document.createElement('button');
+      button.className = 'btn';
+      button.textContent = en ? 'Retry' : '重试';
+      button.onclick = retry;
+      status.append(button);
+    }
+
+    function jump(anchor) {
+      if (!anchor) {
+        body.scrollTop = 0;
+        return;
+      }
+      let slug;
+      try {
+        slug = slugifyHeading(decodeURIComponent(anchor));
+      } catch (error) {
+        console.warn('[agy-market:catalog] Invalid document anchor', item.id, anchor, error);
+      }
+      const heading = slug && body.querySelector('#readme-h-' + CSS.escape(slug));
+      if (!heading) return notice(en ? 'Section not found.' : '未找到对应章节。');
+      for (let parent = heading.parentElement; parent !== body; parent = parent.parentElement) {
+        if (parent.tagName === 'DETAILS') parent.open = true;
+      }
+      body.scrollTop += heading.getBoundingClientRect().top - body.getBoundingClientRect().top - 8;
+    }
+
+    async function read(target) {
+      const { markdown, fallback } = await callAppTool('catalog_readme', { readmeUrl: target.url });
+      if (fallback || !markdown?.trim()) throw new Error('Document unavailable');
+      const source = { ...item, readmeUrl: target.url };
+      const page = document.createElement('div');
+      page.innerHTML = renderSafeMarkdown(markdown, source);
+      const languages = new Map();
+      for (const link of page.querySelectorAll('a[data-doc-href]')) {
+        const dest = resolveReadmeLink(link.dataset.docHref, source, link.textContent);
+        if (!dest) {
+          link.replaceWith(...link.childNodes);
+          continue;
+        }
+        if (dest.kind === 'language' && !languages.has(dest.language)) languages.set(dest.language, dest);
+        link.onclick = (event) => {
+          event.preventDefault();
+          if (dest.kind === 'external') return openExternalLink(dest.url);
+          if (dest.kind === 'anchor') {
+            notice();
+            return jump(dest.anchor);
+          }
+          return navigate(dest, dest.kind === 'language' ? 'language' : 'document');
+        };
+      }
+      let language = target.language || documentLanguage(target.url);
+      if (!language && languages.size === 1) {
+        const intro = Array.from(page.children).slice(0, 10).map(node => node.textContent).join(' ').slice(0, 500);
+        if (languages.has('zh-CN') && /\bEnglish\b/i.test(intro)) language = 'en';
+        if (languages.has('en') && /简体中文|中文/.test(intro)) language = 'zh-CN';
+      }
+      return { page, language, languages };
+    }
+
+    function show(target, result, action) {
+      if (action === 'back') history.pop();
+      else if (current && current.url !== target.url) {
+        history.push({ ...current, scroll: body.scrollTop });
+        if (history.length > 32) history.shift();
+      }
+      current = { url: target.url, language: result.language };
+      const file = new URL(target.url).pathname.split('/').at(-1);
+      const language = { en: 'English', 'zh-CN': '简体中文' }[result.language];
+      title.textContent = language ? language + ' · ' + file : file;
+      title.title = new URL(target.url).pathname;
+      nav.hidden = false;
+      back.disabled = !history.length;
+      follow.hidden = preference === 'auto';
+      body.replaceChildren(...result.page.childNodes);
+      notice();
+      body.scrollTop = target.scroll || 0;
+      if (target.anchor) jump(target.anchor);
+      hydrateReadmeImages(body).catch((error) => {
+        console.error('[agy-market:catalog] Document images failed', item.id, error);
+      });
+    }
+
+    async function navigate(target, action) {
+      const request = ++sequence;
+      const active = () => sequence === request && dialog.open;
+      body.setAttribute('aria-busy', 'true');
+      notice(en ? 'Loading document…' : '正在加载文档…');
+      let destination = target;
+      try {
+        const [result] = await Promise.all([read(target), action === 'initial' && loadPreference()]);
+        if (!active()) return;
+        let selected = result;
+        if (action === 'initial' || action === 'auto') {
+          const desired = action === 'auto' || preference === 'auto' ? lang : preference;
+          const translation = result.languages.get(desired);
+          if (translation && result.language !== desired) {
+            destination = translation;
+            try {
+              selected = await read(translation);
+            } catch (error) {
+              if (active() && !current) show(root, result, 'initial');
+              throw error;
+            }
+            if (!active()) return;
+            if (!current) history.push({ ...root, language: result.language, scroll: 0 });
+          }
+        }
+        show(destination, selected, action);
+      } catch (error) {
+        if (!active()) return;
+        console.warn('[agy-market:catalog] Document load failed', item.id, destination.url, error);
+        notice(en ? 'Could not load the document.' : '文档加载失败。', () => navigate(target, action));
+        return;
+      } finally {
+        if (sequence === request) body.removeAttribute('aria-busy');
+      }
+      if (!item.id || (action !== 'auto' && action !== 'language')) return;
+      try {
+        const saved = await languageSetting(action === 'auto' ? 'auto' : destination.language);
+        if (!active()) return;
+        preference = saved;
+        if (preferenceError) status.hidden = true;
+        preferenceError = '';
+        follow.hidden = preference === 'auto';
+      } catch (error) {
+        if (!active()) return;
+        console.error('[agy-market:catalog] README preference write failed', item.id, error);
+        preferenceError = en ? 'Could not save language preference.' : '保存文档语言偏好失败。';
+        notice();
+      }
+    }
+
+    nav.hidden = true;
+    body.replaceChildren();
+    if (!root.url) {
+      sequence++;
+      body.removeAttribute('aria-busy');
+      notice(en ? 'No README available.' : '此插件未提供 README。');
+      return;
+    }
+    back.textContent = en ? '← Back' : '← 返回';
+    top.textContent = en ? 'Top ↑' : '顶部 ↑';
+    follow.textContent = en ? 'Follow market language' : '跟随市场语言';
+    back.onclick = () => navigate(history.at(-1), 'back');
+    top.onclick = () => jump('');
+    follow.onclick = () => navigate(root, 'auto');
+    await navigate(root, 'initial');
+  }
+  return { open };
+}

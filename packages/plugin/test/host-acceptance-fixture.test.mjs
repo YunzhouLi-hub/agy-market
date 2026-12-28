@@ -17,16 +17,33 @@ test('README language links stay within the current repository and revision', ()
   const item = { repo: { owner: 'yuhuan-dev', name: 'antigravity-usage-monitor', defaultBranch: 'main' },
     readmeUrl: 'https://raw.githubusercontent.com/yuhuan-dev/antigravity-usage-monitor/main/README.md' };
   const zh = item.readmeUrl.replace('README.md', 'README.zh-CN.md');
-  assert.equal(resolveReadmeLink('README.zh-CN.md', item), zh);
-  assert.equal(resolveReadmeLink('https://github.com/yuhuan-dev/antigravity-usage-monitor/blob/main/README.zh-CN.md?plain=1', item), zh);
-  assert.equal(resolveReadmeLink(zh, item), zh);
-  const translated = { ...item, readmeUrl: resolveReadmeLink('docs/zh/README.md', item) };
-  assert.equal(resolveReadmeLink('../../README.md', translated), item.readmeUrl);
-  assert.equal(resolveReadmeFile('assets/demo.png', translated).href, item.readmeUrl.replace('README.md', 'docs/zh/assets/demo.png'));
-  for (const href of ['#features', 'LICENSE', 'docs/installation.md', 'https://example.org/README.md',
-    'https://github.com/other/project/blob/main/README.md', '../dev/README.md', 'javascript:README.md']) {
+  for (const href of ['README.zh-CN.md', 'https://github.com/yuhuan-dev/antigravity-usage-monitor/blob/main/README.zh-CN.md?plain=1', zh]) {
+    assert.deepEqual(resolveReadmeLink(href, item), { kind: 'language', language: 'zh-CN', url: zh, anchor: '' });
+  }
+  for (const href of ['docs/zh/README.md', 'README_CN.md', 'README.zh-Hans.md', 'docs/zh.md']) {
+    assert.equal(resolveReadmeLink(href, item).language, 'zh-CN');
+  }
+  const pinned = { ...item, readmeUrl: item.readmeUrl.replace('/main/', '/' + 'a'.repeat(40) + '/') };
+  const translated = { ...pinned, readmeUrl: resolveReadmeLink('docs/zh/README.md', pinned).url };
+  assert.deepEqual(resolveReadmeLink('../../README.md', translated, 'English'),
+    { kind: 'language', language: 'en', url: pinned.readmeUrl, anchor: '' });
+  assert.equal(resolveReadmeLink('examples/README.md', item, '示例').kind, 'document');
+  assert.equal(resolveReadmeLink('docs/installation.md', item).kind, 'document');
+  assert.deepEqual(resolveReadmeLink('guide.md#install', translated),
+    { kind: 'document', language: '', url: pinned.readmeUrl.replace('README.md', 'docs/zh/guide.md'), anchor: 'install' });
+  assert.equal(resolveReadmeLink('../usage.md', translated).url, pinned.readmeUrl.replace('README.md', 'docs/usage.md'));
+  assert.equal(resolveReadmeFile('assets/demo.png', translated).href, pinned.readmeUrl.replace('README.md', 'docs/zh/assets/demo.png'));
+  assert.equal(resolveReadmeLink('README.md#install', translated).kind, 'anchor');
+  assert.equal(resolveReadmeLink('#%E5%AE%89%E8%A3%85', translated).anchor, '%E5%AE%89%E8%A3%85');
+  assert.equal(resolveReadmeLink('../file.txt', translated).url, 'https://github.com/yuhuan-dev/antigravity-usage-monitor/blob/' + 'a'.repeat(40) + '/docs/file.txt');
+  for (const href of ['https://example.org/README.md', 'https://github.com/other/project/blob/main/README.md', item.readmeUrl]) {
+    assert.deepEqual(resolveReadmeLink(href, pinned), { kind: 'external', url: href });
+  }
+  for (const href of ['../dev/README.md', 'javascript:README.md', 'file:///README.md', 'a%2fb.md']) {
     assert.equal(resolveReadmeLink(href, item), null, href);
   }
+  const namespaced = { ...item, readmeUrl: item.readmeUrl.replace('/main/', '/refs/heads/main/') };
+  assert.equal(resolveReadmeLink('../dev/README.md', namespaced), null);
 });
 
 test('host acceptance fixture uses real package hashes, isolated transport, and production lifecycle', { timeout: 120000 }, async (t) => {
@@ -123,13 +140,22 @@ test('host acceptance fixture uses real package hashes, isolated transport, and 
   assert.ok(JSON.stringify(catalog).includes(fixture.fixtureId));
   const item = extensionFixture(1).catalog.items[0];
   const english = await tool('catalog_readme', { readmeUrl: item.readmeUrl });
-  const readmeUrl = resolveReadmeLink(english.markdown.match(/\[简体中文\]\(([^)]+)\)/)[1], item);
+  const { url: readmeUrl } = resolveReadmeLink(english.markdown.match(/\[简体中文\]\(([^)]+)\)/)[1], item);
   assert.equal(readmeUrl, item.readmeUrl.replace('README.md', 'README.zh-CN.md'));
+  const control = path.join(output, 'control.json');
+  await fs.writeFile(control, JSON.stringify({ extensionVersion: 1, unavailableDocument: readmeUrl }));
+  assert.equal((await tool('catalog_readme', { readmeUrl })).fallback, true);
+  await fs.writeFile(control, JSON.stringify({ extensionVersion: 1 }));
   const chinese = await tool('catalog_readme', { readmeUrl });
   assert.match(chinese.markdown, /仅包含静态文件/);
-  const original = resolveReadmeLink(chinese.markdown.match(/href="([^"]+)"/)[1], { ...item, readmeUrl });
+  const { url: original } = resolveReadmeLink(chinese.markdown.match(/href="([^"]+)"/)[1], { ...item, readmeUrl }, 'English');
   assert.equal(original, item.readmeUrl);
   assert.deepEqual(await tool('catalog_readme', { readmeUrl: original }), english);
+  const preference = (id, language) => tool('market_view_state', { readmePreference: { id, language } });
+  assert.deepEqual(await preference(item.id), { language: 'auto' });
+  assert.deepEqual(await preference(item.id, 'en'), { language: 'en' });
+  assert.deepEqual(await preference('another-plugin'), { language: 'auto' });
+  await assert.rejects(preference(item.id, 'invalid'), /Invalid README language|Invalid arguments/);
   const prepared = await tool('install_prepare', { source: fixture.fixtureId });
   const first = await tool('install_commit', { jobId: prepared.jobId, acceptRisk: true, acceptCoverageReview: true });
   assert.equal(first.success, true);
@@ -181,6 +207,8 @@ test('host acceptance fixture uses real package hashes, isolated transport, and 
   do { status = await tool('market_update_status'); if (status.status !== 'installed') await delay(50); } while (status.status !== 'installed' && Date.now() < deadline);
   assert.equal(status.status, 'installed', JSON.stringify(status) + '\n' + stderr);
   assert.equal((await rpc('initialize')).serverInfo.version, '0.1.19');
+  assert.deepEqual(await preference(item.id), { language: 'en' });
+  assert.deepEqual(await preference(item.id, 'auto'), { language: 'auto' });
   const trace = (await fs.readFile(path.join(output, 'trace.jsonl'), 'utf8')).trim().split('\n').map(JSON.parse);
   const runtimes = trace.filter((entry) => entry.event === 'process-start' && entry.role === 'runtime');
   const queries = trace.filter(entry => entry.url?.endsWith('/releases?per_page=20'));
@@ -191,6 +219,7 @@ test('host acceptance fixture uses real package hashes, isolated transport, and 
   assert.ok(runtimes.every((entry) => entry.ppid === child.pid));
   assert.ok(trace.some((entry) => entry.event === 'process-start' && entry.role === 'worker'));
   const blockedRequests = trace.filter((entry) => entry.event === 'blocked-network');
+  assert.deepEqual(trace.filter(entry => entry.url === readmeUrl && entry.status).slice(0, 2).map(entry => entry.status), [404, 200]);
   assert.equal(blockedRequests.length, 5);
   assert.ok(blockedRequests.some((entry) => entry.kind === 'socket' &&
     entry.inputSha256 === createHash('sha256').update('Socket.prototype.connect').digest('hex')));

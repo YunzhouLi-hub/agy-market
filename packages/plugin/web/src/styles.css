@@ -1433,6 +1433,20 @@ dialog.native-modal::backdrop { background: rgba(0,0,0,0.74); backdrop-filter: b
 }
 
 /* README Markdown Typography */
+#detail-readme-nav:not([hidden]), #detail-readme-status:not([hidden]) {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--text-2);
+  font-size: 12px;
+}
+#detail-readme-nav [hidden] { display: none; }
+#detail-readme-title {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .agy-readme {
   font-size: 13px;
   line-height: 1.72;

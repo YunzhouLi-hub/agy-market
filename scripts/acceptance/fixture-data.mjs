@@ -38,7 +38,9 @@ export function extensionFixture(number) {
   const files = {
     'plugin.json': JSON.stringify({ name: 'agy-acceptance-static', displayName: '隔离验收静态插件', version, description: 'Local deterministic acceptance fixture; contains no executable code.', repository: `https://github.com/${FIXTURE_REPO}`, logo: 'icon.png' }, null, 2) + '\n',
     'README.md': `# Isolated host acceptance fixture\n\nEnglish · [简体中文](README.zh-CN.md)\n\nVersion ${version}. Static files only.\n`,
-    'README.zh-CN.md': `# 隔离验收静态插件\n\n<a href="./README.md">English</a> · 简体中文\n\n版本 ${version}。仅包含静态文件。\n\n[GitHub](https://github.com/${FIXTURE_REPO})\n`,
+    'README.zh-CN.md': `# 隔离验收静态插件\n\n<a href="./README.md">English</a> · 简体中文\n\n版本 ${version}。仅包含静态文件。\n\n[示例](examples/README.md) · [GitHub](https://github.com/${FIXTURE_REPO})\n`,
+    'examples/README.md': '# 示例文档\n\n[跳转安装](README.md#%E5%AE%89%E8%A3%85)\n\n' + '示例说明\n\n'.repeat(28) + '## 安装\n\n[指南](guide.md#install)\n',
+    'examples/guide.md': '# Guide\n\n' + 'Example\n\n'.repeat(28) + '## Install\n\n[说明](../README.zh-CN.md)\n',
     'program.txt': `Acceptance program payload ${version}\n`,
     'config.json': JSON.stringify({ fixtureDefault: number }) + '\n',
     'data/state.txt': `Factory state ${version}\n`,
