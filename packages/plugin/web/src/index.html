@@ -4572,13 +4572,14 @@
           const batch = imgs.slice(i, i + 3);
           await Promise.allSettled(
             batch.map(async (img) => {
-              if (!img.isConnected) return;
+              if (!img.isConnected || img.hasAttribute('src') || img.dataset.loading) return;
               const src = img.getAttribute('data-proxy-src');
               if (!src) {
                 replaceBrokenImg(img);
                 return;
               }
               try {
+                img.dataset.loading = 'true';
                 const res = await callAppTool('asset_proxy', { url: src }, { background: true });
                 if (isImageDataUri(res?.dataUri)) {
                   img.onerror = () => replaceBrokenImg(img);
@@ -4589,6 +4590,8 @@
               } catch (error) {
                 console.warn('[agy-market:catalog] README image unavailable', error.message);
                 replaceBrokenImg(img);
+              } finally {
+                delete img.dataset.loading;
               }
             })
           );

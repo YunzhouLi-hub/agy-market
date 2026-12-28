@@ -1,5 +1,46 @@
 import { documentLanguage, resolveReadmeLink } from './readme-links.mjs';
 
+function captureReadingPosition(body) {
+  const expanded = [];
+  body.querySelectorAll('details').forEach((section, index) => {
+    if (section.open) expanded.push(index);
+  });
+  const top = body.getBoundingClientRect().top;
+  let heading;
+  for (const element of body.querySelectorAll('[id^="readme-h-"]')) {
+    const rect = element.getBoundingClientRect();
+    if (!rect.height) continue;
+    if (rect.top > top + 10) break;
+    heading = { id: element.id, offset: rect.top - top };
+  }
+  const images = Array.from(body.querySelectorAll('img[data-proxy-src]')).slice(0, 30)
+    .map(img => [img.naturalWidth, img.naturalHeight]);
+  return { scroll: body.scrollTop, expanded, heading, images };
+}
+
+function restoreReadingPosition(body, position) {
+  if (!position) {
+    body.scrollTop = 0;
+    return;
+  }
+  const sections = body.querySelectorAll('details');
+  for (const index of position.expanded) {
+    if (sections[index]) sections[index].open = true;
+  }
+  const images = body.querySelectorAll('img[data-proxy-src]');
+  position.images.forEach(([width, height], index) => {
+    const image = images[index];
+    if (!image || !width || !height || image.hasAttribute('src')) return;
+    image.width = width;
+    image.height = height;
+  });
+  const { heading, scroll } = position;
+  const rect = heading && body.querySelector('#' + CSS.escape(heading.id))?.getBoundingClientRect();
+  body.scrollTop = rect?.height
+    ? body.scrollTop + rect.top - body.getBoundingClientRect().top - heading.offset
+    : scroll;
+}
+
 export function createReadmeView({ callAppTool, renderSafeMarkdown, hydrateReadmeImages, slugifyHeading, openExternalLink }) {
   const dialog = document.getElementById('detail-modal');
   const body = document.getElementById('detail-readme');
@@ -15,6 +56,7 @@ export function createReadmeView({ callAppTool, renderSafeMarkdown, hydrateReadm
   async function open(item, lang) {
     const en = lang === 'en';
     const history = [];
+    dialog.addEventListener('close', () => { history.length = 0; }, { once: true });
     const root = { url: item.readmeUrl };
     let current;
     let preference = 'auto';
@@ -71,6 +113,7 @@ export function createReadmeView({ callAppTool, renderSafeMarkdown, hydrateReadm
     }
 
     async function read(target) {
+      if (target.page) return target;
       const { markdown, fallback } = await callAppTool('catalog_readme', { readmeUrl: target.url });
       if (fallback || !markdown?.trim()) throw new Error('Document unavailable');
       const source = { ...item, rootReadmeUrl: root.url, readmeUrl: target.url };
@@ -107,7 +150,12 @@ export function createReadmeView({ callAppTool, renderSafeMarkdown, hydrateReadm
     function show(target, result, action) {
       if (action === 'back') history.pop();
       else if (current && current.url !== target.url) {
-        history.push({ ...current, scroll: body.scrollTop });
+        // Keep just the previous page alive. Older entries retain only reading state.
+        if (history.length) delete history.at(-1).page;
+        const position = captureReadingPosition(body);
+        const page = document.createDocumentFragment();
+        page.append(...body.childNodes);
+        history.push({ ...current, position, page });
         if (history.length > 32) history.shift();
       }
       current = { url: target.url, language: result.language };
@@ -120,7 +168,7 @@ export function createReadmeView({ callAppTool, renderSafeMarkdown, hydrateReadm
       follow.hidden = preference === 'auto';
       body.replaceChildren(...result.page.childNodes);
       notice();
-      body.scrollTop = target.scroll || 0;
+      restoreReadingPosition(body, target.position);
       if (target.anchor) jump(target.anchor);
       hydrateReadmeImages(body).catch((error) => {
         console.error('[agy-market:catalog] Document images failed', item.id, error);
@@ -149,7 +197,7 @@ export function createReadmeView({ callAppTool, renderSafeMarkdown, hydrateReadm
               throw error;
             }
             if (!active()) return;
-            if (!current) history.push({ ...root, language: result.language, scroll: 0 });
+            if (!current) history.push({ ...root, language: result.language, page: result.page });
           }
         }
         show(destination, selected, action);

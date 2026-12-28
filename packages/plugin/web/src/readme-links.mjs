@@ -57,9 +57,9 @@ export function resolveReadmeFile(href, item) {
   const source = base.pathname.slice(repoPath.length);
   const namespace = source.match(/^refs\/(?:heads|tags)\//)?.[0] || '';
   const revision = source.slice(namespace.length);
-  const ref = namespace + (defaultBranch && revision.startsWith(defaultBranch + '/') ? defaultBranch : revision.split('/')[0]);
+  const ref = defaultBranch && revision.startsWith(defaultBranch + '/') ? defaultBranch : revision.split('/')[0];
   if (!ref || target.username || target.password || /%(?:2f|5c)/i.test(target.pathname)) return null;
-  const prefix = repoPath + ref + '/';
+  const prefix = base.pathname.slice(0, repoPath.length) + namespace + ref + '/';
   if (href.startsWith('/') && !href.startsWith('//')) target = new URL(rawOrigin + prefix + href.slice(1));
   if (target.origin === 'https://github.com') {
     const blob = repoPath + 'blob/';
@@ -67,8 +67,16 @@ export function resolveReadmeFile(href, item) {
     target = new URL(rawOrigin + repoPath + target.pathname.slice(blob.length) + target.search + target.hash);
   }
   if (target.origin !== rawOrigin || !target.pathname.toLowerCase().startsWith(repoPath.toLowerCase())) return null;
-  const path = target.pathname.slice(repoPath.length);
+  let path = target.pathname.slice(repoPath.length);
+  // Only a branch may use both the short name and refs/heads/<name>.
+  if (namespace === 'refs/tags/' || /^[a-f0-9]{40}$/i.test(ref)) {
+    if (!path.startsWith(namespace + ref + '/')) return null;
+    path = path.slice(namespace.length);
+  } else {
+    path = path.replace(/^refs\/heads\//, '');
+  }
   if (!path.startsWith(ref + '/')) return null;
+  target.pathname = prefix + path.slice(ref.length + 1);
   return target;
 }
 

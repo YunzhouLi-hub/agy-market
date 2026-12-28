@@ -56,6 +56,29 @@ test('README language links stay within the current repository and revision', ()
   }
   const namespaced = { ...item, readmeUrl: item.readmeUrl.replace('/main/', '/refs/heads/main/') };
   assert.equal(resolveReadmeLink('../dev/README.md', namespaced), null);
+  const blob = 'https://github.com/yuhuan-dev/antigravity-usage-monitor/blob/';
+  for (const base of [item, namespaced]) {
+    for (const ref of ['main', 'refs/heads/main']) {
+      for (const prefix of [blob, 'https://raw.githubusercontent.com/yuhuan-dev/antigravity-usage-monitor/']) {
+        const translated = resolveReadmeLink(prefix + ref + '/README.zh-CN.md?plain=1', base, '简体中文');
+        assert.equal(translated.kind, 'language');
+        assert.equal(translated.url, base.readmeUrl.replace('README.md', 'README.zh-CN.md'));
+        assert.deepEqual(resolveReadmeLink(prefix + ref + '/README.md#install', base), { kind: 'anchor', anchor: 'install' });
+      }
+    }
+    for (const ref of ['Main', 'dev', 'refs/heads/develop', 'refs/tags/main', 'main-next']) {
+      assert.equal(resolveReadmeLink(blob + ref + '/README.zh-CN.md', base, '中文').kind, 'external');
+    }
+  }
+  const feature = { repo: { ...item.repo, defaultBranch: 'feature/docs' },
+    readmeUrl: namespaced.readmeUrl.replace('heads/main/', 'heads/feature/docs/') };
+  assert.equal(resolveReadmeLink(blob + 'feature/docs/guide.md', feature).url, feature.readmeUrl.replace('README.md', 'guide.md'));
+  assert.equal(resolveReadmeLink(blob + 'feature/other/guide.md', feature).kind, 'external');
+  assert.equal(resolveReadmeLink(blob + 'refs/heads/main/README.zh-CN.md', pinned, '中文').kind, 'external');
+  assert.equal(resolveReadmeLink(blob + 'refs/heads/' + 'a'.repeat(40) + '/README.md', pinned).kind, 'external');
+  assert.equal(resolveReadmeLink(blob + 'a'.repeat(40) + '/guide.md', pinned).kind, 'document');
+  const tag = { ...item, readmeUrl: namespaced.readmeUrl.replace('/heads/', '/tags/') };
+  assert.equal(resolveReadmeLink(blob + 'main/guide.md', tag).kind, 'external');
 });
 
 test('host acceptance fixture uses real package hashes, isolated transport, and production lifecycle', { timeout: 120000 }, async (t) => {

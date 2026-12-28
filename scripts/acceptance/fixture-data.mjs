@@ -41,7 +41,12 @@ export function extensionFixture(number) {
     'examples/README.zh-CN.md': '# 中文示例\n',
     'docs/zh.md': '# 接口说明\n',
     'README.zh-CN.md': `# 隔离验收静态插件\n\n<a href="./README.md">English</a> · 简体中文\n\n版本 ${version}。仅包含静态文件。\n\n## Install\n\n[示例](examples/README.md) · [GitHub](https://github.com/${FIXTURE_REPO})\n`,
-    'examples/README.md': '# 示例文档\n\n[跳转安装](README.md#%E5%AE%89%E8%A3%85)\n\n' + '示例说明\n\n'.repeat(28) + '## 安装\n\n[指南](guide.md#install)\n',
+    'examples/README.md': [
+      '# 示例文档', '[跳转安装](README.md#%E5%AE%89%E8%A3%85)',
+      '<details><summary>环境配置</summary>', '<details><summary>详细步骤</summary>',
+      '![插件图标](../icon.png)', '配置示例\n\n'.repeat(12), '</details>', '</details>',
+      '示例说明\n\n'.repeat(28), '## 安装', '[指南](guide.md#install)', '安装步骤\n\n'.repeat(18)
+    ].join('\n\n'),
     'examples/guide.md': '# Guide\n\n' + 'Example\n\n'.repeat(28) + '## Install\n\n[说明](../README.zh-CN.md)\n',
     'program.txt': `Acceptance program payload ${version}\n`,
     'config.json': JSON.stringify({ fixtureDefault: number }) + '\n',
