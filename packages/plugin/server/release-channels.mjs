@@ -126,6 +126,7 @@ export async function downloadSignedPackage(release, config, dir, options, repor
   if (!config.publicKey) invalid('missing-release-key');
   const manifest = readReleaseManifest(release.manifest, config.publicKey);
   const failures = [];
+  let integrityFailure = false;
   const unhealthy = new Set(release.issues?.map(issue => issue.source));
   const rank = route => health.get(route.id)?.retryAt > Date.now() ? 4 : unhealthy.has(route.id) ? 3
     : health.get(route.id)?.ok ? 0 : route.id === 'CDN' || route.id === release.source ? 1 : 2;
@@ -147,8 +148,11 @@ export async function downloadSignedPackage(release, config, dir, options, repor
       options.signal?.throwIfAborted();
       health.set(source, { retryAt: Date.now() + 300000 });
       console.error('[agy-market:updates] Download failed', source, error.message);
+      if (error.code === 'invalid-zip-sha256') integrityFailure = true;
       failures.push(source + ' · ' + (error.code || error.httpStatus || 'download-failed'));
     }
   }
-  throw new Error(failures.join(' / '));
+  const failure = new Error(failures.join(' / '));
+  if (integrityFailure) failure.code = 'invalid-zip-sha256';
+  throw failure;
 }

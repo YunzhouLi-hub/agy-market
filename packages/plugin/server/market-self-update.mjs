@@ -19,10 +19,11 @@ import {
 } from './market-update-worker.mjs';
 import { fetchWithFallback } from './network.mjs';
 import { releaseConfig } from './release-config.mjs';
-import { downloadSignedPackage, verifyReleaseZip } from './release-channels.mjs';
+import { downloadSignedPackage } from './release-channels.mjs';
+import { checkOfficialMarketRelease, recordMarketPackageFailure } from './market-release.mjs';
 import { getMarketPaths, loadSettings } from './state.mjs';
 import { safeExtractZip } from './tar.mjs';
-import { checkOfficialMarketRelease, OFFICIAL_MARKET_REPOSITORY } from './updater.mjs';
+import { OFFICIAL_MARKET_REPOSITORY } from './update-policy.mjs';
 
 const RELEASES = 'https://github.com/' + OFFICIAL_MARKET_REPOSITORY + '/releases/download';
 const RUNNING_ROOT = fileURLToPath(new URL('..', import.meta.url)).replace(/[\\/]$/, '');
@@ -141,33 +142,39 @@ export async function cancelMarketSelfUpdate({ jobId } = {}, options = {}) {
   throw new Error('The update worker did not confirm cancellation; check the current update status');
 }
 
-function checksumFor(file, checksums) {
-  const matches = checksums.split(/\r?\n/).flatMap((line) => {
-    const match = /^([a-f\d]{64})\s+\*?(\S+)\s*$/i.exec(line);
-    return match?.[2] === file ? [match[1].toLowerCase()] : [];
-  });
-  if (matches.length !== 1) throw new Error('Official release has no unique SHA-256 checksum for ' + file);
-  return matches[0];
-}
-
-async function downloadPackage(version, fetchImpl, signal, reportProgress) {
+async function downloadPackage({ latestVersion: version, taggedSha256: sha256, manifest }, fetchImpl, signal, reportProgress) {
+  if (!sha256) throw new Error('Missing verified SHA-256 for AGY Market v' + version);
   const tag = 'v' + version;
   const filename = 'agy-market-' + tag + '.zip';
   const base = RELEASES + '/' + tag;
   const options = { directOnly: true, redirectOrigins: ['https://release-assets.githubusercontent.com'], fetchImpl, signal };
-  const { data: checksums } = await fetchWithFallback(base + '/sha256sums.txt', {
-    ...options, expect: 'text', timeoutMs: 8000, maxBytes: 64 * 1024
-  });
-  const expected = checksumFor(filename, checksums);
   const { data: zip } = await fetchWithFallback(base + '/' + filename, {
     ...options, expect: 'archive', timeoutMs: 40000, maxBytes: 64 * 1024 * 1024,
     onProgress: (bytes) => reportProgress({ phase: 'downloading', ...bytes })
   });
   reportProgress({ phase: 'verifying' });
-  if (createHash('sha256').update(zip).digest('hex') !== expected) {
-    throw new Error('Official AGY Market ZIP failed SHA-256 verification');
+  if ((manifest && zip.length !== manifest.size) || createHash('sha256').update(zip).digest('hex') !== sha256) {
+    throw Object.assign(new Error('Official AGY Market ZIP failed SHA-256 verification (invalid-zip-sha256)'), {
+      code: 'invalid-zip-sha256'
+    });
   }
   return zip;
+}
+
+async function downloadVerifiedPackage(release, jobDir, options, report) {
+  try {
+    return releaseConfig.publicKey
+      ? await downloadSignedPackage(release, releaseConfig, jobDir, options, report)
+      : await downloadPackage(release, options.fetchImpl, options.signal, report);
+  } catch (error) {
+    if (error.code !== 'invalid-zip-sha256') throw error;
+    try {
+      await recordMarketPackageFailure(release);
+    } catch (cacheError) {
+      throw new AggregateError([error, cacheError], error.message + ' · ' + cacheError.message);
+    }
+    throw error;
+  }
 }
 
 async function launchUpdateWorker(jobDir, jobId) {
@@ -279,7 +286,7 @@ async function prepareMarketUpdate({ target, jobDir, resultFile }, expectedVersi
     }
     const { version: installedVersion } = await readMarketManifest(target);
     const release = await checkOfficialMarketRelease({
-      fetchImpl: options.fetchImpl, manifestPath: path.join(target, 'plugin.json'), requireAvailable: true, signal
+      fetchImpl: options.fetchImpl, manifestPath: path.join(target, 'plugin.json'), requireAvailable: true, expectedVersion, signal
     });
     if (release.status !== 'update-available' || release.latestVersion !== expectedVersion) {
       signal.throwIfAborted();
@@ -298,10 +305,7 @@ async function prepareMarketUpdate({ target, jobDir, resultFile }, expectedVersi
       const bytesPerSecond = elapsed >= 500 && progress.receivedBytes ? Math.round(progress.receivedBytes * 1000 / elapsed) : 0;
       job.progress = bytesPerSecond ? { ...progress, bytesPerSecond } : progress;
     };
-    const zip = releaseConfig.publicKey
-      ? await downloadSignedPackage(release, releaseConfig, jobDir, { signal, fetchImpl: options.fetchImpl }, report)
-      : await downloadPackage(expectedVersion, options.fetchImpl, signal, report);
-    if (release.manifest && !releaseConfig.publicKey) verifyReleaseZip(zip, release.manifest);
+    const zip = await downloadVerifiedPackage(release, jobDir, { signal, fetchImpl: options.fetchImpl }, report);
     signal.throwIfAborted();
     await safeExtractZip(zip, jobDir, { stripComponents: 0, subdir: 'agy-market', maxBytes: 128 * 1024 * 1024, maxFiles: 1500 });
     const candidate = path.join(jobDir, 'agy-market');

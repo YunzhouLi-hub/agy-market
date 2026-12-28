@@ -12,6 +12,7 @@ import { pathToFileURL } from 'node:url';
 import { cancelMarketSelfUpdate, getMarketUpdateStatus, stageMarketSelfUpdate } from '../server/market-self-update.mjs';
 import { applyMarketSelfUpdate, clearMarketUpdateJob, finishMarketUpdateBeforeStart, marketUpdatePackageDigest, marketUpdateWorkerPath, readMarketUpdateJson, writeMarketUpdateJson } from '../server/market-update-worker.mjs';
 import { startReleaseService } from './release-http.mjs';
+import { checkOfficialMarketRelease } from '../server/market-release.mjs';
 import { createZipBuffer } from '../server/tar.mjs';
 
 const repo = 'https://github.com/YunzhouLi-hub/agy-market';
@@ -93,7 +94,8 @@ async function fixture(t, { corrupt = false, sendArchive = (zip, response) => re
   const status = () => getMarketUpdateStatus(options);
   const cancel = (jobId) => cancelMarketSelfUpdate({ jobId }, options);
   const installed = async () => JSON.parse(await fs.readFile(path.join(runningRoot, 'plugin.json'), 'utf8')).version;
-  return { stage, status, cancel, installed, home, runningRoot, pluginsDir, zip, origin, get jobDir() { return jobDir; } };
+  const check = () => checkOfficialMarketRelease({ manifestPath: path.join(runningRoot, 'plugin.json'), automatic: true, fetchImpl });
+  return { stage, check, status, cancel, installed, home, runningRoot, pluginsDir, zip, origin, get jobDir() { return jobDir; } };
 }
 
 function restartService(t, update) {
@@ -316,6 +318,11 @@ test('official update stages the verified ZIP and activates it with a backup aft
 test('official update rejects a checksum mismatch before changing the installed plugin', async (t) => {
   const update = await fixture(t, { corrupt: true });
   await assert.rejects(update.stage, /SHA-256/);
+  const failed = await update.check();
+  assert.equal(failed.status, 'unavailable');
+  assert.equal(failed.lastKnownUpdate, '1.2.4');
+  assert.equal(failed.issues[0].code, 'invalid-zip-sha256');
+  assert.ok(failed.nextCheckAt - failed.checkedAt <= 300000);
   assert.equal(await update.installed(), '1.2.3');
   assert.equal((await update.status()).status, 'failed');
   assert.equal(update.jobDir, undefined);
@@ -333,6 +340,7 @@ test('a stale version selection returns the current official release before down
   const { checkedAt, nextCheckAt, ...release } = changed.release;
   assert.equal(nextCheckAt - checkedAt, 30 * 60_000);
   assert.deepEqual(release, {
+    sha256: createHash('sha256').update(update.zip).digest('hex'),
     status: 'update-available', installedVersion: '1.2.3', latestVersion: '1.2.4', releaseUrl: repo + '/releases/tag/v1.2.4'
   });
   assert.deepEqual(await update.status(), changed);

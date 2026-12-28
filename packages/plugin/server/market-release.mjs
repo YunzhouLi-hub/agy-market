@@ -9,6 +9,7 @@ import { lookupManifest, readReleaseManifest } from './release-channels.mjs';
 import { OFFICIAL_MARKET_REPOSITORY } from './update-policy.mjs';
 
 const releases = 'https://github.com/' + OFFICIAL_MARKET_REPOSITORY + '/releases';
+const tagSource = 'GitHub (tag)';
 const compareVersions = new Intl.Collator('en', { numeric: true }).compare;
 const minute = 60_000;
 let session;
@@ -72,8 +73,10 @@ async function lookupVersion(installedVersion, token, { signal, fetchImpl }, cac
   if (coolingDown(cached?.assetIssue)) diagnostics.assetIssue = cached.assetIssue;
 
   const previousConflict = cached?.issues?.find(i => i.code === 'conflicting-manifests');
+  const known = cached?.latestVersion || cached?.lastKnownVersion;
+  const regressed = feed.latestVersion && known && compareVersions(feed.latestVersion, known) < 0;
   const verifyChecksum = previousConflict?.sources.includes('release-checksum');
-  if (feed.conflict || releaseConfig.publicKey || (!feed.issues.length && !divergent && !verifyChecksum)) {
+  if (releaseConfig.publicKey || (!feed.conflict && !feed.issues.length && !divergent && !regressed && !verifyChecksum)) {
     return { ...feed, ...diagnostics };
   }
   if (feed.latestVersion || feed.issues.some(i => i.code !== 'HTTP 404')) diagnostics.issues = feed.issues;
@@ -89,16 +92,20 @@ async function lookupVersion(installedVersion, token, { signal, fetchImpl }, cac
     }
   }
 
-  console.error('[agy-market:updates] Cross-checking official sources', feed.latestVersion || 'no manifest');
+  console.error('[agy-market:updates] Cross-checking official sources', {
+    manifest: feed.latestVersion, conflict: feed.conflict?.version, known, divergent
+  });
   const [apiResult, asset] = await Promise.all([
     probe('apiIssue', () => apiVersion(token, options)),
     probe('assetIssue', () => releaseChecksum(options))
   ]);
   const useAsset = asset && (!apiResult || compareVersions(asset.version, apiResult) > 0);
   const latestVersion = useAsset ? asset.version : apiResult;
+  if (feed.conflict) {
+    if (!latestVersion || compareVersions(latestVersion, feed.conflict.version) <= 0) return { ...feed, ...diagnostics };
+    console.warn('[agy-market:updates] Newer official release supersedes manifest conflict', feed.conflict, latestVersion);
+  }
   if (feed.latestVersion && (!latestVersion || compareVersions(feed.latestVersion, latestVersion) >= 0)) {
-    const known = cached?.latestVersion || cached?.lastKnownVersion;
-    const regressed = known && compareVersions(feed.latestVersion, known) < 0;
     if (!latestVersion && !regressed && compareVersions(feed.latestVersion, installedVersion) <= 0) return diagnostics;
     if (asset?.version === feed.latestVersion) {
       const sources = [...feed.sources, 'release-checksum'];
@@ -108,7 +115,53 @@ async function lookupVersion(installedVersion, token, { signal, fetchImpl }, cac
     return { ...feed, ...diagnostics };
   }
   if (!latestVersion) return diagnostics;
-  return { ...diagnostics, latestVersion, ...(useAsset ? { source: 'release-checksum' } : {}) };
+  return { ...diagnostics, latestVersion, ...(useAsset ? { source: 'release-checksum' } : {}),
+    ...(asset?.version === latestVersion ? { sha256: asset.sha256, sources: ['release-checksum'] } : {}) };
+}
+
+async function taggedChecksum(version, { signal, fetchImpl }) {
+  const filename = 'agy-market-v' + version + '.zip';
+  const { data } = await fetchWithFallback(releases + '/download/v' + version + '/sha256sums.txt', {
+    directOnly: true, signal, fetchImpl, expect: 'text', timeoutMs: 8000, maxBytes: 64 * 1024,
+    headers: { 'Cache-Control': 'no-cache' }, redirectOrigins: ['https://release-assets.githubusercontent.com']
+  });
+  const matches = data.split(/\r?\n/).flatMap(line => {
+    const match = /^([a-f\d]{64})\s+\*?(\S+)\s*$/i.exec(line);
+    return match?.[2] === filename ? [match[1].toLowerCase()] : [];
+  });
+  if (matches.length !== 1) throw Object.assign(new Error('No unique SHA-256 checksum for ' + filename), { code: 'invalid-checksum' });
+  return matches[0];
+}
+
+async function verifyInstallChecksum(fresh, cached, options) {
+  const version = fresh.latestVersion;
+  if (!version || releaseConfig.publicKey) return fresh;
+  const previous = cached?.manifest?.sha256 || cached?.sha256;
+  if (!fresh.manifest && !fresh.sha256 && cached?.latestVersion === version && previous) {
+    const checksumSource = cached.manifest ? cached.source : cached.checksumSource || 'release-checksum';
+    fresh = { ...fresh, sha256: previous, checksumSource, sources: [checksumSource] };
+  }
+  const prior = cached?.issues?.find(i => i.code === 'conflicting-manifests');
+  const previousFailure = cached?.issues?.find(i => i.source === tagSource && i.observedVersion === version);
+  const recheck = previousFailure || (prior?.observedVersion === version && prior.sources.includes(tagSource));
+  if (!recheck && !(options.requireAvailable && options.expectedVersion === version)) return fresh;
+
+  const { issues = [], apiIssue, assetIssue } = fresh;
+  const diagnostics = { issues, apiIssue, assetIssue };
+  if (coolingDown(previousFailure)) return { ...diagnostics, issues: [...issues, previousFailure] };
+  let sha256;
+  try {
+    sha256 = await taggedChecksum(version, options);
+  } catch (error) {
+    options.signal?.throwIfAborted();
+    const failure = { source: tagSource, observedVersion: version, ...issue(error) };
+    console.error('[agy-market:updates] Tagged checksum unavailable', version, failure, error.message);
+    return { ...diagnostics, issues: [...issues, failure] };
+  }
+  const sources = [...(fresh.sources || []), tagSource];
+  const expected = fresh.manifest?.sha256 || fresh.sha256;
+  if (expected && expected !== sha256) return { ...diagnostics, conflict: { version, sources } };
+  return { ...fresh, taggedSha256: sha256, sources };
 }
 
 function checkAgreement(fresh, cached) {
@@ -150,6 +203,13 @@ function validateSnapshot(result) {
   if (!Number.isSafeInteger(result?.checkedAt) || !Number.isSafeInteger(result.nextCheckAt)
       || result.nextCheckAt <= result.checkedAt || result.nextCheckAt - result.checkedAt > 30 * minute
       || (result.latestVersion !== undefined && !validVersion(result.latestVersion))
+      || (result.sha256 !== undefined && (!result.latestVersion || typeof result.sha256 !== 'string' ||
+          !/^[a-f0-9]{64}$/.test(result.sha256) || (result.manifest && result.manifest.sha256 !== result.sha256)))
+      || (result.checksumSource !== undefined && !['GitHub', 'GitHub Raw', 'release-checksum'].includes(result.checksumSource))
+      || (result.taggedSha256 !== undefined && (!result.latestVersion || typeof result.taggedSha256 !== 'string' ||
+          !/^[a-f0-9]{64}$/.test(result.taggedSha256) ||
+          (result.manifest && result.manifest.sha256 !== result.taggedSha256) ||
+          (result.sha256 && result.sha256 !== result.taggedSha256)))
       || (result.lastKnownVersion !== undefined && !validVersion(result.lastKnownVersion))
       || (result.issues !== undefined && (!Array.isArray(result.issues) || result.issues.length > 10 ||
           !result.issues.every(i => validIssue(i) && typeof i.source === 'string')))
@@ -200,17 +260,48 @@ async function refreshSnapshot(state, token, options, request) {
   if (!options.requireAvailable && options.automatic && cached && now >= cached.checkedAt && now < cached.nextCheckAt) return cached;
   request.network = true;
   const fresh = await lookupVersion(state.installedVersion, token, options, cached);
-  const result = guardVersion(checkAgreement(fresh, cached), cached);
+  const verified = await verifyInstallChecksum(fresh, cached, options);
+  const result = guardVersion(checkAgreement(verified, cached), cached);
+  const kind = options.requireAvailable ? 'installation' : options.automatic ? 'automatic' : 'manual';
+  return saveSnapshot(state, result, cacheIssue, kind);
+}
+
+async function saveSnapshot(state, result, cacheIssue, kind) {
   const checkedAt = Date.now();
   const retry = earliestRetry(result);
   const interval = result.latestVersion ? 30 * minute : 5 * minute;
   const nextCheckAt = Math.min(checkedAt + interval, retry ? Math.max(checkedAt, retry) + 1000 : Infinity);
   const snapshot = { ...result, checkedAt, nextCheckAt, ...(cacheIssue ? { cacheIssue } : {}) };
   await atomicWriteJson(path.join(state.root, 'market-release.json'), { key: state.key, result: snapshot });
-  console.error('[agy-market:updates] Market release check', options.requireAvailable ? 'installation' : options.automatic ? 'automatic' : 'manual',
+  console.error('[agy-market:updates] Market release check', kind,
     result.latestVersion || 'unavailable', result.source || (result.latestVersion ? 'GitHub API' : ''),
     'next', new Date(nextCheckAt).toISOString());
   return snapshot;
+}
+
+export async function recordMarketPackageFailure(release) {
+  const { githubToken } = await loadSettings();
+  const state = releaseSession(githubToken, release.installedVersion);
+  const pending = state.pending;
+  if (pending) {
+    try {
+      await pending.promise;
+    } catch (error) {
+      if (!pending.signal?.aborted || error !== pending.signal.reason) throw error;
+      console.info('[agy-market:updates] Concurrent check cancelled before recording ZIP failure');
+    }
+  }
+  await withStateLease('market-release', async () => {
+    const { cached } = await readSnapshot(state);
+    if (cached?.latestVersion !== release.latestVersion || cached.checkedAt !== release.checkedAt) {
+      console.warn('[agy-market:updates] Keeping superseding release check after failed download', release.latestVersion);
+      return;
+    }
+    const failure = { code: 'invalid-zip-sha256', source: 'AGY Market ZIP' };
+    const { apiIssue, assetIssue, issues = [] } = cached;
+    await saveSnapshot(state, { lastKnownVersion: release.latestVersion, issues: [failure, ...issues], apiIssue, assetIssue },
+      cached.cacheIssue, 'verification failed');
+  }, { root: state.root });
 }
 
 async function waitForCheck(pending, signal) {

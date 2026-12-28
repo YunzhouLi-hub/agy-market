@@ -1650,6 +1650,9 @@
       function humanizeError(errOrMsg, retryInstall = false) {
         const raw = String(errOrMsg?.message || errOrMsg || '').trim();
         const enMode = lang === 'en';
+        if (raw.includes('invalid-zip-sha256')) return enMode
+          ? 'The downloaded package failed verification. Check the release again before installing.'
+          : '下载的安装包未通过校验，已暂停安装，请重新检查版本。';
         if (raw.includes('conflicting-manifests')) return enMode
           ? 'Package checksums disagree. Check the release again before installing.'
           : '各渠道的安装包校验值不一致，已暂停安装，请重新检查版本。';
@@ -6368,13 +6371,13 @@
       }
 
       function marketVerificationFailed(state) {
-        return state.status === 'failed' && /conflicting-manifests|release-regression/.test(state.error);
+        return state.status === 'failed' && /conflicting-manifests|release-regression|invalid-zip-sha256/.test(state.error);
       }
 
       function recordMarketRelease(release) {
         const en = lang === 'en';
         const time = stamp => new Date(stamp).toLocaleString(lang);
-        marketRecheckRequired = release.issues?.some(issue => ['release-regression', 'conflicting-manifests'].includes(issue.code)) === true;
+        marketRecheckRequired = release.issues?.some(issue => ['release-regression', 'conflicting-manifests', 'invalid-zip-sha256'].includes(issue.code)) === true;
         if (marketVerificationFailed(marketUpdateState) && !marketUpdateState.backupPath &&
             (marketRecheckRequired || release.status !== 'unavailable')) {
           setMarketUpdateState({ status: 'idle' });
