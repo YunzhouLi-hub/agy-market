@@ -36,16 +36,142 @@ async function setup(t) {
 
 async function packagedMarket(t) {
   const service = await setup(t);
-  const root = path.join(service.home, 'agy-market');
-  await fs.cp(new URL('../../shared/src/', import.meta.url), path.join(service.home, 'shared', 'src'), { recursive: true });
+  const dist = path.join(service.home, '.gemini', 'config', 'plugins');
+  const root = path.join(dist, 'agy-market');
+  await fs.cp(new URL('../../shared/src/', import.meta.url), path.join(dist, 'shared', 'src'), { recursive: true });
   await fs.cp(new URL('../server/', import.meta.url), path.join(root, 'server'), { recursive: true });
-  await fs.copyFile(path.join(service.home, 'plugin.json'), path.join(root, 'plugin.json'));
-  await preparePublication(service.home, 'v1.0.0', {}, 'configure');
+  await fs.writeFile(path.join(root, 'plugin.json'), JSON.stringify({
+    name: 'agy-market', version: '1.0.0', repository: 'https://github.com/YunzhouLi-hub/agy-market'
+  }));
+  await preparePublication(dist, 'v1.0.0', {}, 'configure');
   const moduleUrl = pathToFileURL(path.join(root, 'server', 'market-release.mjs')).href;
   const market = await import(moduleUrl);
-  const check = automatic => market.checkOfficialMarketRelease({ automatic, fetchImpl: service.fetchImpl });
-  return { ...service, check };
+  const check = (automatic, requireAvailable = false, signal) =>
+    market.checkOfficialMarketRelease({ automatic, requireAvailable, signal, fetchImpl: service.fetchImpl });
+  const publishApi = version => service.routes.set(api, { body: JSON.stringify([{
+    tag_name: 'v' + version, draft: false, prerelease: false,
+    assets: [{ name: 'agy-market-v' + version + '.zip' }, { name: 'sha256sums.txt' }]
+  }]) });
+  return { ...service, check, publishApi, updater: () => import(new URL('./market-self-update.mjs', moduleUrl)) };
 }
+
+test('a partial manifest ahead of the installed version still checks for a newer official release', async t => {
+  const { routes, requests, check, publishApi } = await packagedMarket(t);
+  routes.set(raw, { body: JSON.stringify(generateManifest({}, '1.1.0', Buffer.from('raw'), '', '')) });
+  routes.set(feed, { status: 429, headers: { 'retry-after': '90' } });
+  publishApi('1.3.0');
+  routes.set(checksum, { body: 'a'.repeat(64) + '  agy-market-v1.2.0.zip' });
+  const result = await check(false);
+  assert.equal(result.latestVersion, '1.3.0');
+  assert.equal(result.manifest, undefined);
+  assert.equal((await check(undefined, true)).latestVersion, '1.3.0');
+  assert.equal(requests.filter(url => url === feed).length, 1);
+  assert.equal(requests.filter(url => url === checksum).length, 2);
+});
+
+test('without manifests an older API response cannot hide a newer official checksum', async t => {
+  const { routes, check, publishApi } = await packagedMarket(t);
+  publishApi('1.0.0');
+  routes.set(checksum, { body: 'b'.repeat(64) + '  agy-market-v1.2.0.zip' });
+  const result = await check(true);
+  assert.equal(result.status, 'update-available');
+  assert.equal(result.latestVersion, '1.2.0');
+  assert.equal(result.source, 'release-checksum');
+});
+
+test('different manifest versions trigger verification even when both endpoints respond', async t => {
+  const { routes, publish, check, publishApi } = await packagedMarket(t);
+  publish('1.1.0');
+  routes.set(raw, routes.get(feed));
+  publish('1.2.0');
+  publishApi('1.3.0');
+  assert.equal((await check(false)).latestVersion, '1.3.0');
+});
+
+test('a conflicting checksum must agree before the same release can be installed', async t => {
+  const { routes, publish, check } = await packagedMarket(t);
+  publish('1.1.0');
+  const filename = '  agy-market-v1.1.0.zip';
+  routes.set(checksum, { body: 'a'.repeat(64) + filename });
+  const failed = await check(false);
+  assert.equal(failed.status, 'unavailable');
+  assert.ok(failed.issues[0].sources.includes('release-checksum'));
+  routes.set(raw, routes.get(feed));
+  routes.delete(checksum);
+  await assert.rejects(check(undefined, true), { code: 'conflicting-manifests' });
+  routes.set(checksum, { body: JSON.parse(routes.get(feed).body).sha256 + filename });
+  assert.equal((await check(undefined, true)).latestVersion, '1.1.0');
+});
+
+test('installation conflicts replace cached success until matching manifests are verified', async t => {
+  const { routes, requests, publish, check, updater, fetchImpl } = await packagedMarket(t);
+  const { stageMarketSelfUpdate } = await updater();
+  publish('1.1.0');
+  routes.set(raw, routes.get(feed));
+  assert.equal((await check(false)).status, 'update-available');
+  assert.deepEqual(requests.sort(), [feed, raw].sort());
+  routes.set(raw, { body: JSON.stringify(generateManifest({}, '1.1.0', Buffer.from('different'), '', '')) });
+  await assert.rejects(stageMarketSelfUpdate({ expectedVersion: '1.1.0' }, { fetchImpl }), /conflicting-manifests/);
+  assert.ok(!requests.some(url => url.endsWith('.zip')));
+  requests.length = 0;
+  const failed = await check(true);
+  assert.equal(failed.status, 'unavailable');
+  assert.equal(failed.lastKnownUpdate, '1.1.0');
+  assert.equal(failed.issues[0].code, 'conflicting-manifests');
+  assert.ok(failed.nextCheckAt - failed.checkedAt <= 300000);
+  assert.deepEqual(requests, []);
+  routes.delete(raw);
+  await assert.rejects(check(undefined, true), /conflicting-manifests/);
+  routes.set(raw, routes.get(feed));
+  const recovered = await check(false);
+  assert.equal(recovered.status, 'update-available');
+  assert.deepEqual(recovered.issues, []);
+  assert.deepEqual(await check(true), recovered);
+});
+
+test('cancelling a real installation does not cancel concurrent version checks', async t => {
+  const { check, routes, publish, updater, fetchImpl } = await packagedMarket(t);
+  const { stageMarketSelfUpdate, getMarketUpdateStatus, cancelMarketSelfUpdate } = await updater();
+  publish('1.1.0');
+  routes.set(raw, routes.get(feed));
+  let started;
+  const waiting = new Promise(resolve => { started = resolve; });
+  routes.set(feed, () => started());
+  const job = stageMarketSelfUpdate({ expectedVersion: '1.1.0' }, { fetchImpl });
+  await Promise.race([waiting, job]);
+  const { jobId } = await getMarketUpdateStatus();
+  routes.set(feed, routes.get(raw));
+  const checks = Promise.allSettled([check(false), check(true)]);
+  await delay(60);
+  const [cancelled, results] = await Promise.all([cancelMarketSelfUpdate({ jobId }), checks]);
+  assert.equal(cancelled.status, 'cancelled');
+  assert.equal((await job).status, 'cancelled');
+  for (const result of results) {
+    assert.equal(result.status, 'fulfilled', result.reason?.message);
+    assert.equal(result.value.latestVersion, '1.1.0');
+  }
+});
+
+test('an installation waiting on a manual check can cancel before the response arrives', async t => {
+  const { check, routes, publish, requests } = await packagedMarket(t);
+  publish('1.1.0');
+  const manifest = routes.get(feed);
+  routes.set(raw, manifest);
+  let started;
+  const waiting = new Promise(resolve => { started = resolve; });
+  routes.set(feed, response => started(response));
+  const owner = check(false);
+  const response = await waiting;
+  const controller = new AbortController();
+  const waiter = check(false, true, controller.signal).catch(error => error);
+  await delay(60);
+  controller.abort(new Error('cancel installation'));
+  const result = await Promise.race([waiter, delay(1000, null, { ref: false })]);
+  response.end(manifest.body);
+  assert.equal((await owner).latestVersion, '1.1.0');
+  assert.equal(result, controller.signal.reason);
+  assert.equal(requests.filter(url => url === feed).length, 1);
+});
 
 test('a stale Raw manifest with a rate-limited release checks the official API and checksum', async t => {
   const { routes, requests, check } = await packagedMarket(t);

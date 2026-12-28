@@ -159,7 +159,7 @@ test('host acceptance fixture uses real package hashes, isolated transport, and 
   const runtimes = trace.filter((entry) => entry.event === 'process-start' && entry.role === 'runtime');
   const queries = trace.filter(entry => entry.url?.endsWith('/releases?per_page=20'));
   assert.deepEqual(queries.map(entry => entry.authenticated), [false, false, true]);
-  assert.equal(trace.filter(entry => entry.url?.endsWith('/latest/download/sha256sums.txt')).length, 4);
+  assert.equal(trace.filter(entry => entry.url?.endsWith('/latest/download/sha256sums.txt')).length, 5);
   assert.ok(trace.filter(entry => entry.url?.startsWith('https://github.com/')).every(entry => !entry.authenticated));
   assert.deepEqual(runtimes.map((entry) => entry.version), ['0.1.18', '0.1.19']);
   assert.ok(runtimes.every((entry) => entry.ppid === child.pid));

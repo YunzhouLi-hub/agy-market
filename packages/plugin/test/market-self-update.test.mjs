@@ -81,6 +81,7 @@ async function fixture(t, { corrupt = false, sendArchive = (zip, response) => re
     body: JSON.stringify([{ tag_name: 'v1.2.4', draft: false, prerelease: false, assets: [{ name: asset }, { name: 'sha256sums.txt' }] }])
   });
   routes.set(base + 'sha256sums.txt', { body: digest + '  ' + asset + '\n' });
+  routes.set(repo + '/releases/latest/download/sha256sums.txt', routes.get(base + 'sha256sums.txt'));
   routes.set(base + asset, response => sendArchive(zip, response));
   let jobDir;
   const options = { runningRoot, pluginsDir, fetchImpl, async launchWorker(dir, jobId) {

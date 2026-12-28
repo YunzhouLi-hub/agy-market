@@ -65,10 +65,13 @@ export function selectRelease(results) {
   const issues = results.filter(r => r.code);
   if (!valid.length) return { issues };
   const { manifest, source } = valid[0];
-  if (valid.some(r => r.manifest.version === manifest.version && r.manifest.sha256 !== manifest.sha256)) {
-    invalid('conflicting-manifests');
+  const same = valid.filter(r => r.manifest.version === manifest.version);
+  if (same.some(r => r.manifest.sha256 !== manifest.sha256)) {
+    throw Object.assign(new Error('AGY Market: conflicting-manifests'), {
+      code: 'conflicting-manifests', version: manifest.version, sources: same.map(r => r.source)
+    });
   }
-  return { latestVersion: manifest.version, source, manifest, issues };
+  return { latestVersion: manifest.version, source, manifest, issues, sources: same.map(r => r.source) };
 }
 
 export async function lookupManifest(config, options, cooldowns) {
@@ -94,7 +97,14 @@ export async function lookupManifest(config, options, cooldowns) {
       return { source, code, ...(error.retryAt ? { retryAt: error.retryAt } : {}) };
     }
   }));
-  return selectRelease(results);
+  try {
+    const selected = selectRelease(results);
+    const divergent = results.some(r => r.manifest && r.manifest.version !== selected.latestVersion);
+    return { ...selected, divergent };
+  } catch (error) {
+    if (error.code !== 'conflicting-manifests') throw error;
+    return { issues: results.filter(r => r.code), conflict: { version: error.version, sources: error.sources } };
+  }
 }
 
 async function unpackNpm(data, dir, manifest) {

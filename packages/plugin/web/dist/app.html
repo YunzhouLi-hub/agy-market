@@ -1806,6 +1806,12 @@ lucide/dist/esm/icons/x.mjs:
       function humanizeError(errOrMsg, retryInstall = false) {
         const raw = String(errOrMsg?.message || errOrMsg || '').trim();
         const enMode = lang === 'en';
+        if (raw.includes('conflicting-manifests')) return enMode
+          ? 'Package checksums disagree. Check the release again before installing.'
+          : '各渠道的安装包校验值不一致，已暂停安装，请重新检查版本。';
+        if (raw.includes('release-regression')) return enMode
+          ? 'The reported release is older than the last confirmed version. Check the release again.'
+          : '渠道返回的版本低于上次确认的版本，已暂停安装，请重新检查版本。';
         if (errOrMsg?.code === 'AGY_HOST_DOWNLOAD_UNSUPPORTED') return enMode
           ? 'The current host does not support file downloads. The file cannot be saved.'
           : '当前宿主不支持文件下载，无法保存文件。';
@@ -5251,7 +5257,7 @@ lucide/dist/esm/icons/x.mjs:
         const install = card.querySelector('[data-market-update-install]');
         if (install) {
           const failed = ['failed', 'interrupted', 'cancelled'].includes(state.status);
-          install.textContent = t(marketUpdateReleaseChanged(state) ? 'marketUpdateCheckAgain' : failed ? 'marketUpdateRetry' : 'marketUpdateInstall');
+          install.textContent = t(marketRecheckRequired || marketUpdateReleaseChanged(state) ? 'marketUpdateCheckAgain' : failed ? 'marketUpdateRetry' : 'marketUpdateInstall');
           install.classList.toggle('hidden', isMarketUpdateActive(state) || (failed && !!state.backupPath));
           install.disabled = !!marketUpdateRequest || marketCancelPending ||
             (state.status === 'installed' && state.version === install.dataset.marketUpdateInstall);
@@ -5330,7 +5336,14 @@ lucide/dist/esm/icons/x.mjs:
               } catch (statusError) {
                 console.error('[agy-market:self-update] Could not reconcile the update request', statusError);
               }
-              if (!marketCancelPending && marketUpdateState.status !== 'cancelled') setMarketUpdateState(state);
+              if (!marketCancelPending && marketUpdateState.status !== 'cancelled') {
+                if (marketVerificationFailed(state)) {
+                  marketRecheckRequired = true;
+                  marketCheckError = humanizeError(state.error);
+                  scheduleMarketCheck(5 * 60_000);
+                }
+                setMarketUpdateState(state);
+              }
               if (!document.getElementById('scan-modal').open) showToast(marketUpdateMessage(marketUpdateState), 'error');
             }
           } finally {
@@ -5374,6 +5387,7 @@ lucide/dist/esm/icons/x.mjs:
       function releaseCheckDetails(release) {
         const en = lang === 'en';
         const describe = issue => {
+          if (issue.code === 'conflicting-manifests') return 'v' + issue.observedVersion + ' · ' + humanizeError(issue.code);
           if (issue.code === 'release-regression') {
             return en ? `Channel returned v${issue.observedVersion}, older than v${release.lastKnownVersion}. Check again before installing.`
               : `渠道返回的 v${issue.observedVersion} 低于上次确认的 v${release.lastKnownVersion}，请重新检查后再安装。`;
@@ -5447,7 +5461,7 @@ lucide/dist/esm/icons/x.mjs:
           install.textContent = t('marketUpdateInstall');
           install.dataset.marketUpdateInstall = release.latestVersion;
           install.addEventListener('click', () => {
-            if (marketUpdateReleaseChanged(marketUpdateState)) {
+            if (marketRecheckRequired || marketUpdateReleaseChanged(marketUpdateState)) {
               setMarketUpdateState({ status: 'idle' });
               startInstallPrepare(officialMarketUrl);
             } else {
@@ -6509,10 +6523,18 @@ lucide/dist/esm/icons/x.mjs:
         error.classList.toggle('hidden', !marketCheckError);
       }
 
+      function marketVerificationFailed(state) {
+        return state.status === 'failed' && /conflicting-manifests|release-regression/.test(state.error);
+      }
+
       function recordMarketRelease(release) {
         const en = lang === 'en';
         const time = stamp => new Date(stamp).toLocaleString(lang);
-        marketRecheckRequired = release.issues?.some(issue => issue.code === 'release-regression') === true;
+        marketRecheckRequired = release.issues?.some(issue => ['release-regression', 'conflicting-manifests'].includes(issue.code)) === true;
+        if (marketVerificationFailed(marketUpdateState) && !marketUpdateState.backupPath &&
+            (marketRecheckRequired || release.status !== 'unavailable')) {
+          setMarketUpdateState({ status: 'idle' });
+        }
         const marketReleaseSummary = [
           release.status !== 'unavailable' && marketCacheNotice(release),
           release.status === 'update-available' && t('marketUpdateAvailable') + ' v' + release.latestVersion,

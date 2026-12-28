@@ -120,6 +120,7 @@ test('AGY Market repository root checks official releases without creating an in
   const { checkedAt, nextCheckAt, ...initial } = current.officialRelease;
   assert.equal(nextCheckAt - checkedAt, 30 * 60_000);
   assert.deepEqual(initial, {
+    assetIssue: { code: 'HTTP 404' },
     status: 'up-to-date', installedVersion: version, latestVersion: version, releaseUrl: source + '/releases/tag/v' + version
   });
 

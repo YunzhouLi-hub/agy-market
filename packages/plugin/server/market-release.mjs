@@ -45,18 +45,18 @@ async function apiVersion(token, options) {
   return version;
 }
 
-function versionFromReleaseChecksum(text) {
-  const match = /^[a-fA-F\d]{64}[ \t]+\*?agy-market-v(\d+\.\d+\.\d+)\.zip$/.exec(text.trim());
+function parseReleaseChecksum(text) {
+  const match = /^([a-fA-F\d]{64})[ \t]+\*?agy-market-v(\d+\.\d+\.\d+)\.zip$/.exec(text.trim());
   if (!match) throw Object.assign(new Error('Invalid latest release checksum file'), { code: 'invalid-checksum' });
-  return match[1];
+  return { sha256: match[1].toLowerCase(), version: match[2] };
 }
 
-async function checksumVersion(options) {
+async function releaseChecksum(options) {
   const { data } = await fetchWithFallback(releases + '/latest/download/sha256sums.txt', {
     ...options, expect: 'text', maxBytes: 64 * 1024, headers: { 'Cache-Control': 'no-cache' },
     redirectOrigins: ['https://github.com', 'https://release-assets.githubusercontent.com']
   });
-  return versionFromReleaseChecksum(data);
+  return parseReleaseChecksum(data);
 }
 
 function coolingDown(failure) {
@@ -66,17 +66,17 @@ function coolingDown(failure) {
 async function lookupVersion(installedVersion, token, { signal, fetchImpl }, cached) {
   const options = { directOnly: true, timeoutMs: 8000, signal, fetchImpl };
   const cooldowns = new Map(cached?.issues?.filter(coolingDown).map(i => [i.source, i]));
-  const feed = await lookupManifest(releaseConfig, { signal, fetchImpl, timeoutMs: 5000 }, cooldowns);
+  const { divergent, ...feed } = await lookupManifest(releaseConfig, { signal, fetchImpl, timeoutMs: 5000 }, cooldowns);
   const diagnostics = {};
   if (coolingDown(cached?.apiIssue)) diagnostics.apiIssue = cached.apiIssue;
   if (coolingDown(cached?.assetIssue)) diagnostics.assetIssue = cached.assetIssue;
 
-  const known = cached?.latestVersion || cached?.lastKnownVersion;
-  const regressed = feed.latestVersion && known && compareVersions(feed.latestVersion, known) < 0;
-  const needsConfirmation = feed.latestVersion && feed.issues.length &&
-    (regressed || compareVersions(feed.latestVersion, installedVersion) <= 0);
-  if (releaseConfig.publicKey || (feed.latestVersion && !needsConfirmation)) return { ...feed, ...diagnostics };
-  if (needsConfirmation || feed.issues.some(i => i.code !== 'HTTP 404')) diagnostics.issues = feed.issues;
+  const previousConflict = cached?.issues?.find(i => i.code === 'conflicting-manifests');
+  const verifyChecksum = previousConflict?.sources.includes('release-checksum');
+  if (feed.conflict || releaseConfig.publicKey || (!feed.issues.length && !divergent && !verifyChecksum)) {
+    return { ...feed, ...diagnostics };
+  }
+  if (feed.latestVersion || feed.issues.some(i => i.code !== 'HTTP 404')) diagnostics.issues = feed.issues;
 
   async function probe(field, query) {
     if (diagnostics[field]) return;
@@ -89,22 +89,45 @@ async function lookupVersion(installedVersion, token, { signal, fetchImpl }, cac
     }
   }
 
-  const api = () => probe('apiIssue', () => apiVersion(token, options));
-  const checksum = () => probe('assetIssue', () => checksumVersion(options));
-  // Cross-check a partial feed in parallel. When no feed exists keep the normal API-first path.
-  let apiResult, assetResult;
-  if (needsConfirmation) {
-    console.error('[agy-market:updates] Cross-checking partial manifest', feed.source, feed.latestVersion);
-    [apiResult, assetResult] = await Promise.all([api(), checksum()]);
-  } else {
-    apiResult = await api();
-    if (!apiResult) assetResult = await checksum();
+  console.error('[agy-market:updates] Cross-checking official sources', feed.latestVersion || 'no manifest');
+  const [apiResult, asset] = await Promise.all([
+    probe('apiIssue', () => apiVersion(token, options)),
+    probe('assetIssue', () => releaseChecksum(options))
+  ]);
+  const useAsset = asset && (!apiResult || compareVersions(asset.version, apiResult) > 0);
+  const latestVersion = useAsset ? asset.version : apiResult;
+  if (feed.latestVersion && (!latestVersion || compareVersions(feed.latestVersion, latestVersion) >= 0)) {
+    const known = cached?.latestVersion || cached?.lastKnownVersion;
+    const regressed = known && compareVersions(feed.latestVersion, known) < 0;
+    if (!latestVersion && !regressed && compareVersions(feed.latestVersion, installedVersion) <= 0) return diagnostics;
+    if (asset?.version === feed.latestVersion) {
+      const sources = [...feed.sources, 'release-checksum'];
+      if (asset.sha256 !== feed.manifest.sha256) return { ...diagnostics, conflict: { version: asset.version, sources } };
+      return { ...feed, ...diagnostics, sources };
+    }
+    return { ...feed, ...diagnostics };
   }
-  const useAsset = assetResult && (!apiResult || compareVersions(assetResult, apiResult) > 0);
-  const latestVersion = useAsset ? assetResult : apiResult;
-  if (!latestVersion) return regressed ? { ...feed, ...diagnostics } : diagnostics;
-  if (feed.latestVersion && compareVersions(feed.latestVersion, latestVersion) >= 0) return { ...feed, ...diagnostics };
+  if (!latestVersion) return diagnostics;
   return { ...diagnostics, latestVersion, ...(useAsset ? { source: 'release-checksum' } : {}) };
+}
+
+function checkAgreement(fresh, cached) {
+  const { sources, conflict, ...result } = fresh;
+  const prior = cached?.issues?.find(i => i.code === 'conflicting-manifests');
+  if (!conflict && !prior) return result;
+  // A missing channel cannot resolve a previously observed disagreement.
+  if (!conflict && result.latestVersion && (compareVersions(result.latestVersion, prior.observedVersion) > 0 ||
+      (result.latestVersion === prior.observedVersion && prior.sources.every(source => sources?.includes(source))))) return result;
+  const keepPrior = prior && (!conflict || compareVersions(prior.observedVersion, conflict.version) > 0);
+  const observedVersion = keepPrior ? prior.observedVersion : conflict.version;
+  const required = new Set(keepPrior ? prior.sources : conflict.sources);
+  if (prior?.observedVersion === observedVersion) prior.sources.forEach(source => required.add(source));
+  const failure = { code: 'conflicting-manifests', observedVersion, sources: [...required], source: [...required].join(' / ') };
+  console.error('[agy-market:updates] Release digest disagreement', failure);
+  const blocked = { issues: [failure, ...(result.issues || [])] };
+  if (result.apiIssue) blocked.apiIssue = result.apiIssue;
+  if (result.assetIssue) blocked.assetIssue = result.assetIssue;
+  return blocked;
 }
 
 function earliestRetry(result) {
@@ -120,6 +143,8 @@ function invalidSnapshot(reason) {
 function validateSnapshot(result) {
   const validVersion = value => typeof value === 'string' && /^\d+\.\d+\.\d+$/.test(value);
   const validIssue = issue => typeof issue?.code === 'string' &&
+    (issue.code !== 'conflicting-manifests' || (validVersion(issue.observedVersion) && Array.isArray(issue.sources) &&
+      issue.sources.length >= 2 && issue.sources.every(source => typeof source === 'string'))) &&
     (issue.code !== 'release-regression' || (validVersion(issue.observedVersion) && validVersion(result.lastKnownVersion))) &&
     (issue.code !== 'rate-limit' || Number.isFinite(Date.parse(issue.retryAt)));
   if (!Number.isSafeInteger(result?.checkedAt) || !Number.isSafeInteger(result.nextCheckAt)
@@ -175,7 +200,7 @@ async function refreshSnapshot(state, token, options, request) {
   if (!options.requireAvailable && options.automatic && cached && now >= cached.checkedAt && now < cached.nextCheckAt) return cached;
   request.network = true;
   const fresh = await lookupVersion(state.installedVersion, token, options, cached);
-  const result = guardVersion(fresh, cached);
+  const result = guardVersion(checkAgreement(fresh, cached), cached);
   const checkedAt = Date.now();
   const retry = earliestRetry(result);
   const interval = result.latestVersion ? 30 * minute : 5 * minute;
@@ -188,16 +213,37 @@ async function refreshSnapshot(state, token, options, request) {
   return snapshot;
 }
 
+async function waitForCheck(pending, signal) {
+  signal?.throwIfAborted();
+  if (!signal) return pending;
+  let cancel;
+  const aborted = new Promise((_, reject) => {
+    cancel = () => reject(signal.reason);
+    signal.addEventListener('abort', cancel, { once: true });
+  });
+  try {
+    return await Promise.race([pending, aborted]);
+  } finally {
+    signal.removeEventListener('abort', cancel);
+  }
+}
+
 async function queryRelease(state, token, options) {
   const { signal, automatic, requireAvailable } = options;
   const pending = state.pending;
   if (pending) {
-    const result = await pending.promise;
-    signal?.throwIfAborted();
-    if (!requireAvailable && (automatic || pending.network)) return result;
+    try {
+      const result = await waitForCheck(pending.promise, signal);
+      signal?.throwIfAborted();
+      if (!requireAvailable && (automatic || pending.network)) return result;
+    } catch (error) {
+      signal?.throwIfAborted();
+      if (!pending.signal?.aborted || error !== pending.signal.reason) throw error;
+      console.error('[agy-market:updates] Previous caller cancelled, resuming independent release check');
+    }
     return queryRelease(state, token, options);
   }
-  const request = { network: false };
+  const request = { network: false, signal };
   request.promise = withStateLease('market-release', () => refreshSnapshot(state, token, options, request),
     { root: state.root }).finally(() => { state.pending = undefined; });
   state.pending = request;
@@ -217,7 +263,10 @@ export async function checkOfficialMarketRelease(options = {}) {
     const retryAt = retry ? new Date(retry).toISOString() : undefined;
     if (requireAvailable) {
       const reason = [...(result.issues || []).map(i => i.source + ' ' + i.code), apiIssue?.code, assetIssue?.code, retryAt].filter(Boolean).join(' · ');
-      throw Object.assign(new Error('AGY Market release check failed: ' + reason), { retryAt, nextCheckAt: result.nextCheckAt });
+      const blocker = result.issues?.find(i => ['conflicting-manifests', 'release-regression'].includes(i.code));
+      throw Object.assign(new Error('AGY Market release check failed: ' + reason), {
+        ...(blocker && { code: blocker.code }), retryAt, nextCheckAt: result.nextCheckAt
+      });
     }
     const known = result.lastKnownVersion;
     const lastKnownUpdate = known && compareVersions(known, installedVersion) > 0 ? known : null;
