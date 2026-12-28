@@ -18,10 +18,10 @@ test('README language links stay within the current repository and revision', ()
     readmeUrl: 'https://raw.githubusercontent.com/yuhuan-dev/antigravity-usage-monitor/main/README.md' };
   const zh = item.readmeUrl.replace('README.md', 'README.zh-CN.md');
   for (const href of ['README.zh-CN.md', 'https://github.com/yuhuan-dev/antigravity-usage-monitor/blob/main/README.zh-CN.md?plain=1', zh]) {
-    assert.deepEqual(resolveReadmeLink(href, item), { kind: 'language', language: 'zh-CN', url: zh, anchor: '' });
+    assert.deepEqual(resolveReadmeLink(href, item, '简体中文'), { kind: 'language', language: 'zh-CN', url: zh, anchor: '' });
   }
   for (const href of ['docs/zh/README.md', 'README_CN.md', 'README.zh-Hans.md', 'docs/zh.md']) {
-    assert.equal(resolveReadmeLink(href, item).language, 'zh-CN');
+    assert.equal(resolveReadmeLink(href, item, '中文').kind, 'language');
   }
   const pinned = { ...item, readmeUrl: item.readmeUrl.replace('/main/', '/' + 'a'.repeat(40) + '/') };
   const translated = { ...pinned, readmeUrl: resolveReadmeLink('docs/zh/README.md', pinned).url };
@@ -29,6 +29,18 @@ test('README language links stay within the current repository and revision', ()
     { kind: 'language', language: 'en', url: pinned.readmeUrl, anchor: '' });
   assert.equal(resolveReadmeLink('examples/README.md', item, '示例').kind, 'document');
   assert.equal(resolveReadmeLink('docs/installation.md', item).kind, 'document');
+  for (const [href, label] of [
+    ['examples/README.zh-CN.md', '中文示例'], ['examples/README.zh-CN.md', '简体中文'],
+    ['examples/README.md', 'English'], ['docs/zh.md', '接口说明'], ['README.zh-CN.md#install', '安装说明'],
+    ['README.zh-CN.md#install', '简体中文'], ['README.zh-CN.md', 'English'], ['README.zh-CN.md', ''],
+    ['README.zh-CN.md', '说明']
+  ]) {
+    assert.equal(resolveReadmeLink(href, item, label).kind, 'document', href + ' ' + label);
+  }
+  const guide = { ...item, readmeUrl: new URL('examples/guide.md', item.readmeUrl).href };
+  assert.equal(resolveReadmeLink('../README.zh-CN.md', guide, '说明').kind, 'document');
+  assert.equal(resolveReadmeLink('../README.zh-CN.md', guide, '中文').kind, 'document');
+  assert.equal(resolveReadmeLink('README.zh-CN.md#install', item, '安装说明').anchor, 'install');
   assert.deepEqual(resolveReadmeLink('guide.md#install', translated),
     { kind: 'document', language: '', url: pinned.readmeUrl.replace('README.md', 'docs/zh/guide.md'), anchor: 'install' });
   assert.equal(resolveReadmeLink('../usage.md', translated).url, pinned.readmeUrl.replace('README.md', 'docs/usage.md'));
@@ -140,7 +152,7 @@ test('host acceptance fixture uses real package hashes, isolated transport, and 
   assert.ok(JSON.stringify(catalog).includes(fixture.fixtureId));
   const item = extensionFixture(1).catalog.items[0];
   const english = await tool('catalog_readme', { readmeUrl: item.readmeUrl });
-  const { url: readmeUrl } = resolveReadmeLink(english.markdown.match(/\[简体中文\]\(([^)]+)\)/)[1], item);
+  const { url: readmeUrl } = resolveReadmeLink(english.markdown.match(/\[简体中文\]\(([^)]+)\)/)[1], item, '简体中文');
   assert.equal(readmeUrl, item.readmeUrl.replace('README.md', 'README.zh-CN.md'));
   const control = path.join(output, 'control.json');
   await fs.writeFile(control, JSON.stringify({ extensionVersion: 1, unavailableDocument: readmeUrl }));
@@ -153,6 +165,10 @@ test('host acceptance fixture uses real package hashes, isolated transport, and 
   assert.deepEqual(await tool('catalog_readme', { readmeUrl: original }), english);
   const preference = (id, language) => tool('market_view_state', { readmePreference: { id, language } });
   assert.deepEqual(await preference(item.id), { language: 'auto' });
+  const choices = Array.from({ length: 12 }, (_, i) => i % 2 ? 'en' : 'zh-CN');
+  const replies = await Promise.all(choices.flatMap(language => [preference(item.id, language), preference(item.id)]));
+  assert.deepEqual(replies.map(reply => reply.language), choices.flatMap(language => [language, language]));
+  assert.deepEqual(await preference(item.id), { language: choices.at(-1) });
   assert.deepEqual(await preference(item.id, 'en'), { language: 'en' });
   assert.deepEqual(await preference('another-plugin'), { language: 'auto' });
   await assert.rejects(preference(item.id, 'invalid'), /Invalid README language|Invalid arguments/);

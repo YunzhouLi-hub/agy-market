@@ -1,5 +1,4 @@
 import fs from 'node:fs/promises';
-import { createHash } from 'node:crypto';
 import { backupRestore } from './backup-restore.mjs';
 import os from 'node:os';
 import path from 'node:path';
@@ -58,7 +57,7 @@ import {
   resolveItemIconDataUri
 } from './network.mjs';
 import { parseWebDavUrl } from './outbound.mjs';
-import { atomicWriteJson, cleanupStaleTmpDirs, DEFAULT_SETTINGS, getMarketPaths, loadSettings, publicSettings, readJsonSafe, saveSettings, UPDATE_CHECK_INTERVAL_HOURS } from './state.mjs';
+import { accessReadmePreference, atomicWriteJson, cleanupStaleTmpDirs, DEFAULT_SETTINGS, getMarketPaths, loadSettings, publicSettings, README_LANGUAGES, readJsonSafe, saveSettings, UPDATE_CHECK_INTERVAL_HOURS } from './state.mjs';
 import { checkOfficialMarketRelease, planBatchUpdates } from './updater.mjs';
 import { setUpdateSkipped } from './update-policy.mjs';
 import {
@@ -139,7 +138,7 @@ export const TOOL_DEFINITIONS = [
           required: ['id'],
           properties: {
             id: { type: 'string', minLength: 1, maxLength: 512 },
-            language: { type: 'string', enum: ['auto', 'zh-CN', 'en'] }
+            language: { type: 'string', enum: README_LANGUAGES }
           }
         },
         view: {
@@ -774,12 +773,7 @@ export async function handleToolCall(name, args = {}) {
         if (args.view !== undefined || typeof id !== 'string' || !id.trim() || id.length > 512) {
           throw new Error('Invalid README preference request');
         }
-        const key = createHash('sha256').update(id).digest('hex');
-        const file = path.join(getMarketPaths().root, 'readme-languages', key + '.json');
-        const value = language === undefined ? await readJsonSafe(file, 'auto') : language;
-        if (!['auto', 'zh-CN', 'en'].includes(value)) throw new Error('Invalid README language');
-        if (language !== undefined) await atomicWriteJson(file, value);
-        return { language: value };
+        return accessReadmePreference(id, language);
       }
       const file = path.join(getMarketPaths().root, 'market-view.json');
       if (args.view === undefined) {

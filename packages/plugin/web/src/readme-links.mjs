@@ -6,14 +6,39 @@ function locale(value) {
   return '';
 }
 
-export function documentLanguage(url, label = '') {
+export function documentLanguage(url) {
   const segments = new URL(url).pathname.split('/');
   const stem = segments.pop().replace(/\.(?:md|markdown)$/i, '');
   if (/^readme$/i.test(stem)) {
     const parent = segments.length > 4 ? segments.at(-1) : '';
-    return locale(parent) || locale(label.trim());
+    return locale(parent);
   }
   return locale(stem.replace(/^readme[._-]/i, ''));
+}
+
+function readmeDirectory(url) {
+  const segments = new URL(url).pathname.split('/');
+  const stem = segments.pop().replace(/\.(?:md|markdown)$/i, '');
+  if (/^readme$/i.test(stem)) {
+    if (segments.length > 4 && locale(segments.at(-1))) segments.pop();
+  } else if (!locale(stem.replace(/^readme[._-]/i, ''))) {
+    return null;
+  }
+  return segments.join('/');
+}
+
+function languageChoice(item, target, label) {
+  const selected = locale(label.trim().replace(/^[*_]+|[*_]+$/g, ''));
+  if (!selected) return '';
+  const declared = documentLanguage(target);
+  if (declared && declared !== selected) return '';
+  const source = readmeDirectory(item.readmeUrl);
+  const destination = readmeDirectory(target);
+  if (!source || !destination) return '';
+  const root = readmeDirectory(item.rootReadmeUrl || item.readmeUrl);
+  if (!root) return '';
+  const related = dir => dir === root || dir === root + '/docs' || root === dir + '/docs';
+  return related(source) && related(destination) ? selected : '';
 }
 
 export function resolveReadmeFile(href, item) {
@@ -68,6 +93,6 @@ export function resolveReadmeLink(href, item, label = '') {
   target.search = '';
   target.hash = '';
   if (target.href === item.readmeUrl) return { kind: 'anchor', anchor };
-  const language = documentLanguage(target, label);
+  const language = anchor ? '' : languageChoice(item, target, label);
   return { kind: language ? 'language' : 'document', url: target.href, anchor, language };
 }

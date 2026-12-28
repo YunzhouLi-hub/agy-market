@@ -10,6 +10,7 @@ export function createReadmeView({ callAppTool, renderSafeMarkdown, hydrateReadm
   const follow = document.getElementById('detail-readme-auto');
   const title = document.getElementById('detail-readme-title');
   let sequence = 0;
+  let preferenceSequence = 0;
 
   async function open(item, lang) {
     const en = lang === 'en';
@@ -26,11 +27,15 @@ export function createReadmeView({ callAppTool, renderSafeMarkdown, hydrateReadm
 
     async function loadPreference() {
       if (!item.id) return;
+      const request = ++preferenceSequence;
       try {
-        preference = await languageSetting();
+        const saved = await languageSetting();
+        if (request !== preferenceSequence) return;
+        preference = saved;
         preferenceError = '';
       } catch (error) {
         console.warn('[agy-market:catalog] README preference read failed', item.id, error);
+        if (request !== preferenceSequence) return;
         preferenceError = en ? 'Could not read language preference.' : '读取文档语言偏好失败。';
       }
     }
@@ -68,12 +73,13 @@ export function createReadmeView({ callAppTool, renderSafeMarkdown, hydrateReadm
     async function read(target) {
       const { markdown, fallback } = await callAppTool('catalog_readme', { readmeUrl: target.url });
       if (fallback || !markdown?.trim()) throw new Error('Document unavailable');
-      const source = { ...item, readmeUrl: target.url };
+      const source = { ...item, rootReadmeUrl: root.url, readmeUrl: target.url };
       const page = document.createElement('div');
       page.innerHTML = renderSafeMarkdown(markdown, source);
       const languages = new Map();
       for (const link of page.querySelectorAll('a[data-doc-href]')) {
-        const dest = resolveReadmeLink(link.dataset.docHref, source, link.textContent);
+        const label = link.textContent.trim() || link.querySelector('img')?.alt || '';
+        const dest = resolveReadmeLink(link.dataset.docHref, source, label);
         if (!dest) {
           link.replaceWith(...link.childNodes);
           continue;
@@ -156,21 +162,23 @@ export function createReadmeView({ callAppTool, renderSafeMarkdown, hydrateReadm
         if (sequence === request) body.removeAttribute('aria-busy');
       }
       if (!item.id || (action !== 'auto' && action !== 'language')) return;
+      const change = ++preferenceSequence;
       try {
         const saved = await languageSetting(action === 'auto' ? 'auto' : destination.language);
-        if (!active()) return;
+        if (change !== preferenceSequence || !dialog.open) return;
         preference = saved;
-        if (preferenceError) status.hidden = true;
+        if (preferenceError && status.textContent === preferenceError) status.hidden = true;
         preferenceError = '';
         follow.hidden = preference === 'auto';
       } catch (error) {
-        if (!active()) return;
         console.error('[agy-market:catalog] README preference write failed', item.id, error);
+        if (change !== preferenceSequence || !dialog.open) return;
         preferenceError = en ? 'Could not save language preference.' : '保存文档语言偏好失败。';
-        notice();
+        if (active() || status.hidden) notice();
       }
     }
 
+    preferenceSequence++;
     nav.hidden = true;
     body.replaceChildren();
     if (!root.url) {
