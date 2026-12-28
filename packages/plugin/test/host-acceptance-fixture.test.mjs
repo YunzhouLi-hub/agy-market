@@ -11,6 +11,23 @@ import { setTimeout as delay } from 'node:timers/promises';
 import test from 'node:test';
 import { buildHostFixture, validateHostToolNames } from '../../../scripts/acceptance/build-host-fixture.mjs';
 import { extensionFixture } from '../../../scripts/acceptance/fixture-data.mjs';
+import { resolveReadmeFile, resolveReadmeLink } from '../web/src/readme-links.mjs';
+
+test('README language links stay within the current repository and revision', () => {
+  const item = { repo: { owner: 'yuhuan-dev', name: 'antigravity-usage-monitor', defaultBranch: 'main' },
+    readmeUrl: 'https://raw.githubusercontent.com/yuhuan-dev/antigravity-usage-monitor/main/README.md' };
+  const zh = item.readmeUrl.replace('README.md', 'README.zh-CN.md');
+  assert.equal(resolveReadmeLink('README.zh-CN.md', item), zh);
+  assert.equal(resolveReadmeLink('https://github.com/yuhuan-dev/antigravity-usage-monitor/blob/main/README.zh-CN.md?plain=1', item), zh);
+  assert.equal(resolveReadmeLink(zh, item), zh);
+  const translated = { ...item, readmeUrl: resolveReadmeLink('docs/zh/README.md', item) };
+  assert.equal(resolveReadmeLink('../../README.md', translated), item.readmeUrl);
+  assert.equal(resolveReadmeFile('assets/demo.png', translated).href, item.readmeUrl.replace('README.md', 'docs/zh/assets/demo.png'));
+  for (const href of ['#features', 'LICENSE', 'docs/installation.md', 'https://example.org/README.md',
+    'https://github.com/other/project/blob/main/README.md', '../dev/README.md', 'javascript:README.md']) {
+    assert.equal(resolveReadmeLink(href, item), null, href);
+  }
+});
 
 test('host acceptance fixture uses real package hashes, isolated transport, and production lifecycle', { timeout: 120000 }, async (t) => {
   const output = await fs.mkdtemp(path.join(os.tmpdir(), 'agy-host-acceptance-'));
@@ -104,6 +121,15 @@ test('host acceptance fixture uses real package hashes, isolated transport, and 
   assert.ok(fixture.hostToolNames.every((name) => /^[a-zA-Z0-9_-]{1,64}$/.test(name)));
   const catalog = await tool('catalog_list');
   assert.ok(JSON.stringify(catalog).includes(fixture.fixtureId));
+  const item = extensionFixture(1).catalog.items[0];
+  const english = await tool('catalog_readme', { readmeUrl: item.readmeUrl });
+  const readmeUrl = resolveReadmeLink(english.markdown.match(/\[简体中文\]\(([^)]+)\)/)[1], item);
+  assert.equal(readmeUrl, item.readmeUrl.replace('README.md', 'README.zh-CN.md'));
+  const chinese = await tool('catalog_readme', { readmeUrl });
+  assert.match(chinese.markdown, /仅包含静态文件/);
+  const original = resolveReadmeLink(chinese.markdown.match(/href="([^"]+)"/)[1], { ...item, readmeUrl });
+  assert.equal(original, item.readmeUrl);
+  assert.deepEqual(await tool('catalog_readme', { readmeUrl: original }), english);
   const prepared = await tool('install_prepare', { source: fixture.fixtureId });
   const first = await tool('install_commit', { jobId: prepared.jobId, acceptRisk: true, acceptCoverageReview: true });
   assert.equal(first.success, true);

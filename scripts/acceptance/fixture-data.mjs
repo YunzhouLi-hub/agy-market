@@ -37,7 +37,8 @@ export function extensionFixture(number) {
   const version = `${number}.0.0`;
   const files = {
     'plugin.json': JSON.stringify({ name: 'agy-acceptance-static', displayName: '隔离验收静态插件', version, description: 'Local deterministic acceptance fixture; contains no executable code.', repository: `https://github.com/${FIXTURE_REPO}`, logo: 'icon.png' }, null, 2) + '\n',
-    'README.md': `# Isolated host acceptance fixture\n\nVersion ${version}. Static files only.\n`,
+    'README.md': `# Isolated host acceptance fixture\n\nEnglish · [简体中文](README.zh-CN.md)\n\nVersion ${version}. Static files only.\n`,
+    'README.zh-CN.md': `# 隔离验收静态插件\n\n<a href="./README.md">English</a> · 简体中文\n\n版本 ${version}。仅包含静态文件。\n\n[GitHub](https://github.com/${FIXTURE_REPO})\n`,
     'program.txt': `Acceptance program payload ${version}\n`,
     'config.json': JSON.stringify({ fixtureDefault: number }) + '\n',
     'data/state.txt': `Factory state ${version}\n`,
