@@ -104,6 +104,7 @@ test('AGY Market repository root checks official releases without creating an in
   let latest = version;
   let available = true;
   const fetchImpl = async (url) => {
+    if (String(url) === source + '/releases/latest/download/latest.json') return new Response(null, { status: 404 });
     if (!available && String(url) === source + '/releases/latest/download/sha256sums.txt') return new Response(null, { status: 404 });
     assert.equal(String(url), 'https://api.github.com/repos/YunzhouLi-hub/agy-market/releases?per_page=20');
     if (!available) return new Response(null, { status: 503 });

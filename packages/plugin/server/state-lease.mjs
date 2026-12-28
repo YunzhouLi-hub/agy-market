@@ -6,6 +6,7 @@ import { assertMarketUpdateDir, marketUpdateProcessAlive, readMarketUpdateJson }
 import { atomicWriteJson, ensureMarketDirs } from './state.mjs';
 
 const leases = {
+  'market-release': ['AGY_MARKET_RELEASE_BUSY', '市场正式版检查'],
   'catalog-refresh': ['AGY_CATALOG_REFRESH_BUSY', '市场目录同步'],
   settings: ['AGY_SETTINGS_BUSY', '设置保存'],
   'backup-restore': ['AGY_BACKUP_RESTORE_BUSY', '备份恢复队列'],

@@ -9,15 +9,41 @@ on:
 permissions:
   contents: write
 
+concurrency:
+  group: agy-market-stable-release
+  cancel-in-progress: false
+
 jobs:
   package-and-release:
+    if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
+    env:
+      AGY_RELEASE_PUBLIC_KEY: ${{ vars.AGY_RELEASE_PUBLIC_KEY }}
+      AGY_NPM_PACKAGE: ${{ vars.AGY_NPM_PACKAGE }}
+      AGY_CDN_ORIGIN: ${{ vars.AGY_CDN_ORIGIN }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: '20'
           cache: 'npm'
+          registry-url: https://registry.npmjs.org
+      - name: Check stable release order and channel configuration
+        id: stable
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HAS_NPM_TOKEN: ${{ secrets.NPM_TOKEN != '' }}
+          HAS_R2: ${{ secrets.R2_ACCESS_KEY_ID != '' && secrets.R2_SECRET_ACCESS_KEY != '' && vars.R2_ACCOUNT_ID != '' && vars.R2_BUCKET != '' }}
+        run: |
+          set -euo pipefail
+          [[ "$GITHUB_REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          [[ -z "$AGY_NPM_PACKAGE" || "$HAS_NPM_TOKEN" == true ]]
+          [[ -z "$AGY_CDN_ORIGIN" || "$HAS_R2" == true ]]
+          latest=$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)
+          [[ "$(printf '%s\n' "$latest" "$GITHUB_REF_NAME" | sort -V | tail -1)" == "$GITHUB_REF_NAME" ]]
+          if [[ "$latest" == "$GITHUB_REF_NAME" ]]; then
+            echo "resume=true" >> "$GITHUB_OUTPUT"
+          fi
       - name: Install build dependencies
         run: npm ci
       - name: Build single-file UI and validate plugin
@@ -26,14 +52,16 @@ jobs:
           npm run validate
           npm test
       - name: Download the published catalog and its checksums
+        if: steps.stable.outputs.resume != 'true'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release download catalog-latest --repo "$GITHUB_REPOSITORY" \
             --pattern catalog.json --pattern sha256sums.txt --dir "$RUNNER_TEMP/release-catalog"
       - name: Assemble standalone agy-market zip bundle
+        if: steps.stable.outputs.resume != 'true'
         run: |
-          VERSION="${GITHUB_REF_NAME:-v0.1.0}"
+          VERSION="$GITHUB_REF_NAME"
           STAGE_DIR="dist/agy-market"
           mkdir -p "$STAGE_DIR/vendor/shared" "$STAGE_DIR/vendor/registry-data"
           cp -r packages/plugin/server packages/plugin/skills packages/plugin/assets "$STAGE_DIR/"
@@ -43,10 +71,95 @@ jobs:
           cp -r packages/shared/* "$STAGE_DIR/vendor/shared/"
           node -e "const fs=require('fs'),p=require('path');const dir='$STAGE_DIR/server';for(const f of fs.readdirSync(dir)){if(f.endsWith('.mjs')){const fp=p.join(dir,f);fs.writeFileSync(fp,fs.readFileSync(fp,'utf8').replaceAll('../../shared/src/index.mjs','../vendor/shared/src/index.mjs'));}}"
           AGY_MARKET_HOME_OVERRIDE="$(mktemp -d)" node scripts/release-catalog.mjs "$RUNNER_TEMP/release-catalog" "$STAGE_DIR"
+          node scripts/release-channels.mjs configure
           (cd dist && zip -rq "agy-market-${VERSION}.zip" agy-market && sha256sum "agy-market-${VERSION}.zip" > sha256sums.txt)
+      - name: Build and verify stable manifest
+        if: steps.stable.outputs.resume != 'true'
+        env:
+          AGY_RELEASE_PRIVATE_KEY: ${{ secrets.AGY_RELEASE_PRIVATE_KEY }}
+        run: node scripts/release-channels.mjs manifest
+      - name: Recover published files for channel retries
+        if: steps.stable.outputs.resume == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          file="agy-market-$GITHUB_REF_NAME.zip"
+          gh release download "$GITHUB_REF_NAME" --dir dist --pattern "$file" --pattern latest.json --pattern sha256sums.txt
+          mkdir -p dist/agy-market/server
+          cp packages/plugin/plugin.json dist/agy-market/
+          node scripts/release-channels.mjs configure
+          unzip -p "dist/$file" agy-market/server/release-config.mjs | cmp - dist/agy-market/server/release-config.mjs
+          node scripts/release-channels.mjs resume
+      - name: Upload and verify CDN package
+        if: env.AGY_CDN_ORIGIN != ''
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          AWS_DEFAULT_REGION: auto
+          R2_BUCKET: ${{ vars.R2_BUCKET }}
+          R2_ACCOUNT: ${{ vars.R2_ACCOUNT_ID }}
+        run: |
+          file="agy-market-$GITHUB_REF_NAME.zip"
+          aws s3 cp "dist/$file" "s3://$R2_BUCKET/$file" --endpoint-url "https://$R2_ACCOUNT.r2.cloudflarestorage.com" --cache-control 'public,max-age=31536000,immutable'
+          curl --fail --retry 3 --max-time 90 "$AGY_CDN_ORIGIN/$file" -o "$RUNNER_TEMP/$file"
+          cmp "dist/$file" "$RUNNER_TEMP/$file"
       - name: Publish GitHub Release
+        if: steps.stable.outputs.resume != 'true'
         uses: softprops/action-gh-release@v2
         with:
+          make_latest: 'true'
+          fail_on_unmatched_files: true
           files: |
             dist/agy-market-*.zip
             dist/sha256sums.txt
+            dist/latest.json
+      - name: Verify GitHub release and publish independent manifest
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh release download "$GITHUB_REF_NAME" --dir "$RUNNER_TEMP/check" --pattern 'agy-market-*.zip' --pattern latest.json
+          cmp dist/latest.json "$RUNNER_TEMP/check/latest.json"
+          cmp "dist/agy-market-$GITHUB_REF_NAME.zip" "$RUNNER_TEMP/check/agy-market-$GITHUB_REF_NAME.zip"
+          api="repos/$GITHUB_REPOSITORY"
+          branches=$(gh api "$api/git/matching-refs/heads/release-channel" --jq '.[].ref')
+          args=()
+          if grep -qx refs/heads/release-channel <<< "$branches"; then
+            sha=$(gh api "$api/contents?ref=release-channel" --jq '.[] | select(.name == "latest.json") | .sha')
+            if [[ -n "$sha" ]]; then args+=(-f "sha=$sha"); fi
+          else
+            gh api -X POST "$api/git/refs" -f ref=refs/heads/release-channel -f sha="$(git rev-parse HEAD)"
+          fi
+          if [[ "${sha:-}" != "$(git hash-object dist/latest.json)" ]]; then
+            gh api -X PUT "$api/contents/latest.json" -f branch=release-channel -f message="release: $GITHUB_REF_NAME" -f content="$(base64 -w0 dist/latest.json)" "${args[@]}"
+          fi
+          gh api "$api/contents/latest.json?ref=release-channel" --jq .content | base64 -d | cmp - dist/latest.json
+      - name: Publish verified CDN manifest
+        if: env.AGY_CDN_ORIGIN != ''
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          AWS_DEFAULT_REGION: auto
+          R2_BUCKET: ${{ vars.R2_BUCKET }}
+          R2_ACCOUNT: ${{ vars.R2_ACCOUNT_ID }}
+        run: |
+          aws s3 cp dist/latest.json "s3://$R2_BUCKET/latest.json" --endpoint-url "https://$R2_ACCOUNT.r2.cloudflarestorage.com" --content-type application/json --cache-control 'no-cache,max-age=0,must-revalidate'
+          curl --fail --retry 3 --max-time 20 "$AGY_CDN_ORIGIN/latest.json" -o "$RUNNER_TEMP/cdn.json"
+          cmp dist/latest.json "$RUNNER_TEMP/cdn.json"
+      - name: Publish signed npm bundle
+        if: env.AGY_NPM_PACKAGE != ''
+        working-directory: dist/npm
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: |
+          set -euo pipefail
+          code=$(curl -sS --max-time 15 -o /dev/null -w '%{http_code}' "https://registry.npmjs.org/$AGY_NPM_PACKAGE/${GITHUB_REF_NAME#v}")
+          case "$code" in
+            404) npm publish --access public --ignore-scripts --registry=https://registry.npmjs.org ;;
+            200) echo 'Verifying previously published npm artifact' ;;
+            *) echo "::error::Unexpected npm registry status $code"; exit 1 ;;
+          esac
+          npm pack "$AGY_NPM_PACKAGE@${GITHUB_REF_NAME#v}" --ignore-scripts --pack-destination "$RUNNER_TEMP/check" --registry=https://registry.npmjs.org
+          tar -xOf "$RUNNER_TEMP"/check/*.tgz "package/agy-market-$GITHUB_REF_NAME.zip" | cmp - "agy-market-$GITHUB_REF_NAME.zip"
+          tar -xOf "$RUNNER_TEMP"/check/*.tgz package/latest.json | cmp - latest.json

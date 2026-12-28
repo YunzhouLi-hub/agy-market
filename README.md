@@ -90,7 +90,18 @@
 
 社区扩展更新会先备份旧版，再保留根目录 `config.json`、`.env`/`.env.*`（不含 example/sample/template）以及 `data/` 下的文件。安装包之外的额外文件也会保留，并列出供用户确认。本地修改过的程序文件或新版包与本地文件冲突时，会停止并显示冲突路径。旧安装没有文件归属记录时，同名程序文件仍会更新，额外文件须确认后保留；完整旧版备份存于扩展目录旁的 `.agy-extension-updates`。
 
-全局安装的 AGY Market 打开后自动检查市场正式版。页面在前台时每 30 分钟检查一次，回到前台会复用有效结果。发现新版后，点击顶部的 **「立即更新」** 即可热更新。希望自动下载安装时，可在 **「设置与备份」** 中开启 **「自动更新 AGY Market 正式版」**，默认关闭。GitHub API 查询失败时会尝试官方发布的校验文件。两个来源都失败时，**「更新与诊断」** 会显示原因，页面在前台时 5 分钟内自动重试。手动检查会跳过结果缓存。安装包通过 SHA-256 校验后，后台保留 MCP 连接并切换运行进程，市场页面自动加载新版。旧版本备份和安装日志位于插件目录旁的 `.agy-market-self-update`。
+全局安装的 AGY Market 在 MCP 服务运行时每 30 分钟检查一次正式版，关闭市场页面后仍会检查。打开页面后可以点击顶部的 **「立即更新」** 热更新，或点击 **「明天提醒」** 将该版本的提醒推迟 24 小时。**「设置与备份」** 中的 **「自动更新 AGY Market 正式版」** 默认关闭。开启后，支持后台切换的新版 MCP 服务可在页面关闭时安装更新。第三方扩展的更新设置独立。
+
+**「更新与诊断」** 显示检查来源、时间和失败原因。检查结果保存在本机，失败后 5 分钟内重试。手动检查和安装前的版本复核会跳过结果缓存。安装包经 SHA-256 校验后，后台保留 MCP 连接并切换运行进程，市场页面自动加载新版。旧版本备份和安装日志位于插件目录旁的 `.agy-market-self-update`。
+
+### 市场发布渠道
+
+正式版默认从 GitHub Release 和 `release-channel` 分支读取 `latest.json`。维护者可用 `node scripts/release-channels.mjs keygen <仓库外的绝对文件路径>` 生成 Ed25519 密钥，将命令输出的公钥设置为 GitHub Actions 变量 `AGY_RELEASE_PUBLIC_KEY`，将文件内容设置为密钥 `AGY_RELEASE_PRIVATE_KEY`。启用后须保留原密钥对。签名发布可按需配置以下渠道。
+
+| 渠道 | Actions 变量 | Actions 密钥 |
+| --- | --- | --- |
+| npm 和 npmmirror | `AGY_NPM_PACKAGE`，使用有发布权限的包名 | `NPM_TOKEN` |
+| Cloudflare R2 | `AGY_CDN_ORIGIN`，填写 HTTPS 自定义域名且末尾不加斜线，另设 `R2_ACCOUNT_ID` 和 `R2_BUCKET` | `R2_ACCESS_KEY_ID` 和 `R2_SECRET_ACCESS_KEY` |
 
 ---
 

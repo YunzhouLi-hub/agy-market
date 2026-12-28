@@ -69,6 +69,7 @@ async function fixture(t, { corrupt = false, archiveResponse = (zip) => new Resp
   const zip = createZipBuffer(Object.entries(files).map(([name, content]) => ({ path: 'agy-market/' + name, content })));
   const digest = corrupt ? '0'.repeat(64) : createHash('sha256').update(zip).digest('hex');
   const fetchImpl = async (url, options) => {
+    if (url === repo + '/releases/latest/download/latest.json') return new Response(null, { status: 404 });
     if (url === 'https://api.github.com/repos/YunzhouLi-hub/agy-market/releases?per_page=20') {
       return Response.json([{ tag_name: 'v1.2.4', draft: false, prerelease: false, assets: [{ name: asset }, { name: 'sha256sums.txt' }] }]);
     }
@@ -123,6 +124,7 @@ async function checkHotUpdate(t, changeStagedFiles) {
       const result = await stageMarketSelfUpdate({ expectedVersion: '1.2.4' }, {
         runningRoot, pluginsDir,
         async fetchImpl(url) {
+          if (url.endsWith('/latest.json')) return new Response(null, { status: 404 });
           if (url.startsWith('https://api.github.com/')) return Response.json([
             { tag_name: 'v1.2.4', draft: false, prerelease: false, assets: [{ name: '${asset}' }, { name: 'sha256sums.txt' }] }
           ]);
@@ -557,6 +559,7 @@ test('restarting only the MCP service loads the new runtime after detached activ
     const { runningRoot, pluginsDir, zip, digest } = JSON.parse(process.env.AGY_UPDATE_TEST_FIXTURE);
     process.stdin.resume();
     const fetchImpl = async (url) => {
+      if (url.endsWith('/latest.json')) return new Response(null, { status: 404 });
       if (url === 'https://api.github.com/repos/YunzhouLi-hub/agy-market/releases?per_page=20') {
         return Response.json([{ tag_name: 'v1.2.4', draft: false, prerelease: false,
           assets: [{ name: 'agy-market-v1.2.4.zip' }, { name: 'sha256sums.txt' }] }]);

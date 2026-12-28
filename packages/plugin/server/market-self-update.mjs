@@ -18,6 +18,8 @@ import {
   writeMarketUpdateJson
 } from './market-update-worker.mjs';
 import { fetchWithFallback } from './network.mjs';
+import { releaseConfig } from './release-config.mjs';
+import { downloadSignedPackage, verifyReleaseZip } from './release-channels.mjs';
 import { getMarketPaths, loadSettings } from './state.mjs';
 import { safeExtractZip } from './tar.mjs';
 import { checkOfficialMarketRelease, OFFICIAL_MARKET_REPOSITORY } from './updater.mjs';
@@ -289,10 +291,27 @@ async function prepareMarketUpdate({ target, jobDir, resultFile }, expectedVersi
       return result;
     }
     console.error('[agy-market:self-update] Downloading official release', expectedVersion);
-    const zip = await downloadPackage(expectedVersion, options.fetchImpl, signal, (progress) => { job.progress = progress; });
+    let startedAt;
+    const report = progress => {
+      if (!startedAt || job.progress?.source !== progress.source) startedAt = Date.now();
+      const elapsed = Date.now() - startedAt;
+      const bytesPerSecond = elapsed >= 500 && progress.receivedBytes ? Math.round(progress.receivedBytes * 1000 / elapsed) : 0;
+      job.progress = bytesPerSecond ? { ...progress, bytesPerSecond } : progress;
+    };
+    const zip = releaseConfig.publicKey
+      ? await downloadSignedPackage(release, releaseConfig, jobDir, { signal, fetchImpl: options.fetchImpl }, report)
+      : await downloadPackage(expectedVersion, options.fetchImpl, signal, report);
+    if (release.manifest && !releaseConfig.publicKey) verifyReleaseZip(zip, release.manifest);
     signal.throwIfAborted();
     await safeExtractZip(zip, jobDir, { stripComponents: 0, subdir: 'agy-market', maxBytes: 128 * 1024 * 1024, maxFiles: 1500 });
     const candidate = path.join(jobDir, 'agy-market');
+    if (releaseConfig.publicKey) {
+      const config = await fs.readFile(path.join(candidate, 'server', 'release-config.mjs'), 'utf8');
+      const pinned = /^export const releaseConfig = Object\.freeze\((\{.+\})\);\s*$/.exec(config);
+      if (!pinned || JSON.parse(pinned[1]).publicKey !== releaseConfig.publicKey) {
+        throw new Error('Release signing key changed');
+      }
+    }
     if ((await readMarketManifest(candidate)).version !== expectedVersion) {
       throw new Error('Official ZIP manifest version does not match the selected release');
     }
