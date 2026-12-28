@@ -329,21 +329,24 @@ export async function fetchWithFallback(
   throw new Error(`All network sources failed for ${target.host}:\n${errors.join('\n')}`);
 }
 
-export async function proxyAssetAsDataUri(url, opts = {}) {
-  parsePublicUrl(url);
-  const p = await ensureMarketDirs();
-  const hash = crypto.createHash('sha256').update(`verified-asset:${url}`).digest('hex');
-  const cachePath = path.join(p.assetsCacheDir, `${hash}.json`);
-
+async function readCachedImage(cachePath) {
   try {
     const cached = JSON.parse(await fs.readFile(cachePath, 'utf8'));
-    // Touch mtime for LRU
     const now = new Date();
     await fs.utimes(cachePath, now, now);
     return cached;
   } catch (err) {
     if (err.code !== 'ENOENT') throw err;
   }
+}
+
+export async function proxyAssetAsDataUri(url, opts = {}) {
+  parsePublicUrl(url);
+  const p = await ensureMarketDirs();
+  const hash = crypto.createHash('sha256').update(`verified-asset:${url}`).digest('hex');
+  const cachePath = path.join(p.assetsCacheDir, `${hash}.json`);
+  const cached = opts.forceRefresh ? null : await readCachedImage(cachePath);
+  if (cached?.dataUri) return cached;
 
   const { buffer } = await fetchWithFallback(url, {
     timeoutMs: 10000,
@@ -505,31 +508,24 @@ export async function resolveItemIconDataUri(
   if (localResult) return localResult;
 
   const cacheKey = JSON.stringify([id, iconUrl, repoOwner, repoName, branch, subdir, readmeUrl]);
-  if (iconMemoryCache.has(cacheKey)) {
-    return iconMemoryCache.get(cacheKey);
-  }
-
   const metaHash = crypto.createHash('sha256').update(`item-icon-v4:${cacheKey}`).digest('hex');
   const iconCachePath = path.join(p.assetsCacheDir, `icon_${metaHash}.json`);
 
-  try {
-    const cached = JSON.parse(await fs.readFile(iconCachePath, 'utf8'));
+  if (!opts.forceRefresh) {
+    if (iconMemoryCache.has(iconCachePath)) return iconMemoryCache.get(iconCachePath);
+    const cached = await readCachedImage(iconCachePath);
     if (cached?.dataUri) {
-      const now = new Date();
-      await fs.utimes(iconCachePath, now, now);
       if (iconMemoryCache.size > 600) iconMemoryCache.clear();
-      iconMemoryCache.set(cacheKey, cached);
+      iconMemoryCache.set(iconCachePath, cached);
       return cached;
     }
-  } catch (error) {
-    if (error.code !== 'ENOENT') throw error;
   }
 
   const saveAndReturn = async (payload) => {
     await atomicWriteJson(iconCachePath, payload);
     await enforceAssetCacheLimit();
     if (iconMemoryCache.size > 600) iconMemoryCache.clear();
-    iconMemoryCache.set(cacheKey, payload);
+    iconMemoryCache.set(iconCachePath, payload);
     return payload;
   };
 

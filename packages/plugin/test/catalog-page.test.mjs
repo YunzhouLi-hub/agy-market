@@ -6,7 +6,9 @@ import os from 'node:os';
 import path from 'node:path';
 import { handleToolCall } from '../server/runtime.mjs';
 import { ensureMarketDirs } from '../server/state.mjs';
-import { getNetworkDiagnostics } from '../server/network.mjs';
+import { getNetworkDiagnostics, proxyAssetAsDataUri, resolveItemIconDataUri } from '../server/network.mjs';
+import { cachedCatalogPreviews } from '../server/catalog.mjs';
+import { startReleaseService } from './release-http.mjs';
 
 async function isolatedMarket(t) {
   const home = await fs.mkdtemp(path.join(os.tmpdir(), 'agy-page-'));
@@ -26,7 +28,7 @@ const args = {
 };
 
 test('reopening a catalog restores a bounded public page, its scroll and card sizes', async t => {
-  const { cacheDir } = await isolatedMarket(t);
+  const { cacheDir, assetsCacheDir } = await isolatedMarket(t);
   const result = await handleToolCall('catalog_list', args);
   assert.match(result.snapshotId, /^[a-f0-9]{64}$/);
   const view = { page: 'plugins', category: 'all', pageNumber: 2, pageSize: 20, scrollTop: 756, gridOffset: 240,
@@ -41,6 +43,13 @@ test('reopening a catalog restores a bounded public page, its scroll and card si
   const restored = await read();
   assert.deepEqual(restored.view, view);
   assert.deepEqual(restored.snapshot.items, JSON.parse(JSON.stringify(result.items)));
+  await fs.rmdir(assetsCacheDir);
+  await fs.writeFile(assetsCacheDir, 'not a directory');
+  await assert.rejects(reopened('catalog_list', args), { code: 'EEXIST' });
+  await fs.unlink(assetsCacheDir);
+  assert.deepEqual(await read(), restored);
+  const retry = await reopened('catalog_list', args);
+  assert.equal(retry.snapshotId, result.snapshotId);
   await assert.rejects(reopened('market_view_state', { view: { ...view, layout: [[0, -1, 1]] } }), /layout/);
   const file = path.join(cacheDir, 'pages', result.snapshotId + '.json');
   const past = new Date(Date.now() - 25 * 3600_000);
@@ -64,11 +73,73 @@ test('offline README preview links are reused across restarts and removed with i
   const key = createHash('sha256').update(JSON.stringify(identity)).digest('hex');
   const urls = [`https://raw.githubusercontent.com/${item.repo.owner}/${item.repo.name}/main/preview.png`];
   const file = path.join(assetsCacheDir, 'preview_' + key + '.json');
-  await fs.writeFile(file, JSON.stringify({ savedAt: Date.now(), urls }));
+  const savedAt = Date.now() - 60_000;
+  await fs.writeFile(file, JSON.stringify({ savedAt, urls }));
+  await fs.utimes(file, 1, 1);
+  const other = path.join(assetsCacheDir, 'preview_other.json');
+  await fs.writeFile(other, '');
+  await fs.truncate(other, 50 * 1024 * 1024);
+  await fs.utimes(other, 2, 2);
   const { handleToolCall: reopened } = await import('../server/runtime.mjs?preview');
   assert.deepEqual(await reopened('catalog_preview_images', { id: item.id }), { screenshots: urls });
+  await reopened('settings_set', { assetCacheMiB: 50 });
+  assert.deepEqual(await fs.readdir(assetsCacheDir), [path.basename(file)]);
+  assert.equal(JSON.parse(await fs.readFile(file, 'utf8')).savedAt, savedAt);
   await reopened('cache_clear', { assets: true, catalog: false });
   assert.deepEqual(await fs.readdir(assetsCacheDir), []);
+});
+
+test('清理快照失败时设置已提交，返回新修订号和独立告警', async t => {
+  const { cacheDir } = await isolatedMarket(t);
+  await fs.writeFile(path.join(cacheDir, 'pages'), 'not a directory');
+  const catalogUrl = 'https://example.org/catalog.json';
+  const saved = await handleToolCall('settings_set', { catalogUrl, assetCacheMiB: 512, expectedRevision: 0 });
+  assert.equal(saved.settingsRevision, 1);
+  assert.equal(saved.cacheWarnings.length, 1);
+  assert.equal(saved.cacheWarnings[0].cache, 'pages');
+  assert.ok(saved.cacheWarnings[0].code);
+  const current = await handleToolCall('settings_get');
+  assert.equal(current.catalogUrl, catalogUrl);
+  assert.equal(current.settingsRevision, saved.settingsRevision);
+  assert.equal(current.cacheWarnings, undefined);
+  await assert.rejects(handleToolCall('settings_set', { assetCacheMiB: 600, expectedRevision: 0 }), { code: 'AGY_SETTINGS_CONFLICT' });
+  const next = await handleToolCall('settings_set', {
+    assetCacheMiB: 600, expectedRevision: 0, expectedFieldRevisions: { assetCacheMiB: saved.settingsRevision }
+  });
+  assert.equal(next.assetCacheMiB, 600);
+  assert.equal(next.cacheWarnings, undefined);
+  const reset = await handleToolCall('settings_set', { resetDefaults: true, expectedRevision: next.settingsRevision });
+  assert.equal(reset.cacheWarnings[0].cache, 'pages');
+  assert.notEqual(reset.catalogUrl, catalogUrl);
+});
+
+test('手动刷新重新读取同地址图标、图片和 README，普通访问复用更新结果', async t => {
+  await isolatedMarket(t);
+  const { routes, requests, fetchImpl } = await startReleaseService(t);
+  const opts = { fetchImpl, directOnly: true };
+  const fresh = { ...opts, forceRefresh: true };
+  const base = 'https://raw.githubusercontent.com/acme/demo/main/';
+  const item = { id: 'demo', iconUrl: base + 'icon.gif', readmeUrl: base + 'README.md',
+    repo: { owner: 'acme', name: 'demo', defaultBranch: 'main' } };
+  const pixel = Buffer.from('R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==', 'base64');
+  routes.set(item.iconUrl, { body: pixel, headers: { 'content-type': 'image/gif' } });
+  routes.set(item.readmeUrl, { body: '![Window](./first.png)' });
+  const initial = await resolveItemIconDataUri(item, opts);
+  assert.equal(initial.dataUri, 'data:image/gif;base64,' + pixel.toString('base64'));
+  assert.deepEqual(await cachedCatalogPreviews(item, 'same', opts), [base + 'first.png']);
+  pixel[16] = 0;
+  routes.set(item.readmeUrl, { body: '![Window](./second.png)' });
+  assert.deepEqual(await resolveItemIconDataUri(item, opts), initial);
+  assert.deepEqual(await cachedCatalogPreviews(item, 'same', opts), [base + 'first.png']);
+  assert.equal(requests.length, 2);
+  const updated = await resolveItemIconDataUri(item, fresh);
+  assert.notEqual(updated.dataUri, initial.dataUri);
+  assert.equal(updated.dataUri, 'data:image/gif;base64,' + pixel.toString('base64'));
+  assert.deepEqual(await cachedCatalogPreviews(item, 'same', fresh), [base + 'second.png']);
+  assert.equal((await proxyAssetAsDataUri(item.iconUrl, opts)).dataUri, updated.dataUri);
+  assert.deepEqual(await resolveItemIconDataUri(item, opts), updated);
+  assert.deepEqual(await cachedCatalogPreviews(item, 'same', opts), [base + 'second.png']);
+  assert.deepEqual(requests, [item.iconUrl, item.readmeUrl, item.iconUrl, item.readmeUrl]);
 });
 
 test('reducing the shared media budget immediately trims the oldest files', async t => {

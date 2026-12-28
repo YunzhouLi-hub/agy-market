@@ -18,19 +18,20 @@ export function createMediaCache({ maxEntries, maxChars, ttlMs, retryMs }) {
     total += entry.size;
   }
 
-  function read(key, load) {
+  function read(key, load, forceRefresh = false) {
     const hit = entries.get(key);
     if (hit) {
-      if (hit.until > Date.now()) {
+      if (!forceRefresh && hit.until > Date.now()) {
         entries.delete(key);
         entries.set(key, hit);
         return 'error' in hit ? Promise.reject(hit.error) : Promise.resolve(hit.value);
       }
       remove(key);
     }
-    if (pending.has(key)) return pending.get(key);
+    const active = pending.get(key);
+    if (active && (!forceRefresh || active.forceRefresh)) return active.request;
     const request = Promise.resolve().then(load).then(value => {
-      if (pending.get(key) !== request) return value;
+      if (pending.get(key)?.request !== request) return value;
       if (typeof value !== 'string' && !(Array.isArray(value) && value.every(url => typeof url === 'string'))) {
         throw new TypeError('Invalid media cache value');
       }
@@ -38,12 +39,12 @@ export function createMediaCache({ maxEntries, maxChars, ttlMs, retryMs }) {
       store(key, { value, size, until: Date.now() + ttlMs });
       return value;
     }).catch(error => {
-      if (pending.get(key) === request) store(key, { error, size: 0, until: Date.now() + retryMs });
+      if (pending.get(key)?.request === request) store(key, { error, size: 0, until: Date.now() + retryMs });
       throw error;
     }).finally(() => {
-      if (pending.get(key) === request) pending.delete(key);
+      if (pending.get(key)?.request === request) pending.delete(key);
     });
-    pending.set(key, request);
+    pending.set(key, { request, forceRefresh });
     return request;
   }
 

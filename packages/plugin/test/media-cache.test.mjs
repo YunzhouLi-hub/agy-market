@@ -28,6 +28,19 @@ test('媒体并发读取只取一次，失败可以重试，清空后旧请求�
   assert.equal(await retry.read('image', read), await read());
 });
 
+test('主动刷新跳过旧请求，同一轮刷新和普通读取共享新结果', async () => {
+  const cache = createMediaCache({ maxEntries: 2, maxChars: 8192, retryMs: 30000, ttlMs: 60000 });
+  const initial = cache.read('icon', readLines);
+  const refresh = cache.read('icon', readLines, true);
+  assert.notEqual(refresh, initial);
+  assert.equal(cache.read('icon', readLines, true), refresh);
+  assert.equal(cache.read('icon', readLines), refresh);
+  const [old, current] = await Promise.all([initial, refresh]);
+  assert.notEqual(old, current);
+  assert.equal(await cache.read('icon', readLines), current);
+  assert.notEqual(await cache.read('icon', readLines, true), current);
+});
+
 test('媒体缓存按最近使用顺序淘汰，超出容量或有效期时重新读取', async () => {
   const cache = createMediaCache({ maxEntries: 2, maxChars: 8192, retryMs: 30000, ttlMs: 60000 });
   const a = await cache.read('a', readLines);

@@ -178,6 +178,11 @@
           <button type="button" id="btn-market-install-now" class="btn btn-emerald"></button>
         </div>
 
+        <div id="snapshot-banner" class="stale-banner hidden" role="alert">
+          <span id="snapshot-error"></span>
+          <button id="btn-retry-snapshot" class="btn" data-i18n="catalogRetry">重试</button>
+        </div>
+
         <div id="stale-banner" class="stale-banner hidden">
           <span id="stale-banner-text"></span>
           <button id="btn-dismiss-stale" class="btn" style="padding:2px 8px;font-size:11px;">知道了</button>
@@ -1831,7 +1836,7 @@
             const result = await Bridge.callTool(name, args, options);
             if (!isImageDataUri(result?.dataUri)) throw new Error('Invalid image data');
             return result.dataUri;
-          }).then(dataUri => ({ dataUri }));
+          }, args.forceRefresh === true).then(dataUri => ({ dataUri }));
         }
         return Bridge.callTool(name, args, options);
       }
@@ -1878,11 +1883,12 @@
       const proxiedIconCache = Bridge.createMediaCache({ maxEntries: 256, maxChars: 4 * 1024 * 1024, ...mediaLifetime });
       const readmePreviewCache = Bridge.createMediaCache({ maxEntries: 128, maxChars: 512 * 1024, ...mediaLifetime });
 
-      function clearMediaCaches() {
+      function clearMediaCaches(reloadCards = false) {
         imageCache.clear();
         proxiedIconCache.clear();
         readmePreviewCache.clear();
         for (const card of document.querySelectorAll('#catalog-grid [data-card-id]')) {
+          if (reloadCards) card.catalogSignature = null;
           if (card.mediaRetryAt) card.mediaRetryAt = 0;
         }
       }
@@ -1921,7 +1927,7 @@
         });
       }
 
-      async function hydrateVisibleIcons(items = []) {
+      async function hydrateVisibleIcons(items = [], forceRefresh = false) {
         const queue = [];
         const seen = new Set();
         for (const it of items) {
@@ -1952,10 +1958,10 @@
                   localIconPath: it.localIconPath || ''
                 };
                 const dataUri = await proxiedIconCache.read(JSON.stringify(args), async () => {
-                  const result = await callAppTool('item_icon_proxy', args, { background: true });
+                  const result = await callAppTool('item_icon_proxy', { ...args, forceRefresh }, { background: true });
                   if (result?.dataUri === '' || isImageDataUri(result?.dataUri)) return result.dataUri;
                   throw new Error('Invalid icon data');
-                });
+                }, forceRefresh);
                 if (dataUri) applyResolvedIconToDom(id, dataUri, targets);
               } catch (error) {
                 console.warn('[agy-market:catalog] Icon unavailable', id, error.message);
@@ -2262,7 +2268,7 @@
         const zone = document.getElementById('rec-zone');
         const stage = document.getElementById('prism-stage');
         const q = document.getElementById('search-input').value.trim();
-        const showZone = currentPage === 'plugins' && currentSubCat === 'all' && !q && !repositoryFilter &&
+        const showZone = catalogLoadNotice?.status !== 'snapshot' && currentPage === 'plugins' && currentSubCat === 'all' && !q && !repositoryFilter &&
           !document.getElementById('verified-filter').checked && filterSelects.every(id => document.getElementById(id).value === 'all');
         document.getElementById('btn-rec-collapse').classList.toggle('hidden', !showZone);
         syncRecCollapseUi();
@@ -2505,7 +2511,7 @@
           if (!target.isConnected || isIntersecting) observer.unobserve(target);
           const item = itemsById.get(target.dataset.cardId);
           if (target.isConnected && isIntersecting && item) {
-            void hydrateVisibleIcons([item]);
+            void hydrateVisibleIcons([item], target.refreshMedia);
             void hydrateCatalogCardMedia(target, item).finally(() => {
               target.mediaResolved = true;
               target.querySelector('.catalog-screenshots')?.classList.remove('pending-preview');
@@ -2517,21 +2523,23 @@
       async function hydrateCatalogCardMedia(card, item) {
         const media = card.querySelector('.catalog-screenshots');
         if (!media) return;
+        const forceRefresh = card.refreshMedia === true;
+        const loadImage = image => loadCatalogScreenshot(image, forceRefresh);
         const known = [...media.querySelectorAll('img[data-catalog-image]')];
-        const loaded = await Promise.all(known.map(loadCatalogScreenshot));
+        const loaded = await Promise.all(known.map(loadImage));
         if (loaded.includes(false)) card.mediaRetryAt = Date.now() + 30_000;
         if (!card.isConnected || loaded.some(Boolean) || !item.readmeUrl) return;
         const key = JSON.stringify([item.id, item.readmeUrl, item.latest?.commitSha]);
         try {
           const screenshots = await readmePreviewCache.read(key, async () => {
-            const result = await callAppTool('catalog_preview_images', { id: item.id }, { background: true });
+            const result = await callAppTool('catalog_preview_images', { id: item.id, forceRefresh }, { background: true });
             if (!Array.isArray(result?.screenshots)) throw new Error('Invalid preview list');
             return result.screenshots;
-          });
+          }, forceRefresh);
           if (!card.isConnected) return;
           const failed = new Set(known.map((image) => image.dataset.catalogImage));
           media.innerHTML = catalogScreenshotImages(screenshots.filter((url) => !failed.has(url)));
-          const previews = await Promise.all([...media.querySelectorAll('img[data-catalog-image]')].map(loadCatalogScreenshot));
+          const previews = await Promise.all([...media.querySelectorAll('img[data-catalog-image]')].map(loadImage));
           if (previews.includes(false)) card.mediaRetryAt = Date.now() + 30_000;
         } catch (error) {
           console.warn('[agy-market:catalog] README previews unavailable', item.id, error.message);
@@ -2539,10 +2547,10 @@
         }
       }
 
-      async function loadCatalogScreenshot(image) {
+      async function loadCatalogScreenshot(image, forceRefresh = false) {
         const url = image.dataset.catalogImage;
         try {
-          const result = await callAppTool('asset_proxy', { url }, { background: true });
+          const result = await callAppTool('asset_proxy', { url, forceRefresh }, { background: true });
           if (typeof result?.dataUri !== 'string' || !/^data:image\/(?:png|jpeg|gif|webp|avif);base64,/.test(result.dataUri)) throw new Error('Screenshot must be a raster image');
           if (!image.isConnected) return false;
           image.src = result.dataUri;
@@ -2736,8 +2744,9 @@
         return ids.has(item.id) || (item.catalogAliases || []).some((id) => ids.has(id));
       }
 
-      function bindCardActions(container, signatures) {
+      function bindCardActions(container, signatures, refreshMedia = false) {
         container.querySelectorAll('[data-card-id]').forEach((card) => {
+          card.refreshMedia = refreshMedia;
           card.catalogSignature = signatures?.get(card.dataset.cardId);
           card.classList.toggle('selected', card.dataset.cardId === selectedItem?.id);
           screenshotObserver.observe(card);
@@ -3410,18 +3419,32 @@
         }
       }
 
+      function setSnapshotMode(snapshot) {
+        document.getElementById('catalog-grid').inert = Boolean(snapshot);
+        document.getElementById('snapshot-banner').classList.toggle('hidden', !snapshot?.message);
+        document.getElementById('snapshot-error').textContent = snapshot?.message
+          ? (lang === 'en' ? 'Showing a read-only copy. Catalog check failed · ' : '目录核对失败，当前仅可浏览本机快照。') + snapshot.message
+          : '';
+      }
+
+      document.getElementById('btn-retry-snapshot').addEventListener('click', () => {
+        if (catalogLoadNotice?.status === 'snapshot') void loadCatalog(false, currentCatalogPage);
+      });
+
       function renderCatalogGrid() {
         const grid = document.getElementById('catalog-grid');
         const notice = catalogLoadNotice?.view === currentPage ? catalogLoadNotice : null;
-        if (notice || !catalogItems.length) {
+        const snapshot = notice?.status === 'snapshot';
+        if (snapshot || grid.inert) setSnapshotMode(snapshot ? notice : null);
+        if ((notice && !snapshot) || !catalogItems.length) {
           observeCatalogLayout(grid, false);
           screenshotObserver.disconnect();
         }
-        const loading = notice?.status === 'loading';
+        const loading = notice?.status === 'loading' || (snapshot && !notice.message);
         grid.setAttribute('aria-busy', String(loading));
         document.getElementById('catalog-list-status').textContent = loading ? t('catalogLoading') : '';
         document.getElementById('right-inspector').classList.toggle('catalog-inspector-hidden', Boolean(notice) || catalogItems.length === 0);
-        if (notice) {
+        if (notice && !snapshot) {
           document.getElementById('pagination-bar').classList.add('hidden');
           if (loading) {
             grid.innerHTML = `<div class="glass-slab" aria-hidden="true" style="grid-column:1/-1;padding:16px;">${escapeHtml(t('catalogLoading'))}</div>`;
@@ -3452,9 +3475,11 @@
         const signatures = new Map(catalogItems.map((item, index) => [
           item.id, JSON.stringify([markup[index], item.iconUrl, item.readmeUrl, item.repo, item.latest?.commitSha])
         ]));
-        if (!grid.childElementCount || !grid.firstElementChild.hasAttribute('data-card-id')) {
+        if (grid.refreshMedia || !grid.childElementCount || !grid.firstElementChild.hasAttribute('data-card-id')) {
+          screenshotObserver.disconnect();
           grid.innerHTML = markup.join('');
-          bindCardActions(grid, signatures);
+          bindCardActions(grid, signatures, grid.refreshMedia);
+          grid.refreshMedia = false;
         } else {
           reconcileCatalogCards(grid, markup, signatures);
         }
@@ -3472,7 +3497,6 @@
       async function loadCatalog(forceRefresh = false, page = 1, append = false, restore = {}) {
         if (forceRefresh) invalidateCatalogPages();
         const grid = document.getElementById('catalog-grid');
-        grid.inert = false;
         const request = ++catalogLoadSeq;
         const requestedView = currentPage;
         const requestedCategory = currentSubCat;
@@ -3553,7 +3577,10 @@
             res = entry.result;
           } else {
             if (restore.snapshot && !query && statusFilter === 'all' && args.section === restore.snapshot.context.section) {
-              displayPageSnapshot(restore.snapshot, restore.position);
+              displayPageSnapshot(restore.snapshot, restore.position, key);
+            } else if (catalogLoadNotice?.status === 'snapshot' && catalogLoadNotice.key === key) {
+              catalogLoadNotice.message = '';
+              renderCatalogGrid();
             } else if (!restore.background || !catalogItems.length || catalogLoadNotice) {
               catalogLoadNotice = { view: requestedView, status: 'loading' };
               renderCatalogGrid();
@@ -3572,12 +3599,15 @@
             elapsedMs: Math.round(performance.now() - startedAt), error: err
           });
           if (isCurrent()) {
-            grid.inert = false;
             if (restore.background && catalogItems.length && !catalogLoadNotice) {
               showToast(humanizeError(err), 'error');
               return null;
             }
-            catalogLoadNotice = { view: requestedView, status: 'failed', message: humanizeError(err), page, append, forceRefresh };
+            if (catalogLoadNotice?.status === 'snapshot' && catalogLoadNotice.key === key) {
+              catalogLoadNotice.message = humanizeError(err) || t('catalogLoadFailed');
+            } else {
+              catalogLoadNotice = { view: requestedView, status: 'failed', message: humanizeError(err), page, append, forceRefresh };
+            }
             if (catalogIntakeState.status === 'loading') {
               catalogIntakeState = { status: 'failed' };
               renderCatalogIntake();
@@ -3588,7 +3618,6 @@
         }
         if (!isCurrent()) return res;
         const previewShown = grid.inert;
-        grid.inert = false;
         if (!fromCache && syncAtRequest.generatedAt &&
             (syncAtRequest.generatedAt !== res.generatedAt || syncAtRequest.syncedAt !== res.syncedAt)) {
           invalidateCatalogPages();
@@ -3870,6 +3899,7 @@
               if (!changed) return;
             }
             invalidateCatalogPages();
+            if (announceSuccess && !res.staleWarning) document.getElementById('catalog-grid').refreshMedia = true;
             if (['plugins', 'themes', 'skills-mcp', 'saved'].includes(currentPage)) {
               if (await loadCatalog(false, currentCatalogPage, false, { background: true }) === null) {
                 announcement.textContent = t('catalogLoadFailed');
@@ -4163,8 +4193,8 @@
         scroller.scrollTo({ top: position.scrollTop + delta, behavior: 'instant' });
       }
 
-      function displayPageSnapshot(snapshot, position) {
-        catalogLoadNotice = null;
+      function displayPageSnapshot(snapshot, position, key) {
+        catalogLoadNotice = { view: currentPage, status: 'snapshot', key };
         catalogItems = snapshot.items;
         catalogFilteredTotal = snapshot.filteredCount;
         catalogTotalPages = snapshot.totalPages;
@@ -4174,10 +4204,8 @@
         catalogMatches = { query: '', matchCounts: snapshot.matchCounts, verifiedCount: snapshot.verifiedCount, grouped: snapshot.context.groupByRepo };
         updateCounters();
         renderCatPills();
+        renderPrismDeck();
         renderCatalogGrid();
-        const grid = document.getElementById('catalog-grid');
-        grid.inert = true;
-        grid.setAttribute('aria-busy', 'true');
         restoreViewport(position);
         console.info('[agy-market:catalog] Restored local page', currentPage, snapshot.page, snapshot.items.length);
       }
@@ -4228,7 +4256,10 @@
 
       async function switchPage(page, position = catalogTabPositions.get(page), snapshot) {
         if (marketNavigationSeq && currentPage !== page) saveViewport();
-        document.getElementById('catalog-grid').inert = false;
+        if (catalogLoadNotice?.status === 'snapshot') {
+          catalogLoadNotice = null;
+          setSnapshotMode(null);
+        }
         if (snapshot) {
           currentPageSize = snapshot.pageSize;
           document.getElementById('risk-filter').value = snapshot.context.riskHint;
@@ -4834,7 +4865,7 @@
         const readmeEl = document.getElementById('detail-readme');
         readmeEl.textContent = lang === 'en' ? 'Loading README via mirrors...' : '正在通过多路镜像加载 README...';
         openModal('detail-modal');
-        screenshots.querySelectorAll('img[data-catalog-image]').forEach(loadCatalogScreenshot);
+        screenshots.querySelectorAll('img[data-catalog-image]').forEach(image => loadCatalogScreenshot(image));
 
         try {
           const res = await callAppTool('catalog_readme', { readmeUrl: item.readmeUrl });
@@ -6421,6 +6452,13 @@
       let formBaseline;
       let savedFields;
 
+      function showSettingsReceipt(saved, success) {
+        if (!saved.cacheWarnings?.length) return showToast(success);
+        const names = lang === 'en' ? { assets: 'images', pages: 'catalog pages' } : { assets: '图片', pages: '目录快照' };
+        const details = saved.cacheWarnings.map(({ cache, code }) => names[cache] + ' (' + code + ')').join(' · ');
+        showToast(success + (lang === 'en' ? ' Cache cleanup failed · ' : ' 缓存清理失败 · ') + details, 'error');
+      }
+
       async function saveFormChanges(fields, verifyUnchanged = false) {
         if (!formBaseline) throw new Error(lang === 'en' ? 'Reload settings first.' : '请先重新加载设置。');
         const patch = Object.fromEntries(Object.entries(fields).filter(([key, value]) =>
@@ -7651,19 +7689,25 @@
       });
       document.getElementById('btn-refresh-diag').addEventListener('click', () => loadDiagnostics());
       document.getElementById('btn-refresh-catalog').addEventListener('click', () => refreshMarketCatalog({ announceSuccess: true }));
-      document.getElementById('btn-clear-asset-cache').addEventListener('click', async () => {
-        await callAppTool('cache_clear', { assets: true, catalog: false });
-        clearMediaCaches();
-        showToast(lang === 'en' ? 'Network circuit breakers reset & image cache cleared.' : '已重置网络熔断状态并清空本机图片缓存');
+      async function clearMarketCache(catalog) {
+        try {
+          await callAppTool('cache_clear', { assets: true, catalog });
+          if (catalog) {
+            invalidateCatalogPages();
+            showToast(lang === 'en' ? 'Caches cleared, syncing catalog…' : '已清空缓存，正在同步目录…');
+            await refreshMarketCatalog({ announceSuccess: true });
+          } else {
+            clearMediaCaches(true);
+            showToast(lang === 'en' ? 'Network circuit breakers reset & image cache cleared.' : '已重置网络熔断状态并清空本机图片缓存');
+          }
+        } catch (error) {
+          console.error('[agy-market:catalog] Cache cleanup failed', { catalog, error });
+          showToast(humanizeError(error), 'error');
+        }
         await loadDiagnostics();
-      });
-      document.getElementById('btn-clear-all-cache').addEventListener('click', async () => {
-        await callAppTool('cache_clear', { assets: true, catalog: true });
-        invalidateCatalogPages();
-        showToast(lang === 'en' ? 'All caches cleared, syncing fresh catalog...' : '已清空全量缓存，正在重新拉取云端最新目录...');
-        await refreshMarketCatalog({ announceSuccess: true });
-        await loadDiagnostics();
-      });
+      }
+      document.getElementById('btn-clear-asset-cache').addEventListener('click', () => clearMarketCache(false));
+      document.getElementById('btn-clear-all-cache').addEventListener('click', () => clearMarketCache(true));
 
       document.getElementById('btn-check-updates').addEventListener('click', () => {
         runUpdatesCheck();
@@ -7778,7 +7822,7 @@
           scheduleAutomaticUpdates(saved);
           if (section === 'settings-network') scheduleMarketCheck(1000);
           document.getElementById('webdav-url-status').hidden = !saved.webdavUrlNeedsReview;
-          showToast(lang === 'en' ? 'Settings saved locally.' : '设置已安全保存至本机。');
+          showSettingsReceipt(saved, lang === 'en' ? 'Settings saved locally.' : '设置已保存至本机。');
         } catch (err) {
           showToast(humanizeError(err), 'error');
         }
@@ -7794,9 +7838,9 @@
       });
       document.getElementById('btn-reset-settings').addEventListener('click', async () => {
         try {
-          await callAppTool('settings_set', { resetDefaults: true, expectedRevision: settingsFormRevision, expectedFieldRevisions: savedFields });
+          const saved = await callAppTool('settings_set', { resetDefaults: true, expectedRevision: settingsFormRevision, expectedFieldRevisions: savedFields });
           await loadSettingsUI();
-          showToast(lang === 'en' ? 'Reset to default mirrors and catalog source.' : '已恢复默认镜像列表与目录源');
+          showSettingsReceipt(saved, lang === 'en' ? 'Reset to default mirrors and catalog source.' : '已恢复默认镜像列表与目录源。');
         } catch (err) { showToast(humanizeError(err), 'error'); }
       });
       document.getElementById('btn-create-snap').addEventListener('click', async () => {

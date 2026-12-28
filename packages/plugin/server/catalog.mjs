@@ -41,6 +41,10 @@ export const CATALOG_STALE_MS = 6 * 60 * 60 * 1000;
 
 export function invalidateCatalogMemoryCache() {
   memoryCatalog = null;
+  clearReadmeCache();
+}
+
+export function clearReadmeCache() {
   readmeCache.clear();
 }
 
@@ -682,7 +686,7 @@ function readRepositoryReadme(readmeUrl, opts) {
   const key = JSON.stringify([getMarketPaths().root, readmeUrl]);
   const maxBytes = opts.maxBytes ?? 4 * 1024 * 1024;
   const existing = readmeCache.get(key);
-  if (!opts.signal && existing?.expiresAt > Date.now() && existing.fetchImpl === opts.fetchImpl &&
+  if (!opts.forceRefresh && !opts.signal && existing?.expiresAt > Date.now() && existing.fetchImpl === opts.fetchImpl &&
       (existing.maxBytes === maxBytes || (existing.bytes !== undefined && existing.bytes <= maxBytes))) {
     return existing.request;
   }
@@ -713,21 +717,23 @@ export async function fetchReadme(readmeUrl, opts = {}) {
   }
 }
 
-export async function cachedCatalogPreviews(item, generatedAt) {
+export async function cachedCatalogPreviews(item, generatedAt, opts = {}) {
   if (!item?.readmeUrl) return [];
   const key = catalogHash([generatedAt, item.id, item.readmeUrl, verifiedCatalogCommit(item), item.latest?.commitSha]);
   const target = path.join(getMarketPaths().assetsCacheDir, 'preview_' + key + '.json');
   try {
-    const cached = await readJsonSafe(target, null);
+    const cached = opts.forceRefresh ? null : await readJsonSafe(target, null);
     if (cached && Date.now() - cached.savedAt < CATALOG_STALE_MS) {
       const urls = catalogScreenshotUrls({ ...item, screenshots: cached.urls });
       if (JSON.stringify(urls) !== JSON.stringify(cached.urls)) throw new Error('Invalid cached preview URLs');
+      const now = new Date();
+      await fs.utimes(target, now, now);
       return urls;
     }
   } catch (error) {
     console.warn('[agy-market:catalog] Cannot reuse README previews', item.id, error.message);
   }
-  const urls = await fetchCatalogPreviewImages(item);
+  const urls = await fetchCatalogPreviewImages(item, opts);
   await atomicWriteJson(target, { savedAt: Date.now(), urls });
   await enforceAssetCacheLimit();
   return urls;

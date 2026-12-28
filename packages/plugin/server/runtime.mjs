@@ -24,6 +24,7 @@ import {
   catalogIntakePresentation,
   catalogPresentation,
   cachedCatalogPreviews,
+  clearReadmeCache,
   fetchReadme,
   filterCatalogItems,
   searchCatalogSnapshot,
@@ -237,7 +238,7 @@ export const TOOL_DEFINITIONS = [
     inputSchema: {
       type: 'object',
       required: ['id'],
-      properties: { id: { type: 'string', maxLength: 250 } }
+      properties: { id: { type: 'string', maxLength: 250 }, forceRefresh: { type: 'boolean' } }
     },
     _meta: { ui: { visibility: ['app'] } }
   },
@@ -257,7 +258,7 @@ export const TOOL_DEFINITIONS = [
     inputSchema: {
       type: 'object',
       required: ['url'],
-      properties: { url: { type: 'string' } }
+      properties: { url: { type: 'string' }, forceRefresh: { type: 'boolean' } }
     },
     _meta: { ui: { visibility: ['app'] } }
   },
@@ -269,6 +270,7 @@ export const TOOL_DEFINITIONS = [
       properties: {
         id: { type: 'string' },
         iconUrl: { type: 'string' },
+        forceRefresh: { type: 'boolean' },
         repoOwner: { type: 'string' },
         repoName: { type: 'string' },
         branch: { type: 'string' },
@@ -761,6 +763,26 @@ function detectNormalizedPlatform() {
   return 'linux';
 }
 
+async function settingsReceipt(saved, patch) {
+  const receipt = publicSettings(saved);
+  const cacheWarnings = [];
+  const clean = async (cache, action) => {
+    try {
+      await action();
+    } catch (error) {
+      const code = error.code || 'CACHE_CLEANUP_FAILED';
+      console.error('[agy-market:settings] Cache cleanup failed after save', {
+        revision: saved.settingsRevision, cache, code, message: error.message
+      });
+      cacheWarnings.push({ cache, code });
+    }
+  };
+  if (patch.assetCacheMiB !== undefined) await clean('assets', enforceAssetCacheLimit);
+  if (patch.catalogUrl !== undefined) await clean('pages', clearPages);
+  if (cacheWarnings.length) receipt.cacheWarnings = cacheWarnings;
+  return receipt;
+}
+
 export async function handleToolCall(name, args = {}) {
   switch (name) {
     case 'management_overview': return getManagementOverview();
@@ -900,14 +922,14 @@ export async function handleToolCall(name, args = {}) {
     case 'catalog_preview_images': {
       const { catalog } = await getCatalog({ preferLocal: true });
       const item = catalog.items.find(({ id }) => id === args.id);
-      return { screenshots: await cachedCatalogPreviews(item, catalog.generatedAt) };
+      return { screenshots: await cachedCatalogPreviews(item, catalog.generatedAt, { forceRefresh: args.forceRefresh === true }) };
     }
     case 'catalog_readme':
       return fetchReadme(args.readmeUrl);
     case 'asset_proxy':
-      return proxyAssetAsDataUri(args.url);
+      return proxyAssetAsDataUri(args.url, { forceRefresh: args.forceRefresh === true });
     case 'item_icon_proxy':
-      return resolveItemIconDataUri(args);
+      return resolveItemIconDataUri(args, { forceRefresh: args.forceRefresh === true });
     case 'installed_list':
       return listAntigravityExtensions();
     case 'scan_local_extensions':
@@ -1018,9 +1040,8 @@ export async function handleToolCall(name, args = {}) {
           catalogUrl: DEFAULT_SETTINGS.catalogUrl
         }, { expectedRevision: args.expectedRevision, expectedFieldRevisions: args.expectedFieldRevisions });
         resetNetworkRoutes();
-        await clearPages();
         await refreshUpdateSchedule();
-        return publicSettings(saved);
+        return settingsReceipt(saved, { catalogUrl: saved.catalogUrl });
       }
       const patch = Object.fromEntries(
         Object.entries(args).filter(([key]) => Object.hasOwn(DEFAULT_SETTINGS, key))
@@ -1076,11 +1097,9 @@ export async function handleToolCall(name, args = {}) {
       if (patch.webdavUser !== undefined) patch.webdavUser = String(patch.webdavUser).trim();
       const saved = await saveSettings(patch, { favoriteChange: args.favoriteChange,
         expectedRevision: args.expectedRevision, expectedFieldRevisions: args.expectedFieldRevisions });
-      if (patch.assetCacheMiB !== undefined) await enforceAssetCacheLimit();
-      if (patch.catalogUrl !== undefined) await clearPages();
       if (['proxyPrefix', 'routeOrder', 'mirrors'].some((key) => Object.hasOwn(patch, key))) resetNetworkRoutes();
       if (patch.autoCheckUpdates !== undefined || patch.updateCheckIntervalHours !== undefined) await refreshUpdateSchedule();
-      return publicSettings(saved);
+      return settingsReceipt(saved, patch);
     }
     case 'backup_restore':
       return backupRestore(args);
@@ -1106,6 +1125,7 @@ export async function handleToolCall(name, args = {}) {
         assets: args.assets !== false,
         catalog: Boolean(args.catalog)
       });
+      if (args.assets !== false) clearReadmeCache();
       if (args.catalog) {
         invalidateCatalogMemoryCache();
         await clearPages();
