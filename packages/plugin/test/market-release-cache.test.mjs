@@ -112,6 +112,59 @@ for (const source of ['manifest', 'latest checksum', 'API and latest checksum'])
   });
 }
 
+for (const source of ['API', 'latest checksum']) {
+  test('tag conflict probes the official ' + source + ' even when both manifests still agree', async t => {
+    const { routes, requests, publish, publishApi, check, updater, fetchImpl } = await packagedMarket(t);
+    const { stageMarketSelfUpdate } = await updater();
+    const tagged = checksum.replace('latest/download', 'download/v1.1.0');
+    publish('1.1.0');
+    routes.set(raw, routes.get(feed));
+    routes.set(tagged, { body: 'b'.repeat(64) + '  agy-market-v1.1.0.zip' });
+    await check(false);
+    await assert.rejects(stageMarketSelfUpdate({ expectedVersion: '1.1.0' }, { fetchImpl }), { code: 'conflicting-manifests' });
+    publishApi('1.1.0');
+    assert.equal((await check(false)).issues[0].code, 'conflicting-manifests');
+    if (source === 'API') publishApi('1.2.0');
+    else routes.set(checksum, { body: 'c'.repeat(64) + '  agy-market-v1.2.0.zip' });
+    requests.length = 0;
+    const recovered = await check(false);
+    assert.equal(recovered.latestVersion, '1.2.0');
+    assert.equal(recovered.status, 'update-available');
+    assert.ok(requests.includes(api) && requests.includes(checksum));
+    assert.ok(!requests.includes(tagged));
+    assert.deepEqual(await check(true), recovered);
+  });
+}
+
+test('tag cooldown survives an outage of all release sources and only blocks the affected version', async t => {
+  const { routes, requests, publish, check, updater, fetchImpl } = await packagedMarket(t);
+  const { stageMarketSelfUpdate } = await updater();
+  const tagged = checksum.replace('latest/download', 'download/v1.1.0');
+  const stage = () => stageMarketSelfUpdate({ expectedVersion: '1.1.0' }, { fetchImpl });
+  publish('1.1.0');
+  routes.set(raw, routes.get(feed));
+  routes.set(tagged, { status: 429, headers: { 'retry-after': '90' } });
+  await check(false);
+  await assert.rejects(stage, /rate-limit/);
+  const initial = await check(true);
+  routes.delete(feed);
+  routes.delete(raw);
+  const outage = await check(false);
+  assert.equal(outage.status, 'unavailable');
+  assert.deepEqual(outage.issues?.find(i => i.source === 'GitHub (tag)'), initial.issues[0]);
+  assert.equal(outage.nextCheckAt, initial.nextCheckAt);
+  publish('1.1.0');
+  routes.set(raw, routes.get(feed));
+  assert.equal((await check(false)).status, 'unavailable');
+  await assert.rejects(stage, /rate-limit/);
+  assert.equal(requests.filter(url => url === tagged).length, 1);
+  publish('1.2.0');
+  routes.set(raw, routes.get(feed));
+  const newer = await check(false);
+  assert.equal(newer.latestVersion, '1.2.0');
+  assert.deepEqual(newer.issues, []);
+});
+
 test('a rate-limited tagged checksum stays unavailable through manual rechecks until its retry deadline', async t => {
   const { routes, requests, publish, check, updater, fetchImpl } = await packagedMarket(t);
   const { stageMarketSelfUpdate } = await updater();

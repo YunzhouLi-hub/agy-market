@@ -65,6 +65,13 @@ function coolingDown(failure) {
   return failure?.code === 'rate-limit' && Date.parse(failure.retryAt) > Date.now();
 }
 
+function resolvesConflict(prior, version, sources) {
+  if (!prior) return true;
+  if (!version) return false;
+  return compareVersions(version, prior.observedVersion) > 0 ||
+    (version === prior.observedVersion && prior.sources.every(source => sources?.includes(source)));
+}
+
 async function lookupVersion(installedVersion, token, { signal, fetchImpl }, cached) {
   const options = { directOnly: true, timeoutMs: 8000, signal, fetchImpl };
   const cooldowns = new Map(cached?.issues?.filter(coolingDown).map(i => [i.source, i]));
@@ -76,8 +83,8 @@ async function lookupVersion(installedVersion, token, { signal, fetchImpl }, cac
   const previousConflict = cached?.issues?.find(i => i.code === 'conflicting-manifests');
   const known = cached?.latestVersion || cached?.lastKnownVersion;
   const regressed = feed.latestVersion && known && compareVersions(feed.latestVersion, known) < 0;
-  const verifyChecksum = previousConflict?.sources.includes('release-checksum');
-  if (releaseConfig.publicKey || (!feed.conflict && !feed.issues.length && !divergent && !regressed && !verifyChecksum)) {
+  const resolved = resolvesConflict(previousConflict, feed.latestVersion, feed.sources);
+  if (releaseConfig.publicKey || (!feed.conflict && !feed.issues.length && !divergent && !regressed && resolved)) {
     return { ...feed, ...diagnostics };
   }
   if (feed.latestVersion || feed.issues.some(i => i.code !== 'HTTP 404')) diagnostics.issues = feed.issues;
@@ -94,7 +101,7 @@ async function lookupVersion(installedVersion, token, { signal, fetchImpl }, cac
   }
 
   console.error('[agy-market:updates] Cross-checking official sources', {
-    manifest: feed.latestVersion, conflict: feed.conflict?.version, known, divergent
+    manifest: feed.latestVersion, conflict: feed.conflict?.version, priorConflict: previousConflict?.observedVersion, known, divergent
   });
   const [apiResult, asset] = await Promise.all([
     probe('apiIssue', () => apiVersion(token, options)),
@@ -177,10 +184,7 @@ async function verifyInstallChecksum(fresh, cached, confirmed, options) {
 function checkAgreement(fresh, cached) {
   const { sources, conflict, ...result } = fresh;
   const prior = cached?.issues?.find(i => i.code === 'conflicting-manifests');
-  if (!conflict && !prior) return result;
-  // A missing channel cannot resolve a previously observed disagreement.
-  if (!conflict && result.latestVersion && (compareVersions(result.latestVersion, prior.observedVersion) > 0 ||
-      (result.latestVersion === prior.observedVersion && prior.sources.every(source => sources?.includes(source))))) return result;
+  if (!conflict && resolvesConflict(prior, result.latestVersion, sources)) return result;
   const keepPrior = prior && (!conflict || compareVersions(prior.observedVersion, conflict.version) > 0);
   const observedVersion = keepPrior ? prior.observedVersion : conflict.version;
   const required = new Set(keepPrior ? prior.sources : conflict.sources);
@@ -279,6 +283,11 @@ async function refreshSnapshot(state, token, options, request) {
   const fresh = await lookupVersion(state.installedVersion, token, options, cached);
   const verified = await verifyInstallChecksum(fresh, cached, confirmed, options);
   const result = guardVersion(checkAgreement(verified, cached), cached);
+  const limitedTag = cached?.issues?.find(i => i.source === tagSource && coolingDown(i));
+  if (limitedTag && !result.latestVersion && !result.issues?.some(i => i.source === tagSource)) {
+    result.issues = [...(result.issues || []), limitedTag];
+    console.info('[agy-market:updates] Retaining tagged checksum cooldown', limitedTag.observedVersion, limitedTag.retryAt);
+  }
   const kind = options.requireAvailable ? 'installation' : options.automatic ? 'automatic' : 'manual';
   return saveSnapshot(state, result, cacheIssue, kind, confirmed);
 }
