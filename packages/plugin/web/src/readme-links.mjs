@@ -1,5 +1,18 @@
 const rawOrigin = 'https://raw.githubusercontent.com';
 
+export function createHeadingSlugger() {
+  const used = new Map();
+  return base => {
+    if (!base) return '';
+    let slug = base;
+    let suffix = used.get(base) || 0;
+    while (used.has(slug)) slug = base + '-' + (++suffix);
+    if (suffix) used.set(base, suffix);
+    used.set(slug, 0);
+    return slug;
+  };
+}
+
 function locale(value) {
   if (/^(?:zh(?:[-_.](?:hans(?:[-_.]cn)?|cn))?|cn|简体中文|中文|chinese(?: \(simplified\))?)$/i.test(value)) return 'zh-CN';
   if (/^(?:en(?:[-_.](?:us|gb))?|english)$/i.test(value)) return 'en';
@@ -27,8 +40,19 @@ function readmeDirectory(url) {
   return segments.join('/');
 }
 
+function labelLanguage(label) {
+  const text = label.normalize('NFKC').trim().replace(/^[*_]+|[*_]+$/g, '')
+    .replace(/^[\u{1f1e6}-\u{1f1ff}]{2}\uFE0F?|[\u{1f1e6}-\u{1f1ff}]{2}\uFE0F?$/gu, '').trim();
+  const direct = locale(text);
+  if (direct) return direct;
+  const pair = /^(.+?)\s*\(([^()]+)\)$/.exec(text);
+  if (!pair) return '';
+  const name = locale(pair[1].trim());
+  return name === locale(pair[2].trim()) ? name : '';
+}
+
 function languageChoice(item, target, label) {
-  const selected = locale(label.trim().replace(/^[*_]+|[*_]+$/g, ''));
+  const selected = labelLanguage(label);
   if (!selected) return '';
   const declared = documentLanguage(target);
   if (declared && declared !== selected) return '';
@@ -41,25 +65,42 @@ function languageChoice(item, target, label) {
   return related(source) && related(destination) ? selected : '';
 }
 
+function readmeRef(revision, namespace, { defaultBranch, subdir }) {
+  if (!revision.includes('/')) return '';
+  if (namespace !== 'refs/tags/') {
+    const first = revision.split('/')[0];
+    if (/^[a-f0-9]{40}$/i.test(first)) return first;
+    if (defaultBranch && revision.startsWith(defaultBranch + '/')) return defaultBranch;
+  }
+  // Only the catalog entry identifies the subdirectory boundary of a non-default ref.
+  const directory = revision.slice(0, revision.lastIndexOf('/'));
+  const suffix = subdir && '/' + subdir.split('/').map(encodeURIComponent).join('/');
+  return suffix && directory.endsWith(suffix) ? directory.slice(0, -suffix.length) : directory;
+}
+
 export function resolveReadmeFile(href, item) {
-  const { owner, name, defaultBranch } = item.repo || {};
+  const { owner, name } = item.repo || {};
   if (!owner || !name || !href || href.startsWith('#') || /[\\\x00-\x1f]/.test(href)) return null;
-  let base, target;
+  let root, base, target;
   try {
     base = new URL(item.readmeUrl);
+    root = item.rootReadmeUrl ? new URL(item.rootReadmeUrl) : base;
     target = new URL(href, base);
   } catch {
     return null;
   }
   const repoPath = '/' + owner + '/' + name + '/';
-  if (base.origin !== rawOrigin || base.username || base.password ||
-      !base.pathname.toLowerCase().startsWith(repoPath.toLowerCase())) return null;
-  const source = base.pathname.slice(repoPath.length);
+  for (const url of [root, base]) {
+    if (url.origin !== rawOrigin || url.username || url.password ||
+        !url.pathname.toLowerCase().startsWith(repoPath.toLowerCase())) return null;
+  }
+  const source = root.pathname.slice(repoPath.length);
   const namespace = source.match(/^refs\/(?:heads|tags)\//)?.[0] || '';
   const revision = source.slice(namespace.length);
-  const ref = defaultBranch && revision.startsWith(defaultBranch + '/') ? defaultBranch : revision.split('/')[0];
+  const ref = readmeRef(revision, namespace, item.repo);
   if (!ref || target.username || target.password || /%(?:2f|5c)/i.test(target.pathname)) return null;
-  const prefix = base.pathname.slice(0, repoPath.length) + namespace + ref + '/';
+  const prefix = root.pathname.slice(0, repoPath.length) + namespace + ref + '/';
+  if (!base.pathname.startsWith(prefix)) return null;
   if (href.startsWith('/') && !href.startsWith('//')) target = new URL(rawOrigin + prefix + href.slice(1));
   if (target.origin === 'https://github.com') {
     const blob = repoPath + 'blob/';

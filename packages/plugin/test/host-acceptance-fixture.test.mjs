@@ -11,7 +11,15 @@ import { setTimeout as delay } from 'node:timers/promises';
 import test from 'node:test';
 import { buildHostFixture, validateHostToolNames } from '../../../scripts/acceptance/build-host-fixture.mjs';
 import { extensionFixture } from '../../../scripts/acceptance/fixture-data.mjs';
-import { resolveReadmeFile, resolveReadmeLink } from '../web/src/readme-links.mjs';
+import { createHeadingSlugger, resolveReadmeFile, resolveReadmeLink } from '../web/src/readme-links.mjs';
+
+test('README heading IDs skip occupied suffixes and restart for each page', () => {
+  const slug = createHeadingSlugger();
+  assert.deepEqual(['安装', '安装-1', '安装', '安装', '安装-1', '安装-2'].map(slug),
+    ['安装', '安装-1', '安装-2', '安装-3', '安装-1-1', '安装-2-1']);
+  const next = createHeadingSlugger();
+  assert.deepEqual(['安装', '安装', '安装-1'].map(next), ['安装', '安装-1', '安装-1-1']);
+});
 
 test('README language links stay within the current repository and revision', () => {
   const item = { repo: { owner: 'yuhuan-dev', name: 'antigravity-usage-monitor', defaultBranch: 'main' },
@@ -79,6 +87,49 @@ test('README language links stay within the current repository and revision', ()
   assert.equal(resolveReadmeLink(blob + 'a'.repeat(40) + '/guide.md', pinned).kind, 'document');
   const tag = { ...item, readmeUrl: namespaced.readmeUrl.replace('/heads/', '/tags/') };
   assert.equal(resolveReadmeLink(blob + 'main/guide.md', tag).kind, 'external');
+});
+
+test('README language labels accept flag and locale decorations without inferring language from prose', () => {
+  const item = { repo: { owner: 'org', name: 'demo', defaultBranch: 'main' },
+    readmeUrl: 'https://raw.githubusercontent.com/org/demo/main/README.md' };
+  for (const label of ['🇨🇳 简体中文', '简体中文 (zh-CN)', '**🇨🇳 中文（zh-Hans）**', '中文 🇨🇳']) {
+    assert.equal(resolveReadmeLink('README.zh-CN.md', item, label).language, 'zh-CN', label);
+  }
+  for (const label of ['🇺🇸 English (en-US)', 'English 🇬🇧', 'English (en)']) {
+    assert.equal(resolveReadmeLink('README.en.md', item, label).language, 'en', label);
+  }
+  for (const label of ['🇨🇳 中文示例', '简体中文 (en-US)', '简体中文 (指南)', 'English (en-US)', '🇨🇳']) {
+    assert.equal(resolveReadmeLink('README.zh-CN.md', item, label).kind, 'document', label);
+  }
+  for (const href of ['examples/README.zh-CN.md', 'README.zh-CN.md#install']) {
+    assert.equal(resolveReadmeLink(href, item, '🇨🇳 简体中文').kind, 'document');
+  }
+});
+
+test('README files stay on the complete non-default ref across nested document navigation', () => {
+  const raw = 'https://raw.githubusercontent.com/org/demo/';
+  const blob = 'https://github.com/org/demo/blob/';
+  const repo = { owner: 'org', name: 'demo', defaultBranch: 'main' };
+  for (const ns of ['', 'refs/heads/']) {
+    for (const subdir of ['', 'packages/plugin']) {
+      const prefix = raw + ns + 'feature/docs/';
+      const rootReadmeUrl = prefix + (subdir ? subdir + '/' : '') + 'README.md';
+      const root = { repo: { ...repo, subdir }, readmeUrl: rootReadmeUrl };
+      assert.equal(resolveReadmeLink('/guide.md', root).url, prefix + 'guide.md');
+      const nested = { ...root, rootReadmeUrl, readmeUrl: resolveReadmeLink('/examples/guide.md', root).url };
+      assert.equal(resolveReadmeFile('/icon.png', nested).href, prefix + 'icon.png');
+      assert.equal(resolveReadmeLink('../../other/page.md', nested), null);
+      for (const ref of ['feature/docs', 'refs/heads/feature/docs']) {
+        assert.equal(resolveReadmeLink(blob + ref + '/guide.md', nested).url, prefix + 'guide.md');
+      }
+      for (const ref of ['feature/other', 'feature/docs-next', 'refs/tags/feature/docs']) {
+        assert.equal(resolveReadmeLink(blob + ref + '/guide.md', nested).kind, 'external');
+      }
+    }
+  }
+  const tag = { repo: { ...repo, defaultBranch: 'release' }, readmeUrl: raw + 'refs/tags/release/v1/README.md' };
+  assert.equal(resolveReadmeLink('/guide.md', tag).url, raw + 'refs/tags/release/v1/guide.md');
+  assert.equal(resolveReadmeLink(blob + 'release/v1/guide.md', tag).kind, 'external');
 });
 
 test('host acceptance fixture uses real package hashes, isolated transport, and production lifecycle', { timeout: 120000 }, async (t) => {
@@ -175,7 +226,9 @@ test('host acceptance fixture uses real package hashes, isolated transport, and 
   assert.ok(JSON.stringify(catalog).includes(fixture.fixtureId));
   const item = extensionFixture(1).catalog.items[0];
   const english = await tool('catalog_readme', { readmeUrl: item.readmeUrl });
-  const { url: readmeUrl } = resolveReadmeLink(english.markdown.match(/\[简体中文\]\(([^)]+)\)/)[1], item, '简体中文');
+  const [, label, href] = english.markdown.match(/\[([^\]]+)\]\((README\.zh-CN\.md)\)/);
+  const { kind, url: readmeUrl } = resolveReadmeLink(href, item, label);
+  assert.equal(kind, 'language');
   assert.equal(readmeUrl, item.readmeUrl.replace('README.md', 'README.zh-CN.md'));
   const control = path.join(output, 'control.json');
   await fs.writeFile(control, JSON.stringify({ extensionVersion: 1, unavailableDocument: readmeUrl }));

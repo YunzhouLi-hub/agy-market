@@ -36,7 +36,7 @@ import Trash2 from 'lucide/dist/esm/icons/trash.mjs';
 import Upload from 'lucide/dist/esm/icons/upload.mjs';
 import X from 'lucide/dist/esm/icons/x.mjs';
 export { groupScanFindings } from './scan-review.mjs';
-export { resolveReadmeFile } from './readme-links.mjs';
+export { createHeadingSlugger, resolveReadmeFile } from './readme-links.mjs';
 export { createReadmeView } from './readme-view.mjs';
 export { createMediaCache } from './media-cache.mjs';
 export { waitForInstallTask, installTaskProgress } from './install-task-client.mjs';

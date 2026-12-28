@@ -4174,6 +4174,7 @@
       }
 
       function renderSafeMarkdown(markdown, item) {
+        const headingSlug = Bridge.createHeadingSlugger();
         const theme = document.documentElement.getAttribute('data-theme') === 'light' ? 'light' : 'dark';
         let src = String(markdown || '').replace(/\r\n?/g, '\n');
 
@@ -4448,7 +4449,7 @@
             closeList();
             closeQuote();
             const level = hMatch[1].length;
-            const slug = slugifyHeading(hMatch[2]);
+            const slug = headingSlug(slugifyHeading(hMatch[2]));
             out.push(`<h${level}${slug ? ` id="readme-h-${escapeHtml(slug)}"` : ''}>${renderInline(hMatch[2])}</h${level}>`);
             continue;
           }

@@ -131,11 +131,7 @@ export function createReadmeView({ callAppTool, renderSafeMarkdown, hydrateReadm
         link.onclick = (event) => {
           event.preventDefault();
           if (dest.kind === 'external') return openExternalLink(dest.url);
-          if (dest.kind === 'anchor') {
-            notice();
-            return jump(dest.anchor);
-          }
-          return navigate(dest, dest.kind === 'language' ? 'language' : 'document');
+          return navigate(dest, dest.kind);
         };
       }
       let language = target.language || documentLanguage(target.url);
@@ -177,6 +173,11 @@ export function createReadmeView({ callAppTool, renderSafeMarkdown, hydrateReadm
 
     async function navigate(target, action) {
       const request = ++sequence;
+      if (action === 'anchor') {
+        body.removeAttribute('aria-busy');
+        notice();
+        return jump(target.anchor);
+      }
       const active = () => sequence === request && dialog.open;
       body.setAttribute('aria-busy', 'true');
       notice(en ? 'Loading document…' : '正在加载文档…');
@@ -239,7 +240,7 @@ export function createReadmeView({ callAppTool, renderSafeMarkdown, hydrateReadm
     top.textContent = en ? 'Top ↑' : '顶部 ↑';
     follow.textContent = en ? 'Follow market language' : '跟随市场语言';
     back.onclick = () => navigate(history.at(-1), 'back');
-    top.onclick = () => jump('');
+    top.onclick = () => navigate({ anchor: '' }, 'anchor');
     follow.onclick = () => navigate(root, 'auto');
     await navigate(root, 'initial');
   }
