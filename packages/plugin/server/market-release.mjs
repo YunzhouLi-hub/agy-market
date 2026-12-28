@@ -5,7 +5,7 @@ import { fetchWithFallback } from './network.mjs';
 import { atomicWriteJson, getMarketPaths, loadSettings, readJsonSafe } from './state.mjs';
 import { withStateLease } from './state-lease.mjs';
 import { releaseConfig } from './release-config.mjs';
-import { lookupManifest } from './release-channels.mjs';
+import { lookupManifest, readReleaseManifest } from './release-channels.mjs';
 import { OFFICIAL_MARKET_REPOSITORY } from './update-policy.mjs';
 
 const releases = 'https://github.com/' + OFFICIAL_MARKET_REPOSITORY + '/releases';
@@ -86,36 +86,105 @@ async function lookupVersion(state, token, signal, fetchImpl) {
   }
 }
 
+function earliestRetry(result) {
+  const issues = [result.apiIssue, result.assetIssue, ...(result.issues || [])];
+  const times = issues.map(i => Date.parse(i?.retryAt)).filter(Number.isFinite);
+  return times.length ? Math.min(...times) : undefined;
+}
+
+function invalidSnapshot(reason) {
+  throw Object.assign(new Error(reason), { code: 'invalid-release-cache' });
+}
+
+function validateSnapshot(result) {
+  const validVersion = value => typeof value === 'string' && /^\d+\.\d+\.\d+$/.test(value);
+  const validIssue = issue => typeof issue?.code === 'string' &&
+    (issue.code !== 'release-regression' || (validVersion(issue.observedVersion) && validVersion(result.lastKnownVersion))) &&
+    (issue.code !== 'rate-limit' || Number.isFinite(Date.parse(issue.retryAt)));
+  if (!Number.isSafeInteger(result?.checkedAt) || !Number.isSafeInteger(result.nextCheckAt)
+      || result.nextCheckAt <= result.checkedAt || result.nextCheckAt - result.checkedAt > 30 * minute
+      || (result.latestVersion !== undefined && !validVersion(result.latestVersion))
+      || (result.lastKnownVersion !== undefined && !validVersion(result.lastKnownVersion))
+      || (result.issues !== undefined && (!Array.isArray(result.issues) || result.issues.length > 10 ||
+          !result.issues.every(i => validIssue(i) && typeof i.source === 'string')))
+      || (result.cacheIssue !== undefined && result.cacheIssue?.code !== 'invalid-release-cache')
+      || (result.apiIssue !== undefined && !validIssue(result.apiIssue))
+      || (result.assetIssue !== undefined && !validIssue(result.assetIssue))
+      || (!result.latestVersion && !result.apiIssue && !result.assetIssue && !result.issues?.length)) {
+    invalidSnapshot('Invalid market release cache entry');
+  }
+  if (result.manifest || (result.latestVersion && releaseConfig.publicKey)) {
+    const manifest = readReleaseManifest(result.manifest, releaseConfig.publicKey);
+    if (manifest.version !== result.latestVersion) invalidSnapshot('Cached release version mismatch');
+  }
+  return result;
+}
+
+async function readSnapshot(state) {
+  const file = path.join(state.root, 'market-release.json');
+  try {
+    const saved = await readJsonSafe(file, undefined);
+    if (saved === undefined) return {};
+    if (typeof saved?.key !== 'string') invalidSnapshot('Missing market release cache key');
+    if (saved.key !== state.key) return {};
+    return { cached: validateSnapshot(saved.result) };
+  } catch (error) {
+    if (!(error instanceof SyntaxError) && !['invalid-release-cache', 'invalid-manifest', 'invalid-signature'].includes(error.code)) throw error;
+    console.error('[agy-market:updates] Invalid release cache, requesting a fresh manifest', file, error.message);
+    return { cacheIssue: { code: 'invalid-release-cache' } };
+  }
+}
+
+function guardVersion(result, cached) {
+  const previous = cached?.latestVersion || cached?.lastKnownVersion;
+  if (!previous) return result;
+  if (!result.latestVersion) return { ...result, lastKnownVersion: previous };
+  if (compareVersions(result.latestVersion, previous) >= 0) return result;
+  const regression = { code: 'release-regression', observedVersion: result.latestVersion,
+    source: result.source || 'GitHub API' };
+  console.error('[agy-market:updates] Older release ignored', regression, 'last known', previous);
+  return { lastKnownVersion: previous, issues: [regression, ...(result.issues || [])],
+    ...(result.apiIssue ? { apiIssue: result.apiIssue } : {}) };
+}
+
+async function refreshSnapshot(state, token, options, request) {
+  const { cached, cacheIssue } = await readSnapshot(state);
+  const now = Date.now();
+  if (options.automatic && cached && now >= cached.checkedAt && now < cached.nextCheckAt) return cached;
+  request.network = true;
+  if (cached?.apiIssue?.retryAt) state.rateLimit = cached.apiIssue;
+  const fresh = await lookupVersion(state, token, options.signal, options.fetchImpl);
+  const result = guardVersion(fresh, cached);
+  const checkedAt = Date.now();
+  const retry = earliestRetry(result);
+  const nextCheckAt = result.latestVersion ? checkedAt + 30 * minute
+    : Math.min(checkedAt + 5 * minute, retry ? Math.max(checkedAt, retry) + 1000 : Infinity);
+  const snapshot = { ...result, checkedAt, nextCheckAt, ...(cacheIssue ? { cacheIssue } : {}) };
+  await atomicWriteJson(path.join(state.root, 'market-release.json'), { key: state.key, result: snapshot });
+  console.error('[agy-market:updates] Market release check', options.automatic ? 'automatic' : 'manual',
+    result.latestVersion || 'unavailable', 'next', new Date(nextCheckAt).toISOString());
+  return snapshot;
+}
+
 async function queryRelease(state, token, options) {
   const { signal, fetchImpl, automatic, requireAvailable } = options;
-  // Installation must independently revalidate the current target.
-  if (requireAvailable || fetchImpl || automatic === undefined) {
-    return lookupVersion(state, token, signal, fetchImpl);
+  if (requireAvailable || automatic === undefined) {
+    const fresh = await lookupVersion(state, token, signal, fetchImpl);
+    const { cached } = await readSnapshot(state);
+    return guardVersion(fresh, cached);
   }
-  if (state.pending) return state.pending;
-  state.pending = withStateLease('market-release', async () => {
-    const file = path.join(state.root, 'market-release.json');
-    const saved = await readJsonSafe(file, null);
-    const cached = saved?.key === state.key ? saved.result : null;
-    if (cached && (!Number.isSafeInteger(cached.nextCheckAt) || !Number.isSafeInteger(cached.checkedAt)
-        || cached.nextCheckAt - cached.checkedAt > 30 * minute)) throw new Error('Invalid market release cache');
-    if (automatic && cached && Date.now() >= cached.checkedAt && Date.now() < cached.nextCheckAt) return cached;
-    if (cached?.apiIssue?.retryAt) state.rateLimit = cached.apiIssue;
-    const result = await lookupVersion(state, token, signal);
-    const now = Date.now();
-    const retry = Date.parse(result.apiIssue?.retryAt);
-    // The public checksum can recover while the API is still rate limited.
-    const nextCheckAt = result.latestVersion ? now + 30 * minute
-      : Math.min(now + 5 * minute, retry > now ? retry + 1000 : Infinity);
-    const previous = cached?.latestVersion || cached?.lastKnownVersion;
-    const snapshot = { ...result, checkedAt: now, nextCheckAt };
-    if (!result.latestVersion && previous) snapshot.lastKnownVersion = previous;
-    await atomicWriteJson(file, { key: state.key, result: snapshot });
-    console.error('[agy-market:updates] Market release check', automatic ? 'automatic' : 'manual',
-      result.latestVersion || 'unavailable', 'next', new Date(nextCheckAt).toISOString());
-    return snapshot;
-  }, { root: state.root }).finally(() => { state.pending = undefined; });
-  return state.pending;
+  const pending = state.pending;
+  if (pending) {
+    const result = await pending.promise;
+    signal?.throwIfAborted();
+    if (automatic || pending.network) return result;
+    return queryRelease(state, token, options);
+  }
+  const request = { network: false };
+  request.promise = withStateLease('market-release', () => refreshSnapshot(state, token, options, request),
+    { root: state.root }).finally(() => { state.pending = undefined; });
+  state.pending = request;
+  return request.promise;
 }
 
 export async function checkOfficialMarketRelease(options = {}) {
@@ -127,7 +196,8 @@ export async function checkOfficialMarketRelease(options = {}) {
   const result = await queryRelease(releaseSession(githubToken, installedVersion), githubToken, options);
   const { latestVersion, apiIssue, assetIssue } = result;
   if (!latestVersion) {
-    const retryAt = apiIssue?.retryAt || assetIssue?.retryAt;
+    const retry = earliestRetry(result);
+    const retryAt = retry ? new Date(retry).toISOString() : undefined;
     if (requireAvailable) {
       const reason = [...(result.issues || []).map(i => i.source + ' ' + i.code), apiIssue?.code, assetIssue?.code, retryAt].filter(Boolean).join(' · ');
       throw Object.assign(new Error('AGY Market release check failed: ' + reason), { retryAt });

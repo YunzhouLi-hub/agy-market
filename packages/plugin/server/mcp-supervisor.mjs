@@ -57,7 +57,7 @@ function openRuntime(entry, onReply) {
   };
 }
 
-export async function superviseMcp(entry, finishUpdate) {
+export async function superviseMcp(entry, finishUpdate, { legacyParent } = {}) {
   const input = readline.createInterface({ input: process.stdin, crlfDelay: Infinity });
   const write = (message) => process.stdout.write(JSON.stringify(message) + '\n');
   let replacement;
@@ -69,7 +69,8 @@ export async function superviseMcp(entry, finishUpdate) {
     }
     const background = reply.method === 'agy-market/activate' && !Object.hasOwn(reply, 'id');
     const staged = background ? reply.params : reply.result?.structuredContent;
-    if ((background || (request?.method === 'tools/call' && request.params?.name === 'market_update_stage')) &&
+    const foreground = request?.method === 'tools/call' && request.params?.name === 'market_update_stage';
+    if ((background || (foreground && !legacyParent)) &&
         staged?.status === 'queued' && staged.activation === 'hot' && !replacement) {
       console.error('[agy-market:self-update] Switching runtime on the existing MCP connection', staged.version, staged.jobId);
       replacement = replaceRuntime(runtime).finally(() => { replacement = null; });

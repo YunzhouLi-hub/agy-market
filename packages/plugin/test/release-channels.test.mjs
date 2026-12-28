@@ -13,6 +13,7 @@ import { buildHostFixture } from '../../../scripts/acceptance/build-host-fixture
 import { channelConfig, generateManifest, preparePublication } from '../../../scripts/release-channels.mjs';
 import { readReleaseManifest, releaseChannels, selectRelease, verifyReleaseZip } from '../server/release-channels.mjs';
 import { createZipBuffer, createTarGzBuffer } from '../server/tar.mjs';
+import { startReleaseService } from './release-http.mjs';
 
 function keys() {
   const pair = generateKeyPairSync('ed25519');
@@ -68,8 +69,18 @@ test('release stage publishes the same signed archive for GitHub, npm and CDN an
   assert.equal(generateManifest(defaults, '1.2.3', zip, '').signature, undefined);
 });
 
-test('MCP alone discovers, rechecks, verifies and activates a signed update without an open page', { timeout: 80000 }, async t => {
+for (const legacy of [false, true]) {
+  test('signed background activation without an open page under ' + (legacy ? 'legacy' : 'current') + ' supervisor arguments',
+    { timeout: 80000 }, t => verifyActivation(t, legacy));
+}
+
+async function verifyActivation(t, legacy) {
   const output = await fs.mkdtemp(path.join(os.tmpdir(), 'agy-background-'));
+  let stop;
+  t.after(async () => {
+    await stop?.();
+    await fs.rm(output, { recursive: true, force: true });
+  });
   const env = keys();
   const fixture = await buildHostFixture(output, { releasePublicKey: env.AGY_RELEASE_PUBLIC_KEY, npmPackage: '@agy-market/fixture' });
   const zip = await fs.readFile(path.join(output, 'release', 'agy-market-v0.1.19.zip'));
@@ -78,6 +89,24 @@ test('MCP alone discovers, rechecks, verifies and activates a signed update with
   await fs.writeFile(settings, JSON.stringify({ ...JSON.parse(await fs.readFile(settings)), autoInstallMarketUpdates: true }));
   const control = path.join(output, 'control.json');
   const releaseModule = pathToFileURL(path.join(fixture.runningRoot, 'server', 'market-release.mjs')).href;
+  if (!legacy) {
+    const { routes, requests, origin } = await startReleaseService(t);
+    const channels = releaseChannels({ publicKey: env.AGY_RELEASE_PUBLIC_KEY, npmPackage: '@agy-market/fixture' });
+    for (const route of channels) {
+      routes.set(route.url, { status: 429, headers: { 'retry-after': route.id === 'npm' ? '20' : '90' } });
+    }
+    const transport = new URL('./release-http.mjs', import.meta.url).href;
+    const { stdout } = await promisify(execFile)(process.execPath, ['--input-type=module', '-e',
+      `import {checkOfficialMarketRelease} from '${releaseModule}';
+       import {releaseTransport} from '${transport}';
+       console.log(JSON.stringify(await checkOfficialMarketRelease({automatic:false,fetchImpl:releaseTransport('${origin}')})))`
+    ], { env: { ...process.env, AGY_MARKET_HOME_OVERRIDE: fixture.home }, windowsHide: true });
+    const limited = JSON.parse(stdout.trim().split('\n').at(-1));
+    assert.equal(limited.status, 'unavailable');
+    assert.deepEqual(requests.sort(), channels.map(route => route.url).sort());
+    assert.ok(limited.issues.every(i => i.code === 'rate-limit'));
+    assert.equal(limited.nextCheckAt, Date.parse(limited.issues.find(i => i.source === 'npm').retryAt) + 1000);
+  }
   const probe = async automatic => {
     const result = await promisify(execFile)(process.execPath, ['--input-type=module', '-e',
       'import {checkOfficialMarketRelease} from ' + JSON.stringify(releaseModule) +
@@ -96,32 +125,44 @@ test('MCP alone discovers, rechecks, verifies and activates a signed update with
   assert.equal(refreshed.source, 'npm');
   assert.equal(refreshed.latestVersion, fixture.targetVersion);
   assert.deepEqual(await probe(true), refreshed);
+  if (!legacy) {
+    const cacheFile = path.join(fixture.home, '.agy-market', 'market-release.json');
+    const cache = JSON.parse(await fs.readFile(cacheFile, 'utf8'));
+    cache.result.manifest.notes = 'modified after signature verification';
+    await fs.writeFile(cacheFile, JSON.stringify(cache));
+    const repaired = await probe(true);
+    assert.equal(repaired.cacheIssue.code, 'invalid-release-cache');
+    assert.deepEqual(repaired.manifest, manifest);
+    assert.deepEqual(await probe(true), repaired);
+  }
   for (const host of ['registry.npmjs.org', 'registry.npmmirror.com']) {
     const content = host === 'registry.npmjs.org' ? Buffer.alloc(zip.length) : zip;
     const tar = createTarGzBuffer([{ path: 'package/' + manifest.filename, content }]);
     await fs.writeFile(path.join(output, 'release', host + '.tgz'), tar);
   }
-  const child = spawn(fixture.command, fixture.args, { env: { ...process.env, ...fixture.env }, windowsHide: true });
+  const args = legacy ? [...fixture.args, '--agy-market-runtime'] : fixture.args;
+  const child = spawn(fixture.command, args, { env: { ...process.env, ...fixture.env }, windowsHide: true });
   const closed = once(child, 'close');
   let log = '', wire = '';
   child.stderr.setEncoding('utf8').on('data', chunk => { log += chunk; });
   child.stdout.setEncoding('utf8').on('data', chunk => { wire += chunk; });
-  t.after(async () => {
+  stop = async () => {
     child.stdin.end();
     await closed;
-    await fs.rm(output, { recursive: true, force: true });
-  });
+  };
   const deadline = Date.now() + 60000;
-  while (!wire.includes('notifications/resources/list_changed') && child.exitCode === null && Date.now() < deadline) await delay(200);
+  while (!wire.includes('notifications/resources/list_changed') && child.exitCode === null && Date.now() < deadline) {
+    await delay(200);
+  }
   assert.match(wire, /notifications\/resources\/list_changed/, log);
   assert.ok(!wire.includes('agy-market/activate'));
   assert.equal(JSON.parse(await fs.readFile(path.join(fixture.runningRoot, 'plugin.json'))).version, fixture.targetVersion);
   const trace = (await fs.readFile(path.join(output, 'trace.jsonl'), 'utf8')).trim().split('\n').map(JSON.parse);
-  assert.equal(trace.filter(e => e.url?.endsWith('/latest.json')).length, 3);
+  assert.equal(trace.filter(e => e.url?.endsWith('/latest.json')).length, legacy ? 3 : 4);
   assert.equal(trace.filter(e => e.url?.endsWith('.tgz')).length, 2);
   assert.match(log, /invalid-zip-sha256/);
   assert.match(log, /Verified signed release npmmirror/);
   assert.ok(!trace.some(e => e.authenticated || e.url?.includes('api.github.com') || e.event === 'blocked-network'));
   const saved = JSON.parse(await fs.readFile(path.join(fixture.home, '.agy-market', 'market-release.json')));
   assert.equal(saved.result.manifest.signature, manifest.signature);
-});
+}

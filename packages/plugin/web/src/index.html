@@ -4914,6 +4914,7 @@
       try { marketReminder = JSON.parse(localStorage.getItem('agy_market_reminder')) || {}; }
       catch (error) { console.warn('[agy-market:self-update] Cannot read reminder', error); }
       let marketCheckError = '';
+      let marketRecheckRequired = false;
       let marketCheckSequence = 0;
       let automaticAttemptUntil = 0;
       const marketViewVersion = document.querySelector('meta[name="agy-market-version"]').content;
@@ -5209,9 +5210,18 @@
         if (failed) await loadMarketUpdateStatus();
       }
 
+      function marketCacheNotice(release) {
+        if (release.cacheIssue?.code !== 'invalid-release-cache') return '';
+        return lang === 'en' ? 'Damaged release cache rebuilt.' : '版本缓存损坏，已重新建立缓存。';
+      }
+
       function releaseCheckDetails(release) {
         const en = lang === 'en';
         const describe = issue => {
+          if (issue.code === 'release-regression') {
+            return en ? `Channel returned v${issue.observedVersion}, older than v${release.lastKnownVersion}. Check again before installing.`
+              : `渠道返回的 v${issue.observedVersion} 低于上次确认的 v${release.lastKnownVersion}，请重新检查后再安装。`;
+          }
           if (issue.code === 'rate-limit') {
             const retry = new Date(issue.retryAt).toLocaleString(lang);
             return en ? `Rate limited until ${retry}` : `请求额度已用完，预计 ${retry} 恢复`;
@@ -5225,6 +5235,7 @@
           return humanizeError(issue.code);
         };
         return [
+          marketCacheNotice(release),
           ...(release.issues || []).map(issue => issue.source + ' · ' + describe(issue)),
           release.manifest && [release.source, (release.manifest.size / 1048576).toFixed(1) + ' MiB',
             release.manifest.signature && (en ? 'Verified signature' : '签名已验证'), release.manifest.notes].filter(Boolean).join(' · '),
@@ -6334,7 +6345,7 @@
         document.getElementById('market-release-notice').textContent = active ? marketUpdateMessage(marketUpdateState)
           : show ? t('marketUpdateAvailable') + ' v' + availableMarketVersion + (marketCheckError ? (lang === 'en' ? ' · Last known' : ' · 上次检查结果') : '') : '';
         const canCancel = marketUpdateState.status === 'preparing' && marketUpdateState.canCancel;
-        button.textContent = t(canCancel ? 'marketUpdateCancelDownload' : 'marketInstallNow');
+        button.textContent = t(canCancel ? 'marketUpdateCancelDownload' : marketRecheckRequired ? 'marketUpdateCheckAgain' : 'marketInstallNow');
         button.classList.toggle('hidden', active && !canCancel);
         button.disabled = !show || marketCancelPending || (active && !canCancel);
         const error = document.getElementById('market-check-error');
@@ -6345,7 +6356,9 @@
       function recordMarketRelease(release) {
         const en = lang === 'en';
         const time = stamp => new Date(stamp).toLocaleString(lang);
+        marketRecheckRequired = release.issues?.some(issue => issue.code === 'release-regression') === true;
         const marketReleaseSummary = [
+          release.status !== 'unavailable' && marketCacheNotice(release),
           release.status === 'update-available' && t('marketUpdateAvailable') + ' v' + release.latestVersion,
           release.latestVersion && (release.source === 'release-checksum' ? 'GitHub' : release.source || 'GitHub API'),
           release.checkedAt && (en ? 'Checked ' : '上次检查 ') + time(release.checkedAt),
@@ -7485,6 +7498,7 @@
       document.getElementById('btn-market-install-now').addEventListener('click', () => {
         if (marketUpdateState.status === 'preparing' && marketUpdateState.canCancel) return void cancelMarketUpdate();
         if (availableMarketVersion && !marketInstallBlocked() && !isMarketUpdateActive(marketUpdateState)) {
+          if (marketRecheckRequired) return void startInstallPrepare(officialMarketUrl);
           void stageMarketUpdate(availableMarketVersion);
         }
       });

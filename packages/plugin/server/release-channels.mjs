@@ -83,9 +83,10 @@ export async function lookupManifest(config, options) {
       return { source, manifest: readReleaseManifest(value, config.publicKey) };
     } catch (error) {
       options.signal?.throwIfAborted();
-      const code = error.httpStatus ? 'HTTP ' + error.httpStatus : error.code || error.cause?.code || 'request-failed';
+      const code = error.retryAt ? 'rate-limit' : error.httpStatus ? 'HTTP ' + error.httpStatus
+        : error.code || error.cause?.code || 'request-failed';
       console.warn('[agy-market:updates] Manifest request failed', source, code, error.message);
-      return { source, code };
+      return { source, code, ...(error.retryAt ? { retryAt: error.retryAt } : {}) };
     }
   }));
   return selectRelease(results);

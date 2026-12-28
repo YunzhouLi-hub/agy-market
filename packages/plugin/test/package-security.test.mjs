@@ -1,3 +1,4 @@
+import { startReleaseService } from './release-http.mjs';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
@@ -101,36 +102,32 @@ test('AGY Market repository root checks official releases without creating an in
   });
   const { version } = JSON.parse(await fs.readFile(new URL('../plugin.json', import.meta.url), 'utf8'));
   const source = 'https://github.com/YunzhouLi-hub/agy-market';
-  let latest = version;
-  let available = true;
-  const fetchImpl = async (url) => {
-    if (String(url) === source + '/releases/latest/download/latest.json') return new Response(null, { status: 404 });
-    if (!available && String(url) === source + '/releases/latest/download/sha256sums.txt') return new Response(null, { status: 404 });
-    assert.equal(String(url), 'https://api.github.com/repos/YunzhouLi-hub/agy-market/releases?per_page=20');
-    if (!available) return new Response(null, { status: 503 });
-    return Response.json([
+  const { fetchImpl, routes } = await startReleaseService(t);
+  const api = 'https://api.github.com/repos/YunzhouLi-hub/agy-market/releases?per_page=20';
+  const publish = latest => routes.set(api, {
+    body: JSON.stringify([
       { tag_name: 'catalog-latest', draft: false, prerelease: false, assets: [{ name: 'catalog.json' }] },
       { tag_name: 'v999.0.0', draft: false, prerelease: false, assets: [] },
       {
         tag_name: 'v' + latest, draft: false, prerelease: false,
         assets: [{ name: 'agy-market-v' + latest + '.zip' }, { name: 'sha256sums.txt' }]
       }
-    ]);
-  };
-
+    ])
+  });
+  publish(version);
   const current = await installPrepare({ source, fetchImpl });
   assert.equal(current.jobId, undefined);
   assert.deepEqual(current.officialRelease, {
     status: 'up-to-date', installedVersion: version, latestVersion: version, releaseUrl: source + '/releases/tag/v' + version
   });
 
-  latest = '99.0.0';
+  publish('99.0.0');
   const update = await installPrepare({ source: 'yunzhouli-hub/agy-market', fetchImpl });
   assert.equal(update.jobId, undefined);
   assert.equal(update.officialRelease.status, 'update-available');
-  assert.equal(update.officialRelease.latestVersion, latest);
+  assert.equal(update.officialRelease.latestVersion, '99.0.0');
 
-  available = false;
+  routes.set(api, { status: 503 });
   const unavailable = await installPrepare({ source: source + '/releases/latest', fetchImpl });
   assert.equal(unavailable.jobId, undefined);
   assert.deepEqual(unavailable.officialRelease, {
