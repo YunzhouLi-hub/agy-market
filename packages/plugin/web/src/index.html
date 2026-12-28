@@ -6460,7 +6460,12 @@
 
       function scheduleWarningText(warning) {
         const message = lang === 'en' ? 'Update schedule refresh failed' : '后台更新调度刷新失败';
-        return message + ' (' + warning.code + ')';
+        const source = {
+          INVALID_UPDATE_SCHEDULE: 'update-schedule.json', UPDATE_SCHEDULE_READ_FAILED: 'update-schedule.json',
+          INVALID_INSTALLED_STATE: 'installed.json', INSTALLED_STATE_READ_FAILED: 'installed.json',
+          INVALID_SETTINGS: 'settings.json', SETTINGS_READ_FAILED: 'settings.json'
+        }[warning.code];
+        return [message, source, warning.code].filter(Boolean).join(' · ');
       }
 
       function showSettingsReceipt(saved, success) {
@@ -6725,13 +6730,16 @@
         const interval = settings.updateCheckIntervalHours === undefined ? 6 : settings.updateCheckIntervalHours;
         const options = document.getElementById('installed-update-interval').options;
         const validInterval = Number.isInteger(interval) && [...options].some((option) => option.value === String(interval));
-        const nextInterval = validInterval ? interval : null;
-        automaticExtensionCheck = settings.autoCheckUpdates === true;
-        updateCheckIntervalHours = nextInterval;
+        const revision = settings.settingsRevision ?? 0;
+        if (revision >= scheduleSettingsRevision) {
+          scheduleSettingsRevision = revision;
+          automaticExtensionCheck = settings.autoCheckUpdates === true;
+          updateCheckIntervalHours = validInterval ? interval : null;
+          updateCheckSettingsError = validInterval ? '' : (lang === 'en' ? 'Select a valid check interval' : '请选择有效的检查周期');
+        }
         const enableInstall = !automaticMarketInstall && settings.autoInstallMarketUpdates === true;
         automaticMarketInstall = settings.autoInstallMarketUpdates === true;
         updateCheckSettingsLoaded = true;
-        updateCheckSettingsError = validInterval ? '' : (lang === 'en' ? 'Select a valid check interval' : '请选择有效的检查周期');
         if (!validInterval) console.error('[agy-market:updates] Invalid updateCheckIntervalHours in settings');
         if (marketUpdateTimer === null || enableInstall) scheduleMarketCheck(1000);
         renderInstalledUpdateCheck();
@@ -6752,13 +6760,7 @@
         updateScheduleError = '';
         // Persisted results already mark failed items; successful peers remain eligible for review.
         updateCheckError = state.lastResult ? '' : state.lastError || '';
-        if (state.enabled === automaticExtensionCheck && state.intervalHours === updateCheckIntervalHours) {
-          scheduleSaveWarning = null;
-        }
-        if (!updateCheckSettingsSaving && !scheduleSaveWarning) {
-          automaticExtensionCheck = state.enabled;
-          updateCheckIntervalHours = state.intervalHours;
-        }
+        syncScheduleControls(state);
         if (!batchUpdateRunning && !skipUpdatePending && (!state.running || !updateCheckPending) && state.lastResult) {
           const changed = JSON.stringify(lastUpdateResults) !== JSON.stringify(state.lastResult) || previousError !== updateCheckError;
           lastUpdateResults = state.lastResult;
@@ -6786,6 +6788,19 @@
       }
 
       let scheduleSaveWarning = null;
+      let scheduleSettingsRevision = 0;
+      function syncScheduleControls(state) {
+        if (updateCheckSettingsSaving) return;
+        const revision = state.settingsRevision ?? 0;
+        if (revision < scheduleSettingsRevision) return;
+        if (scheduleSaveWarning && revision === scheduleSettingsRevision &&
+            (state.enabled !== automaticExtensionCheck || state.intervalHours !== updateCheckIntervalHours)) return;
+        scheduleSettingsRevision = revision;
+        scheduleSaveWarning = null;
+        automaticExtensionCheck = state.enabled;
+        updateCheckIntervalHours = state.intervalHours;
+      }
+
       function refreshUpdateScheduleUI({ acknowledge = false, force = false } = {}) {
         if (updateSchedulePending) {
           return acknowledge || force ? updateSchedulePending.then(() => refreshUpdateScheduleUI({ acknowledge, force })) : updateSchedulePending;

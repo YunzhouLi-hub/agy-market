@@ -30,6 +30,7 @@ const VALID_ICON_EXT = /\.(svg|png|jpe?g|webp|ico|gif|avif)(?:[?#].*)?$/i;
 const IGNORE_ICON_PATTERN = /(shields\.io|badgen\.net|\/badge|star-history|komarev|actions\/workflows|glama\.ai|hol\.org|goreportcard|coveralls|codecov|travis-ci|sponsor|donate|wechat|alipay|paypal|buymeacoffee|ko-fi|qr[-_]?code|screenshot|preview|demo|before[-_]?after|infographic|\bhero\b)/i;
 const iconMemoryCache = new Map();
 const ICON_RETRY_MS = 30_000;
+const NO_LOGO_TTL_MS = 24 * 60 * 60 * 1000;
 const preferredRoutes = new Map();
 const MAX_ROUTE_GROUPS = 64;
 
@@ -288,6 +289,8 @@ export async function fetchWithFallback(
     ? orderRoutes(configured, group, skipCircuitBreaker)
     : { ready: configured, cooling: [] };
   const errors = cooling.map((candidate) => `${routeSource(candidate)}: skipped (cooldown)`);
+  let originMissing = false;
+  let allMissing = ready.length > 0 && cooling.length === 0;
   for (const candidate of ready) {
     signal?.throwIfAborted();
     const source = routeSource(candidate);
@@ -315,6 +318,8 @@ export async function fetchWithFallback(
     } catch (error) {
       signal?.throwIfAborted();
       const resourceMissing = [400, 404, 410].includes(error.httpStatus);
+      if (![404, 410].includes(error.httpStatus)) allMissing = false;
+      else if (candidate.key === 'direct') originMissing = true;
       if (!resourceMissing) {
         console.warn('[agy-market:network] Route failed', target.host, expect, source, error.code || error.httpStatus || error.message);
       }
@@ -327,7 +332,9 @@ export async function fetchWithFallback(
     }
   }
 
-  throw new Error(`All network sources failed for ${target.host}:\n${errors.join('\n')}`);
+  const failure = new Error(`All network sources failed for ${target.host}:\n${errors.join('\n')}`);
+  if (originMissing || allMissing) failure.resourceMissing = true;
+  throw failure;
 }
 
 const mediaRequests = new Map();
@@ -484,6 +491,10 @@ async function readLocalIconDataUri(localIconPath, p) {
   }
 }
 
+function missingIconSource(error) {
+  return error.resourceMissing || [404, 410].includes(error.httpStatus);
+}
+
 async function probeRepoLogoUrl({ owner, name, branch = 'main', subdir = '', readmeUrl = '' }, opts = {}) {
   if (!owner || !name) return '';
   const sub = subdir ? `${String(subdir).replace(/^\/+|\/+$/g, '')}/` : '';
@@ -519,9 +530,11 @@ async function probeRepoLogoUrl({ owner, name, branch = 'main', subdir = '', rea
     });
     const iconFromMd = extractIconUrlFromReadme(md, baseRaw);
     if (iconFromMd) return iconFromMd;
-  } catch {
-    // ignore readme miss
+  } catch (error) {
+    if (!missingIconSource(error)) throw error;
   }
+  const failure = results.find(r => r.status === 'rejected' && !missingIconSource(r.reason));
+  if (failure) throw failure.reason;
   return '';
 }
 
@@ -577,13 +590,22 @@ async function loadRemoteIcon({ iconUrl, repoOwner, repoName, branch, subdir, re
   }
   const cachedAvatar = isOwnerAvatar(cached?.sourceUrl);
   const temporary = cachedAvatar || cached?.retryAt !== undefined;
-  if (!opts.forceRefresh && cached?.dataUri && (!temporary || cached.retryAt > Date.now())) {
+  const retryPending = Number.isSafeInteger(cached?.retryAt) && cached.retryAt > Date.now();
+  if (!opts.forceRefresh && typeof cached?.dataUri === 'string' && (temporary ? retryPending : cached.dataUri)) {
     rememberIcon(cached);
     return cached;
   }
 
-  async function publish(payload, retry) {
-    const result = retry ? { ...payload, retryAt: Date.now() + ICON_RETRY_MS } : payload;
+  let noLogoUntil = !opts.forceRefresh && Number.isSafeInteger(cached?.noLogoUntil) && cached.noLogoUntil > Date.now()
+    ? cached.noLogoUntil : 0;
+  async function publish(payload, retryAt) {
+    opts.signal?.throwIfAborted();
+    const result = { ...payload };
+    delete result.noLogoUntil;
+    if (retryAt) {
+      if (noLogoUntil) result.noLogoUntil = noLogoUntil;
+      result.retryAt = retryAt;
+    }
     await save(result);
     rememberIcon(result);
     return result;
@@ -593,15 +615,17 @@ async function loadRemoteIcon({ iconUrl, repoOwner, repoName, branch, subdir, re
   const candidates = [];
   if (iconUrl && !isGenericAvatar) candidates.push(iconUrl);
 
-  if (candidates.length === 0 && repoOwner && repoName && repoOwner !== 'Local' && repoOwner !== 'AGY Market') {
-    const probed = await probeRepoLogoUrl(
-      { owner: repoOwner, name: repoName, branch: branch || 'main', subdir, readmeUrl },
-      opts
-    ).catch(error => {
+  if (!noLogoUntil && candidates.length === 0 && repoOwner && repoName && repoOwner !== 'Local' && repoOwner !== 'AGY Market') {
+    try {
+      const probed = await probeRepoLogoUrl(
+        { owner: repoOwner, name: repoName, branch: branch || 'main', subdir, readmeUrl }, opts
+      );
+      if (probed) candidates.push(probed);
+      if (!probed || isOwnerAvatar(probed)) noLogoUntil = Date.now() + NO_LOGO_TTL_MS;
+    } catch (error) {
+      opts.signal?.throwIfAborted();
       console.warn('[agy-market:assets] Icon discovery failed', path.basename(iconCachePath), error.message);
-      return '';
-    });
-    if (probed) candidates.push(probed);
+    }
   }
 
   if (iconUrl && !candidates.includes(iconUrl)) candidates.push(iconUrl);
@@ -613,7 +637,7 @@ async function loadRemoteIcon({ iconUrl, repoOwner, repoName, branch, subdir, re
   for (const url of candidates) {
     if (!current()) break;
     const avatar = isOwnerAvatar(url);
-    if (avatar && cached?.dataUri && !cachedAvatar) return publish(cached, true);
+    if (avatar && cached?.dataUri && !cachedAvatar) return publish(cached, noLogoUntil || Date.now() + ICON_RETRY_MS);
     let res;
     try {
       res = await proxyAssetAsDataUri(url, {
@@ -621,16 +645,17 @@ async function loadRemoteIcon({ iconUrl, repoOwner, repoName, branch, subdir, re
         forceRefresh: opts.forceRefresh === true || (temporary && !avatar)
       });
     } catch (error) {
+      opts.signal?.throwIfAborted();
       console.warn('[agy-market:assets] Icon candidate failed', path.basename(iconCachePath), error.message);
       continue;
     }
     if (res?.dataUri) {
-      return publish({ ...res, sourceUrl: url }, avatar);
+      return publish({ ...res, sourceUrl: url }, avatar ? noLogoUntil || Date.now() + ICON_RETRY_MS : 0);
     }
   }
 
-  if (current() && cached?.dataUri) return publish(cached, true);
-  return { dataUri: '', mimeType: '', sourceUrl: '', retryAt: Date.now() + ICON_RETRY_MS };
+  const fallback = cached?.dataUri ? cached : { dataUri: '', mimeType: '', sourceUrl: '' };
+  return publish(fallback, Date.now() + ICON_RETRY_MS);
 }
 
 const pendingEvictions = new Map();

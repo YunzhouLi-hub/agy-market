@@ -147,6 +147,104 @@ test('调度记录损坏时仍返回设置修订号，清理分页并单独报�
   assert.equal((await handleToolCall('updates_schedule_status')).intervalHours, 12);
 });
 
+test('调度刷新区分安装记录、设置和调度文件损坏，保留已保存的设置', async t => {
+  const { root, installedFile, settingsFile } = await isolatedMarket(t);
+  await handleToolCall('updates_check');
+  const schedule = path.join(root, 'update-schedule.json');
+  const original = await fs.readFile(schedule, 'utf8');
+  await fs.writeFile(installedFile, '{');
+  const saved = await handleToolCall('settings_set', { autoCheckUpdates: true });
+  assert.equal(saved.scheduleWarning.code, 'INVALID_INSTALLED_STATE');
+  assert.equal((await handleToolCall('settings_get')).autoCheckUpdates, true);
+  assert.equal(await fs.readFile(schedule, 'utf8'), original);
+  await fs.writeFile(installedFile, '{"records":{}}');
+  await fs.writeFile(settingsFile, '{');
+  const { refreshUpdateSchedule } = await import('../server/update-scheduler.mjs');
+  await assert.rejects(refreshUpdateSchedule(), { code: 'INVALID_SETTINGS' });
+  await fs.writeFile(schedule, 'null');
+  await assert.rejects(refreshUpdateSchedule(), { code: 'INVALID_UPDATE_SCHEDULE' });
+});
+
+test('仓库未声明图标时缓存一天，手动刷新仍能发现新图标', async t => {
+  await isolatedMarket(t);
+  const { routes, requests, fetchImpl } = await startReleaseService(t);
+  const opts = { fetchImpl, settings: { routeOrder: ['direct'] } };
+  const item = { id: 'demo', repoOwner: 'acme', repoName: 'demo' };
+  const base = 'https://raw.githubusercontent.com/acme/demo/main/';
+  const avatar = 'https://github.com/acme.png?size=96';
+  const image = { headers: { 'content-type': 'image/gif' },
+    body: Buffer.from('R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==', 'base64') };
+  routes.set(avatar, image);
+  routes.set(base + 'package.json', { body: '{"name":"demo"}' });
+  routes.set(base + 'README.md', { body: 'No logo' });
+  const start = Date.now();
+  const first = await resolveItemIconDataUri(item, opts);
+  assert.equal(first.sourceUrl, avatar);
+  assert.ok(first.retryAt >= start + 86_400_000 && first.retryAt <= Date.now() + 86_400_000);
+  const count = requests.length;
+  const disk = await import('../server/network.mjs?no-logo');
+  assert.deepEqual(await disk.resolveItemIconDataUri(item, opts), first);
+  assert.equal(requests.length, count);
+  routes.set(base + 'package.json', { body: '{"icon":"logo.gif"}' });
+  routes.set(base + 'logo.gif', image);
+  const refreshed = await disk.resolveItemIconDataUri(item, { ...opts, forceRefresh: true });
+  assert.equal(refreshed.sourceUrl, base + 'logo.gif');
+  assert.equal(refreshed.retryAt, undefined);
+});
+
+test('仓库没有图标且头像下载失败时，短期到期只重试头像，不延长仓库探测期限', async t => {
+  const { assetsCacheDir } = await isolatedMarket(t);
+  const { routes, requests, fetchImpl } = await startReleaseService(t);
+  const opts = { fetchImpl, directOnly: true };
+  const item = { id: 'demo', repoOwner: 'acme', repoName: 'demo' };
+  const avatar = 'https://github.com/acme.png?size=96';
+  const first = await resolveItemIconDataUri(item, opts);
+  assert.equal(first.dataUri, '');
+  assert.ok(first.retryAt <= Date.now() + 30_000 && first.noLogoUntil > first.retryAt);
+  const file = path.join(assetsCacheDir, (await fs.readdir(assetsCacheDir)).find(name => name.startsWith('icon_')));
+  await fs.writeFile(file, JSON.stringify({ ...first, retryAt: Date.now() - 1 }));
+  routes.set(avatar, { headers: { 'content-type': 'image/gif' },
+    body: Buffer.from('R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==', 'base64') });
+  const count = requests.length;
+  const reopened = await import('../server/network.mjs?retry-avatar-only');
+  const second = await reopened.resolveItemIconDataUri(item, opts);
+  assert.deepEqual(requests.slice(count), [avatar]);
+  assert.equal(second.retryAt, first.noLogoUntil);
+  assert.equal(second.sourceUrl, avatar);
+});
+
+test('仓库探测失败只短期复用头像，不将网络错误缓存一天', async t => {
+  await isolatedMarket(t);
+  const { routes, fetchImpl } = await startReleaseService(t);
+  routes.set('https://raw.githubusercontent.com/acme/demo/main/plugin.json', { status: 503 });
+  routes.set('https://github.com/acme.png?size=96', { headers: { 'content-type': 'image/gif' },
+    body: Buffer.from('R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==', 'base64') });
+  const result = await resolveItemIconDataUri({ repoOwner: 'acme', repoName: 'demo' },
+    { fetchImpl, settings: { routeOrder: ['direct'] } });
+  assert.ok(result.dataUri && result.retryAt > Date.now() && result.retryAt <= Date.now() + 30_000);
+});
+
+test('图标与头像全部失败时跨页面和服务重启复用空结果，到期后重试', async t => {
+  const { assetsCacheDir } = await isolatedMarket(t);
+  const { routes, requests, fetchImpl } = await startReleaseService(t);
+  const opts = { fetchImpl, directOnly: true };
+  const item = { id: 'demo', repoOwner: 'acme', iconUrl: 'https://raw.githubusercontent.com/acme/demo/main/icon.gif' };
+  const first = await resolveItemIconDataUri(item, opts);
+  assert.equal(first.dataUri, '');
+  assert.ok(first.retryAt > Date.now() && first.retryAt <= Date.now() + 30_000);
+  assert.deepEqual(await resolveItemIconDataUri(item, opts), first);
+  const disk = await import('../server/network.mjs?empty-icon');
+  assert.deepEqual(await disk.resolveItemIconDataUri(item, opts), first);
+  assert.equal(requests.length, 2);
+  const file = path.join(assetsCacheDir, (await fs.readdir(assetsCacheDir)).find(name => name.startsWith('icon_')));
+  await fs.writeFile(file, JSON.stringify({ ...first, retryAt: Date.now() - 1 }));
+  routes.set(item.iconUrl, { headers: { 'content-type': 'image/gif' },
+    body: Buffer.from('R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==', 'base64') });
+  const reopened = await import('../server/network.mjs?empty-icon-expired');
+  assert.equal((await reopened.resolveItemIconDataUri(item, opts)).sourceUrl, item.iconUrl);
+  assert.equal(requests.length, 3);
+});
+
 test('手动刷新重新读取同地址图标、图片和 README，普通访问复用更新结果', async t => {
   await isolatedMarket(t);
   const { routes, requests, fetchImpl } = await startReleaseService(t);

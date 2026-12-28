@@ -46,6 +46,47 @@ test('older settings default to six hours and saves reject unsupported check int
   assert.ok(Date.parse(schedule.nextCheckAt) > Date.now());
 });
 
+test('另一窗口应用新修订后清除旧调度告警，延迟返回的旧状态不能覆盖新设置', async t => {
+  const home = await fs.mkdtemp(path.join(os.tmpdir(), 'agy-schedule-revision-'));
+  const previous = process.env.AGY_MARKET_HOME_OVERRIDE;
+  process.env.AGY_MARKET_HOME_OVERRIDE = home;
+  t.after(async () => {
+    if (previous === undefined) delete process.env.AGY_MARKET_HOME_OVERRIDE;
+    else process.env.AGY_MARKET_HOME_OVERRIDE = previous;
+    await fs.rm(home, { recursive: true, force: true });
+  });
+  const { root } = await ensureMarketDirs();
+  await handleToolCall('settings_set', { autoCheckUpdates: true });
+  const old = await handleToolCall('updates_schedule_status');
+  const file = path.join(root, 'update-schedule.json');
+  const original = await fs.readFile(file, 'utf8');
+  await fs.writeFile(file, '{');
+  const first = await handleToolCall('settings_set', { updateCheckIntervalHours: 12 });
+  assert.equal(first.scheduleWarning.code, 'INVALID_UPDATE_SCHEDULE');
+  await fs.writeFile(file, original);
+  const second = await handleToolCall('settings_set', { updateCheckIntervalHours: 3 });
+  const latest = await handleToolCall('updates_schedule_status');
+  assert.equal(latest.settingsRevision, second.settingsRevision);
+  const html = await fs.readFile(new URL('../web/src/index.html', import.meta.url), 'utf8');
+  const start = html.indexOf('      function syncScheduleControls(');
+  const end = html.indexOf('      function refreshUpdateScheduleUI(', start);
+  assert.ok(start >= 0 && end > start);
+  const windowState = {
+    scheduleSettingsRevision: first.settingsRevision, scheduleSaveWarning: first.scheduleWarning,
+    automaticExtensionCheck: first.autoCheckUpdates, updateCheckIntervalHours: first.updateCheckIntervalHours,
+    updateCheckSettingsSaving: false
+  };
+  const sync = vm.runInNewContext(html.slice(start, end) + '\nsyncScheduleControls', windowState);
+  sync(old);
+  assert.equal(windowState.updateCheckIntervalHours, 12);
+  assert.equal(windowState.scheduleSaveWarning.code, 'INVALID_UPDATE_SCHEDULE');
+  sync(latest);
+  assert.equal(windowState.scheduleSaveWarning, null);
+  assert.equal(windowState.updateCheckIntervalHours, 3);
+  sync(old);
+  assert.equal(windowState.updateCheckIntervalHours, 3);
+});
+
 test('runtime exposes app-only status and acknowledgement tools and persists manual checks', async (t) => {
   const home = await fs.mkdtemp(path.join(os.tmpdir(), 'agy-scheduler-runtime-'));
   const previousHome = process.env.AGY_MARKET_HOME_OVERRIDE;
@@ -87,7 +128,7 @@ test('extension settings never schedule browser checks and retain the independen
   const checks = [];
   let nextTimer = 0;
   const context = vm.createContext({
-    automaticExtensionCheck: false, automaticMarketInstall: false,
+    automaticExtensionCheck: false, automaticMarketInstall: false, scheduleSettingsRevision: 0,
     marketUpdateTimer: null, updateCheckIntervalHours: 6,
     updateCheckSettingsLoaded: false, managedIds: new Set(['extension']),
     updateCheckSettingsError: '',

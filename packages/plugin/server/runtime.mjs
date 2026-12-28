@@ -784,7 +784,7 @@ async function settingsReceipt(saved, patch, refreshSchedule) {
     try {
       await refreshUpdateSchedule();
     } catch (error) {
-      const code = error.code || (error instanceof SyntaxError ? 'INVALID_UPDATE_SCHEDULE' : 'UPDATE_SCHEDULE_REFRESH_FAILED');
+      const code = error.code || 'UPDATE_SCHEDULE_REFRESH_FAILED';
       console.error('[agy-market:settings] Schedule refresh failed after save', {
         revision: saved.settingsRevision, code, message: error.message
       });

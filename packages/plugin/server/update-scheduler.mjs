@@ -13,6 +13,22 @@ const SETTINGS_POLL_DELAY = 60 * 1000;
 const pendingOperations = new Map();
 const schedulers = new Map();
 
+async function readScheduleInput(file, fallback, kind, validate) {
+  try {
+    const data = await readJsonSafe(file, fallback);
+    if (data === fallback) return fallback;
+    return validate(data);
+  } catch (error) {
+    const code = error.code ? `${kind}_READ_FAILED` : `INVALID_${kind}`;
+    const ErrorType = error instanceof SyntaxError ? SyntaxError : Error;
+    throw Object.assign(new ErrorType(`${path.basename(file)} · ${error.message}`, { cause: error }), { code });
+  }
+}
+
+function isRecord(value) {
+  return value !== null && typeof value === 'object' && !Array.isArray(value);
+}
+
 function emptyState() {
   return {
     version: 1, enabled: false, intervalHours: 6,
@@ -44,6 +60,7 @@ function validateResult(result) {
 function validateState(state) {
   const date = (value) => typeof value === 'string' && (!value || Number.isFinite(Date.parse(value)));
   if (!state || state.version !== 1 || typeof state.enabled !== 'boolean' ||
+      (state.settingsRevision !== undefined && (!Number.isSafeInteger(state.settingsRevision) || state.settingsRevision < 0)) ||
       !UPDATE_CHECK_INTERVAL_HOURS.includes(state.intervalHours) ||
       !['lastAttemptAt', 'lastSuccessAt', 'nextCheckAt'].every((field) => date(state[field])) ||
       typeof state.lastError !== 'string' || !Array.isArray(state.notifications) ||
@@ -179,10 +196,14 @@ export function createUpdateScheduler(dependencies = {}) {
   const setTimer = dependencies.setTimeout || setTimeout;
   const clearTimer = dependencies.clearTimeout || clearTimeout;
   const log = dependencies.log || ((message, detail) => console.error('[agy-market:update-scheduler]', message, detail));
-  const readSettings = dependencies.loadSettings || (async () => ({
-    ...DEFAULT_SETTINGS, ...await readJsonSafe(paths.settingsFile, {})
+  const readSettings = dependencies.loadSettings || (() => readScheduleInput(paths.settingsFile, DEFAULT_SETTINGS, 'SETTINGS', value => {
+    if (!isRecord(value)) throw new Error('设置格式无效');
+    return { ...DEFAULT_SETTINGS, ...value };
   }));
-  const readInstalled = dependencies.loadInstalledState || (() => readJsonSafe(paths.installedFile, { records: {} }));
+  const readInstalled = dependencies.loadInstalledState || (() => readScheduleInput(paths.installedFile, { records: {} }, 'INSTALLED_STATE', value => {
+    if (!isRecord(value?.records)) throw new Error('安装记录格式无效');
+    return value;
+  }));
   const readSkipped = dependencies.isUpdateSkipped || ((id, targetKey) => isUpdateSkipped(id, targetKey, { root: paths.root }));
   const check = dependencies.checkUpdates || ((options) => {
     if (getMarketPaths().root !== paths.root) throw new Error('更新检查配置目录发生变化，请重新创建调度器');
@@ -195,8 +216,8 @@ export function createUpdateScheduler(dependencies = {}) {
   const timestamp = () => new Date(now()).toISOString();
   const readState = async () => {
     const missing = Symbol('missing schedule state');
-    const saved = await readJsonSafe(stateFile, missing);
-    if (saved !== missing) return validateState(saved);
+    const saved = await readScheduleInput(stateFile, missing, 'UPDATE_SCHEDULE', validateState);
+    if (saved !== missing) return saved;
     const value = await settings();
     return { ...emptyState(), enabled: value.autoCheckUpdates, intervalHours: value.updateCheckIntervalHours };
   };
@@ -221,7 +242,10 @@ export function createUpdateScheduler(dependencies = {}) {
   async function settings() {
     const value = await readSettings();
     if (typeof value.autoCheckUpdates !== 'boolean' || !UPDATE_CHECK_INTERVAL_HOURS.includes(value.updateCheckIntervalHours)) {
-      throw new Error('自动更新检查设置无效：autoCheckUpdates 必须为布尔值，间隔必须为 1、3、6、12 或 24 小时');
+      throw Object.assign(new Error('settings.json · 自动更新检查设置无效，开关必须为布尔值，间隔必须为 1、3、6、12 或 24 小时'), { code: 'INVALID_SETTINGS' });
+    }
+    if (value.settingsRevision !== undefined && (!Number.isSafeInteger(value.settingsRevision) || value.settingsRevision < 0)) {
+      throw Object.assign(new Error('settings.json · 设置修订号无效'), { code: 'INVALID_SETTINGS' });
     }
     return value;
   }
@@ -233,6 +257,7 @@ export function createUpdateScheduler(dependencies = {}) {
     const interruptedIds = state.attempt?.ids ? new Set(state.attempt.ids) : null;
     state.enabled = value.autoCheckUpdates;
     state.intervalHours = value.updateCheckIntervalHours;
+    state.settingsRevision = value.settingsRevision ?? 0;
     if (interrupted) {
       state.lastError = `上次扩展更新检查中断（${state.attempt.startedAt}），等待重新检查`;
       log('Recovering interrupted check', { attempt: state.attempt.id, startedAt: state.attempt.startedAt });
