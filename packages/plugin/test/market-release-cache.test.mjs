@@ -6,8 +6,10 @@ import os from 'node:os';
 import { pathToFileURL } from 'node:url';
 import { setTimeout as delay } from 'node:timers/promises';
 import { checkOfficialMarketRelease } from '../server/market-release.mjs';
+import { createZipBuffer } from '../server/tar.mjs';
 import { startReleaseService } from './release-http.mjs';
 import { generateManifest, preparePublication } from '../../../scripts/release-channels.mjs';
+import { buildHostFixture } from '../../../scripts/acceptance/build-host-fixture.mjs';
 
 const feed = 'https://github.com/YunzhouLi-hub/agy-market/releases/latest/download/latest.json';
 const api = 'https://api.github.com/repos/YunzhouLi-hub/agy-market/releases?per_page=20';
@@ -15,17 +17,17 @@ const checksum = feed.replace('latest.json', 'sha256sums.txt');
 const raw = 'https://raw.githubusercontent.com/YunzhouLi-hub/agy-market/release-channel/latest.json';
 
 async function setup(t) {
+  const service = await startReleaseService(t);
   const home = await fs.mkdtemp(path.join(os.tmpdir(), 'agy-release-check-'));
   const old = process.env.AGY_MARKET_HOME_OVERRIDE;
   process.env.AGY_MARKET_HOME_OVERRIDE = home;
   t.after(async () => {
     if (old === undefined) delete process.env.AGY_MARKET_HOME_OVERRIDE;
     else process.env.AGY_MARKET_HOME_OVERRIDE = old;
-    await fs.rm(home, { recursive: true, force: true });
+    await fs.rm(home, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
   });
   const manifestPath = path.join(home, 'plugin.json');
   await fs.writeFile(manifestPath, JSON.stringify({ version: '1.0.0' }));
-  const service = await startReleaseService(t);
   const check = (automatic, requireAvailable = false) =>
     checkOfficialMarketRelease({ automatic, requireAvailable, manifestPath, fetchImpl: service.fetchImpl });
   const publish = version => service.routes.set(feed, {
@@ -127,6 +129,105 @@ test('a rate-limited tagged checksum stays unavailable through manual rechecks u
   assert.equal(requests.filter(url => url === tagged).length, 1);
   assert.ok(!requests.some(url => url.endsWith('.zip')));
 });
+
+test('failed checks retain the confirmed digest when only the API and tag recover', async t => {
+  const { routes, requests, check, publishApi, updater, fetchImpl } = await packagedMarket(t);
+  const { stageMarketSelfUpdate } = await updater();
+  const tagged = checksum.replace('latest/download', 'download/v1.1.0');
+  const filename = '  agy-market-v1.1.0.zip';
+  const stage = () => stageMarketSelfUpdate({ expectedVersion: '1.1.0' }, { fetchImpl });
+  publishApi('1.1.0');
+  routes.set(checksum, { body: 'a'.repeat(64) + filename });
+  assert.equal((await check(false)).sha256, 'a'.repeat(64));
+  routes.set(tagged, { status: 503 });
+  await assert.rejects(stage, /503/);
+  routes.delete(checksum);
+  assert.equal((await check(false)).status, 'unavailable');
+  routes.set(tagged, { body: 'b'.repeat(64) + filename });
+  await assert.rejects(stage, { code: 'conflicting-manifests' });
+  assert.ok(!requests.some(url => url.endsWith('.zip')));
+  assert.equal((await check(true)).issues[0].code, 'conflicting-manifests');
+  routes.set(tagged, { body: 'a'.repeat(64) + filename });
+  assert.equal((await check(false)).status, 'unavailable');
+  routes.set(checksum, routes.get(tagged));
+  assert.equal((await check(false)).status, 'update-available');
+});
+
+test('a failed ZIP check preserves the tagged digest through API-only retries', async t => {
+  const { routes, requests, check, publishApi, updater, fetchImpl } = await packagedMarket(t);
+  const { stageMarketSelfUpdate } = await updater();
+  const tagged = checksum.replace('latest/download', 'download/v1.1.0');
+  const file = 'agy-market-v1.1.0.zip';
+  const archive = tagged.replace('sha256sums.txt', file);
+  const stage = () => stageMarketSelfUpdate({ expectedVersion: '1.1.0' }, { fetchImpl });
+  publishApi('1.1.0');
+  routes.set(tagged, { body: 'a'.repeat(64) + '  ' + file });
+  routes.set(archive, { body: createZipBuffer([{ path: 'agy-market/plugin.json', content: '{}' }]) });
+  await assert.rejects(stage, { code: 'invalid-zip-sha256' });
+  assert.equal((await check(true)).status, 'unavailable');
+  assert.equal((await check(false)).sha256, 'a'.repeat(64));
+  routes.set(tagged, { body: 'b'.repeat(64) + '  ' + file });
+  await assert.rejects(stage, { code: 'conflicting-manifests' });
+  assert.equal((await check(true)).issues[0].code, 'conflicting-manifests');
+  assert.equal(requests.filter(url => url === archive).length, 1);
+  routes.set(tagged, { body: 'a'.repeat(64) + '  ' + file });
+  assert.equal((await check(false)).status, 'update-available');
+});
+
+for (const change of ['conflict', 'different digest', 'new version', 'unavailable', 'same digest']) {
+  test('recheck during ZIP download before queuing: ' + change, async t => {
+    const { home, routes, fetchImpl } = await setup(t);
+    const fixture = await buildHostFixture(path.join(home, 'host'));
+    process.env.AGY_MARKET_HOME_OVERRIDE = fixture.home;
+    await preparePublication(path.dirname(fixture.runningRoot), 'v' + fixture.initialVersion, {}, 'configure');
+    const server = pathToFileURL(path.join(fixture.runningRoot, 'server', 'market-release.mjs'));
+    const { checkOfficialMarketRelease: check } = await import(server);
+    const { stageMarketSelfUpdate, cancelMarketSelfUpdate, getMarketUpdateStatus } =
+      await import(new URL('./market-self-update.mjs', server));
+    const expectedVersion = fixture.targetVersion;
+    const file = 'agy-market-v' + expectedVersion + '.zip';
+    const zip = await fs.readFile(path.join(fixture.output, 'release', file));
+    const manifest = generateManifest({}, expectedVersion, zip, '', '');
+    const tagged = checksum.replace('latest/download', 'download/v' + expectedVersion);
+    routes.set(tagged, { body: manifest.sha256 + '  ' + file });
+    routes.set(feed, { body: JSON.stringify(manifest) });
+    routes.set(raw, routes.get(feed));
+    let started;
+    const downloading = new Promise(resolve => { started = resolve; });
+    routes.set(tagged.replace('sha256sums.txt', file), response => started(response));
+    const job = stageMarketSelfUpdate({ expectedVersion }, { fetchImpl });
+    const response = await Promise.race([downloading, job]);
+    if (change === 'conflict' || change === 'different digest') {
+      routes.set(raw, { body: JSON.stringify({ ...manifest, sha256: 'b'.repeat(64) }) });
+    }
+    if (change === 'different digest') routes.set(feed, routes.get(raw));
+    if (change === 'new version') {
+      routes.set(feed, { body: JSON.stringify(generateManifest({}, '99.0.0', zip, '', '')) });
+      routes.set(raw, routes.get(feed));
+    }
+    if (change === 'unavailable') {
+      routes.delete(feed);
+      routes.delete(raw);
+    }
+    const checked = await check({ fetchImpl });
+    response.end(zip);
+    const result = await job.catch(error => ({ status: 'rejected', error }));
+    if (result.status === 'queued') await cancelMarketSelfUpdate({ jobId: result.jobId });
+    if (change === 'same digest') {
+      assert.equal(result.status, 'queued');
+      return;
+    }
+    assert.equal(result.status, 'rejected');
+    assert.equal((await getMarketUpdateStatus()).status, 'failed');
+    if (change === 'conflict') {
+      assert.equal(checked.issues[0].code, 'conflicting-manifests');
+      assert.equal(result.error.code, 'conflicting-manifests');
+    } else {
+      assert.equal(result.error.code, 'release-changed');
+    }
+    assert.deepEqual(await check({ automatic: true, fetchImpl }), checked);
+  });
+}
 
 test('install cannot discard the last confirmed checksum when latest goes offline', async t => {
   const { routes, requests, publishApi, check, updater, fetchImpl } = await packagedMarket(t);

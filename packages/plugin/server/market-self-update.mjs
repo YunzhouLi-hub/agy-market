@@ -20,7 +20,7 @@ import {
 import { fetchWithFallback } from './network.mjs';
 import { releaseConfig } from './release-config.mjs';
 import { downloadSignedPackage } from './release-channels.mjs';
-import { checkOfficialMarketRelease, recordMarketPackageFailure } from './market-release.mjs';
+import { checkOfficialMarketRelease, recordMarketPackageFailure, withVerifiedMarketRelease } from './market-release.mjs';
 import { getMarketPaths, loadSettings } from './state.mjs';
 import { safeExtractZip } from './tar.mjs';
 import { OFFICIAL_MARKET_REPOSITORY } from './update-policy.mjs';
@@ -324,12 +324,13 @@ async function prepareMarketUpdate({ target, jobDir, resultFile }, expectedVersi
       if (!stat.isFile() || !stat.size) throw new Error('Invalid official package file: ' + file);
     }
     const packageDigest = await marketUpdatePackageDigest(candidate);
-    signal.throwIfAborted();
-    job.cancellable = false;
-    const queued = { status: 'queued', ownerPid, installedVersion, version: expectedVersion, packageDigest, jobId };
-    await writeMarketUpdateJson(stateFile, queued);
-    await (options.launchWorker || launchUpdateWorker)(jobDir, jobId);
-    await writeMarketUpdateJson(stateFile, { ...queued, ready: true });
+    await withVerifiedMarketRelease(release, zip.length, signal, async () => {
+      job.cancellable = false;
+      const queued = { status: 'queued', ownerPid, installedVersion, version: expectedVersion, packageDigest, jobId };
+      await writeMarketUpdateJson(stateFile, queued);
+      await (options.launchWorker || launchUpdateWorker)(jobDir, jobId);
+      await writeMarketUpdateJson(stateFile, { ...queued, ready: true });
+    });
     console.error('[agy-market:self-update] Verified and queued', expectedVersion);
     const hot = process.argv[2] === '--agy-market-runtime' && !options.launchWorker;
     return { status: 'queued', version: expectedVersion, jobId, canCancel: !hot && !options.launchWorker,
