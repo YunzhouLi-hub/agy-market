@@ -418,7 +418,7 @@
                 <span data-icon="RefreshCw" aria-hidden="true"></span>
                 <span data-i18n="btnRefreshCatalog">刷新市场目录</span>
               </button>
-              <button type="button" id="btn-clear-asset-cache" class="btn" style="padding:3px 10px;" data-i18n="btnClearAssets">重置网络 &amp; 清图标缓存</button>
+              <button type="button" id="btn-clear-asset-cache" class="btn" style="padding:3px 10px;" data-i18n="btnClearAssets">重置网络并清理图片缓存</button>
               <button type="button" id="btn-clear-all-cache" class="btn" style="padding:3px 10px;" data-i18n="btnClearAllCache">清全量缓存并重建</button>
             </div>
           </div>
@@ -443,7 +443,7 @@
             <span id="diag-net-cooldowns" style="font-size:11.5px;color:var(--text-2);">-</span>
           </div>
           <div class="panel-row">
-            <span data-i18n="diagCacheLabel">本地图标 / 目录缓存占用</span>
+            <span data-i18n="diagCacheLabel">图片与目录缓存占用</span>
             <span id="diag-cache-usage" style="font-size:11.5px;color:var(--text-2);">-</span>
           </div>
           <div class="panel-row">
@@ -574,6 +574,8 @@
             <textarea id="setting-mirrors" class="field-textarea" placeholder="https://ghfast.top/&#10;https://ghproxy.net/"></textarea>
             <label style="font-size:11.5px;color:var(--text-2);" data-i18n="settingsCatalogUrlLabel">云端索引地址</label>
             <input id="setting-catalog-url" class="field-input" style="font-family:var(--font-mono);font-size:11.5px;" />
+            <label for="setting-asset-cache" data-i18n="assetCacheLabel">图标与预览图缓存上限（50–2048 MiB）</label>
+            <input id="setting-asset-cache" class="field-input" type="number" value="300" min="50" max="2048" required />
             <label style="font-size:11.5px;color:var(--text-2);" data-i18n="settingsTokenLabel">GitHub 访问令牌（可选，提高下载限额与云同步用，永不外传）</label>
             <input id="setting-token" class="field-input" type="password" autocomplete="new-password" placeholder="可选填写" />
             <button type="button" id="btn-clear-token" class="btn" data-i18n="btnClearToken" hidden>清除已保存的令牌</button>
@@ -1162,6 +1164,7 @@
           settingsRouteOrderLabel: '首次尝试线路的顺序',
           settingsRouteHelp: 'README、图标等公开内容优先使用同类请求最近验证成功的线路。带令牌的请求与官方安装包走直连，短暂断线时自动重试。',
           settingsMirrorsLabel: '内置回退镜像列表（每行一个 https:// 前缀）',
+          assetCacheLabel: '图标与预览图缓存上限（50–2048 MiB）',
           settingsCatalogUrlLabel: '云端索引源（catalog.json URL）',
           settingsTokenLabel: '可选 GitHub PAT（提升侧载限额 / Gist 同步，永不导出至清单）',
           btnClearToken: '清除已保存的令牌',
@@ -1201,14 +1204,14 @@
           catalogRetry: '重试',
           catalogRefreshSuccess: '市场目录已刷新',
           catalogRefreshFailed: '刷新市场目录失败',
-          btnClearAssets: '重置网络 & 清图标缓存',
+          btnClearAssets: '重置网络并清理图片缓存',
           btnClearAllCache: '清全量缓存并重建',
           diagBackendLabel: '扩展市场后台服务',
           diagCatalogLabel: '目录来源与更新时间',
           diagCliLabel: '本机 agy CLI 探测',
           diagWorkingRoutesLabel: '最近成功的加速线路',
           diagCooldownLabel: '线路冷却状态',
-          diagCacheLabel: '本地图标 / 目录缓存占用',
+          diagCacheLabel: '图片与目录缓存占用',
           diagConfigProtectLabel: '系统核心配置保护',
           settingBlockScriptsLabel: '默认禁用高危安装脚本（安全模式，绝不自动运行）',
           installedUpdateCheckTitle: '更新检查',
@@ -1396,6 +1399,7 @@
           settingsRouteOrderLabel: 'Initial Route Order',
           settingsRouteHelp: 'Public content such as READMEs and icons reuses the last verified route for that request type. Requests with tokens and official packages use direct connections with a retry after a temporary interruption.',
           settingsMirrorsLabel: 'Built-in Fallback Mirrors (one https:// prefix per line)',
+          assetCacheLabel: 'Icon and preview cache limit (50–2048 MiB)',
           settingsCatalogUrlLabel: 'Remote Catalog URL (catalog.json)',
           settingsTokenLabel: 'Optional GitHub PAT (Higher rate limit / Gist sync, never exported)',
           btnClearToken: 'Clear saved token',
@@ -1435,7 +1439,7 @@
           catalogRetry: 'Retry',
           catalogRefreshSuccess: 'Market catalog refreshed',
           catalogRefreshFailed: 'Catalog refresh failed',
-          btnClearAssets: 'Reset Network & Clear Icons',
+          btnClearAssets: 'Reset Network & Clear Images',
           btnClearAllCache: 'Clear All & Rebuild',
           diagBackendLabel: 'Market MCP Server',
           diagCatalogLabel: 'Catalog Source & Sync Time',
@@ -1878,6 +1882,9 @@
         imageCache.clear();
         proxiedIconCache.clear();
         readmePreviewCache.clear();
+        for (const card of document.querySelectorAll('#catalog-grid [data-card-id]')) {
+          if (card.mediaRetryAt) card.mediaRetryAt = 0;
+        }
       }
 
       function invalidateCatalogPages() {
@@ -1952,6 +1959,10 @@
                 if (dataUri) applyResolvedIconToDom(id, dataUri, targets);
               } catch (error) {
                 console.warn('[agy-market:catalog] Icon unavailable', id, error.message);
+                for (const target of targets) {
+                  const card = target.closest('[data-card-id]');
+                  if (card) card.mediaRetryAt = Date.now() + 30_000;
+                }
               }
             })
           );
@@ -2450,7 +2461,7 @@
         return `${t('catalogVerifiedHint')} · ${item.verifiedCommit.slice(0, 12)}${time ? ` · ${new Date(time).toLocaleString(lang)}` : ''}`;
       }
 
-      const catalogCardLayout = new ResizeObserver((entries) => {
+      function sizeCatalogCards(entries) {
         const grid = entries[0]?.target.parentElement;
         if (!grid?.classList.contains('catalog-masonry')) return;
         const { gridAutoRows, columnGap } = getComputedStyle(grid);
@@ -2462,6 +2473,11 @@
           const span = 'span ' + Math.max(1, Math.ceil((height + gap) / rowHeight));
           if (target.style.gridRowEnd !== span) target.style.gridRowEnd = span;
         }
+      }
+
+      const catalogCardLayout = new ResizeObserver(entries => {
+        sizeCatalogCards(entries);
+        scheduleViewportSave();
       });
 
       function observeCatalogLayout(grid, enabled = true) {
@@ -2490,7 +2506,10 @@
           const item = itemsById.get(target.dataset.cardId);
           if (target.isConnected && isIntersecting && item) {
             void hydrateVisibleIcons([item]);
-            void hydrateCatalogCardMedia(target, item);
+            void hydrateCatalogCardMedia(target, item).finally(() => {
+              target.mediaResolved = true;
+              target.querySelector('.catalog-screenshots')?.classList.remove('pending-preview');
+            });
           }
         }
       }, { rootMargin: '160px' });
@@ -2500,6 +2519,7 @@
         if (!media) return;
         const known = [...media.querySelectorAll('img[data-catalog-image]')];
         const loaded = await Promise.all(known.map(loadCatalogScreenshot));
+        if (loaded.includes(false)) card.mediaRetryAt = Date.now() + 30_000;
         if (!card.isConnected || loaded.some(Boolean) || !item.readmeUrl) return;
         const key = JSON.stringify([item.id, item.readmeUrl, item.latest?.commitSha]);
         try {
@@ -2511,9 +2531,11 @@
           if (!card.isConnected) return;
           const failed = new Set(known.map((image) => image.dataset.catalogImage));
           media.innerHTML = catalogScreenshotImages(screenshots.filter((url) => !failed.has(url)));
-          await Promise.all([...media.querySelectorAll('img[data-catalog-image]')].map(loadCatalogScreenshot));
+          const previews = await Promise.all([...media.querySelectorAll('img[data-catalog-image]')].map(loadCatalogScreenshot));
+          if (previews.includes(false)) card.mediaRetryAt = Date.now() + 30_000;
         } catch (error) {
           console.warn('[agy-market:catalog] README previews unavailable', item.id, error.message);
+          card.mediaRetryAt = Date.now() + 30_000;
         }
       }
 
@@ -2655,7 +2677,6 @@
         const risk = item.riskHint || 'medium';
         const riskLabel = risk === 'low' ? t('riskLow') : risk === 'high' ? t('riskHigh') : t('riskMed');
         const stars = item.stats?.stars ?? item.stars ?? 0;
-        const isSel = selectedItem?.id === item.id;
         const isIncompatibleOs = Boolean(
           ['windows', 'macos', 'linux'].includes(hostPlatform) && Array.isArray(item.platforms) && item.platforms.length > 0 && !item.platforms.includes(hostPlatform)
         );
@@ -2670,7 +2691,7 @@
           : `<button class="btn ${isUpdatable ? 'btn-emerald' : isInstalled ? 'btn-installed' : ''}" data-install="${escapeHtml(sourceId)}">${isUpdatable ? (enMode ? '↑ Update' : '↑ 更新') : isInstalled ? (enMode ? '✓ Installed' : '✓ 已安装') : (enMode ? 'Install' : '扫描安装')}</button>`;
 
         return `
-          <article class="glass-slab ext-card ${isSel ? 'selected' : ''}" data-card-id="${escapeHtml(item.id)}">
+          <article class="glass-slab ext-card" data-card-id="${escapeHtml(item.id)}">
             <div class="card-row-1">
               <div class="card-title-grp">
                 <span class="orig-icon" data-icon-id="${escapeHtml(item.id)}">${fallbackIconSvg(item)}</span>
@@ -2715,9 +2736,10 @@
         return ids.has(item.id) || (item.catalogAliases || []).some((id) => ids.has(id));
       }
 
-      function bindCardActions(container) {
-        screenshotObserver.disconnect();
+      function bindCardActions(container, signatures) {
         container.querySelectorAll('[data-card-id]').forEach((card) => {
+          card.catalogSignature = signatures?.get(card.dataset.cardId);
+          card.classList.toggle('selected', card.dataset.cardId === selectedItem?.id);
           screenshotObserver.observe(card);
           card.addEventListener('click', (e) => {
             if (e.target.closest('button')) return;
@@ -2725,7 +2747,7 @@
             const found = catalogItems.find((x) => x.id === id);
             if (found) {
               selectItem(found, true);
-              container.querySelectorAll('[data-card-id]').forEach((el) => {
+              card.parentElement.querySelectorAll('[data-card-id]').forEach((el) => {
                 el.classList.toggle('selected', el.getAttribute('data-card-id') === id);
               });
               if (document.body.classList.contains('aux-sim') || window.innerWidth <= 1220) {
@@ -2767,7 +2789,7 @@
       }
 
       function scrollCatalogTop() {
-        const scroller = document.getElementById(currentPage === 'installed' ? 'catalog-grid' : 'center-scroll-body');
+        const scroller = currentPage === 'installed' ? document.getElementById('catalog-grid') : catalogScroller();
         if (scroller && typeof scroller.scrollTo === 'function') {
           scroller.scrollTo({ top: 0, behavior: 'smooth' });
         } else if (scroller) {
@@ -3361,11 +3383,40 @@
         showActivationModal({ ...result.activationGuide, targetPath: result.targetPath, message });
       }
 
+      function reconcileCatalogCards(grid, markup, signatures) {
+        const remaining = new Map([...grid.children].map(card => [card.dataset.cardId, card]));
+        const template = document.createElement('template');
+        for (const [index, item] of catalogItems.entries()) {
+          let card = remaining.get(item.id);
+          if (card?.catalogSignature === signatures.get(item.id) && !(card.mediaRetryAt <= Date.now())) {
+            remaining.delete(item.id);
+            card.classList.toggle('selected', selectedItem?.id === item.id);
+          } else {
+            template.innerHTML = markup[index];
+            bindCardActions(template.content, signatures);
+            const replacement = template.content.firstElementChild;
+            if (card) {
+              screenshotObserver.unobserve(card);
+              card.replaceWith(replacement);
+              remaining.delete(item.id);
+            }
+            card = replacement;
+          }
+          if (grid.children[index] !== card) grid.insertBefore(card, grid.children[index] || null);
+        }
+        for (const card of remaining.values()) {
+          screenshotObserver.unobserve(card);
+          card.remove();
+        }
+      }
+
       function renderCatalogGrid() {
         const grid = document.getElementById('catalog-grid');
-        observeCatalogLayout(grid, false);
-        screenshotObserver.disconnect();
         const notice = catalogLoadNotice?.view === currentPage ? catalogLoadNotice : null;
+        if (notice || !catalogItems.length) {
+          observeCatalogLayout(grid, false);
+          screenshotObserver.disconnect();
+        }
         const loading = notice?.status === 'loading';
         grid.setAttribute('aria-busy', String(loading));
         document.getElementById('catalog-list-status').textContent = loading ? t('catalogLoading') : '';
@@ -3397,9 +3448,17 @@
           document.getElementById('pagination-bar').classList.add('hidden');
           return;
         }
-        grid.innerHTML = catalogItems.map(cardHtml).join('');
+        const markup = catalogItems.map(cardHtml);
+        const signatures = new Map(catalogItems.map((item, index) => [
+          item.id, JSON.stringify([markup[index], item.iconUrl, item.readmeUrl, item.repo, item.latest?.commitSha])
+        ]));
+        if (!grid.childElementCount || !grid.firstElementChild.hasAttribute('data-card-id')) {
+          grid.innerHTML = markup.join('');
+          bindCardActions(grid, signatures);
+        } else {
+          reconcileCatalogCards(grid, markup, signatures);
+        }
         observeCatalogLayout(grid);
-        bindCardActions(grid);
 
         renderPaginationBar({
           totalCount: catalogFilteredTotal,
@@ -3410,8 +3469,10 @@
         });
       }
 
-      async function loadCatalog(forceRefresh = false, page = 1, append = false) {
+      async function loadCatalog(forceRefresh = false, page = 1, append = false, restore = {}) {
         if (forceRefresh) invalidateCatalogPages();
+        const grid = document.getElementById('catalog-grid');
+        grid.inert = false;
         const request = ++catalogLoadSeq;
         const requestedView = currentPage;
         const requestedCategory = currentSubCat;
@@ -3483,7 +3544,7 @@
             (!syncAtRequest.generatedAt || (entry.result.generatedAt === syncAtRequest.generatedAt &&
               entry.result.syncedAt === syncAtRequest.syncedAt)));
           if (!reusable) {
-            entry = { pending: callAppTool('catalog_list', args) };
+            entry = { pending: callAppTool('catalog_list', { ...args, rememberPage: !!args.section }) };
           }
           if (cache.size >= 32) cache.delete(cache.keys().next().value);
           cache.set(key, entry);
@@ -3491,8 +3552,12 @@
           if (fromCache) {
             res = entry.result;
           } else {
-            catalogLoadNotice = { view: requestedView, status: 'loading' };
-            renderCatalogGrid();
+            if (restore.snapshot && !query && statusFilter === 'all' && args.section === restore.snapshot.context.section) {
+              displayPageSnapshot(restore.snapshot, restore.position);
+            } else if (!restore.background || !catalogItems.length || catalogLoadNotice) {
+              catalogLoadNotice = { view: requestedView, status: 'loading' };
+              renderCatalogGrid();
+            }
             res = await entry.pending;
             if (!Array.isArray(res?.items)) throw new Error('Unexpected catalog response');
             if (verifiedOnly && res.verifiedOnly !== true) throw new Error(t('catalogVerifiedUnsupported'));
@@ -3507,6 +3572,11 @@
             elapsedMs: Math.round(performance.now() - startedAt), error: err
           });
           if (isCurrent()) {
+            grid.inert = false;
+            if (restore.background && catalogItems.length && !catalogLoadNotice) {
+              showToast(humanizeError(err), 'error');
+              return null;
+            }
             catalogLoadNotice = { view: requestedView, status: 'failed', message: humanizeError(err), page, append, forceRefresh };
             if (catalogIntakeState.status === 'loading') {
               catalogIntakeState = { status: 'failed' };
@@ -3517,6 +3587,8 @@
           return null;
         }
         if (!isCurrent()) return res;
+        const previewShown = grid.inert;
+        grid.inert = false;
         if (!fromCache && syncAtRequest.generatedAt &&
             (syncAtRequest.generatedAt !== res.generatedAt || syncAtRequest.syncedAt !== res.syncedAt)) {
           invalidateCatalogPages();
@@ -3554,7 +3626,6 @@
         catalogFilteredTotal = res.filteredCount ?? catalogItems.length;
         catalogTotalPages = res.totalPages ?? 1;
         currentCatalogPage = res.page ?? 1;
-        rememberMarketPosition();
 
         if (currentPage === 'plugins' && currentSubCat === 'all' && !query && !verifiedOnly && !append && incoming.length > 0) {
           featuredPluginsCache = incoming.slice(0, 7);
@@ -3584,6 +3655,10 @@
         renderCatPills();
         renderPrismDeck();
         renderCatalogGrid();
+        if (!previewShown && restore.position?.snapshotId && restore.position.snapshotId === res.snapshotId) {
+          restoreViewport(restore.position);
+        }
+        rememberMarketPosition(res.snapshotId);
 
         const updatedSelection = selectedItem && catalogItems.find((item) => item.id === selectedItem.id);
         if (updatedSelection) {
@@ -3796,7 +3871,7 @@
             }
             invalidateCatalogPages();
             if (['plugins', 'themes', 'skills-mcp', 'saved'].includes(currentPage)) {
-              if (await loadCatalog(false, currentCatalogPage) === null) {
+              if (await loadCatalog(false, currentCatalogPage, false, { background: true }) === null) {
                 announcement.textContent = t('catalogLoadFailed');
                 return;
               }
@@ -4055,8 +4130,92 @@
         }
       }
 
-      function rememberMarketPosition() {
+      function catalogScroller() {
+        const scroller = document.getElementById('center-scroll-body');
+        return getComputedStyle(scroller).overflowY === 'visible' ? document.scrollingElement : scroller;
+      }
+
+      function catalogGridOffset(scroller) {
+        const origin = scroller === document.scrollingElement ? 0 : scroller.getBoundingClientRect().top;
+        return Math.round(document.getElementById('catalog-grid').getBoundingClientRect().top - origin + scroller.scrollTop);
+      }
+
+      function restoreViewport(position) {
+        const grid = document.getElementById('catalog-grid');
+        const cards = [...grid.children];
+        for (const [i, card] of cards.entries()) {
+          const media = card.querySelector('.catalog-screenshots:empty');
+          const previewHeight = position.layout?.[i]?.[2];
+          if (media && previewHeight && !card.mediaResolved) {
+            media.style.setProperty('--preview-height', previewHeight + 'px');
+            media.classList.add('pending-preview');
+          }
+        }
+        const entries = cards.map((target, i) => {
+          const saved = position.layout?.[i];
+          const height = saved?.[0] === target.offsetWidth && saved[1] ? saved[1] : target.offsetHeight;
+          return { target, borderBoxSize: [{ blockSize: height }] };
+        });
+        sizeCatalogCards(entries);
+        const scroller = catalogScroller();
+        const delta = position.gridOffset !== undefined && position.scrollTop > position.gridOffset
+          ? catalogGridOffset(scroller) - position.gridOffset : 0;
+        scroller.scrollTo({ top: position.scrollTop + delta, behavior: 'instant' });
+      }
+
+      function displayPageSnapshot(snapshot, position) {
+        catalogLoadNotice = null;
+        catalogItems = snapshot.items;
+        catalogFilteredTotal = snapshot.filteredCount;
+        catalogTotalPages = snapshot.totalPages;
+        sectionCounts = snapshot.sectionCounts;
+        domainCounts = snapshot.domainCounts;
+        pluginCategories = snapshot.pluginDomains;
+        catalogMatches = { query: '', matchCounts: snapshot.matchCounts, verifiedCount: snapshot.verifiedCount, grouped: snapshot.context.groupByRepo };
+        updateCounters();
+        renderCatPills();
+        renderCatalogGrid();
+        const grid = document.getElementById('catalog-grid');
+        grid.inert = true;
+        grid.setAttribute('aria-busy', 'true');
+        restoreViewport(position);
+        console.info('[agy-market:catalog] Restored local page', currentPage, snapshot.page, snapshot.items.length);
+      }
+
+      let viewportTimer;
+      function saveViewport() {
+        clearTimeout(viewportTimer);
+        const view = catalogTabPositions.get(currentPage);
+        if (!view?.snapshotId || catalogLoadNotice || view.pageNumber !== currentCatalogPage ||
+            view.category !== currentSubCat || document.getElementById('catalog-grid').inert) return;
+        rememberMarketPosition(view.snapshotId);
+      }
+
+      function scheduleViewportSave() {
+        clearTimeout(viewportTimer);
+        viewportTimer = setTimeout(saveViewport, 200);
+      }
+
+      document.getElementById('center-scroll-body').addEventListener('scroll', scheduleViewportSave, { passive: true });
+      window.addEventListener('scroll', scheduleViewportSave, { passive: true });
+      window.addEventListener('pagehide', saveViewport);
+      document.addEventListener('visibilitychange', () => {
+        if (document.hidden) saveViewport();
+      });
+
+      function rememberMarketPosition(snapshotId) {
         const view = { page: currentPage, category: currentSubCat, pageNumber: currentCatalogPage };
+        if (snapshotId) {
+          const cards = [...document.getElementById('catalog-grid').children];
+          view.snapshotId = snapshotId;
+          view.pageSize = currentPageSize;
+          const scroller = catalogScroller();
+          view.scrollTop = Math.max(0, Math.round(scroller.scrollTop));
+          view.gridOffset = catalogGridOffset(scroller);
+          view.layout = cards.map(card => [
+            card.offsetWidth, card.offsetHeight, card.querySelector('.catalog-screenshots')?.offsetHeight || 0
+          ]);
+        }
         catalogTabPositions.set(currentPage, view);
         const key = JSON.stringify(view);
         if (!marketViewReady || document.body.classList.contains('inline-mode-body') || marketViewPosition === key) return;
@@ -4067,7 +4226,17 @@
         });
       }
 
-      async function switchPage(page, position = catalogTabPositions.get(page)) {
+      async function switchPage(page, position = catalogTabPositions.get(page), snapshot) {
+        if (marketNavigationSeq && currentPage !== page) saveViewport();
+        document.getElementById('catalog-grid').inert = false;
+        if (snapshot) {
+          currentPageSize = snapshot.pageSize;
+          document.getElementById('risk-filter').value = snapshot.context.riskHint;
+          document.getElementById('platform-filter').value = snapshot.context.platform;
+          document.getElementById('sort-select').value = snapshot.context.sort;
+          document.getElementById('verified-filter').checked = snapshot.context.verifiedOnly;
+          document.getElementById('group-repos').checked = snapshot.context.groupByRepo;
+        }
         marketNavigationSeq += 1;
         clearTimeout(searchDebounce);
         if (currentPage !== page) {
@@ -4083,7 +4252,7 @@
         searchTerms[searchScope(page)] = input.value;
         document.getElementById('btn-search-clear').classList.toggle('hidden', !input.value);
         document.getElementById('sideload-banner').classList.add('hidden');
-        document.getElementById('center-scroll-body').scrollTop = 0;
+        catalogScroller().scrollTo({ top: 0, behavior: 'instant' });
         currentSubCat = position?.category || 'all';
         currentCatalogPage = position?.pageNumber || 1;
         if (page !== 'installed') inspectedInstalledId = null;
@@ -4092,7 +4261,7 @@
         });
         renderCatPills();
         renderCurrentView({ renderCatalog: false });
-        if (['plugins', 'themes', 'skills-mcp', 'saved'].includes(page)) return loadCatalog(false, currentCatalogPage, false);
+        if (['plugins', 'themes', 'skills-mcp', 'saved'].includes(page)) return loadCatalog(false, currentCatalogPage, false, { position, snapshot });
         rememberMarketPosition();
         if (page === 'installed') {
           await Promise.all([
@@ -6218,8 +6387,8 @@
             const maxMb = (d.cache.maxAssetBytes / (1024 * 1024)).toFixed(0);
             const catMb = d.cache.hasCatalogCache ? (d.cache.catalogCacheBytes / (1024 * 1024)).toFixed(1) : '0';
             cacheEl.textContent = enMode
-              ? `Icons: ${d.cache.assetFiles} files (${assetMb} / ${maxMb} MiB) · Catalog cache: ${catMb} MiB`
-              : `图标代理：${d.cache.assetFiles} 项（${assetMb} / ${maxMb} MiB）· 本地目录缓存：${catMb} MiB`;
+              ? `Icons and previews: ${d.cache.assetFiles} files (${assetMb} / ${maxMb} MiB) · Catalog cache: ${catMb} MiB`
+              : `图标与预览图：${d.cache.assetFiles} 项（${assetMb} / ${maxMb} MiB）· 本地目录缓存：${catMb} MiB`;
           }
           document.getElementById('diagnostics-error').hidden = true;
         } catch (error) {
@@ -6288,6 +6457,7 @@
         }
         document.getElementById('setting-mirrors').value = Array.isArray(s.mirrors) ? s.mirrors.join('\n') : '';
         applyCatalogSource(s.catalogUrl);
+        document.getElementById('setting-asset-cache').value = s.assetCacheMiB ?? 300;
         document.getElementById('gist-id').value = s.gistId || '';
         document.getElementById('webdav-url').value = s.webdavUrl || '';
         document.getElementById('webdav-user').value = s.webdavUser || '';
@@ -7484,7 +7654,7 @@
       document.getElementById('btn-clear-asset-cache').addEventListener('click', async () => {
         await callAppTool('cache_clear', { assets: true, catalog: false });
         clearMediaCaches();
-        showToast(lang === 'en' ? 'Network circuit breakers reset & icon cache cleared.' : '已重置网络熔断状态并清空本机图标缓存');
+        showToast(lang === 'en' ? 'Network circuit breakers reset & image cache cleared.' : '已重置网络熔断状态并清空本机图片缓存');
         await loadDiagnostics();
       });
       document.getElementById('btn-clear-all-cache').addEventListener('click', async () => {
@@ -7580,7 +7750,10 @@
           const routeOrder = routeOrderRaw.split(',').map((s) => s.trim()).filter(Boolean);
           const token = document.getElementById('setting-token').value.trim();
           const section = settingsSection;
+          const assetLimit = document.getElementById('setting-asset-cache');
+          if (section === 'settings-network' && !assetLimit.reportValidity()) return;
           const saved = await saveFormChanges(section === 'settings-network' ? {
+            assetCacheMiB: assetLimit.valueAsNumber,
             proxyPrefix: document.getElementById('setting-proxy').value.trim(),
             routeOrder,
             mirrors,
@@ -7765,7 +7938,7 @@
             if (hostPlatform !== 'browser' && !document.body.classList.contains('inline-mode-body')) void refreshMarketCatalog();
           });
           const navigationAtStart = marketNavigationSeq;
-          const positionRequest = callAppTool('market_view_state').catch((error) => {
+          const positionRequest = callAppTool('market_view_state', { restorePage: true }).catch((error) => {
             console.warn('[agy-market:catalog] Could not restore page position', error.message);
             return null;
           });
@@ -7780,7 +7953,8 @@
             loadMarketUpdateStatus(),
             loadExtensionAnnotations()
           ]);
-          const restored = (await positionRequest)?.view;
+          const navigation = await positionRequest;
+          const restored = navigation?.view;
           marketViewReady = true;
           if (restored && ['plugins', 'themes', 'skills-mcp', 'installed', 'saved', 'updates', 'settings'].includes(restored.page)) {
             catalogTabPositions.set(restored.page, restored);
@@ -7790,7 +7964,7 @@
           if (!document.body.classList.contains('inline-mode-body')) {
             if (restored?.page === 'saved') await settingsRequest;
             if (initialMarketLaunch) initialView = applyMarketLaunch(initialMarketLaunch);
-            else if (marketNavigationSeq === navigationAtStart) initialView = switchPage(restored?.page || currentPage);
+            else if (marketNavigationSeq === navigationAtStart) initialView = switchPage(restored?.page || currentPage, restored, navigation?.snapshot);
             else rememberMarketPosition();
           }
           const [env, initialCatalog] = await Promise.all([startup.then(([host]) => host), initialView]);

@@ -6,7 +6,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { classifyCatalogSection, catalogAliasIds, catalogScreenshotUrls, extractCatalogScreenshots, migrateRankedCatalogTitles, PLUGIN_DOMAINS, removeCatalogAliases, validateCatalog, verifiedCatalogCommit } from '../../shared/src/index.mjs';
 import { catalogDescription, catalogPreview } from './catalog-content.mjs';
-import { fetchWithFallback } from './network.mjs';
+import { enforceAssetCacheLimit, fetchWithFallback } from './network.mjs';
 import { atomicWriteJson, ensureMarketDirs, getMarketPaths, loadSettings, readJsonSafe } from './state.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -711,6 +711,26 @@ export async function fetchReadme(readmeUrl, opts = {}) {
     console.warn('[agy-market:catalog] Could not load README', error.message);
     return { markdown: '', fallback: true };
   }
+}
+
+export async function cachedCatalogPreviews(item, generatedAt) {
+  if (!item?.readmeUrl) return [];
+  const key = catalogHash([generatedAt, item.id, item.readmeUrl, verifiedCatalogCommit(item), item.latest?.commitSha]);
+  const target = path.join(getMarketPaths().assetsCacheDir, 'preview_' + key + '.json');
+  try {
+    const cached = await readJsonSafe(target, null);
+    if (cached && Date.now() - cached.savedAt < CATALOG_STALE_MS) {
+      const urls = catalogScreenshotUrls({ ...item, screenshots: cached.urls });
+      if (JSON.stringify(urls) !== JSON.stringify(cached.urls)) throw new Error('Invalid cached preview URLs');
+      return urls;
+    }
+  } catch (error) {
+    console.warn('[agy-market:catalog] Cannot reuse README previews', item.id, error.message);
+  }
+  const urls = await fetchCatalogPreviewImages(item);
+  await atomicWriteJson(target, { savedAt: Date.now(), urls });
+  await enforceAssetCacheLimit();
+  return urls;
 }
 
 export async function fetchCatalogPreviewImages(item, opts = {}) {

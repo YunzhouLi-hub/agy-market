@@ -1,5 +1,6 @@
 import fs from 'node:fs/promises';
 import { backupRestore } from './backup-restore.mjs';
+import { clearPages, pageContext, restorePage, savePage } from './catalog-page.mjs';
 import os from 'node:os';
 import path from 'node:path';
 import readline from 'node:readline';
@@ -22,7 +23,7 @@ import {
 import {
   catalogIntakePresentation,
   catalogPresentation,
-  fetchCatalogPreviewImages,
+  cachedCatalogPreviews,
   fetchReadme,
   filterCatalogItems,
   searchCatalogSnapshot,
@@ -51,6 +52,7 @@ import {
 } from './management.mjs';
 import {
   clearMarketCaches,
+  enforceAssetCacheLimit,
   getNetworkDiagnostics,
   proxyAssetAsDataUri,
   resetNetworkRoutes,
@@ -88,7 +90,27 @@ function validateMarketView(view) {
       !Number.isSafeInteger(pageNumber) || pageNumber < 1 || pageNumber > 10000) {
     throw new Error('Invalid AGY Market navigation state');
   }
-  return { page, category, pageNumber };
+  const result = { page, category, pageNumber };
+  if (view.pageSize !== undefined) {
+    if (![20, 50, 100].includes(view.pageSize) || !Number.isSafeInteger(view.scrollTop) ||
+        view.scrollTop < 0 || view.scrollTop > 1000000) throw new Error('Invalid market viewport');
+    Object.assign(result, { pageSize: view.pageSize, scrollTop: view.scrollTop });
+    if (view.gridOffset !== undefined) {
+      if (!Number.isInteger(view.gridOffset) || Math.abs(view.gridOffset) > 10000) throw new Error('Invalid grid offset');
+      result.gridOffset = view.gridOffset;
+    }
+    if (view.snapshotId !== undefined) {
+      if (typeof view.snapshotId !== 'string' || !/^[a-f0-9]{64}$/.test(view.snapshotId)) throw new Error('Invalid page identifier');
+      result.snapshotId = view.snapshotId;
+      if (view.layout !== undefined) {
+        if (!Array.isArray(view.layout) || view.layout.length > view.pageSize ||
+            !view.layout.every(row => Array.isArray(row) && row.length === 3 &&
+              row.every(n => Number.isInteger(n) && n >= 0 && n <= 10000))) throw new Error('Invalid card layout');
+        result.layout = view.layout;
+      }
+    }
+  }
+  return result;
 }
 
 async function readRunningMarketUi() {
@@ -133,13 +155,19 @@ export const TOOL_DEFINITIONS = [
     inputSchema: {
       type: 'object',
       properties: {
+        restorePage: { type: 'boolean' },
         view: {
           type: 'object',
           required: ['page', 'category', 'pageNumber'],
           properties: {
             page: { type: 'string', enum: MARKET_PAGES },
             category: { type: 'string', enum: [...MARKET_CATEGORIES] },
-            pageNumber: { type: 'integer', minimum: 1, maximum: 10000 }
+            pageNumber: { type: 'integer', minimum: 1, maximum: 10000 },
+            pageSize: { type: 'integer', enum: [20, 50, 100] },
+            scrollTop: { type: 'integer', minimum: 0, maximum: 1000000 },
+            gridOffset: { type: 'integer', minimum: -10000, maximum: 10000 },
+            snapshotId: { type: 'string', maxLength: 64 },
+            layout: { type: 'array', maxItems: 100, items: { type: 'array', maxItems: 3, items: { type: 'integer' } } }
           }
         }
       }
@@ -180,6 +208,7 @@ export const TOOL_DEFINITIONS = [
       properties: {
         forceRefresh: { type: 'boolean' },
         refreshIfStale: { type: 'boolean' },
+        rememberPage: { type: 'boolean' },
         metadataId: { type: 'string', maxLength: 250, description: 'Fetch current GitHub Stars and release tag for one catalog item' },
         query: { type: 'string' },
         section: { type: 'string' },
@@ -676,6 +705,7 @@ export const TOOL_DEFINITIONS = [
         updateCheckIntervalHours: { type: 'integer', enum: UPDATE_CHECK_INTERVAL_HOURS },
         autoInstallMarketUpdates: { type: 'boolean' },
         backupRetentionCount: { type: 'integer', minimum: 1, maximum: 20 },
+        assetCacheMiB: { type: 'integer', minimum: 50, maximum: 2048 },
         routeOrder: { type: 'array', items: { type: 'string' } },
         githubToken: { type: 'string' },
         gistId: { type: 'string' },
@@ -763,8 +793,10 @@ export async function handleToolCall(name, args = {}) {
       const file = path.join(getMarketPaths().root, 'market-view.json');
       if (args.view === undefined) {
         await pendingViewWrite;
-        const view = await readJsonSafe(file, null);
-        return { view: view === null ? null : validateMarketView(view) };
+        const saved = await readJsonSafe(file, null);
+        const view = saved === null ? null : validateMarketView(saved);
+        const snapshot = args.restorePage ? await restorePage(view, MARKET_VERSION) : undefined;
+        return snapshot ? { view, snapshot } : { view };
       }
       const view = validateMarketView(args.view);
       const write = () => atomicWriteJson(file, view);
@@ -818,6 +850,7 @@ export async function handleToolCall(name, args = {}) {
     case 'catalog_list': {
       if (args.metadataId) return getCatalogRepositoryMetadata(args.metadataId);
       const force = Boolean(args.forceRefresh);
+      const context = await pageContext(args, MARKET_VERSION);
       const res = await getCatalog({ forceRefresh: force, preferLocal: !force, refreshIfStale: args.refreshIfStale === true });
       const intake = catalogIntakePresentation(res.catalog);
       if (intake.intakeStatus === 'invalid') {
@@ -831,7 +864,7 @@ export async function handleToolCall(name, args = {}) {
       const page = Math.min(Math.max(Number(args.page) || 1, 1), totalPages);
       const start = (page - 1) * pageSize;
       const items = filtered.slice(start, start + pageSize).map((item) => ({ ...item, ...catalogPresentation(item) }));
-      return {
+      const result = {
         source: res.source,
         syncedAt: res.syncedAt,
         generatedAt: res.catalog.generatedAt,
@@ -855,11 +888,19 @@ export async function handleToolCall(name, args = {}) {
         pluginDomains: PLUGIN_DOMAINS,
         domainCounts
       };
+      if (context) {
+        try {
+          result.snapshotId = await savePage(context, result);
+        } catch (error) {
+          console.error('[agy-market:catalog] Cannot persist page', context.section, page, error.message);
+        }
+      }
+      return result;
     }
     case 'catalog_preview_images': {
       const { catalog } = await getCatalog({ preferLocal: true });
       const item = catalog.items.find(({ id }) => id === args.id);
-      return { screenshots: await fetchCatalogPreviewImages(item) };
+      return { screenshots: await cachedCatalogPreviews(item, catalog.generatedAt) };
     }
     case 'catalog_readme':
       return fetchReadme(args.readmeUrl);
@@ -977,6 +1018,7 @@ export async function handleToolCall(name, args = {}) {
           catalogUrl: DEFAULT_SETTINGS.catalogUrl
         }, { expectedRevision: args.expectedRevision, expectedFieldRevisions: args.expectedFieldRevisions });
         resetNetworkRoutes();
+        await clearPages();
         await refreshUpdateSchedule();
         return publicSettings(saved);
       }
@@ -992,6 +1034,10 @@ export async function handleToolCall(name, args = {}) {
       if (patch.backupRetentionCount !== undefined && (!Number.isInteger(patch.backupRetentionCount) ||
           patch.backupRetentionCount < 1 || patch.backupRetentionCount > 20)) {
         throw new Error('backupRetentionCount must be an integer from 1 to 20');
+      }
+      if (patch.assetCacheMiB !== undefined && (!Number.isInteger(patch.assetCacheMiB) ||
+          patch.assetCacheMiB < 50 || patch.assetCacheMiB > 2048)) {
+        throw new Error('assetCacheMiB must be an integer from 50 to 2048');
       }
       if (patch.githubToken !== undefined) {
         if (typeof patch.githubToken !== 'string' || /\s/.test(patch.githubToken.trim())) {
@@ -1030,6 +1076,8 @@ export async function handleToolCall(name, args = {}) {
       if (patch.webdavUser !== undefined) patch.webdavUser = String(patch.webdavUser).trim();
       const saved = await saveSettings(patch, { favoriteChange: args.favoriteChange,
         expectedRevision: args.expectedRevision, expectedFieldRevisions: args.expectedFieldRevisions });
+      if (patch.assetCacheMiB !== undefined) await enforceAssetCacheLimit();
+      if (patch.catalogUrl !== undefined) await clearPages();
       if (['proxyPrefix', 'routeOrder', 'mirrors'].some((key) => Object.hasOwn(patch, key))) resetNetworkRoutes();
       if (patch.autoCheckUpdates !== undefined || patch.updateCheckIntervalHours !== undefined) await refreshUpdateSchedule();
       return publicSettings(saved);
@@ -1058,7 +1106,10 @@ export async function handleToolCall(name, args = {}) {
         assets: args.assets !== false,
         catalog: Boolean(args.catalog)
       });
-      if (args.catalog) invalidateCatalogMemoryCache();
+      if (args.catalog) {
+        invalidateCatalogMemoryCache();
+        await clearPages();
+      }
       return res;
     }
     default:

@@ -1,0 +1,91 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
+import fs from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import { handleToolCall } from '../server/runtime.mjs';
+import { ensureMarketDirs } from '../server/state.mjs';
+import { getNetworkDiagnostics } from '../server/network.mjs';
+
+async function isolatedMarket(t) {
+  const home = await fs.mkdtemp(path.join(os.tmpdir(), 'agy-page-'));
+  const previous = process.env.AGY_MARKET_HOME_OVERRIDE;
+  process.env.AGY_MARKET_HOME_OVERRIDE = home;
+  t.after(async () => {
+    if (previous === undefined) delete process.env.AGY_MARKET_HOME_OVERRIDE;
+    else process.env.AGY_MARKET_HOME_OVERRIDE = previous;
+    await fs.rm(home, { recursive: true, force: true });
+  });
+  return ensureMarketDirs();
+}
+
+const args = {
+  section: 'plugins', domain: 'all', page: 2, pageSize: 20, rememberPage: true,
+  statusFilter: 'all', riskHint: 'all', platform: 'all', sort: 'featured', verifiedOnly: false
+};
+
+test('reopening a catalog restores a bounded public page, its scroll and card sizes', async t => {
+  const { cacheDir } = await isolatedMarket(t);
+  const result = await handleToolCall('catalog_list', args);
+  assert.match(result.snapshotId, /^[a-f0-9]{64}$/);
+  const view = { page: 'plugins', category: 'all', pageNumber: 2, pageSize: 20, scrollTop: 756, gridOffset: 240,
+    snapshotId: result.snapshotId, layout: result.items.map(() => [480, 310, 105]) };
+  await handleToolCall('market_view_state', { view });
+  const { handleToolCall: reopened } = await import('../server/runtime.mjs?reopen');
+  const read = () => reopened('market_view_state', { restorePage: true });
+  await reopened('catalog_list', { ...args, page: 1 });
+  for (const filter of [{ query: 'private search' }, { ids: [result.items[0].id] }, { statusFilter: 'installed' }]) {
+    assert.equal((await reopened('catalog_list', { ...args, ...filter })).snapshotId, undefined);
+  }
+  const restored = await read();
+  assert.deepEqual(restored.view, view);
+  assert.deepEqual(restored.snapshot.items, JSON.parse(JSON.stringify(result.items)));
+  await assert.rejects(reopened('market_view_state', { view: { ...view, layout: [[0, -1, 1]] } }), /layout/);
+  const file = path.join(cacheDir, 'pages', result.snapshotId + '.json');
+  const past = new Date(Date.now() - 25 * 3600_000);
+  await fs.utimes(file, past, past);
+  assert.equal((await read()).snapshot, undefined);
+  await reopened('catalog_list', args);
+  assert.ok((await read()).snapshot);
+  await reopened('cache_clear', { catalog: true, assets: false });
+  assert.equal((await read()).snapshot, undefined);
+  await reopened('catalog_list', args);
+  await reopened('settings_set', { catalogUrl: 'https://example.org/catalog.json' });
+  assert.equal((await read()).snapshot, undefined);
+});
+
+test('offline README preview links are reused across restarts and removed with images', async t => {
+  const { assetsCacheDir } = await isolatedMarket(t);
+  const { items, generatedAt } = await handleToolCall('catalog_list', { ...args, page: 1 });
+  const item = items.find(entry => entry.readmeUrl && entry.repo?.owner && entry.repo.name);
+  assert.ok(item);
+  const identity = [generatedAt, item.id, item.readmeUrl, item.verifiedCommit, item.latest?.commitSha];
+  const key = createHash('sha256').update(JSON.stringify(identity)).digest('hex');
+  const urls = [`https://raw.githubusercontent.com/${item.repo.owner}/${item.repo.name}/main/preview.png`];
+  const file = path.join(assetsCacheDir, 'preview_' + key + '.json');
+  await fs.writeFile(file, JSON.stringify({ savedAt: Date.now(), urls }));
+  const { handleToolCall: reopened } = await import('../server/runtime.mjs?preview');
+  assert.deepEqual(await reopened('catalog_preview_images', { id: item.id }), { screenshots: urls });
+  await reopened('cache_clear', { assets: true, catalog: false });
+  assert.deepEqual(await fs.readdir(assetsCacheDir), []);
+});
+
+test('reducing the shared media budget immediately trims the oldest files', async t => {
+  const { assetsCacheDir } = await isolatedMarket(t);
+  const mib = 1024 * 1024;
+  assert.equal((await getNetworkDiagnostics()).cache.maxAssetBytes, 300 * mib);
+  for (const assetCacheMiB of [49, 2049, 200.5]) {
+    await assert.rejects(handleToolCall('settings_set', { assetCacheMiB }), /assetCacheMiB/);
+  }
+  const old = path.join(assetsCacheDir, 'icon_old.json');
+  const recent = path.join(assetsCacheDir, 'recent.json');
+  await fs.writeFile(old, '{}');
+  await fs.utimes(old, 1, 1);
+  await fs.writeFile(recent, '');
+  await fs.truncate(recent, 50 * mib);
+  const saved = await handleToolCall('settings_set', { assetCacheMiB: 50 });
+  assert.equal(saved.assetCacheMiB, 50);
+  assert.deepEqual(await fs.readdir(assetsCacheDir), ['recent.json']);
+  assert.equal((await getNetworkDiagnostics()).cache.maxAssetBytes, 50 * mib);
+});

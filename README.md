@@ -67,7 +67,7 @@
 | **已有扩展纳管** | 自动扫描本机已装插件/Skills/补丁，一键接入市场统一管理 | 兼容 `.gemini/config/*` 与 `.agents/skills`，支持自保护防误删 |
 | **安装前静态体检** | 查看能力声明、命中依据、处理建议和扫描覆盖范围 | 独立安装脚本默认以 `.blocked` 隔离，支持安装前/后 SHA-256 快照回滚 |
 | **多源生态转换** | 聚合 37+ 社区源、Cline 市场、Templates、MCP Registry 与 Open VSX | 自动转换 Claude Code / Cursor 插件与 Gemini Extension 为 Antigravity 格式 |
-| **网络与云同步** | 自定义代理 / 直连 / 多镜像 + `50 MiB` 图床缓存 | 支持 JSON Dry-Run 导入导出、GitHub Private Gist 与 WebDAV 同步 |
+| **网络与云同步** | 自定义代理 / 直连 / 多镜像 + 图标与预览图缓存（默认 300 MiB，可设为 50–2048 MiB） | 支持 JSON Dry-Run 导入导出、GitHub Private Gist 与 WebDAV 同步 |
 
 ---
 

@@ -52,7 +52,7 @@ Offline Catalog, Personalized Recommendations, Existing Extension Adoption, Stat
 | **Installed Adoption** | Discovers pre-existing plugins/skills & brings them under management | Covers `.gemini/config/*` & `.agents/skills` with self-uninstall guard |
 | **Static Security Review** | Shows declared capabilities, rule evidence, review steps, and scan coverage | Quarantines standalone setup scripts (`*.blocked`) and supports SHA-256 snapshot rollback |
 | **Cross-Ecosystem Bridge** | Aggregates 37+ lists, Cline, Templates, MCP Registry & Open VSX | Auto-converts Claude Code / Cursor plugins & Gemini CLI extensions cleanly |
-| **Resilient Networking** | Custom proxy / direct / mirror fallback + `50 MiB` LRU asset cache | Exports JSON manifests (Dry-Run diff), Private Gist & WebDAV sync |
+| **Resilient Networking** | Custom proxy / direct / mirror fallback + LRU image cache (300 MiB by default, adjustable from 50 to 2048 MiB) | Exports JSON manifests (Dry-Run diff), Private Gist & WebDAV sync |
 
 ---
 
