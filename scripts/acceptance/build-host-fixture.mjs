@@ -57,7 +57,7 @@ async function buildUi(version) {
   return result;
 }
 
-export async function buildHostFixture(output) {
+export async function buildHostFixture(output, { releasePublicKey, npmPackage = '' } = {}) {
   if (typeof output !== 'string' || !path.isAbsolute(output)) throw new Error('--output must be an absolute directory path');
   const hostToolNames = validateHostToolNames();
   output = path.resolve(output);
@@ -93,6 +93,10 @@ export async function buildHostFixture(output) {
   await writeJson(path.join(runningRoot, 'vendor', 'registry-data', 'catalog.json'), catalog);
   await fs.mkdir(path.join(runningRoot, 'web', 'dist'), { recursive: true });
   await fs.writeFile(path.join(runningRoot, 'web', 'dist', 'app.html'), await buildUi(INITIAL_VERSION), { flag: 'wx' });
+  if (releasePublicKey) {
+    const config = { publicKey: releasePublicKey, npmPackage, cdn: '' };
+    await fs.writeFile(path.join(runningRoot, 'server', 'release-config.mjs'), 'export const releaseConfig = Object.freeze(' + JSON.stringify(config) + ');\n');
+  }
   await copyTree(runningRoot, targetRoot);
   await fs.writeFile(path.join(targetRoot, 'plugin.json'), JSON.stringify({ ...manifest, version: TARGET_VERSION }, null, 2) + '\n');
   await fs.writeFile(path.join(targetRoot, 'package.json'), JSON.stringify({ ...pkg, version: TARGET_VERSION }, null, 2) + '\n');

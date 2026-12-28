@@ -614,6 +614,10 @@ body.aux-sim .aux-nav-bar { display: flex; }
   border: 1px solid var(--emerald-border);
   font-size: 12px;
 }
+#market-release-banner { flex-wrap: wrap; }
+#market-release-notice { flex: 1 1 180px; }
+#market-check-details { font-size: 12px; color: var(--text-2); }
+#market-check-details:empty { display: none; }
 .stale-banner {
   display: flex;
   align-items: center;

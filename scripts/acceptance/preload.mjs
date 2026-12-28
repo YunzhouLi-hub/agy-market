@@ -52,6 +52,8 @@ function responseFor(input, method = 'GET', headers = {}) {
   const current = versions[control.extensionVersion - 1];
   const routes = new Map([
     [CATALOG_URL, () => json(current.catalog)],
+    ['https://github.com/YunzhouLi-hub/agy-market/releases/latest/download/latest.json', () => control.releaseManifest
+      ? json(control.releaseManifest) : { ...json({}), status: 404 }],
     [`https://api.github.com/repos/${FIXTURE_REPO}`, () => json({ default_branch: 'main', stargazers_count: 0, forks_count: 0, description: 'Isolated acceptance fixture', updated_at: '2026-12-08T00:00:00Z' })],
     [`https://api.github.com/repos/${FIXTURE_REPO}/commits/main`, () => json(current.commit)],
     ['https://api.github.com/repos/YunzhouLi-hub/agy-market/releases?per_page=20', () => json([{ tag_name: 'v' + TARGET_VERSION, draft: false, prerelease: false, assets: [{ name: assetName }, { name: 'sha256sums.txt' }] }])],
@@ -75,11 +77,9 @@ function responseFor(input, method = 'GET', headers = {}) {
   for (const base of versions) for (const target of versions) {
     routes.set(`https://api.github.com/repos/${FIXTURE_REPO}/compare/${base.commit.sha}...${target.commit.sha}?per_page=10`, () => json({ base_commit: base.commit, status: base === target ? 'identical' : 'ahead', total_commits: base === target ? 0 : 1, commits: base === target ? [] : [target.commit] }));
   }
-  if (control.releaseMetadataEmpty || control.releaseRateLimitSeconds) {
-    routes.set('https://github.com/YunzhouLi-hub/agy-market/releases/latest/download/sha256sums.txt', () => ({
-      type: 'text/plain', bytes: Buffer.from(''), status: 302, headers: { location: official + '/sha256sums.txt' }
-    }));
-  }
+  routes.set('https://github.com/YunzhouLi-hub/agy-market/releases/latest/download/sha256sums.txt', () => ({
+    type: 'text/plain', bytes: Buffer.from(''), status: 302, headers: { location: official + '/sha256sums.txt' }
+  }));
   if (control.releaseMetadataEmpty) {
     routes.set('https://api.github.com/repos/YunzhouLi-hub/agy-market/releases?per_page=20', () => json([]));
   }
@@ -90,6 +90,18 @@ function responseFor(input, method = 'GET', headers = {}) {
     }));
     if (control.invalidReleaseChecksum) {
       routes.set(official + '/sha256sums.txt', () => ({ type: 'text/plain', bytes: Buffer.from('invalid') }));
+    }
+  }
+  if (control.npmRelease) {
+    const name = '@agy-market/fixture';
+    const manifest = control.npmRelease;
+    for (const host of ['registry.npmjs.org', 'registry.npmmirror.com']) {
+      routes.set('https://' + host + '/@agy-market%2ffixture/latest', () => json({
+        name, version: TARGET_VERSION, agyMarketRelease: manifest
+      }));
+      routes.set('https://' + host + '/' + name + '/-/fixture-' + TARGET_VERSION + '.tgz', () => ({
+        type: 'application/gzip', bytes: fs.readFileSync(path.join(root, 'release', host + '.tgz'))
+      }));
     }
   }
   const route = routes.get(url);
@@ -106,7 +118,7 @@ globalThis.fetch = async (input, options = {}) => {
   const result = responseFor(input instanceof Request ? input.url : input, options.method || (input instanceof Request ? input.method : 'GET'), options.headers);
   return new Response(result.bytes, { status: result.status || 200, headers: { 'content-type': result.type, 'content-length': String(result.bytes.length), ...result.headers } });
 };
-const allowedHosts = new Set(['api.github.com', 'github.com', 'raw.githubusercontent.com']);
+const allowedHosts = new Set(['api.github.com', 'github.com', 'raw.githubusercontent.com', 'registry.npmjs.org', 'registry.npmmirror.com']);
 dns.lookup = async (host, options = {}) => {
   if (!allowedHosts.has(host)) throw blocked('DNS host', host);
   return options.all ? [{ address: '140.82.112.3', family: 4 }] : { address: '140.82.112.3', family: 4 };

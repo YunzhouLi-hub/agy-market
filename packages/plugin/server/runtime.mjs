@@ -43,6 +43,7 @@ import {
   initializeInstallTasks, shutdownInstallTasks, getProtectedInstallJobIds
 } from './install-tasks.mjs';
 import { cancelMarketSelfUpdate, getMarketUpdateStatus, stageMarketSelfUpdate } from './market-self-update.mjs';
+import { installAutomaticRelease, startMarketReleaseScheduler } from './market-release-scheduler.mjs';
 import { listExtensionBackups, deleteExtensionBackup, reconcileExtensionBackup, prepareExtensionRollback, cancelExtensionRollback, commitExtensionRollback } from './extension-history.mjs';
 import {
   getManagementOverview, getExtensionAnnotations, setExtensionAnnotation, changeExtensionGroup,
@@ -929,7 +930,8 @@ export async function handleToolCall(name, args = {}) {
       return { version: MARKET_VERSION, html };
     }
     case 'market_update_stage':
-      return stageMarketSelfUpdate({ expectedVersion: args.expectedVersion, automatic: args.automatic === true });
+      return args.automatic === true ? installAutomaticRelease(args.expectedVersion)
+        : stageMarketSelfUpdate({ expectedVersion: args.expectedVersion });
     case 'market_update_cancel':
       return cancelMarketSelfUpdate({ jobId: args.jobId });
     case 'updates_set_skipped':
@@ -1162,6 +1164,7 @@ export function startStdioServer() {
   startUpdateScheduler().catch((error) => console.error('[agy-market:mcp] Could not initialize background update checks', error));
   const rl = readline.createInterface({ input: process.stdin, terminal: false });
   rl.once('close', stopUpdateScheduler);
+  rl.once('close', startMarketReleaseScheduler());
   rl.once('close', () => {
     shutdownInstallTasks().catch((error) => console.error('[agy-market:mcp] Could not persist interrupted install tasks', error));
   });

@@ -11,6 +11,8 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { pathToFileURL } from 'node:url';
 import { cancelMarketSelfUpdate, getMarketUpdateStatus, stageMarketSelfUpdate } from '../server/market-self-update.mjs';
 import { applyMarketSelfUpdate, clearMarketUpdateJob, finishMarketUpdateBeforeStart, marketUpdatePackageDigest, marketUpdateWorkerPath, readMarketUpdateJson, writeMarketUpdateJson } from '../server/market-update-worker.mjs';
+import { startReleaseService } from './release-http.mjs';
+import { checkOfficialMarketRelease } from '../server/market-release.mjs';
 import { createZipBuffer } from '../server/tar.mjs';
 
 const repo = 'https://github.com/YunzhouLi-hub/agy-market';
@@ -38,9 +40,15 @@ const fixtureRuntime = (version) => `
   }
 `;
 
-async function fixture(t, { corrupt = false, archiveResponse = (zip) => new Response(zip) } = {}) {
+async function fixture(t, { corrupt = false, sendArchive = (zip, response) => response.end(zip) } = {}) {
   const home = await fs.mkdtemp(path.join(os.tmpdir(), 'agy-self-update-'));
-  t.after(() => fs.rm(home, { recursive: true, force: true }));
+  const previous = process.env.AGY_MARKET_HOME_OVERRIDE;
+  process.env.AGY_MARKET_HOME_OVERRIDE = home;
+  t.after(async () => {
+    if (previous === undefined) delete process.env.AGY_MARKET_HOME_OVERRIDE;
+    else process.env.AGY_MARKET_HOME_OVERRIDE = previous;
+    await fs.rm(home, { recursive: true, force: true });
+  });
   const pluginsDir = path.join(home, '.gemini', 'config', 'plugins');
   const runningRoot = path.join(pluginsDir, 'agy-market');
   await fs.mkdir(runningRoot, { recursive: true });
@@ -68,14 +76,14 @@ async function fixture(t, { corrupt = false, archiveResponse = (zip) => new Resp
   };
   const zip = createZipBuffer(Object.entries(files).map(([name, content]) => ({ path: 'agy-market/' + name, content })));
   const digest = corrupt ? '0'.repeat(64) : createHash('sha256').update(zip).digest('hex');
-  const fetchImpl = async (url, options) => {
-    if (url === 'https://api.github.com/repos/YunzhouLi-hub/agy-market/releases?per_page=20') {
-      return Response.json([{ tag_name: 'v1.2.4', draft: false, prerelease: false, assets: [{ name: asset }, { name: 'sha256sums.txt' }] }]);
-    }
-    if (url === repo + '/releases/download/v1.2.4/sha256sums.txt') return new Response(digest + '  ' + asset + '\n');
-    if (url === repo + '/releases/download/v1.2.4/' + asset) return archiveResponse(zip, options);
-    throw new Error('Unexpected URL: ' + url);
-  };
+  const { routes, fetchImpl, origin } = await startReleaseService(t);
+  const base = repo + '/releases/download/v1.2.4/';
+  routes.set('https://api.github.com/repos/YunzhouLi-hub/agy-market/releases?per_page=20', {
+    body: JSON.stringify([{ tag_name: 'v1.2.4', draft: false, prerelease: false, assets: [{ name: asset }, { name: 'sha256sums.txt' }] }])
+  });
+  routes.set(base + 'sha256sums.txt', { body: digest + '  ' + asset + '\n' });
+  routes.set(repo + '/releases/latest/download/sha256sums.txt', routes.get(base + 'sha256sums.txt'));
+  routes.set(base + asset, response => sendArchive(zip, response));
   let jobDir;
   const options = { runningRoot, pluginsDir, fetchImpl, async launchWorker(dir, jobId) {
     jobDir = dir;
@@ -86,7 +94,8 @@ async function fixture(t, { corrupt = false, archiveResponse = (zip) => new Resp
   const status = () => getMarketUpdateStatus(options);
   const cancel = (jobId) => cancelMarketSelfUpdate({ jobId }, options);
   const installed = async () => JSON.parse(await fs.readFile(path.join(runningRoot, 'plugin.json'), 'utf8')).version;
-  return { stage, status, cancel, installed, home, runningRoot, pluginsDir, zip, digest, get jobDir() { return jobDir; } };
+  const check = () => checkOfficialMarketRelease({ manifestPath: path.join(runningRoot, 'plugin.json'), automatic: true, fetchImpl });
+  return { stage, check, status, cancel, installed, home, runningRoot, pluginsDir, zip, origin, get jobDir() { return jobDir; } };
 }
 
 function restartService(t, update) {
@@ -114,22 +123,14 @@ async function checkHotUpdate(t, changeStagedFiles) {
     import fs from 'node:fs/promises';
     import path from 'node:path';
     import { getMarketUpdateStatus, stageMarketSelfUpdate } from ${JSON.stringify(moduleUrl)};
-    const { runningRoot, pluginsDir, zip, digest } = ${JSON.stringify({
-      runningRoot: update.runningRoot, pluginsDir: update.pluginsDir,
-      zip: update.zip.toString('base64'), digest: update.digest
+    import { releaseTransport } from ${JSON.stringify(new URL('./release-http.mjs', import.meta.url).href)};
+    const { runningRoot, pluginsDir, origin } = ${JSON.stringify({
+      runningRoot: update.runningRoot, pluginsDir: update.pluginsDir, origin: update.origin
     })};
     export function status() { return getMarketUpdateStatus({ runningRoot, pluginsDir }); }
     export async function stage() {
       const result = await stageMarketSelfUpdate({ expectedVersion: '1.2.4' }, {
-        runningRoot, pluginsDir,
-        async fetchImpl(url) {
-          if (url.startsWith('https://api.github.com/')) return Response.json([
-            { tag_name: 'v1.2.4', draft: false, prerelease: false, assets: [{ name: '${asset}' }, { name: 'sha256sums.txt' }] }
-          ]);
-          if (url.endsWith('/sha256sums.txt')) return new Response(digest + '  ${asset}\\n');
-          if (url.endsWith('/${asset}')) return new Response(Buffer.from(zip, 'base64'));
-          throw new Error('Unexpected update URL: ' + url);
-        }
+        runningRoot, pluginsDir, fetchImpl: releaseTransport(origin)
       });
       if (${changeStagedFiles}) {
         const stagedFile = path.join(pluginsDir, '.agy-market-self-update', 'pending', 'agy-market', 'web', 'dist', 'app.html');
@@ -202,30 +203,26 @@ test('a failed activation reports the error and resumes the previous runtime on 
 
 for (const hasLength of [true, false]) {
   test(`official update reports live download bytes ${hasLength ? 'with' : 'without'} a known total`, { timeout: 5000 }, async (t) => {
-    let firstRead;
-    let continueDownload;
-    const reading = new Promise((resolve) => { firstRead = resolve; });
-    const remaining = new Promise((resolve) => { continueDownload = resolve; });
-    const update = await fixture(t, { archiveResponse(zip) {
-      return {
-        ok: true, status: 200,
-        headers: new Headers(hasLength ? { 'content-length': String(zip.length) } : {}),
-        body: (async function* () {
-          yield zip.subarray(0, 37);
-          firstRead();
-          await remaining;
-          yield zip.subarray(37);
-        })()
-      };
+    let firstChunk;
+    const started = new Promise(resolve => { firstChunk = resolve; });
+    const update = await fixture(t, { sendArchive(zip, response) {
+      if (hasLength) response.setHeader('content-length', zip.length);
+      response.write(zip.subarray(0, 37));
+      firstChunk(() => response.end(zip.subarray(37)));
     } });
     const staging = update.stage();
+    const continueDownload = await Promise.race([started, staging]);
+    assert.equal(typeof continueDownload, 'function', 'Update ended before the first archive chunk');
     try {
-      await Promise.race([reading, staging]);
-      const status = await update.status();
+      let status;
+      do {
+        await Promise.race([delay(10), staging]);
+        status = await update.status();
+      } while (!status.progress?.receivedBytes && status.status === 'preparing');
       assert.equal(status.status, 'preparing');
-      assert.deepEqual(status.progress, {
-        phase: 'downloading', receivedBytes: 37, totalBytes: hasLength ? update.zip.length : null
-      });
+      assert.equal(status.progress.phase, 'downloading');
+      assert.equal(status.progress.receivedBytes, 37);
+      assert.equal(status.progress.totalBytes, hasLength ? update.zip.length : null);
     } finally {
       continueDownload();
       assert.equal((await staging).status, 'queued');
@@ -238,22 +235,17 @@ test('cancelling a stalled download aborts the transfer and lets the same versio
   let firstRead;
   const reading = new Promise((resolve) => { firstRead = resolve; });
   let archiveRequests = 0;
-  const update = await fixture(t, { archiveResponse(zip, { signal }) {
-    if (++archiveRequests > 1) return new Response(zip);
-    return new Response(new ReadableStream({
-      start(controller) {
-        controller.enqueue(zip.subarray(0, 37));
-        signal.addEventListener('abort', () => controller.error(signal.reason), { once: true });
-        firstRead(signal);
-      }
-    }));
+  const update = await fixture(t, { sendArchive(zip, response) {
+    if (++archiveRequests > 1) return response.end(zip);
+    response.write(zip.subarray(0, 37));
+    firstRead({ disconnected: once(response, 'close') });
   } });
   const staging = update.stage();
-  const signal = await Promise.race([reading, staging]);
+  const { disconnected } = await Promise.race([reading, staging]);
   const { jobId, canCancel } = await update.status();
   assert.equal(canCancel, true);
   assert.equal((await update.cancel(jobId)).status, 'cancelled');
-  assert.equal(signal.aborted, true);
+  await disconnected;
   assert.equal((await staging).status, 'cancelled');
   assert.equal(await update.installed(), '1.2.3');
   assert.equal((await update.status()).status, 'cancelled');
@@ -326,6 +318,11 @@ test('official update stages the verified ZIP and activates it with a backup aft
 test('official update rejects a checksum mismatch before changing the installed plugin', async (t) => {
   const update = await fixture(t, { corrupt: true });
   await assert.rejects(update.stage, /SHA-256/);
+  const failed = await update.check();
+  assert.equal(failed.status, 'unavailable');
+  assert.equal(failed.lastKnownUpdate, '1.2.4');
+  assert.equal(failed.issues[0].code, 'invalid-zip-sha256');
+  assert.ok(failed.nextCheckAt - failed.checkedAt <= 300000);
   assert.equal(await update.installed(), '1.2.3');
   assert.equal((await update.status()).status, 'failed');
   assert.equal(update.jobDir, undefined);
@@ -333,14 +330,17 @@ test('official update rejects a checksum mismatch before changing the installed 
 
 test('a stale version selection returns the current official release before downloading anything', async (t) => {
   let archiveRequests = 0;
-  const update = await fixture(t, { archiveResponse(zip) {
+  const update = await fixture(t, { sendArchive(zip, response) {
     archiveRequests += 1;
-    return new Response(zip);
+    response.end(zip);
   } });
   const changed = await update.stage({ expectedVersion: '1.2.3' });
   assert.equal(changed.status, 'release-changed');
   assert.equal(changed.version, '1.2.3');
-  assert.deepEqual(changed.release, {
+  const { checkedAt, nextCheckAt, ...release } = changed.release;
+  assert.equal(nextCheckAt - checkedAt, 30 * 60_000);
+  assert.deepEqual(release, {
+    sha256: createHash('sha256').update(update.zip).digest('hex'),
     status: 'update-available', installedVersion: '1.2.3', latestVersion: '1.2.4', releaseUrl: repo + '/releases/tag/v1.2.4'
   });
   assert.deepEqual(await update.status(), changed);
@@ -554,17 +554,10 @@ test('restarting only the MCP service loads the new runtime after detached activ
   const update = await fixture(t);
   const script = `
     import { stageMarketSelfUpdate } from ${JSON.stringify(new URL('../server/market-self-update.mjs', import.meta.url).href)};
-    const { runningRoot, pluginsDir, zip, digest } = JSON.parse(process.env.AGY_UPDATE_TEST_FIXTURE);
+    import { releaseTransport } from ${JSON.stringify(new URL('./release-http.mjs', import.meta.url).href)};
+    const { runningRoot, pluginsDir, origin } = JSON.parse(process.env.AGY_UPDATE_TEST_FIXTURE);
     process.stdin.resume();
-    const fetchImpl = async (url) => {
-      if (url === 'https://api.github.com/repos/YunzhouLi-hub/agy-market/releases?per_page=20') {
-        return Response.json([{ tag_name: 'v1.2.4', draft: false, prerelease: false,
-          assets: [{ name: 'agy-market-v1.2.4.zip' }, { name: 'sha256sums.txt' }] }]);
-      }
-      if (url.endsWith('/sha256sums.txt')) return new Response(digest + '  agy-market-v1.2.4.zip\\n');
-      if (url.endsWith('/agy-market-v1.2.4.zip')) return new Response(Buffer.from(zip, 'base64'));
-      throw new Error('Unexpected URL: ' + url);
-    };
+    const fetchImpl = releaseTransport(origin);
     const result = await stageMarketSelfUpdate({ expectedVersion: '1.2.4' }, { runningRoot, pluginsDir, fetchImpl });
     console.log(result.status);
   `;
@@ -574,7 +567,7 @@ test('restarting only the MCP service loads the new runtime after detached activ
       ...process.env,
       AGY_UPDATE_TEST_FIXTURE: JSON.stringify({
         runningRoot: update.runningRoot, pluginsDir: update.pluginsDir,
-        zip: update.zip.toString('base64'), digest: update.digest
+        origin: update.origin
       })
     }
   });

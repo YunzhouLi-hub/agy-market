@@ -6,7 +6,7 @@ function rpcError(id, message, code = -32000) {
 }
 
 function openRuntime(entry, onReply) {
-  const child = spawn(process.execPath, [entry, '--agy-market-runtime'], {
+  const child = spawn(process.execPath, [entry, '--agy-market-runtime', '--background-activation'], {
     stdio: ['pipe', 'pipe', 'inherit'], windowsHide: true
   });
   const replies = readline.createInterface({ input: child.stdout, crlfDelay: Infinity });
@@ -57,7 +57,7 @@ function openRuntime(entry, onReply) {
   };
 }
 
-export async function superviseMcp(entry, finishUpdate) {
+export async function superviseMcp(entry, finishUpdate, { legacyParent } = {}) {
   const input = readline.createInterface({ input: process.stdin, crlfDelay: Infinity });
   const write = (message) => process.stdout.write(JSON.stringify(message) + '\n');
   let replacement;
@@ -67,13 +67,15 @@ export async function superviseMcp(entry, finishUpdate) {
     if (request?.method === 'initialize' && reply.result?.capabilities?.tools) {
       reply.result.capabilities.tools.listChanged = true;
     }
-    const staged = reply.result?.structuredContent;
-    if (request?.method === 'tools/call' && request.params?.name === 'market_update_stage' &&
+    const background = reply.method === 'agy-market/activate' && !Object.hasOwn(reply, 'id');
+    const staged = background ? reply.params : reply.result?.structuredContent;
+    const foreground = request?.method === 'tools/call' && request.params?.name === 'market_update_stage';
+    if ((background || (foreground && !legacyParent)) &&
         staged?.status === 'queued' && staged.activation === 'hot' && !replacement) {
       console.error('[agy-market:self-update] Switching runtime on the existing MCP connection', staged.version, staged.jobId);
       replacement = replaceRuntime(runtime).finally(() => { replacement = null; });
     }
-    write(reply);
+    if (!background) write(reply);
   }
 
   async function replaceRuntime(previous) {
