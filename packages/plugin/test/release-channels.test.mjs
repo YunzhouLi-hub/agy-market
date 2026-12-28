@@ -96,16 +96,21 @@ async function verifyActivation(t, legacy) {
       routes.set(route.url, { status: 429, headers: { 'retry-after': route.id === 'npm' ? '20' : '90' } });
     }
     const transport = new URL('./release-http.mjs', import.meta.url).href;
-    const { stdout } = await promisify(execFile)(process.execPath, ['--input-type=module', '-e',
+    const limitedProbe = () => promisify(execFile)(process.execPath, ['--input-type=module', '-e',
       `import {checkOfficialMarketRelease} from '${releaseModule}';
        import {releaseTransport} from '${transport}';
        console.log(JSON.stringify(await checkOfficialMarketRelease({automatic:false,fetchImpl:releaseTransport('${origin}')})))`
-    ], { env: { ...process.env, AGY_MARKET_HOME_OVERRIDE: fixture.home }, windowsHide: true });
+    ], { env: { ...process.env, AGY_MARKET_HOME_OVERRIDE: path.join(output, 'limited-home') }, windowsHide: true });
+    const { stdout } = await limitedProbe();
     const limited = JSON.parse(stdout.trim().split('\n').at(-1));
     assert.equal(limited.status, 'unavailable');
     assert.deepEqual(requests.sort(), channels.map(route => route.url).sort());
     assert.ok(limited.issues.every(i => i.code === 'rate-limit'));
     assert.equal(limited.nextCheckAt, Date.parse(limited.issues.find(i => i.source === 'npm').retryAt) + 1000);
+    requests.length = 0;
+    const restarted = JSON.parse((await limitedProbe()).stdout.trim().split('\n').at(-1));
+    assert.deepEqual(restarted.issues, limited.issues);
+    assert.deepEqual(requests, []);
   }
   const probe = async automatic => {
     const result = await promisify(execFile)(process.execPath, ['--input-type=module', '-e',

@@ -329,7 +329,9 @@ test('a stale version selection returns the current official release before down
   const changed = await update.stage({ expectedVersion: '1.2.3' });
   assert.equal(changed.status, 'release-changed');
   assert.equal(changed.version, '1.2.3');
-  assert.deepEqual(changed.release, {
+  const { checkedAt, nextCheckAt, ...release } = changed.release;
+  assert.equal(nextCheckAt - checkedAt, 30 * 60_000);
+  assert.deepEqual(release, {
     status: 'update-available', installedVersion: '1.2.3', latestVersion: '1.2.4', releaseUrl: repo + '/releases/tag/v1.2.4'
   });
   assert.deepEqual(await update.status(), changed);

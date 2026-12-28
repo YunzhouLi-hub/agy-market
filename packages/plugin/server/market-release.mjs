@@ -16,7 +16,7 @@ let session;
 function releaseSession(token, installedVersion) {
   const root = getMarketPaths().root;
   const key = createHash('sha256').update(JSON.stringify([root, token, installedVersion, releaseConfig])).digest('hex');
-  if (session?.key !== key) session = { key, root };
+  if (session?.key !== key) session = { key, root, installedVersion };
   return session;
 }
 
@@ -51,39 +51,60 @@ function versionFromReleaseChecksum(text) {
   return match[1];
 }
 
-async function lookupVersion(state, token, signal, fetchImpl) {
+async function checksumVersion(options) {
+  const { data } = await fetchWithFallback(releases + '/latest/download/sha256sums.txt', {
+    ...options, expect: 'text', maxBytes: 64 * 1024, headers: { 'Cache-Control': 'no-cache' },
+    redirectOrigins: ['https://github.com', 'https://release-assets.githubusercontent.com']
+  });
+  return versionFromReleaseChecksum(data);
+}
+
+function coolingDown(failure) {
+  return failure?.code === 'rate-limit' && Date.parse(failure.retryAt) > Date.now();
+}
+
+async function lookupVersion(installedVersion, token, { signal, fetchImpl }, cached) {
   const options = { directOnly: true, timeoutMs: 8000, signal, fetchImpl };
-  const feed = await lookupManifest(releaseConfig, { signal, fetchImpl, timeoutMs: 5000 });
-  if (feed.latestVersion || releaseConfig.publicKey) return feed;
-  const diagnostics = feed.issues.every(failure => failure.code === 'HTTP 404') ? {} : { issues: feed.issues };
-  let apiIssue = state.rateLimit;
-  if (!(Date.parse(apiIssue?.retryAt) > Date.now())) {
-    state.rateLimit = undefined;
+  const cooldowns = new Map(cached?.issues?.filter(coolingDown).map(i => [i.source, i]));
+  const feed = await lookupManifest(releaseConfig, { signal, fetchImpl, timeoutMs: 5000 }, cooldowns);
+  const diagnostics = {};
+  if (coolingDown(cached?.apiIssue)) diagnostics.apiIssue = cached.apiIssue;
+  if (coolingDown(cached?.assetIssue)) diagnostics.assetIssue = cached.assetIssue;
+
+  const known = cached?.latestVersion || cached?.lastKnownVersion;
+  const regressed = feed.latestVersion && known && compareVersions(feed.latestVersion, known) < 0;
+  const needsConfirmation = feed.latestVersion && feed.issues.length &&
+    (regressed || compareVersions(feed.latestVersion, installedVersion) <= 0);
+  if (releaseConfig.publicKey || (feed.latestVersion && !needsConfirmation)) return { ...feed, ...diagnostics };
+  if (needsConfirmation || feed.issues.some(i => i.code !== 'HTTP 404')) diagnostics.issues = feed.issues;
+
+  async function probe(field, query) {
+    if (diagnostics[field]) return;
     try {
-      return { ...diagnostics, latestVersion: await apiVersion(token, options) };
+      return await query();
     } catch (error) {
       signal?.throwIfAborted();
-      apiIssue = issue(error);
-      console.warn('[agy-market:updates] Official release API failed', apiIssue);
-      if (apiIssue.retryAt) state.rateLimit = apiIssue;
+      diagnostics[field] = issue(error);
+      console.warn('[agy-market:updates] Official release query failed', field, diagnostics[field]);
     }
   }
 
-  try {
-    // The public latest asset redirects through the tagged release. Never forward API credentials.
-    const { data } = await fetchWithFallback(releases + '/latest/download/sha256sums.txt', {
-      ...options, expect: 'text', maxBytes: 64 * 1024, headers: { 'Cache-Control': 'no-cache' },
-      redirectOrigins: ['https://github.com', 'https://release-assets.githubusercontent.com']
-    });
-    const latestVersion = versionFromReleaseChecksum(data);
-    console.error('[agy-market:updates] Latest version from official checksum', latestVersion);
-    return { ...diagnostics, latestVersion, source: 'release-checksum', apiIssue };
-  } catch (error) {
-    signal?.throwIfAborted();
-    const assetIssue = issue(error);
-    console.warn('[agy-market:updates] Latest release checksum unavailable', assetIssue);
-    return { ...diagnostics, apiIssue, assetIssue };
+  const api = () => probe('apiIssue', () => apiVersion(token, options));
+  const checksum = () => probe('assetIssue', () => checksumVersion(options));
+  // Cross-check a partial feed in parallel. When no feed exists keep the normal API-first path.
+  let apiResult, assetResult;
+  if (needsConfirmation) {
+    console.error('[agy-market:updates] Cross-checking partial manifest', feed.source, feed.latestVersion);
+    [apiResult, assetResult] = await Promise.all([api(), checksum()]);
+  } else {
+    apiResult = await api();
+    if (!apiResult) assetResult = await checksum();
   }
+  const useAsset = assetResult && (!apiResult || compareVersions(assetResult, apiResult) > 0);
+  const latestVersion = useAsset ? assetResult : apiResult;
+  if (!latestVersion) return regressed ? { ...feed, ...diagnostics } : diagnostics;
+  if (feed.latestVersion && compareVersions(feed.latestVersion, latestVersion) >= 0) return { ...feed, ...diagnostics };
+  return { ...diagnostics, latestVersion, ...(useAsset ? { source: 'release-checksum' } : {}) };
 }
 
 function earliestRetry(result) {
@@ -144,40 +165,36 @@ function guardVersion(result, cached) {
     source: result.source || 'GitHub API' };
   console.error('[agy-market:updates] Older release ignored', regression, 'last known', previous);
   return { lastKnownVersion: previous, issues: [regression, ...(result.issues || [])],
-    ...(result.apiIssue ? { apiIssue: result.apiIssue } : {}) };
+    ...(result.apiIssue ? { apiIssue: result.apiIssue } : {}),
+    ...(result.assetIssue ? { assetIssue: result.assetIssue } : {}) };
 }
 
 async function refreshSnapshot(state, token, options, request) {
   const { cached, cacheIssue } = await readSnapshot(state);
   const now = Date.now();
-  if (options.automatic && cached && now >= cached.checkedAt && now < cached.nextCheckAt) return cached;
+  if (!options.requireAvailable && options.automatic && cached && now >= cached.checkedAt && now < cached.nextCheckAt) return cached;
   request.network = true;
-  if (cached?.apiIssue?.retryAt) state.rateLimit = cached.apiIssue;
-  const fresh = await lookupVersion(state, token, options.signal, options.fetchImpl);
+  const fresh = await lookupVersion(state.installedVersion, token, options, cached);
   const result = guardVersion(fresh, cached);
   const checkedAt = Date.now();
   const retry = earliestRetry(result);
-  const nextCheckAt = result.latestVersion ? checkedAt + 30 * minute
-    : Math.min(checkedAt + 5 * minute, retry ? Math.max(checkedAt, retry) + 1000 : Infinity);
+  const interval = result.latestVersion ? 30 * minute : 5 * minute;
+  const nextCheckAt = Math.min(checkedAt + interval, retry ? Math.max(checkedAt, retry) + 1000 : Infinity);
   const snapshot = { ...result, checkedAt, nextCheckAt, ...(cacheIssue ? { cacheIssue } : {}) };
   await atomicWriteJson(path.join(state.root, 'market-release.json'), { key: state.key, result: snapshot });
-  console.error('[agy-market:updates] Market release check', options.automatic ? 'automatic' : 'manual',
-    result.latestVersion || 'unavailable', 'next', new Date(nextCheckAt).toISOString());
+  console.error('[agy-market:updates] Market release check', options.requireAvailable ? 'installation' : options.automatic ? 'automatic' : 'manual',
+    result.latestVersion || 'unavailable', result.source || (result.latestVersion ? 'GitHub API' : ''),
+    'next', new Date(nextCheckAt).toISOString());
   return snapshot;
 }
 
 async function queryRelease(state, token, options) {
-  const { signal, fetchImpl, automatic, requireAvailable } = options;
-  if (requireAvailable || automatic === undefined) {
-    const fresh = await lookupVersion(state, token, signal, fetchImpl);
-    const { cached } = await readSnapshot(state);
-    return guardVersion(fresh, cached);
-  }
+  const { signal, automatic, requireAvailable } = options;
   const pending = state.pending;
   if (pending) {
     const result = await pending.promise;
     signal?.throwIfAborted();
-    if (automatic || pending.network) return result;
+    if (!requireAvailable && (automatic || pending.network)) return result;
     return queryRelease(state, token, options);
   }
   const request = { network: false };
@@ -200,7 +217,7 @@ export async function checkOfficialMarketRelease(options = {}) {
     const retryAt = retry ? new Date(retry).toISOString() : undefined;
     if (requireAvailable) {
       const reason = [...(result.issues || []).map(i => i.source + ' ' + i.code), apiIssue?.code, assetIssue?.code, retryAt].filter(Boolean).join(' · ');
-      throw Object.assign(new Error('AGY Market release check failed: ' + reason), { retryAt });
+      throw Object.assign(new Error('AGY Market release check failed: ' + reason), { retryAt, nextCheckAt: result.nextCheckAt });
     }
     const known = result.lastKnownVersion;
     const lastKnownUpdate = known && compareVersions(known, installedVersion) > 0 ? known : null;

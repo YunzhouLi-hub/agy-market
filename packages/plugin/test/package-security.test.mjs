@@ -117,7 +117,9 @@ test('AGY Market repository root checks official releases without creating an in
   publish(version);
   const current = await installPrepare({ source, fetchImpl });
   assert.equal(current.jobId, undefined);
-  assert.deepEqual(current.officialRelease, {
+  const { checkedAt, nextCheckAt, ...initial } = current.officialRelease;
+  assert.equal(nextCheckAt - checkedAt, 30 * 60_000);
+  assert.deepEqual(initial, {
     status: 'up-to-date', installedVersion: version, latestVersion: version, releaseUrl: source + '/releases/tag/v' + version
   });
 
@@ -130,8 +132,11 @@ test('AGY Market repository root checks official releases without creating an in
   routes.set(api, { status: 503 });
   const unavailable = await installPrepare({ source: source + '/releases/latest', fetchImpl });
   assert.equal(unavailable.jobId, undefined);
-  assert.deepEqual(unavailable.officialRelease, {
+  const { checkedAt: failedAt, nextCheckAt: retryAt, ...failure } = unavailable.officialRelease;
+  assert.equal(retryAt - failedAt, 5 * 60_000);
+  assert.deepEqual(failure, {
     status: 'unavailable', installedVersion: version, latestVersion: '', releaseUrl: source + '/releases',
+    lastKnownVersion: '99.0.0', lastKnownUpdate: '99.0.0',
     apiIssue: { code: 'HTTP 503' }, assetIssue: { code: 'HTTP 404' }
   });
   assert.deepEqual(await fs.readdir(path.join(home, '.agy-market', 'tmp')), []);

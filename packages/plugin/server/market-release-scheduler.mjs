@@ -33,6 +33,7 @@ export function startMarketReleaseScheduler() {
           && (await loadSettings()).autoInstallMarketUpdates === true) {
         signal.throwIfAborted();
         const staged = await installAutomaticRelease(release.latestVersion);
+        if (staged.status === 'release-changed') next = 1000;
         if (staged.activation === 'hot') {
           process.stdout.write(JSON.stringify({ jsonrpc: '2.0', method: 'agy-market/activate', params: staged }) + '\n');
           return;
@@ -42,6 +43,7 @@ export function startMarketReleaseScheduler() {
       if (signal.aborted) return;
       console.error('[agy-market:updates] Background market check failed', error);
       next = error.code === 'AGY_MARKET_RELEASE_BUSY' ? 5000 : 300000;
+      if (Number.isFinite(error.nextCheckAt)) next = error.nextCheckAt - Date.now();
     }
     schedule(next);
   }

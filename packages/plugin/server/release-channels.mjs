@@ -71,9 +71,14 @@ export function selectRelease(results) {
   return { latestVersion: manifest.version, source, manifest, issues };
 }
 
-export async function lookupManifest(config, options) {
+export async function lookupManifest(config, options, cooldowns) {
   const results = await Promise.all(releaseChannels(config).map(async route => {
     const source = route.id;
+    const limited = cooldowns.get(source);
+    if (limited) {
+      console.error('[agy-market:updates] Manifest channel cooling down', source, limited.retryAt);
+      return limited;
+    }
     try {
       const { data } = await fetchWithFallback(route.url, { ...options, directOnly: true, expect: 'json',
         maxBytes: route.npmPackage ? 128 * 1024 : 16 * 1024, headers: { 'Cache-Control': 'no-cache' },
