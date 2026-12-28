@@ -32,11 +32,16 @@ export function createMediaCache({ maxEntries, maxChars, ttlMs, retryMs }) {
     if (active && (!forceRefresh || active.forceRefresh)) return active.request;
     const request = Promise.resolve().then(load).then(value => {
       if (pending.get(key)?.request !== request) return value;
-      if (typeof value !== 'string' && !(Array.isArray(value) && value.every(url => typeof url === 'string'))) {
-        throw new TypeError('Invalid media cache value');
-      }
-      const size = Array.isArray(value) ? value.reduce((n, url) => n + url.length, 0) : value.length;
-      store(key, { value, size, until: Date.now() + ttlMs });
+      let size;
+      let until = Date.now() + ttlMs;
+      if (typeof value === 'string') size = value.length;
+      else if (Array.isArray(value) && value.every(url => typeof url === 'string')) {
+        size = value.reduce((n, url) => n + url.length, 0);
+      } else if (typeof value?.dataUri === 'string' && (value.retryAt === undefined || Number.isSafeInteger(value.retryAt))) {
+        size = value.dataUri.length;
+        if (value.retryAt !== undefined) until = Math.min(until, value.retryAt);
+      } else throw new TypeError('Invalid media cache value');
+      store(key, { value, size, until });
       return value;
     }).catch(error => {
       if (pending.get(key)?.request === request) store(key, { error, size: 0, until: Date.now() + retryMs });

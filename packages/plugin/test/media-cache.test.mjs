@@ -41,6 +41,17 @@ test('主动刷新跳过旧请求，同一轮刷新和普通读取共享新结�
   assert.notEqual(await cache.read('icon', readLines, true), current);
 });
 
+test('页面缓存遵守临时图标的重试时间和容量限制', async () => {
+  const cache = createMediaCache({ maxEntries: 2, maxChars: 8192, retryMs: 30000, ttlMs: 60000 });
+  const readIcon = async () => ({ dataUri: await read(), retryAt: Date.now() + 30000 });
+  const icon = await cache.read('icon', readIcon);
+  assert.equal(await cache.read('icon', readIcon), icon);
+  const expired = await cache.read('icon', async () => ({ ...icon, retryAt: Date.now() - 1 }), true);
+  assert.notEqual(await cache.read('icon', readIcon), expired);
+  const small = createMediaCache({ maxEntries: 1, maxChars: 1, retryMs: 30000, ttlMs: 60000 });
+  assert.notEqual(await small.read('icon', readIcon), await small.read('icon', readIcon));
+});
+
 test('媒体缓存按最近使用顺序淘汰，超出容量或有效期时重新读取', async () => {
   const cache = createMediaCache({ maxEntries: 2, maxChars: 8192, retryMs: 30000, ttlMs: 60000 });
   const a = await cache.read('a', readLines);

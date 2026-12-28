@@ -763,7 +763,7 @@ function detectNormalizedPlatform() {
   return 'linux';
 }
 
-async function settingsReceipt(saved, patch) {
+async function settingsReceipt(saved, patch, refreshSchedule) {
   const receipt = publicSettings(saved);
   const cacheWarnings = [];
   const clean = async (cache, action) => {
@@ -780,6 +780,17 @@ async function settingsReceipt(saved, patch) {
   if (patch.assetCacheMiB !== undefined) await clean('assets', enforceAssetCacheLimit);
   if (patch.catalogUrl !== undefined) await clean('pages', clearPages);
   if (cacheWarnings.length) receipt.cacheWarnings = cacheWarnings;
+  if (refreshSchedule) {
+    try {
+      await refreshUpdateSchedule();
+    } catch (error) {
+      const code = error.code || (error instanceof SyntaxError ? 'INVALID_UPDATE_SCHEDULE' : 'UPDATE_SCHEDULE_REFRESH_FAILED');
+      console.error('[agy-market:settings] Schedule refresh failed after save', {
+        revision: saved.settingsRevision, code, message: error.message
+      });
+      receipt.scheduleWarning = { code };
+    }
+  }
   return receipt;
 }
 
@@ -1040,8 +1051,7 @@ export async function handleToolCall(name, args = {}) {
           catalogUrl: DEFAULT_SETTINGS.catalogUrl
         }, { expectedRevision: args.expectedRevision, expectedFieldRevisions: args.expectedFieldRevisions });
         resetNetworkRoutes();
-        await refreshUpdateSchedule();
-        return settingsReceipt(saved, { catalogUrl: saved.catalogUrl });
+        return settingsReceipt(saved, { catalogUrl: saved.catalogUrl }, true);
       }
       const patch = Object.fromEntries(
         Object.entries(args).filter(([key]) => Object.hasOwn(DEFAULT_SETTINGS, key))
@@ -1098,8 +1108,8 @@ export async function handleToolCall(name, args = {}) {
       const saved = await saveSettings(patch, { favoriteChange: args.favoriteChange,
         expectedRevision: args.expectedRevision, expectedFieldRevisions: args.expectedFieldRevisions });
       if (['proxyPrefix', 'routeOrder', 'mirrors'].some((key) => Object.hasOwn(patch, key))) resetNetworkRoutes();
-      if (patch.autoCheckUpdates !== undefined || patch.updateCheckIntervalHours !== undefined) await refreshUpdateSchedule();
-      return settingsReceipt(saved, patch);
+      const refreshSchedule = patch.autoCheckUpdates !== undefined || patch.updateCheckIntervalHours !== undefined;
+      return settingsReceipt(saved, patch, refreshSchedule);
     }
     case 'backup_restore':
       return backupRestore(args);

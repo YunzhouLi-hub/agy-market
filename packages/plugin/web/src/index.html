@@ -1957,12 +1957,18 @@
                   readmeUrl: it.readmeUrl || '',
                   localIconPath: it.localIconPath || ''
                 };
-                const dataUri = await proxiedIconCache.read(JSON.stringify(args), async () => {
+                const icon = await proxiedIconCache.read(JSON.stringify(args), async () => {
                   const result = await callAppTool('item_icon_proxy', { ...args, forceRefresh }, { background: true });
-                  if (result?.dataUri === '' || isImageDataUri(result?.dataUri)) return result.dataUri;
-                  throw new Error('Invalid icon data');
+                  if (result?.dataUri !== '' && !isImageDataUri(result?.dataUri)) throw new Error('Invalid icon data');
+                  return { dataUri: result.dataUri, retryAt: result.retryAt };
                 }, forceRefresh);
-                if (dataUri) applyResolvedIconToDom(id, dataUri, targets);
+                if (icon.dataUri) applyResolvedIconToDom(id, icon.dataUri, targets);
+                if (icon.retryAt) {
+                  for (const target of targets) {
+                    const card = target.closest('[data-card-id]');
+                    if (card) card.mediaRetryAt = Math.min(card.mediaRetryAt ?? Infinity, icon.retryAt);
+                  }
+                }
               } catch (error) {
                 console.warn('[agy-market:catalog] Icon unavailable', id, error.message);
                 for (const target of targets) {
@@ -6452,11 +6458,20 @@
       let formBaseline;
       let savedFields;
 
+      function scheduleWarningText(warning) {
+        const message = lang === 'en' ? 'Update schedule refresh failed' : '后台更新调度刷新失败';
+        return message + ' (' + warning.code + ')';
+      }
+
       function showSettingsReceipt(saved, success) {
-        if (!saved.cacheWarnings?.length) return showToast(success);
+        const warnings = [];
         const names = lang === 'en' ? { assets: 'images', pages: 'catalog pages' } : { assets: '图片', pages: '目录快照' };
-        const details = saved.cacheWarnings.map(({ cache, code }) => names[cache] + ' (' + code + ')').join(' · ');
-        showToast(success + (lang === 'en' ? ' Cache cleanup failed · ' : ' 缓存清理失败 · ') + details, 'error');
+        if (saved.cacheWarnings?.length) {
+          const details = saved.cacheWarnings.map(({ cache, code }) => names[cache] + ' (' + code + ')').join(' · ');
+          warnings.push((lang === 'en' ? 'Cache cleanup failed · ' : '缓存清理失败 · ') + details);
+        }
+        if (saved.scheduleWarning) warnings.push(scheduleWarningText(saved.scheduleWarning));
+        showToast([success, ...warnings].join(' '), warnings.length ? 'error' : 'info');
       }
 
       async function saveFormChanges(fields, verifyUnchanged = false) {
@@ -6472,10 +6487,10 @@
         }
         return saved;
       }
-      async function loadSettingsUI() {
+      async function loadSettingsUI(saved) {
         let s;
         try {
-          s = await callAppTool('settings_get', {});
+          s = saved ?? await callAppTool('settings_get', {});
           settingsFormRevision = s.settingsRevision ?? 0;
           formBaseline = { ...s };
           savedFields = {};
@@ -6668,11 +6683,20 @@
         const error = document.getElementById('installed-update-check-error');
         const checkFailure = updateCheckError || updateScheduleState?.lastError || '';
         error.textContent = [
+          scheduleSaveWarning && ((lang === 'en' ? 'Settings saved. ' : '设置已保存。') + scheduleWarningText(scheduleSaveWarning)),
           updateCheckSettingsError && `${t('installedUpdateSettingsFailed')} · ${updateCheckSettingsError}`,
           checkFailure && `${t('installedUpdateCheckFailed')} · ${checkFailure}`,
           updateScheduleError && `${t('installedUpdateStatusFailed')} · ${updateScheduleError}`
         ].filter(Boolean).join(' · ');
         error.hidden = !error.textContent;
+      }
+
+      async function refreshSavedUpdateSchedule() {
+        try {
+          await refreshUpdateScheduleUI({ acknowledge: currentPage === 'updates', force: true });
+        } catch (error) {
+          showToast((lang === 'en' ? 'Settings saved. ' : '设置已保存。') + t('installedUpdateStatusFailed') + ' · ' + humanizeError(error), 'error');
+        }
       }
 
       async function saveUpdateCheckSettings(patch) {
@@ -6686,7 +6710,8 @@
             throw new Error(lang === 'en' ? 'The service did not confirm the setting' : '后台未确认设置');
           }
           scheduleAutomaticUpdates(settings);
-          await refreshUpdateScheduleUI({ acknowledge: currentPage === 'updates', force: true });
+          scheduleSaveWarning = settings.scheduleWarning;
+          if (!scheduleSaveWarning) await refreshSavedUpdateSchedule();
         } catch (error) {
           updateCheckSettingsError = humanizeError(error);
           console.error('[agy-market:updates] Could not save update check settings', error);
@@ -6727,7 +6752,10 @@
         updateScheduleError = '';
         // Persisted results already mark failed items; successful peers remain eligible for review.
         updateCheckError = state.lastResult ? '' : state.lastError || '';
-        if (!updateCheckSettingsSaving) {
+        if (state.enabled === automaticExtensionCheck && state.intervalHours === updateCheckIntervalHours) {
+          scheduleSaveWarning = null;
+        }
+        if (!updateCheckSettingsSaving && !scheduleSaveWarning) {
           automaticExtensionCheck = state.enabled;
           updateCheckIntervalHours = state.intervalHours;
         }
@@ -6757,6 +6785,7 @@
         renderInstalledUpdateCheck();
       }
 
+      let scheduleSaveWarning = null;
       function refreshUpdateScheduleUI({ acknowledge = false, force = false } = {}) {
         if (updateSchedulePending) {
           return acknowledge || force ? updateSchedulePending.then(() => refreshUpdateScheduleUI({ acknowledge, force })) : updateSchedulePending;
@@ -7839,7 +7868,7 @@
       document.getElementById('btn-reset-settings').addEventListener('click', async () => {
         try {
           const saved = await callAppTool('settings_set', { resetDefaults: true, expectedRevision: settingsFormRevision, expectedFieldRevisions: savedFields });
-          await loadSettingsUI();
+          await loadSettingsUI(saved);
           showSettingsReceipt(saved, lang === 'en' ? 'Reset to default mirrors and catalog source.' : '已恢复默认镜像列表与目录源。');
         } catch (err) { showToast(humanizeError(err), 'error'); }
       });

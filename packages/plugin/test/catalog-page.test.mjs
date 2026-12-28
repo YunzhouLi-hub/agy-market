@@ -113,6 +113,40 @@ test('清理快照失败时设置已提交，返回新修订号和独立告警',
   assert.notEqual(reset.catalogUrl, catalogUrl);
 });
 
+test('调度记录损坏时仍返回设置修订号，清理分页并单独报告后续操作错误', async t => {
+  const { root, cacheDir } = await isolatedMarket(t);
+  const schedule = path.join(root, 'update-schedule.json');
+  const pages = path.join(cacheDir, 'pages');
+  const initial = await handleToolCall('settings_set', { catalogUrl: 'https://example.org/catalog.json' });
+  await fs.mkdir(pages, { recursive: true });
+  await fs.writeFile(path.join(pages, 'a'.repeat(64) + '.json'), '{}');
+  await fs.writeFile(schedule, '{');
+  const reset = await handleToolCall('settings_set', { resetDefaults: true, expectedRevision: initial.settingsRevision });
+  assert.equal(reset.settingsRevision, initial.settingsRevision + 1);
+  assert.notEqual(reset.catalogUrl, initial.catalogUrl);
+  assert.equal(reset.scheduleWarning.code, 'INVALID_UPDATE_SCHEDULE');
+  assert.deepEqual(await fs.readdir(pages), []);
+  assert.equal(reset.cacheWarnings, undefined);
+  await fs.rmdir(pages);
+  await fs.writeFile(pages, 'not a directory');
+  const saved = await handleToolCall('settings_set', {
+    expectedRevision: reset.settingsRevision, catalogUrl: initial.catalogUrl, autoCheckUpdates: true
+  });
+  assert.equal(saved.scheduleWarning.code, 'INVALID_UPDATE_SCHEDULE');
+  assert.equal(saved.cacheWarnings[0].cache, 'pages');
+  const current = await handleToolCall('settings_get');
+  assert.equal(current.autoCheckUpdates, true);
+  assert.equal(current.settingsRevision, saved.settingsRevision);
+  assert.equal(current.scheduleWarning, undefined);
+  assert.equal(await fs.readFile(schedule, 'utf8'), '{');
+  await fs.unlink(schedule);
+  const recovered = await handleToolCall('settings_set', {
+    updateCheckIntervalHours: 12, expectedRevision: saved.settingsRevision
+  });
+  assert.equal(recovered.scheduleWarning, undefined);
+  assert.equal((await handleToolCall('updates_schedule_status')).intervalHours, 12);
+});
+
 test('手动刷新重新读取同地址图标、图片和 README，普通访问复用更新结果', async t => {
   await isolatedMarket(t);
   const { routes, requests, fetchImpl } = await startReleaseService(t);
@@ -140,6 +174,63 @@ test('手动刷新重新读取同地址图标、图片和 README，普通访问�
   assert.deepEqual(await resolveItemIconDataUri(item, opts), updated);
   assert.deepEqual(await cachedCatalogPreviews(item, 'same', opts), [base + 'second.png']);
   assert.deepEqual(requests, [item.iconUrl, item.readmeUrl, item.iconUrl, item.readmeUrl]);
+});
+
+for (const warm of [true, false]) {
+  test(`原图标返回 503 时${warm ? '保留已缓存的真实图标' : '短期使用作者头像'}，到期后重新获取原图`, async t => {
+    const { assetsCacheDir } = await isolatedMarket(t);
+    const { routes, requests, fetchImpl } = await startReleaseService(t);
+    const opts = { fetchImpl, directOnly: true };
+    const item = { id: 'demo', repoOwner: 'acme', iconUrl: 'https://raw.githubusercontent.com/acme/demo/main/icon.gif' };
+    const avatar = 'https://github.com/acme.png?size=96';
+    const pixel = Buffer.from('R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==', 'base64');
+    const headers = { 'content-type': 'image/gif' };
+    routes.set(item.iconUrl, { headers, body: pixel });
+    const initial = warm && await resolveItemIconDataUri(item, opts);
+    routes.set(avatar, { headers, body: pixel });
+    routes.set(item.iconUrl, { status: 503 });
+    const fallback = await resolveItemIconDataUri(item, { ...opts, forceRefresh: true });
+    assert.equal(fallback.sourceUrl, warm ? item.iconUrl : avatar);
+    assert.equal(requests.includes(avatar), !warm);
+    if (warm) assert.equal(fallback.dataUri, initial.dataUri);
+    assert.ok(fallback.retryAt > Date.now() && fallback.retryAt <= Date.now() + 30_000);
+    const count = requests.length;
+    assert.deepEqual(await resolveItemIconDataUri(item, opts), fallback);
+    const disk = await import('../server/network.mjs?before-icon-retry');
+    assert.deepEqual(await disk.resolveItemIconDataUri(item, opts), fallback);
+    assert.equal(requests.length, count);
+    const file = path.join(assetsCacheDir, (await fs.readdir(assetsCacheDir)).find(name => name.startsWith('icon_')));
+    await fs.writeFile(file, JSON.stringify({ ...fallback, retryAt: Date.now() - 1 }));
+    pixel[16] = 0;
+    routes.set(item.iconUrl, { headers, body: pixel });
+    const reopened = await import('../server/network.mjs?after-icon-retry');
+    const recovered = await reopened.resolveItemIconDataUri(item, opts);
+    assert.equal(recovered.sourceUrl, item.iconUrl);
+    assert.notEqual(recovered.dataUri, fallback.dataUri);
+    assert.equal(recovered.retryAt, undefined);
+    assert.deepEqual(requests.slice(count), [item.iconUrl]);
+    assert.deepEqual(await reopened.resolveItemIconDataUri(item, opts), recovered);
+    assert.equal(requests.length, count + 1);
+  });
+}
+
+test('旧版无期限作者头像立即复查，图标缓存 JSON 损坏后仍可手动刷新', async t => {
+  const { assetsCacheDir } = await isolatedMarket(t);
+  const { routes, requests, fetchImpl } = await startReleaseService(t);
+  const item = { id: 'demo', repoOwner: 'acme', iconUrl: 'https://raw.githubusercontent.com/acme/demo/main/icon.gif' };
+  const opts = { fetchImpl, directOnly: true };
+  routes.set(item.iconUrl, { headers: { 'content-type': 'image/gif' },
+    body: Buffer.from('R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==', 'base64') });
+  const icon = await resolveItemIconDataUri(item, opts);
+  const file = path.join(assetsCacheDir, (await fs.readdir(assetsCacheDir)).find(name => name.startsWith('icon_')));
+  await fs.writeFile(file, JSON.stringify({ ...icon, sourceUrl: 'https://github.com/acme.png?size=96' }));
+  const legacy = await import('../server/network.mjs?legacy-avatar');
+  assert.deepEqual(await legacy.resolveItemIconDataUri(item, opts), icon);
+  await fs.writeFile(file, '{');
+  const damaged = await import('../server/network.mjs?damaged-icon');
+  assert.deepEqual(await damaged.resolveItemIconDataUri(item, { ...opts, forceRefresh: true }), icon);
+  assert.deepEqual(JSON.parse(await fs.readFile(file, 'utf8')), icon);
+  assert.deepEqual(requests, [item.iconUrl, item.iconUrl, item.iconUrl]);
 });
 
 async function holdResponse(routes, url, load) {

@@ -29,6 +29,7 @@ const RESPONSE_MAX_BYTES = { json: 64 * MIB, archive: 100 * MIB, text: 4 * MIB, 
 const VALID_ICON_EXT = /\.(svg|png|jpe?g|webp|ico|gif|avif)(?:[?#].*)?$/i;
 const IGNORE_ICON_PATTERN = /(shields\.io|badgen\.net|\/badge|star-history|komarev|actions\/workflows|glama\.ai|hol\.org|goreportcard|coveralls|codecov|travis-ci|sponsor|donate|wechat|alipay|paypal|buymeacoffee|ko-fi|qr[-_]?code|screenshot|preview|demo|before[-_]?after|infographic|\bhero\b)/i;
 const iconMemoryCache = new Map();
+const ICON_RETRY_MS = 30_000;
 const preferredRoutes = new Map();
 const MAX_ROUTE_GROUPS = 64;
 
@@ -555,22 +556,40 @@ export async function resolveItemIconDataUri(
   ));
 }
 
+function isOwnerAvatar(url) {
+  return /^https:\/\/(?:avatars\.githubusercontent\.com\/|github\.com\/[^/?#]+\.png(?:[?#]|$))/i.test(url);
+}
+
 async function loadRemoteIcon({ iconUrl, repoOwner, repoName, branch, subdir, readmeUrl }, opts, iconCachePath, { current, save }) {
   function rememberIcon(payload) {
     if (!current()) return;
     if (iconMemoryCache.size > 600) iconMemoryCache.clear();
     iconMemoryCache.set(iconCachePath, payload);
   }
-  if (!opts.forceRefresh) {
-    if (iconMemoryCache.has(iconCachePath)) return iconMemoryCache.get(iconCachePath);
-    const cached = await readCachedImage(iconCachePath);
-    if (cached?.dataUri) {
-      rememberIcon(cached);
-      return cached;
+  let cached = iconMemoryCache.get(iconCachePath);
+  if (!cached) {
+    try {
+      cached = await readCachedImage(iconCachePath);
+    } catch (error) {
+      if (!(error instanceof SyntaxError)) throw error;
+      console.warn('[agy-market:assets] Invalid cached icon JSON', path.basename(iconCachePath), error.message);
     }
   }
+  const cachedAvatar = isOwnerAvatar(cached?.sourceUrl);
+  const temporary = cachedAvatar || cached?.retryAt !== undefined;
+  if (!opts.forceRefresh && cached?.dataUri && (!temporary || cached.retryAt > Date.now())) {
+    rememberIcon(cached);
+    return cached;
+  }
 
-  const isGenericAvatar = /avatars\.githubusercontent\.com/i.test(iconUrl || '');
+  async function publish(payload, retry) {
+    const result = retry ? { ...payload, retryAt: Date.now() + ICON_RETRY_MS } : payload;
+    await save(result);
+    rememberIcon(result);
+    return result;
+  }
+
+  const isGenericAvatar = isOwnerAvatar(iconUrl);
   const candidates = [];
   if (iconUrl && !isGenericAvatar) candidates.push(iconUrl);
 
@@ -578,7 +597,10 @@ async function loadRemoteIcon({ iconUrl, repoOwner, repoName, branch, subdir, re
     const probed = await probeRepoLogoUrl(
       { owner: repoOwner, name: repoName, branch: branch || 'main', subdir, readmeUrl },
       opts
-    ).catch(() => '');
+    ).catch(error => {
+      console.warn('[agy-market:assets] Icon discovery failed', path.basename(iconCachePath), error.message);
+      return '';
+    });
     if (probed) candidates.push(probed);
   }
 
@@ -590,22 +612,25 @@ async function loadRemoteIcon({ iconUrl, repoOwner, repoName, branch, subdir, re
 
   for (const url of candidates) {
     if (!current()) break;
+    const avatar = isOwnerAvatar(url);
+    if (avatar && cached?.dataUri && !cachedAvatar) return publish(cached, true);
     let res;
     try {
-      res = await proxyAssetAsDataUri(url, { timeoutMs: 5000, skipCircuitBreaker: true, ...opts });
+      res = await proxyAssetAsDataUri(url, {
+        timeoutMs: 5000, skipCircuitBreaker: true, ...opts,
+        forceRefresh: opts.forceRefresh === true || (temporary && !avatar)
+      });
     } catch (error) {
       console.warn('[agy-market:assets] Icon candidate failed', path.basename(iconCachePath), error.message);
       continue;
     }
     if (res?.dataUri) {
-      const payload = { ...res, sourceUrl: url };
-      await save(payload);
-      rememberIcon(payload);
-      return payload;
+      return publish({ ...res, sourceUrl: url }, avatar);
     }
   }
 
-  return { dataUri: '', mimeType: '', sourceUrl: '' };
+  if (current() && cached?.dataUri) return publish(cached, true);
+  return { dataUri: '', mimeType: '', sourceUrl: '', retryAt: Date.now() + ICON_RETRY_MS };
 }
 
 const pendingEvictions = new Map();
