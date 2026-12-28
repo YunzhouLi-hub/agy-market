@@ -4,7 +4,7 @@ import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { disposeResponse, fetchPublicResponse, parsePublicUrl, readResponseBuffer, unsafeOutboundUrl } from './outbound.mjs';
 import { ANTIGRAVITY_PLUGIN_MANIFESTS } from './plugin-manifest.mjs';
-import { atomicWriteJson, ensureMarketDirs, loadSettings } from './state.mjs';
+import { atomicWriteJson, ensureMarketDirs, getMarketPaths, loadSettings } from './state.mjs';
 
 const FAILURE_THRESHOLD = 3;
 const COOLDOWN_MS = 10 * 60 * 1000;
@@ -329,6 +329,42 @@ export async function fetchWithFallback(
   throw new Error(`All network sources failed for ${target.host}:\n${errors.join('\n')}`);
 }
 
+const mediaRequests = new Map();
+const mediaWrites = new Map();
+
+export function withMediaCacheRequest(target, opts, load) {
+  const active = mediaRequests.get(target);
+  if (active && !opts.forceRefresh && !opts.signal && !active.signal && active.fetchImpl === opts.fetchImpl) {
+    return active.promise;
+  }
+
+  const request = { signal: opts.signal, fetchImpl: opts.fetchImpl };
+  const current = () => mediaRequests.get(target) === request;
+  async function save(payload) {
+    // A previous atomic rename may already be in progress. Only serialize writes, never downloads.
+    while (current() && mediaWrites.has(target)) await mediaWrites.get(target);
+    if (!current()) {
+      console.error('[agy-market:assets] Skipped superseded write', path.basename(target));
+      return;
+    }
+    let release;
+    mediaWrites.set(target, new Promise(resolve => { release = resolve; }));
+    try {
+      await atomicWriteJson(target, payload);
+    } finally {
+      mediaWrites.delete(target);
+      release();
+    }
+    await enforceAssetCacheLimit();
+  }
+
+  mediaRequests.set(target, request);
+  request.promise = load({ current, save }).finally(() => {
+    if (current()) mediaRequests.delete(target);
+  });
+  return request.promise;
+}
+
 async function readCachedImage(cachePath) {
   try {
     const cached = JSON.parse(await fs.readFile(cachePath, 'utf8'));
@@ -342,9 +378,12 @@ async function readCachedImage(cachePath) {
 
 export async function proxyAssetAsDataUri(url, opts = {}) {
   parsePublicUrl(url);
-  const p = await ensureMarketDirs();
   const hash = crypto.createHash('sha256').update(`verified-asset:${url}`).digest('hex');
-  const cachePath = path.join(p.assetsCacheDir, `${hash}.json`);
+  const cachePath = path.join(getMarketPaths().assetsCacheDir, `${hash}.json`);
+  return withMediaCacheRequest(cachePath, opts, ({ save }) => loadAsset(url, opts, cachePath, save));
+}
+
+async function loadAsset(url, opts, cachePath, save) {
   const cached = opts.forceRefresh ? null : await readCachedImage(cachePath);
   if (cached?.dataUri) return cached;
 
@@ -361,8 +400,7 @@ export async function proxyAssetAsDataUri(url, opts = {}) {
     mimeType,
     bytes: buffer.length
   };
-  await atomicWriteJson(cachePath, payload);
-  await enforceAssetCacheLimit();
+  await save(payload);
   return payload;
 }
 
@@ -503,31 +541,34 @@ export async function resolveItemIconDataUri(
   } = {},
   opts = {}
 ) {
-  const p = await ensureMarketDirs();
-  const localResult = await readLocalIconDataUri(localIconPath, p);
-  if (localResult) return localResult;
+  const p = getMarketPaths();
+  if (localIconPath) {
+    const localResult = await readLocalIconDataUri(localIconPath, p);
+    if (localResult) return localResult;
+  }
 
   const cacheKey = JSON.stringify([id, iconUrl, repoOwner, repoName, branch, subdir, readmeUrl]);
   const metaHash = crypto.createHash('sha256').update(`item-icon-v4:${cacheKey}`).digest('hex');
   const iconCachePath = path.join(p.assetsCacheDir, `icon_${metaHash}.json`);
+  return withMediaCacheRequest(iconCachePath, opts, request => loadRemoteIcon(
+    { iconUrl, repoOwner, repoName, branch, subdir, readmeUrl }, opts, iconCachePath, request
+  ));
+}
 
+async function loadRemoteIcon({ iconUrl, repoOwner, repoName, branch, subdir, readmeUrl }, opts, iconCachePath, { current, save }) {
+  function rememberIcon(payload) {
+    if (!current()) return;
+    if (iconMemoryCache.size > 600) iconMemoryCache.clear();
+    iconMemoryCache.set(iconCachePath, payload);
+  }
   if (!opts.forceRefresh) {
     if (iconMemoryCache.has(iconCachePath)) return iconMemoryCache.get(iconCachePath);
     const cached = await readCachedImage(iconCachePath);
     if (cached?.dataUri) {
-      if (iconMemoryCache.size > 600) iconMemoryCache.clear();
-      iconMemoryCache.set(iconCachePath, cached);
+      rememberIcon(cached);
       return cached;
     }
   }
-
-  const saveAndReturn = async (payload) => {
-    await atomicWriteJson(iconCachePath, payload);
-    await enforceAssetCacheLimit();
-    if (iconMemoryCache.size > 600) iconMemoryCache.clear();
-    iconMemoryCache.set(iconCachePath, payload);
-    return payload;
-  };
 
   const isGenericAvatar = /avatars\.githubusercontent\.com/i.test(iconUrl || '');
   const candidates = [];
@@ -548,13 +589,19 @@ export async function resolveItemIconDataUri(
   }
 
   for (const url of candidates) {
+    if (!current()) break;
+    let res;
     try {
-      const res = await proxyAssetAsDataUri(url, { timeoutMs: 5000, skipCircuitBreaker: true, ...opts });
-      if (res?.dataUri) {
-        return saveAndReturn({ ...res, sourceUrl: url });
-      }
-    } catch {
-      // try next fallback icon candidate
+      res = await proxyAssetAsDataUri(url, { timeoutMs: 5000, skipCircuitBreaker: true, ...opts });
+    } catch (error) {
+      console.warn('[agy-market:assets] Icon candidate failed', path.basename(iconCachePath), error.message);
+      continue;
+    }
+    if (res?.dataUri) {
+      const payload = { ...res, sourceUrl: url };
+      await save(payload);
+      rememberIcon(payload);
+      return payload;
     }
   }
 
@@ -669,6 +716,10 @@ export async function clearMarketCaches({ assets = true, catalog = false } = {})
   let clearedCatalog = false;
 
   if (assets) {
+    for (const target of mediaRequests.keys()) {
+      if (path.dirname(target) === p.assetsCacheDir) mediaRequests.delete(target);
+    }
+    await Promise.all([...mediaWrites].filter(([target]) => path.dirname(target) === p.assetsCacheDir).map(([, done]) => done));
     const entries = await fs.readdir(p.assetsCacheDir, { withFileTypes: true });
     for (const entry of entries) {
       if (entry.isFile() && entry.name.endsWith('.json')) {

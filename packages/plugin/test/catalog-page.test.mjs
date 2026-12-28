@@ -142,6 +142,74 @@ test('手动刷新重新读取同地址图标、图片和 README，普通访问�
   assert.deepEqual(requests, [item.iconUrl, item.readmeUrl, item.iconUrl, item.readmeUrl]);
 });
 
+async function holdResponse(routes, url, load) {
+  const pending = new Promise(resolve => routes.set(url, resolve));
+  const request = load();
+  const response = await Promise.race([pending, request.then(() => assert.fail('旧请求未访问测试服务'))]);
+  return (headers, body) => {
+    response.writeHead(200, headers).end(body);
+    return request;
+  };
+}
+
+for (const firstForced of [false, true]) {
+  test(`晚返回的${firstForced ? '手动刷新' : '普通请求'}不会覆盖新图标、图片和 README 补图`, { timeout: 15000 }, async t => {
+    await isolatedMarket(t);
+    const { routes, requests, fetchImpl } = await startReleaseService(t);
+    const opts = { fetchImpl, directOnly: true };
+    const base = 'https://raw.githubusercontent.com/acme/demo/main/';
+    const item = { id: 'demo', iconUrl: base + 'icon.gif', readmeUrl: base + 'README.md',
+      repo: { owner: 'acme', name: 'demo', defaultBranch: 'main' } };
+    const first = Buffer.from('R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==', 'base64');
+    const second = Buffer.from(first);
+    second[16] = 0;
+
+    async function overlap(url, type, load, oldBody, newBody) {
+      const headers = { 'content-type': type };
+      const release = await holdResponse(routes, url, () => load({ ...opts, forceRefresh: firstForced }));
+      routes.set(url, { body: newBody, headers });
+      try {
+        return await load({ ...opts, forceRefresh: true });
+      } finally {
+        await release(headers, oldBody);
+      }
+    }
+
+    const icon = await overlap(item.iconUrl, 'image/gif', options => resolveItemIconDataUri(item, options), first, second);
+    const urls = await overlap(item.readmeUrl, 'text/plain', options => cachedCatalogPreviews(item, 'same', options),
+      '![Window](./old.png)', '![Window](./new.png)');
+    assert.equal(icon.dataUri, 'data:image/gif;base64,' + second.toString('base64'));
+    assert.deepEqual(urls, [base + 'new.png']);
+    assert.equal((await proxyAssetAsDataUri(item.iconUrl, opts)).dataUri, icon.dataUri);
+    assert.deepEqual(await resolveItemIconDataUri(item, opts), icon);
+    const reopened = await import('../server/network.mjs?check-saved-icon');
+    assert.deepEqual(await reopened.resolveItemIconDataUri(item, opts), icon);
+    assert.deepEqual(await cachedCatalogPreviews(item, 'same', opts), urls);
+    assert.deepEqual(requests, [item.iconUrl, item.iconUrl, item.readmeUrl, item.readmeUrl]);
+  });
+}
+
+test('清空媒体缓存后，延迟响应不回填，后续读取重新下载', { timeout: 15000 }, async t => {
+  const { assetsCacheDir } = await isolatedMarket(t);
+  const { routes, requests, fetchImpl } = await startReleaseService(t);
+  const opts = { fetchImpl, directOnly: true };
+  const base = 'https://raw.githubusercontent.com/acme/demo/main/';
+  const item = { id: 'demo', iconUrl: base + 'icon.gif', readmeUrl: base + 'README.md',
+    repo: { owner: 'acme', name: 'demo', defaultBranch: 'main' } };
+  const pixel = Buffer.from('R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==', 'base64');
+  const releaseIcon = await holdResponse(routes, item.iconUrl, () => resolveItemIconDataUri(item, opts));
+  const releaseReadme = await holdResponse(routes, item.readmeUrl, () => cachedCatalogPreviews(item, 'same', opts));
+  await handleToolCall('cache_clear', { assets: true, catalog: false });
+  await releaseIcon({ 'content-type': 'image/gif' }, pixel);
+  await releaseReadme({ 'content-type': 'text/plain' }, '![Window](./old.png)');
+  assert.deepEqual(await fs.readdir(assetsCacheDir), []);
+  routes.set(item.iconUrl, { body: pixel, headers: { 'content-type': 'image/gif' } });
+  routes.set(item.readmeUrl, { body: '![Window](./new.png)' });
+  assert.equal((await resolveItemIconDataUri(item, opts)).sourceUrl, item.iconUrl);
+  assert.deepEqual(await cachedCatalogPreviews(item, 'same', opts), [base + 'new.png']);
+  assert.deepEqual(requests, [item.iconUrl, item.readmeUrl, item.iconUrl, item.readmeUrl]);
+});
+
 test('reducing the shared media budget immediately trims the oldest files', async t => {
   const { assetsCacheDir } = await isolatedMarket(t);
   const mib = 1024 * 1024;
