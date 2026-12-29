@@ -4,7 +4,7 @@ import { fetchWithFallback } from './network.mjs';
 import { getMarketPaths, hasConfirmedAdoptedSource, isAdoptedRecord, loadInstalledState } from './state.mjs';
 import { isUpdateRecord, isUpdateSkipped, OFFICIAL_MARKET_REPOSITORY, parseRelease, updateTargetKey, updateDirection, needsDirectionReview } from './update-policy.mjs';
 import { extractGitHubSlugFromUrl } from './plugin-manifest.mjs';
-import { localManifest, remoteManifest } from './update-manifest.mjs';
+import { installedCommit, localManifest, localSourceProblem, matchesManifest, remoteManifest } from './update-manifest.mjs';
 import { installationFingerprint, withUpdateResults } from './update-results.mjs';
 
 export { OFFICIAL_MARKET_REPOSITORY };
@@ -91,7 +91,11 @@ function updateFailureStage(error) {
   return 'check';
 }
 
-export function checkUpdates(options = {}) {
+export async function checkUpdates(options = {}) {
+  return (await checkUpdatesScoped(options)).result;
+}
+
+export function checkUpdatesScoped(options) {
   return withUpdateResults((entries, limit, settings) => checkUpdateRecords(options, entries, limit, settings));
 }
 
@@ -168,23 +172,37 @@ async function checkUpdateRecords({ ids = null, includeChangelog = false, refres
     const repoUrl = rec.source?.repoUrl || remote?.repo.url || '';
     const branch = rec.source?.branch || remote?.repo.defaultBranch || 'main';
     const subdir = rec.source?.subdir ?? remote?.repo.subdir ?? '';
-    const currentSha = rec.source?.installedCommitSha || '';
     const outcome = coverage.get(rec.id);
     const missing = reason => {
       outcome.reason = reason;
       return null;
     };
     const slug = extractGitHubSlugFromUrl(repoUrl);
-    const local = !fullSha.test(currentSha) && slug ? await localManifest(rec, paths, slug) : null;
-    if (local?.reason) return missing(local.reason);
-    const currentVersion = local ? local.version : rec.source?.installedVersion || '';
+    const local = slug ? await localManifest(rec, paths) : null;
+    outcome.manifestFingerprint = local?.manifestFingerprint;
+    const prior = entries.get(rec.id);
+    if (prior && prior.manifestFingerprint !== outcome.manifestFingerprint) {
+      if (!prior.manifestFingerprint && prior.update && matchesManifest(prior.update, local, rec)) {
+        prior.manifestFingerprint = prior.update.manifestFingerprint = outcome.manifestFingerprint;
+      } else {
+        entries.delete(rec.id);
+      }
+    }
+    const problem = localSourceProblem(local, repoUrl);
+    if (problem) return missing(problem);
+    const currentSha = installedCommit(rec, local?.version);
+    const currentVersion = local?.version || rec.source?.installedVersion || '';
     const catalogSha = remote?.latest?.commitSha || '';
     const catalogVersion = remote?.latest?.version || '';
     const verifiedAge = Date.now() - Date.parse(remote?.verifiedInstall?.checkedAt);
-    const recentlyVerified = scheduled && !catalogResult.isStale && verifiedAge >= 0 && verifiedAge < 15 * 60_000 &&
-      currentSha && verifiedCatalogCommit(remote) === currentSha;
-    const useManifest = local && !parseRelease(catalogVersion) && fetchImpl !== null;
-    if (local && !currentVersion) return missing('local-version');
+    const knownUpdate = entries.get(rec.id)?.update;
+    const recentlyVerified = scheduled && !knownUpdate && !catalogResult.isStale &&
+      verifiedAge >= 0 && verifiedAge < 15 * 60_000 && currentSha && verifiedCatalogCommit(remote) === currentSha;
+    if (fetchImpl === null && knownUpdate?.source === 'github-api' && currentSha && currentSha === catalogSha) {
+      throw new Error('需联网重新核对已发现的 GitHub 更新');
+    }
+    const useManifest = local && !fullSha.test(currentSha) && !parseRelease(catalogVersion) && fetchImpl !== null;
+    if (local && !fullSha.test(currentSha) && !parseRelease(currentVersion)) return missing('local-version');
     if (local) outcome.currentVersion = currentVersion;
     const manifest = useManifest ? await remoteManifest({ slug, branch, subdir, deadline, fetchImpl, requests: manifestRequests }) : null;
     if (manifest?.reason) return missing(manifest.reason);
@@ -227,6 +245,7 @@ async function checkUpdateRecords({ ids = null, includeChangelog = false, refres
     return {
       id: rec.id, name: remote?.displayName?.['zh-CN'] || remote?.name || rec.installDirName,
       installationFingerprint: installationFingerprint(rec),
+      manifestFingerprint: outcome.manifestFingerprint,
       direction, directionReview: Boolean(manifest) || needsDirectionReview(direction),
       ...(outcome.manifestChanged && { manifestChanged: true }),
       currentVersion: currentVersion || currentSha.slice(0, 7),
@@ -244,21 +263,23 @@ async function checkUpdateRecords({ ids = null, includeChangelog = false, refres
       const index = nextRecord++;
       const record = records[index];
       const fingerprint = fingerprints[index];
+      const row = coverage.get(record.id);
       if (entries.get(record.id)?.fingerprint !== fingerprint) entries.delete(record.id);
       try {
         updates[index] = await checkRecord(record);
-        if (coverage.get(record.id).status !== 'unavailable') {
+        if (row.status !== 'unavailable') {
           const checkedAt = new Date().toISOString();
-          coverage.get(record.id).lastSuccessAt = checkedAt;
-          entries.set(record.id, { fingerprint, checkedAt, update: updates[index] });
+          row.lastSuccessAt = checkedAt;
+          entries.set(record.id, { fingerprint, manifestFingerprint: row.manifestFingerprint, checkedAt, update: updates[index] });
         }
       } catch (error) {
-        coverage.get(record.id).status = 'failed';
+        row.status = 'failed';
         failedCount += 1;
+        if (!Object.hasOwn(row, 'manifestFingerprint')) entries.delete(record.id);
         const last = entries.get(record.id);
         failures[index] = {
           id: record.id, name: record.installDirName || record.id,
-          installationFingerprint: fingerprint,
+          installationFingerprint: fingerprint, manifestFingerprint: row.manifestFingerprint,
           error: error.message, stage: updateFailureStage(error), retryAt: error.retryAt,
           lastSuccessAt: last?.checkedAt || '', retainedUpdate: Boolean(last?.update)
         };
@@ -272,7 +293,26 @@ async function checkUpdateRecords({ ids = null, includeChangelog = false, refres
   }));
   if (failedCount > 4) console.warn('[agy-market:updates] Failed version lookups:', failedCount);
   const current = (await loadInstalledState()).records || {};
-  const stillInstalled = (index) => fingerprints[index] === installationFingerprint(current[records[index].id]);
+  await Promise.all(records.map(async (record, index) => {
+    const row = coverage.get(record.id);
+    if (!row.manifestFingerprint || row.installationFingerprint !== installationFingerprint(current[row.id])) return;
+    try {
+      const local = await localManifest(record, paths);
+      if (matchesManifest(row, local, record)) return;
+      entries.delete(row.id);
+      coverage.delete(row.id);
+      console.warn('[agy-market:updates] Plugin changed during update check', { id:row.id });
+    } catch (error) {
+      entries.delete(row.id);
+      console.error('[agy-market:updates] Cannot recheck installed plugin', { id:row.id, error:error.message });
+      updates[index] = null;
+      coverage.set(row.id, { id:row.id, installationFingerprint:row.installationFingerprint, status:'failed' });
+      failures[index] = { id:row.id, name:record.installDirName || row.id, installationFingerprint:row.installationFingerprint,
+        error:error.message, stage:'validation', retainedUpdate:false };
+    }
+  }));
+  const stillInstalled = (index) => coverage.has(records[index].id) &&
+    fingerprints[index] === installationFingerprint(current[records[index].id]);
   const found = updates.filter((item, index) => item && stillInstalled(index));
   const failedChecks = failures.filter((item, index) => item && stillInstalled(index));
   const skipped = await Promise.all(found.map((item) => isUpdateSkipped(item.id, item.targetKey)));

@@ -4105,8 +4105,12 @@ lucide/dist/esm/icons/x.mjs:
 
       function invalidateChangedUpdateResults(items) {
         if (!lastUpdateResults) return;
-        const fingerprints = new Map(items.filter((item) => item.managed && item.existsOnDisk !== false).map((item) => [item.id, item.installationFingerprint]));
-        const keep = (item) => item.installationFingerprint && fingerprints.get(item.id) === item.installationFingerprint;
+        const installed = new Map(items.filter((item) => item.managed && item.existsOnDisk !== false).map((item) => [item.id, item]));
+        const keep = (item) => {
+          const current = installed.get(item.id);
+          return item.installationFingerprint && current?.installationFingerprint === item.installationFingerprint &&
+            (!item.manifestFingerprint || current.manifestFingerprint === item.manifestFingerprint);
+        };
         const updates = lastUpdateResults.updates.filter(keep);
         const ids = new Set(updates.map((item) => item.id));
         const failedChecks = (lastUpdateResults.failedChecks || []).filter(keep);
@@ -7758,6 +7762,7 @@ lucide/dist/esm/icons/x.mjs:
             showGitHubTokenStatus(saved.hasGitHubToken);
           }
           scheduleAutomaticUpdates(saved);
+          if (section === 'settings-network' && token) await refreshUpdateScheduleUI({ force:true });
           if (section === 'settings-network') scheduleMarketCheck(1000);
           document.getElementById('webdav-url-status').hidden = !saved.webdavUrlNeedsReview;
           showToast(lang === 'en' ? 'Settings saved locally.' : '设置已安全保存至本机。');
@@ -7769,6 +7774,7 @@ lucide/dist/esm/icons/x.mjs:
         try {
           const saved = await saveFormChanges({ githubToken: '' }, true);
           showGitHubTokenStatus(saved.hasGitHubToken);
+          await refreshUpdateScheduleUI({ force:true });
           showToast(lang === 'en' ? 'Saved token cleared.' : '已清除保存的令牌。');
         } catch (err) {
           showToast(humanizeError(err), 'error');
@@ -7778,6 +7784,7 @@ lucide/dist/esm/icons/x.mjs:
         try {
           await callAppTool('settings_set', { resetDefaults: true, expectedRevision: settingsFormRevision, expectedFieldRevisions: savedFields });
           await loadSettingsUI();
+          await refreshUpdateScheduleUI({ force:true });
           showToast(lang === 'en' ? 'Reset to default mirrors and catalog source.' : '已恢复默认镜像列表与目录源');
         } catch (err) { showToast(humanizeError(err), 'error'); }
       });

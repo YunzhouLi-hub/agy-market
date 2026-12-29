@@ -4,6 +4,10 @@ import { withStateLease } from './state-lease.mjs';
 
 const pendingChecks = new Map();
 
+export function quotaScope(settings) {
+  return settings.githubToken ? createHash('sha256').update(settings.githubToken).digest('hex') : 'anonymous';
+}
+
 export function installationFingerprint(record) {
   if (!record) return '';
   return createHash('sha256').update(JSON.stringify([
@@ -31,7 +35,7 @@ export async function withUpdateResults(check) {
         throw new Error('更新检查限流时间无效，请检查 update-check-results.json');
       }
       const settings = await loadSettings();
-      const scope = settings.githubToken ? createHash('sha256').update(settings.githubToken).digest('hex') : 'anonymous';
+      const scope = quotaScope(settings);
       const sameScope = (saved.scope || 'anonymous') === scope;
       const limit = {
         retryAt: sameScope && Date.parse(saved.retryAt) > Date.now() ? saved.retryAt : undefined,
@@ -43,7 +47,7 @@ export async function withUpdateResults(check) {
         if (entry.fingerprint !== installationFingerprint(current[id])) entries.delete(id);
       }
       await atomicWriteJson(updateResultsFile, { version: 1, entries: Object.fromEntries(entries), scope, ...limit });
-      return result;
+      return { result, scope };
     });
   } finally {
     unlock();

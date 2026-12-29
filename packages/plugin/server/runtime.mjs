@@ -1046,7 +1046,8 @@ export async function handleToolCall(name, args = {}) {
       const saved = await saveSettings(patch, { favoriteChange: args.favoriteChange,
         expectedRevision: args.expectedRevision, expectedFieldRevisions: args.expectedFieldRevisions });
       if (['proxyPrefix', 'routeOrder', 'mirrors'].some((key) => Object.hasOwn(patch, key))) resetNetworkRoutes();
-      if (patch.autoCheckUpdates !== undefined || patch.updateCheckIntervalHours !== undefined) await refreshUpdateSchedule();
+      if (patch.autoCheckUpdates !== undefined || patch.updateCheckIntervalHours !== undefined ||
+          patch.githubToken !== undefined) await refreshUpdateSchedule();
       return publicSettings(saved);
     }
     case 'backup_restore':

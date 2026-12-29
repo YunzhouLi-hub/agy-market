@@ -4,7 +4,7 @@ import { classifyCatalogSection } from '../../plugin/server/catalog.mjs';
 import { normalizeCandidate, readKind, kinds } from './catalog-discovery.mjs';
 
 const hour = 3600000;
-export const ruleVersion = 'static-install-2';
+export const ruleVersion = 'static-install-3';
 
 export function reusableVerdict(previous, candidate, commit) {
   if (!previous || previous.ruleVersion !== ruleVersion || previous.commitSha !== commit.sha ||

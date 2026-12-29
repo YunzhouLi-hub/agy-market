@@ -9,6 +9,7 @@ import { MARKET_UPDATE_DIR } from './market-update-worker.mjs';
 import { extractGitHubSlugFromUrl, INVALID_PLUGIN_MANIFEST, readAntigravityPluginManifest } from './plugin-manifest.mjs';
 import { isMarketExtension } from './update-policy.mjs';
 import { installationFingerprint } from './update-results.mjs';
+import { localManifest } from './update-manifest.mjs';
 import { detectExtensionStructure } from './scanner.mjs';
 import { EXTENSION_UPDATE_STORAGE_DIR, getMarketPaths, hasConfirmedAdoptedSource, isAdoptedRecord, loadInstalledState, UNINSTALL_STAGING_PREFIX } from './state.mjs';
 
@@ -309,16 +310,25 @@ export async function listInstalledExtensions({ includeSharedSkills = true } = {
 
     if (managed) {
       const { packageInventory, ...installedInfo } = managed;
+      let local;
+      if (!needsSourceConfirmation && managed.type === 'plugin' && !isSelfHost) {
+        try {
+          local = await localManifest(managed, p);
+        } catch (error) {
+          console.error('[agy-market:updates] Cannot read installed version', { id:managed.id, error:error.message });
+        }
+      }
       merged.push({
         ...installedInfo,
         installationFingerprint: installationFingerprint(managed),
+        manifestFingerprint: local?.manifestFingerprint,
         installedType: installedRecordType(managed, diskItem.installedType),
         sourceLocation: diskItem.sourceLocation,
         managed: true,
         existsOnDisk: true,
         isSelfHost,
         displayName: diskItem.displayName || managed.installDirName,
-        version: diskItem.version || managed.source?.installedVersion || '',
+        version: local?.version || diskItem.version || managed.source?.installedVersion || '',
         summary: diskItem.summary || matchedCatalog?.summary?.['zh-CN'] || '',
         matchedCatalogId: matchedCatalog?.id || '',
         matchedRepoUrl: needsSourceConfirmation ? '' : managed.source?.repoUrl || '',

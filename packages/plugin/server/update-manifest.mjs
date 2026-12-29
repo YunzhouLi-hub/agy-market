@@ -1,8 +1,9 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import { createHash } from 'node:crypto';
 import { isRepositorySubdir } from '../../shared/src/index.mjs';
 import { fetchWithFallback } from './network.mjs';
-import { ANTIGRAVITY_PLUGIN_MANIFESTS, extractGitHubSlugFromUrl } from './plugin-manifest.mjs';
+import { ANTIGRAVITY_PLUGIN_MANIFESTS, extractGitHubSlugFromUrl, readAntigravityPluginManifest, readExtensionVersion } from './plugin-manifest.mjs';
 import { parseRelease } from './update-policy.mjs';
 
 const maxBytes = 256 * 1024;
@@ -15,24 +16,54 @@ function evidence(manifest, file, slug) {
   return { file, name: manifest?.name, declared: Boolean(repo), version: parseRelease(version) ? version : '' };
 }
 
-export async function localManifest(record, paths, slug) {
-  if (record.type !== 'plugin' || !record.targetPath ||
-      path.relative(paths.geminiPluginsDir, path.dirname(record.targetPath)) !== '') return null;
-  for (const file of ANTIGRAVITY_PLUGIN_MANIFESTS) {
-    const target = path.join(record.targetPath, file);
-    try {
-      for (const dir of new Set([paths.geminiPluginsDir, record.targetPath, path.dirname(target)])) {
-        if ((await fs.lstat(dir)).isSymbolicLink()) return { reason: 'unsafe-path' };
-      }
-      const stat = await fs.lstat(target);
-      if (stat.isSymbolicLink()) return { reason: 'unsafe-path' };
-      if (!stat.isFile() || stat.size > maxBytes) throw new Error('Invalid local plugin manifest size or type');
-      return evidence(JSON.parse(await fs.readFile(target, 'utf8')), file, slug);
-    } catch (error) {
-      if (error.code !== 'ENOENT') throw error;
-    }
+async function readLocalFile(directory, file) {
+  const target = path.join(directory, file);
+  for (const dir of new Set([path.dirname(directory), directory, path.dirname(target)])) {
+    if ((await fs.lstat(dir)).isSymbolicLink()) throw Object.assign(new Error('Unsafe plugin directory'), { code:'AGY_UNSAFE_PATH' });
   }
-  return null;
+  const stat = await fs.lstat(target);
+  if (stat.isSymbolicLink()) throw Object.assign(new Error('Unsafe plugin manifest'), { code:'AGY_UNSAFE_PATH' });
+  if (!stat.isFile() || stat.size > maxBytes) throw new Error('Invalid local plugin manifest size or type');
+  return fs.readFile(target, 'utf8');
+}
+
+export async function localManifest(record, paths) {
+  if (record?.type !== 'plugin' || !record.targetPath || !paths.geminiPluginsDir ||
+      path.relative(paths.geminiPluginsDir, path.dirname(record.targetPath)) !== '') return null;
+  try {
+    const native = await readAntigravityPluginManifest(record.targetPath, readLocalFile);
+    if (!native) return null;
+    const { manifest, relativePath } = native;
+    const repo = manifest.repository?.url ?? manifest.repository;
+    const version = await readExtensionVersion(record.targetPath, native, readLocalFile);
+    const repositories = [repo, version.repository].filter(Boolean).map(extractGitHubSlugFromUrl);
+    const manifestFingerprint = createHash('sha256').update(JSON.stringify([
+      relativePath, manifest.name, repositories, version.file, version.version
+    ])).digest('hex');
+    return { file:relativePath, name:manifest.name, repositories, version:version.version, manifestFingerprint };
+  } catch (error) {
+    if (error.code === 'AGY_UNSAFE_PATH') return { reason:'unsafe-path', manifestFingerprint:'unsafe-path' };
+    throw error;
+  }
+}
+
+export function localSourceProblem(local, repoUrl) {
+  if (local?.reason) return local.reason;
+  const slug = extractGitHubSlugFromUrl(repoUrl);
+  if (local?.repositories.some(repo => !repo || repo !== slug)) return 'source-mismatch';
+}
+
+export function matchesManifest(item, local, record) {
+  if (item.manifestFingerprint || !local) return item.manifestFingerprint === local?.manifestFingerprint;
+  // Older receipts predate manifest fingerprints. Only reuse an explicit matching version and source.
+  return Boolean(item.currentVersion && item.currentVersion === local.version && local.repositories.length &&
+    !localSourceProblem(local, record.source?.repoUrl));
+}
+
+export function installedCommit(record, diskVersion) {
+  const recorded = record.source?.installedVersion;
+  if (diskVersion && parseRelease(recorded) && diskVersion !== recorded) return '';
+  return record.source?.installedCommitSha || '';
 }
 
 async function downloadManifest(base, slug, deadline, fetchImpl) {
