@@ -7,6 +7,7 @@ import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { setTimeout as delay } from 'node:timers/promises';
 import { createInstallTaskManager } from '../server/install-tasks.mjs';
+import { handleToolCall, TOOL_DEFINITIONS } from '../server/runtime.mjs';
 import { installCommit, installPrepare, validateInstallCommit } from '../server/installer.mjs';
 import { atomicWriteJson, cleanupStaleTmpDirs, getMarketPaths, loadInstalledState } from '../server/state.mjs';
 import { createTarGzBuffer } from '../server/tar.mjs';
@@ -260,6 +261,70 @@ test('stale preparing ownership is fenced off even when its PID is still alive',
   assert.equal((await observer.getInstallTask(task.taskId)).status, 'interrupted');
   await manager.shutdownInstallTasks();
   assert.equal((await observer.getInstallTask(task.taskId)).status, 'interrupted');
+});
+
+test('单条和批量清除安装提醒后保留历史、重试及确认期间新产生的失败', async t => {
+  const fixture = await setup(t);
+  const manager = fixture.manager();
+  const tool = TOOL_DEFINITIONS.find(tool => tool.name === 'install_task_dismiss');
+  assert.deepEqual(tool?._meta.ui.visibility, ['app']);
+  const pending = await manager.startInstallTask({ source });
+  const ready = await until(manager, pending.taskId, 'awaiting-confirmation');
+  const dir = path.join(getMarketPaths().root, 'install-tasks');
+  const add = async (id, status) => {
+    const task = { ...ready, taskId: 'task_' + id, jobId: 'job_' + id, status, error: { message: 'HTTP 403' } };
+    await atomicWriteJson(path.join(dir, task.taskId + '.json'), task);
+    return task.taskId;
+  };
+  const one = await add('first', 'failed');
+  const two = await add('second', 'interrupted');
+  const three = await add('third', 'failed');
+  const dismiss = taskIds => handleToolCall('install_task_dismiss', { taskIds });
+  const visible = async () => (await handleToolCall('install_task_list')).tasks.map(task => task.taskId).sort();
+  for (const ids of [[], [one, one], [one, pending.taskId], [one, '../task_other'], [one, 'task_missing']]) {
+    await assert.rejects(dismiss(ids));
+  }
+  assert.deepEqual(await visible(), [one, two, three, pending.taskId].sort());
+  assert.equal((await dismiss([one])).dismissedCount, 1);
+  assert.equal((await dismiss([one])).dismissedCount, 0);
+  assert.deepEqual(await visible(), [two, three, pending.taskId].sort());
+  const later = await add('later', 'failed');
+  assert.equal((await dismiss([two, three])).dismissedCount, 2);
+  assert.deepEqual(await visible(), [later, pending.taskId].sort());
+  const reopened = fixture.manager();
+  const history = (await reopened.listInstallTasks({ includeHistory: true })).tasks;
+  assert.equal(history.length, 5);
+  assert.equal(history.find(task => task.taskId === two).status, 'interrupted');
+  assert.equal((await reopened.getInstallTask(one)).error.message, 'HTTP 403');
+  assert.equal((await reopened.getInstallTask(three)).updatedAt, ready.updatedAt);
+  assert.equal((await reopened.getInstallTask(pending.taskId)).status, 'awaiting-confirmation');
+  const retry = await reopened.retryInstallTask(one);
+  assert.equal(retry.retryOf, one);
+  await until(reopened, retry.taskId, 'awaiting-confirmation');
+  assert.ok((await visible()).includes(retry.taskId));
+});
+
+test('清除最近 50 条失败提醒后不会补入更早的失败，历史记录仍可读取', async t => {
+  const fixture = await setup(t);
+  const manager = fixture.manager();
+  await manager.initializeInstallTasks();
+  const dir = path.join(getMarketPaths().root, 'install-tasks');
+  const ids = [];
+  for (let i = 0; i < 51; i++) {
+    const taskId = 'task_failed_' + i;
+    const createdAt = new Date(Date.now() - i * 1000).toISOString();
+    ids.push(taskId);
+    await atomicWriteJson(path.join(dir, taskId + '.json'), {
+      format: 1, taskId, jobId: 'job_failed_' + i, createdAt, updatedAt: createdAt, status: 'failed', options: { source }
+    });
+  }
+  await assert.rejects(handleToolCall('install_task_dismiss', { taskIds: ids }));
+  const shown = (await handleToolCall('install_task_list')).tasks.map(task => task.taskId);
+  assert.deepEqual(shown, ids.slice(0, 50));
+  await handleToolCall('install_task_dismiss', { taskIds: shown });
+  assert.deepEqual((await handleToolCall('install_task_list')).tasks, []);
+  assert.equal((await manager.listInstallTasks()).tasks.length, 50);
+  assert.equal((await manager.listInstallTasks({ includeHistory: true })).tasks.length, 51);
 });
 
 test('task lists omit scan payloads and bound completed history while retaining every active task', async (t) => {

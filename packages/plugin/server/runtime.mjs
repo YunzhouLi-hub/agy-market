@@ -42,7 +42,7 @@ import {
 import { connectLocalExtensions, listAntigravityExtensions, scanLocalExtensions } from './local-extensions.mjs';
 import {
   startInstallTask, getInstallTask, listInstallTasks, cancelInstallTask, retryInstallTask, commitInstallTask,
-  initializeInstallTasks, shutdownInstallTasks, getProtectedInstallJobIds
+  initializeInstallTasks, shutdownInstallTasks, getProtectedInstallJobIds, dismissInstallFailures, TASK_HISTORY_LIMIT
 } from './install-tasks.mjs';
 import { cancelMarketSelfUpdate, getMarketUpdateStatus, stageMarketSelfUpdate } from './market-self-update.mjs';
 import { installAutomaticRelease, startMarketReleaseScheduler } from './market-release-scheduler.mjs';
@@ -427,6 +427,14 @@ export const TOOL_DEFINITIONS = [
     name: 'install_task_list',
     description: '读取可恢复的安装任务和最近结果（App-only）',
     inputSchema: { type: 'object', properties: {} },
+    _meta: { ui: { visibility: ['app'] } }
+  },
+  {
+    name: 'install_task_dismiss',
+    description: '清除指定的失败或中断安装提醒，保留任务历史和重试入口（App-only）',
+    inputSchema: { type: 'object', additionalProperties: false, required: ['taskIds'], properties: {
+      taskIds: { type: 'array', minItems: 1, maxItems: TASK_HISTORY_LIMIT, uniqueItems: true, items: { type: 'string' } }
+    } },
     _meta: { ui: { visibility: ['app'] } }
   },
   {
@@ -959,7 +967,9 @@ export async function handleToolCall(name, args = {}) {
     case 'install_task_status':
       return getInstallTask(args.taskId);
     case 'install_task_list':
-      return listInstallTasks();
+      return listInstallTasks({ hideDismissed: true });
+    case 'install_task_dismiss':
+      return dismissInstallFailures(args.taskIds);
     case 'install_task_cancel':
       return cancelInstallTask(args.taskId);
     case 'install_task_retry':

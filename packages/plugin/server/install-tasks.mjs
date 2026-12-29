@@ -12,6 +12,8 @@ const TASK_ID = /^task_[a-z0-9_]+$/;
 const JOB_ID = /^job_[a-z0-9_]+$/;
 const ACTIVE = new Set(['preparing', 'awaiting-confirmation', 'installing']);
 const TERMINAL = new Set(['installed', 'completed', 'cancelled', 'failed', 'interrupted']);
+const DISMISSIBLE = new Set(['failed', 'interrupted']);
+export const TASK_HISTORY_LIMIT = 50;
 const RUNTIME_TOKEN = randomUUID();
 const HEARTBEAT_MS = 2000;
 const OWNER_STALE_MS = 60000;
@@ -312,12 +314,44 @@ export function createInstallTaskManager({
     return locked(async (store) => clone(await recover(store, await read(store, taskId))));
   }
 
-  async function listInstallTasks({ includeHistory = false } = {}) {
+  async function listInstallTasks({ includeHistory = false, hideDismissed = false } = {}) {
     return locked(async (store) => {
       const tasks = await all(store);
-      const recent = new Set(tasks.filter((task) => TERMINAL.has(task.status)).slice(0, 50).map((task) => task.taskId));
-      return { tasks: tasks.filter((task) => includeHistory || ACTIVE.has(task.status) || recent.has(task.taskId)).map(({ result, ...task }) =>
+      const recent = new Set(tasks.filter((task) => TERMINAL.has(task.status)).slice(0, TASK_HISTORY_LIMIT).map((task) => task.taskId));
+      const visible = tasks.filter(task => {
+        if (ACTIVE.has(task.status)) return true;
+        if (hideDismissed && DISMISSIBLE.has(task.status) && task.failureDismissedAt) return false;
+        return includeHistory || recent.has(task.taskId);
+      });
+      return { tasks: visible.map(({ result, ...task }) =>
         clone({ ...task, ...(result?.activationGuide ? { activationGuide: result.activationGuide } : {}) })) };
+    });
+  }
+
+  async function dismissInstallFailures(taskIds) {
+    if (!Array.isArray(taskIds) || !taskIds.length || taskIds.length > TASK_HISTORY_LIMIT ||
+        new Set(taskIds).size !== taskIds.length) throw new Error('请指定要清除的安装提醒，每条限选一次');
+    const ids = taskIds.map(checkedId);
+    return locked(async store => {
+      const pending = [];
+      for (const id of ids) {
+        const task = await read(store, id);
+        if (!DISMISSIBLE.has(task.status)) throw taskError('只能清除失败或中断的安装提醒', 'AGY_INSTALL_TASK_NOT_DISMISSIBLE');
+        if (!task.failureDismissedAt) pending.push(task);
+      }
+      const failureDismissedAt = new Date().toISOString();
+      let dismissedCount = 0;
+      for (const task of pending) {
+        try {
+          await writeJson(path.join(store.dir, task.taskId + '.json'), { ...task, failureDismissedAt });
+          dismissedCount++;
+        } catch (error) {
+          console.error('[agy-market:install-task] Dismissal failed', { taskId: task.taskId, dismissedCount, error: error.message });
+          throw taskError(`已清除 ${dismissedCount} 条，其余安装提醒未能清除：${error.message}`, 'AGY_INSTALL_DISMISS_FAILED');
+        }
+      }
+      console.error('[agy-market:install-task] Dismissed failure notifications', { ids, dismissedCount });
+      return { dismissedCount };
     });
   }
 
@@ -386,9 +420,9 @@ export function createInstallTaskManager({
     }
     await Promise.all([...running.values()].map((entry) => entry.promise));
   }
-  return { startInstallTask, getInstallTask, listInstallTasks, cancelInstallTask, retryInstallTask,
+  return { startInstallTask, getInstallTask, listInstallTasks, dismissInstallFailures, cancelInstallTask, retryInstallTask,
     commitInstallTask, initializeInstallTasks, getProtectedInstallJobIds, shutdownInstallTasks };
 }
 
-export const { startInstallTask, getInstallTask, listInstallTasks, cancelInstallTask, retryInstallTask,
+export const { startInstallTask, getInstallTask, listInstallTasks, dismissInstallFailures, cancelInstallTask, retryInstallTask,
   commitInstallTask, initializeInstallTasks, getProtectedInstallJobIds, shutdownInstallTasks } = createInstallTaskManager();

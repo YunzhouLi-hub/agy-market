@@ -4892,6 +4892,35 @@
       let pendingInstallTaskStart = null;
       let installTaskListTimer = null;
       let installTaskListRequest = null;
+      let dismissingInstallFailures = false;
+
+      async function dismissInstallFailures(taskIds, clearAll) {
+        if (dismissingInstallFailures) return;
+        const en = lang === 'en';
+        const panel = document.getElementById('install-retries');
+        const disable = value => panel.querySelectorAll('[data-dismiss-install]').forEach(button => { button.disabled = value; });
+        if (clearAll && !await showConfirm(en
+          ? `Clear these ${taskIds.length} notifications? You can still review and retry the tasks in Tasks & history.`
+          : `清除当前 ${taskIds.length} 条安装提醒？清除后仍可在“任务与历史”中查看详情和重试。`,
+          en ? 'Clear install notifications' : '清除安装提醒')) return;
+        dismissingInstallFailures = true;
+        disable(true);
+        try {
+          const result = await callAppTool('install_task_dismiss', { taskIds });
+          if (!Number.isSafeInteger(result?.dismissedCount) || result.dismissedCount < 0 || result.dismissedCount > taskIds.length) {
+            throw new Error(en ? 'Invalid dismissal receipt' : '清除提醒的回执无效');
+          }
+          showToast(en ? 'Notifications cleared. Tasks remain in history.' : '已清除提醒，记录保留在“任务与历史”中。');
+        } catch (error) {
+          console.error('[agy-market:install-tasks] Could not dismiss notifications', taskIds, error);
+          showToast((en ? 'Could not clear notifications · ' : '清除提醒失败 · ') + humanizeError(error), 'error');
+        } finally {
+          dismissingInstallFailures = false;
+          disable(false);
+        }
+        if (installTaskListRequest) await installTaskListRequest;
+        await refreshInstallTaskList();
+      }
 
       function renderInstallTaskState(task) {
         activeInstallTaskStatus = task.status;
@@ -4938,14 +4967,28 @@
               : '关闭页面后任务继续；需要安装确认的任务会等待你返回。';
             document.getElementById('btn-refresh-install-tasks').textContent = lang === 'en' ? 'Refresh tasks' : '刷新任务';
             const list = document.getElementById('install-tasks-list');
-            const taskRows = rows => rows.map((task) => `<div class="scan-box" style="display:flex;gap:8px;align-items:center;">
+            const taskRows = (rows, canDismiss) => rows.map((task) => `<div class="scan-box management-actions">
               <div style="min-width:0;flex:1;overflow-wrap:anywhere;"><strong>${escapeHtml(task.options?.source || task.taskId)}</strong>
               <div>${escapeHtml(Bridge.installTaskProgress(task, lang).text)}</div>
               ${task.error ? `<div style="color:var(--high);">${escapeHtml(task.error.message || task.error)}</div>` : ''}
               ${task.completionWarning ? `<div style="color:var(--med);">${escapeHtml(task.completionWarning.message || task.completionWarning)}</div>` : ''}</div>
-              <button class="btn" data-install-task="${escapeHtml(task.taskId)}">${task.status === 'awaiting-confirmation' ? (en ? 'Review scan' : '查看体检并确认') : ['failed', 'interrupted'].includes(task.status) ? (en ? 'Review failure' : '查看失败详情') : (en ? 'Progress' : '查看进度')}</button></div>`).join('');
-            list.innerHTML = taskRows(pending);
-            retries.innerHTML = failed.length ? '<strong>' + (en ? 'Failed or interrupted installs' : '安装失败或中断') + ' · ' + failed.length + '</strong><div class="management-list action-list">' + taskRows(failed) + '</div>' : '';
+              <button class="btn" data-install-task="${escapeHtml(task.taskId)}">${task.status === 'awaiting-confirmation' ? (en ? 'Review scan' : '查看体检并确认') : canDismiss ? (en ? 'Review failure' : '查看失败详情') : (en ? 'Progress' : '查看进度')}</button>
+              ${canDismiss ? `<button type="button" class="btn" data-dismiss-install="${escapeHtml(task.taskId)}" aria-label="${en ? 'Clear notification for' : '清除提醒'} ${escapeHtml(task.options?.source || task.taskId)}">${en ? 'Clear' : '清除'}</button>` : ''}
+            </div>`).join('');
+            list.innerHTML = taskRows(pending, false);
+            const previousScroll = retries.querySelector('.action-list')?.scrollTop || 0;
+            retries.innerHTML = failed.length ? `
+              <div class="management-heading">
+                <strong>${en ? 'Failed or interrupted installs' : '安装失败或中断'} · ${failed.length}</strong>
+                <button type="button" class="btn" data-dismiss-install="all">${en ? 'Clear all' : '全部清除'}</button>
+              </div>
+              <div class="management-list action-list">${taskRows(failed, true)}</div>` : '';
+            if (failed.length) retries.querySelector('.action-list').scrollTop = previousScroll;
+            retries.querySelectorAll('[data-dismiss-install]').forEach(button => {
+              button.disabled = dismissingInstallFailures;
+              const id = button.dataset.dismissInstall;
+              button.addEventListener('click', () => dismissInstallFailures(id === 'all' ? failed.map(task => task.taskId) : [id], id === 'all'));
+            });
             document.querySelectorAll('[data-install-task]').forEach((button) => button.addEventListener('click', () => {
               const task = tasks.find((item) => item.taskId === button.dataset.installTask);
               startInstallPrepare(task.options.source, task.options.expectedUpdateTarget, { ...task.options, taskId: task.taskId });
