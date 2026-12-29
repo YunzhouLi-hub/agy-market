@@ -1,4 +1,4 @@
-import { documentLanguage, resolveReadmeLink } from './readme-links.mjs';
+import { createHeadingSlugger, documentLanguage, resolveReadmeLink, slugifyHeading } from './readme-links.mjs';
 
 function captureReadingPosition(body) {
   const expanded = [];
@@ -41,7 +41,7 @@ function restoreReadingPosition(body, position) {
     : scroll;
 }
 
-export function createReadmeView({ callAppTool, renderSafeMarkdown, hydrateReadmeImages, slugifyHeading, openExternalLink }) {
+export function createReadmeView({ callAppTool, renderSafeMarkdown, hydrateReadmeImages, openExternalLink }) {
   const dialog = document.getElementById('detail-modal');
   const body = document.getElementById('detail-readme');
   const status = document.getElementById('detail-readme-status');
@@ -119,6 +119,11 @@ export function createReadmeView({ callAppTool, renderSafeMarkdown, hydrateReadm
       const source = { ...item, rootReadmeUrl: root.url, readmeUrl: target.url };
       const page = document.createElement('div');
       page.innerHTML = renderSafeMarkdown(markdown, source);
+      const headingSlug = createHeadingSlugger();
+      for (const heading of page.querySelectorAll('h1,h2,h3,h4,h5,h6')) {
+        const slug = headingSlug(heading.textContent);
+        if (slug) heading.id = 'readme-h-' + slug;
+      }
       const languages = new Map();
       for (const link of page.querySelectorAll('a[data-doc-href]')) {
         const label = link.textContent.trim() || link.querySelector('img')?.alt || '';

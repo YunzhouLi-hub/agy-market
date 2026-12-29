@@ -1,8 +1,13 @@
 const rawOrigin = 'https://raw.githubusercontent.com';
 
+export function slugifyHeading(text) {
+  return text.toLowerCase().replace(/[^\p{L}\p{M}\p{N}_\s-]/gu, '').trim().replace(/\s+/g, '-');
+}
+
 export function createHeadingSlugger() {
   const used = new Map();
-  return base => {
+  return text => {
+    const base = slugifyHeading(text);
     if (!base) return '';
     let slug = base;
     let suffix = used.get(base) || 0;

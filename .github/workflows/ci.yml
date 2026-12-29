@@ -7,6 +7,26 @@ on:
     branches: [main]
 
 jobs:
+  readme-navigation:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: 'npm'
+      - run: npm ci
+      - run: npm install --global agent-browser@0.45.0
+      - run: npm run build
+      - name: Verify README navigation in the isolated MCP App
+        run: |
+          export AGENT_BROWSER_EXECUTABLE_PATH="$(command -v google-chrome)"
+          test -x "$AGENT_BROWSER_EXECUTABLE_PATH"
+          npm run test:readme
+
   verify:
     runs-on: ${{ matrix.os }}
     strategy:

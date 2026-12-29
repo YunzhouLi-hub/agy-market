@@ -2,11 +2,10 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import readline from 'node:readline';
-import { spawn, execFile } from 'node:child_process';
+import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { createHash } from 'node:crypto';
-import { once } from 'node:events';
+import { startFixtureClient } from '../../../scripts/acceptance/fixture-client.mjs';
 import { setTimeout as delay } from 'node:timers/promises';
 import test from 'node:test';
 import { buildHostFixture, validateHostToolNames } from '../../../scripts/acceptance/build-host-fixture.mjs';
@@ -19,6 +18,8 @@ test('README heading IDs skip occupied suffixes and restart for each page', () =
     ['安装', '安装-1', '安装-2', '安装-3', '安装-1-1', '安装-2-1']);
   const next = createHeadingSlugger();
   assert.deepEqual(['安装', '安装', '安装-1'].map(next), ['安装', '安装-1', '安装-1-1']);
+  assert.deepEqual(['NPM 安装', 'npm 安装', 'npm-安装-1', 'Café', 'CAFÉ'].map(next),
+    ['npm-安装', 'npm-安装-1', 'npm-安装-1-1', 'café', 'café-1']);
 });
 
 test('README language links stay within the current repository and revision', () => {
@@ -173,21 +174,10 @@ test('README language detection excludes locale-like branch and tag names but ke
 
 test('host acceptance fixture uses real package hashes, isolated transport, and production lifecycle', { timeout: 120000 }, async (t) => {
   const output = await fs.mkdtemp(path.join(os.tmpdir(), 'agy-host-acceptance-'));
-  let child;
-  let exited;
+  let client;
   t.after(async () => {
-    if (child) {
-      child.stdin.end();
-      const stopped = await Promise.race([exited.then(() => true), delay(3000).then(() => false)]);
-      if (!stopped) {
-        const entries = (await fs.readFile(path.join(output, 'trace.jsonl'), 'utf8')).trim().split('\n').map(JSON.parse);
-        for (const pid of new Set(entries.filter((entry) => entry.event === 'process-start').map((entry) => entry.pid))) {
-          try { process.kill(pid); } catch (error) { if (error.code !== 'ESRCH') throw error; }
-        }
-        await exited;
-      }
-    }
-    await fs.rm(output, { recursive: true, force: true });
+    try { await client?.close(); }
+    finally { await fs.rm(output, { recursive: true, force: true }); }
   });
   const fixture = await buildHostFixture(output);
   const sourceManifest = JSON.parse(await fs.readFile(new URL('../plugin.json', import.meta.url), 'utf8'));
@@ -230,32 +220,8 @@ test('host acceptance fixture uses real package hashes, isolated transport, and 
   assert.equal(probe.stdout.trim(), 'isolated');
   assert.ok(!probe.stderr.includes('token=secret'));
 
-  child = spawn(fixture.command, fixture.args, { env, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true });
-  let stderr = '';
-  child.stderr.setEncoding('utf8').on('data', (chunk) => { stderr += chunk; });
-  exited = once(child, 'exit');
-  const lines = readline.createInterface({ input: child.stdout });
-  const waiting = new Map();
-  let nextId = 0;
-  lines.on('line', (line) => {
-    const message = JSON.parse(line);
-    const pending = waiting.get(message.id);
-    if (!pending) return;
-    waiting.delete(message.id);
-    clearTimeout(pending.timer);
-    if (message.error || message.result?.isError) pending.reject(new Error(JSON.stringify(message) + '\n' + stderr));
-    else pending.resolve(message.result);
-  });
-  child.on('exit', () => {
-    for (const pending of waiting.values()) { clearTimeout(pending.timer); pending.reject(new Error('Fixture MCP exited: ' + stderr)); }
-    waiting.clear();
-  });
-  const rpc = (method, params = {}) => new Promise((resolve, reject) => {
-    const id = ++nextId;
-    const timer = setTimeout(() => { waiting.delete(id); reject(new Error(`RPC timeout: ${method}\n${stderr}`)); }, 20000);
-    waiting.set(id, { resolve, reject, timer });
-    child.stdin.write(JSON.stringify({ jsonrpc: '2.0', id, method, params }) + '\n');
-  });
+  client = startFixtureClient(fixture);
+  const { rpc } = client;
   const tool = async (name, args = {}) => (await rpc('tools/call', { name, arguments: args })).structuredContent;
   assert.equal((await rpc('initialize')).serverInfo.version, '0.1.18');
   const registeredTools = (await rpc('tools/list')).tools;
@@ -336,7 +302,7 @@ test('host acceptance fixture uses real package hashes, isolated transport, and 
   let status;
   const deadline = Date.now() + 30000;
   do { status = await tool('market_update_status'); if (status.status !== 'installed') await delay(50); } while (status.status !== 'installed' && Date.now() < deadline);
-  assert.equal(status.status, 'installed', JSON.stringify(status) + '\n' + stderr);
+  assert.equal(status.status, 'installed', JSON.stringify(status) + '\n' + client.stderr);
   assert.equal((await rpc('initialize')).serverInfo.version, '0.1.19');
   assert.deepEqual(await preference(item.id), { language: 'en' });
   assert.deepEqual(await preference(item.id, 'auto'), { language: 'auto' });
@@ -347,7 +313,7 @@ test('host acceptance fixture uses real package hashes, isolated transport, and 
   assert.equal(trace.filter(entry => entry.url?.endsWith('/latest/download/sha256sums.txt')).length, 5);
   assert.ok(trace.filter(entry => entry.url?.startsWith('https://github.com/')).every(entry => !entry.authenticated));
   assert.deepEqual(runtimes.map((entry) => entry.version), ['0.1.18', '0.1.19']);
-  assert.ok(runtimes.every((entry) => entry.ppid === child.pid));
+  assert.ok(runtimes.every((entry) => entry.ppid === client.pid));
   assert.ok(trace.some((entry) => entry.event === 'process-start' && entry.role === 'worker'));
   const blockedRequests = trace.filter((entry) => entry.event === 'blocked-network');
   assert.deepEqual(trace.filter(entry => entry.url === readmeUrl && entry.status).slice(0, 2).map(entry => entry.status), [404, 200]);
