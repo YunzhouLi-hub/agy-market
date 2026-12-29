@@ -90,7 +90,8 @@ async function openMarket(t, prepare, viewport) {
       const { stdout } = await promisify(execFile)(executable, ['--session', session, ...args], { windowsHide: true, timeout: 25000 });
       return stdout.trim();
     } catch (error) {
-      throw new Error('agent-browser ' + args[0] + ' failed: ' + (error.stderr || error.stdout || error.message));
+      const action = args[0] === 'wait' || args[0] === 'click' ? args.slice(0, 2).join(' ') : args[0];
+      throw new Error('agent-browser ' + action + ' failed: ' + (error.stderr || error.stdout || error.message));
     }
   };
   let client, preview;
@@ -187,9 +188,12 @@ test('clear current and earlier notifications separately from filtered installat
     }
   }, ['1720', '1350']);
   await browser('click', '.rail-item[data-page="updates"]');
-  await browser('wait', '#install-retries details summary');
-  await browser('focus', '#install-retries details summary');
-  await browser('press', 'Enter');
+  const activate = async selector => {
+    await browser('wait', selector);
+    await browser('focus', selector);
+    await browser('press', 'Enter');
+  };
+  await activate('#install-retries details summary');
   await browser('wait', '#install-retries details[open] [data-dismiss-install="task_0"]');
   await browser('click', '[data-dismiss-install="task_0"]');
   await browser('wait', '#install-retries:not(:has(details)) [data-dismiss-install="all"]:enabled');
@@ -198,9 +202,11 @@ test('clear current and earlier notifications separately from filtered installat
   await browser('wait', '[data-dismiss-install="task_1"]:enabled');
   await browser('click', '[data-dismiss-install="all"]');
   await browser('click', '#btn-confirm-ok');
-  await browser('wait', '#install-retries', '--state', 'hidden');
-  await browser('click', '#btn-toggle-management');
-  await browser('wait', '[data-dismiss-history="task_0"]');
+  await activate('#install-retries[hidden] ~ #management-center #btn-toggle-management[aria-expanded="false"]');
+  await browser('wait', '#btn-toggle-management[aria-expanded="true"]');
+  assert.match(await browser('get', 'text', '#management-counts'), /3 项任务/);
+  await browser('wait', '#history-tasks[aria-pressed="true"]');
+  await browser('wait', '[data-dismiss-history="task_0"]:enabled');
   assert.equal(await browser('get', 'text', '#clear-install-history'), '清除当前安装记录 · 3');
   await browser('fill', '#history-search', 'demo');
   await browser('click', '#clear-install-history');
@@ -213,8 +219,7 @@ test('clear current and earlier notifications separately from filtered installat
   assert.equal(await browser('get', 'text', '#clear-install-history'), '清除当前安装记录 · 1');
   await browser('click', '[data-dismiss-history="task_2"]');
   await browser('click', '#btn-confirm-ok');
-  await browser('wait', '#clear-install-history', '--state', 'hidden');
-  await browser('wait', '#management-history .management-empty');
+  await browser('wait', '#management-content:has(#clear-install-history[hidden]) .management-empty');
 });
 
 test('changing credentials releases a pending retry in the open market', { timeout:120000 }, async t => {
