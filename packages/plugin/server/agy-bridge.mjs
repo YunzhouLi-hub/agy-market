@@ -6,7 +6,7 @@ import { promisify } from 'node:util';
 import { sanitizeDirName } from '../../shared/src/index.mjs';
 import { getCatalog } from './catalog.mjs';
 import { MARKET_UPDATE_DIR } from './market-update-worker.mjs';
-import { INVALID_PLUGIN_MANIFEST, readAntigravityPluginManifest } from './plugin-manifest.mjs';
+import { extractGitHubSlugFromUrl, INVALID_PLUGIN_MANIFEST, readAntigravityPluginManifest } from './plugin-manifest.mjs';
 import { isMarketExtension } from './update-policy.mjs';
 import { installationFingerprint } from './update-results.mjs';
 import { detectExtensionStructure } from './scanner.mjs';
@@ -50,12 +50,6 @@ export async function validateWithAgyCli(targetDir) {
       output: (err.stdout || err.stderr || err.message || '').trim()
     };
   }
-}
-
-function extractGitHubSlugFromUrl(rawUrl) {
-  const m = String(rawUrl || '').trim().match(/^(?:git\+)?(?:https?:\/\/(?:www\.)?github\.com\/|git@github\.com:)([a-z0-9_.-]+)\/([a-z0-9_.-]+)\/?$/i);
-  if (!m) return '';
-  return `${m[1]}/${m[2].replace(/\.git$/i, '')}`.toLowerCase();
 }
 
 function catalogSource(item) {

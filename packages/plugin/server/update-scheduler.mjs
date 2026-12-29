@@ -4,7 +4,7 @@ import { atomicWriteJson, DEFAULT_SETTINGS, getMarketPaths, readJsonSafe, UPDATE
 import { withStateLease } from './state-lease.mjs';
 import { installationFingerprint } from './update-results.mjs';
 import { checkUpdates, planBatchUpdates } from './updater.mjs';
-import { isUpdateSkipped, updateDirection } from './update-policy.mjs';
+import { isUpdateRecord, isUpdateSkipped, updateDirection } from './update-policy.mjs';
 
 const HOUR = 60 * 60 * 1000;
 const INITIAL_DELAY = 30 * 1000;
@@ -109,10 +109,11 @@ function failureSummary(failures) {
   return failures.map((item) => `${item.id}: ${item.error}`).join('; ');
 }
 
-function pruneResults(state, records, now) {
+function pruneResults(state, records, now, paths) {
   if (!state.lastResult) return;
   const previousFailures = state.lastResult.failedChecks;
-  const current = (item) => item.installationFingerprint === installationFingerprint(records[item.id]);
+  const current = (item) => isUpdateRecord(records[item.id], paths) &&
+    item.installationFingerprint === installationFingerprint(records[item.id]);
   state.lastResult = summarizeResult({
     ...state.lastResult,
     coverage: state.lastResult.coverage?.filter(current),
@@ -130,7 +131,7 @@ function markResultFailed(state, message, now, ids = null) {
   if (!state.lastResult) return;
   const result = state.lastResult;
   const failures = new Map(result.failedChecks.map((item) => [item.id,
-    !ids || ids.has(item.id) ? { ...item, error: message } : item
+    !ids || ids.has(item.id) ? { ...item, error: message, stage: undefined, retryAt: undefined } : item
   ]));
   for (const row of result.coverage || []) {
     if (row.status === 'unconfirmed' || failures.has(row.id) || (ids && !ids.has(row.id))) continue;
@@ -184,9 +185,9 @@ export function createUpdateScheduler(dependencies = {}) {
   }));
   const readInstalled = dependencies.loadInstalledState || (() => readJsonSafe(paths.installedFile, { records: {} }));
   const readSkipped = dependencies.isUpdateSkipped || ((id, targetKey) => isUpdateSkipped(id, targetKey, { root: paths.root }));
-  const check = dependencies.checkUpdates || ((options) => {
+  const check = dependencies.checkUpdates || ((options, scheduled) => {
     if (getMarketPaths().root !== paths.root) throw new Error('更新检查配置目录发生变化，请重新创建调度器');
-    return checkUpdates(options);
+    return checkUpdates({ ...options, scheduled });
   });
   const lease = dependencies.withStateLease || ((operation) => withStateLease('update-schedule', operation, { root: paths.root }));
   let started = false;
@@ -207,7 +208,7 @@ export function createUpdateScheduler(dependencies = {}) {
 
   async function reconcileResults(state) {
     if (!state.lastResult) return;
-    pruneResults(state, (await readInstalled()).records || {}, timestamp());
+    pruneResults(state, (await readInstalled()).records || {}, timestamp(), paths);
     const known = [...state.lastResult.updates, ...state.lastResult.skippedUpdates];
     const skipped = await Promise.all(known.map((item) => readSkipped(item.id, item.targetKey)));
     state.lastResult = summarizeResult({
@@ -251,11 +252,18 @@ export function createUpdateScheduler(dependencies = {}) {
     return { ...value, running: value.attempt !== null, unreadCount: value.notifications.filter((item) => !item.acknowledgedAt).length };
   }
 
+  function limitedChecks(state) {
+    return (state.lastResult?.failedChecks || []).filter(item =>
+      item.stage === 'rate-limit' && Number.isFinite(Date.parse(item.retryAt)));
+  }
+
   function arm(value, retry = false) {
     if (timer !== null) clearTimer(timer);
     timer = null;
     if (!started) return;
-    const due = value?.enabled && value.nextCheckAt ? Math.max(0, Date.parse(value.nextCheckAt) - now()) : SETTINGS_POLL_DELAY;
+    const due = value?.enabled && value.nextCheckAt
+      ? Math.max(0, Math.min(Date.parse(value.nextCheckAt), ...limitedChecks(value).map(item => Date.parse(item.retryAt))) - now())
+      : SETTINGS_POLL_DELAY;
     timer = setTimer(() => {
       timer = null;
       return runScheduled().catch((error) => {
@@ -297,8 +305,13 @@ export function createUpdateScheduler(dependencies = {}) {
     return mutate(async () => {
       const state = await prepare();
       if (automatic && (!state.enabled || Date.parse(state.nextCheckAt) > now())) {
-        await writeState(state);
-        return { status: await status(state) };
+        const due = limitedChecks(state).filter(item => Date.parse(item.retryAt) <= now());
+        if (!state.enabled || !due.length) {
+          await writeState(state);
+          return { status: await status(state) };
+        }
+        options = { ids: due.map(item => item.id) };
+        log('Retrying rate-limited extension checks', { count: due.length, nextCheckAt: state.nextCheckAt });
       }
       state.lastAttemptAt = timestamp();
       state.attempt = { id: randomUUID(), startedAt: state.lastAttemptAt, source: automatic ? 'automatic' : 'manual',
@@ -308,7 +321,7 @@ export function createUpdateScheduler(dependencies = {}) {
       let result;
       const ids = Array.isArray(options.ids) ? new Set(options.ids) : null;
       try {
-        result = await check(options);
+        result = await check(options, automatic);
         validateResult(result);
         const previous = ids ? state.lastResult : null;
         const merge = (field) => [

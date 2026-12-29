@@ -1,8 +1,10 @@
-import { compareRiskLevel, parseGitHubUrl } from '../../shared/src/index.mjs';
+import { compareRiskLevel, parseGitHubUrl, verifiedCatalogCommit } from '../../shared/src/index.mjs';
 import { getCatalog } from './catalog.mjs';
 import { fetchWithFallback } from './network.mjs';
-import { hasConfirmedAdoptedSource, isAdoptedRecord, loadInstalledState, loadSettings } from './state.mjs';
-import { isMarketExtension, isUpdateSkipped, OFFICIAL_MARKET_REPOSITORY, updateTargetKey, updateDirection, needsDirectionReview } from './update-policy.mjs';
+import { getMarketPaths, hasConfirmedAdoptedSource, isAdoptedRecord, loadInstalledState } from './state.mjs';
+import { isUpdateRecord, isUpdateSkipped, OFFICIAL_MARKET_REPOSITORY, parseRelease, updateTargetKey, updateDirection, needsDirectionReview } from './update-policy.mjs';
+import { extractGitHubSlugFromUrl } from './plugin-manifest.mjs';
+import { localManifest, remoteManifest } from './update-manifest.mjs';
 import { installationFingerprint, withUpdateResults } from './update-results.mjs';
 
 export { OFFICIAL_MARKET_REPOSITORY };
@@ -90,12 +92,11 @@ function updateFailureStage(error) {
 }
 
 export function checkUpdates(options = {}) {
-  return withUpdateResults((entries, limit) => checkUpdateRecords(options, entries, limit));
+  return withUpdateResults((entries, limit, settings) => checkUpdateRecords(options, entries, limit, settings));
 }
 
-async function checkUpdateRecords({ ids = null, includeChangelog = false, refreshCatalog = false, fetchImpl }, entries, limit) {
+async function checkUpdateRecords({ ids = null, includeChangelog = false, refreshCatalog = false, fetchImpl, scheduled = false }, entries, limit, settings) {
   const state = await loadInstalledState();
-  const settings = await loadSettings();
   let catalogResult = await getCatalog({ preferLocal: true, fetchImpl });
   if (refreshCatalog && !limit.retryAt && fetchImpl !== null && (catalogResult.isStale || catalogResult.source === 'bundled-seed')) {
     catalogResult = await getCatalog({ forceRefresh: true, fetchImpl });
@@ -103,7 +104,8 @@ async function checkUpdateRecords({ ids = null, includeChangelog = false, refres
   const { catalog } = catalogResult;
   const catalogMap = new Map(catalog.items.map((item) => [item.id, item]));
 
-  const inventory = Object.values(state.records || {}).filter(r => !isMarketExtension(r) && (!ids || ids.includes(r.id)));
+  const paths = getMarketPaths();
+  const inventory = Object.values(state.records || {}).filter(r => isUpdateRecord(r, paths) && (!ids || ids.includes(r.id)));
   const coverage = new Map(inventory.map(record => [record.id, {
     id: record.id, installationFingerprint: installationFingerprint(record),
     status: isAdoptedRecord(record) && !hasConfirmedAdoptedSource(record) ? 'unconfirmed' : 'unavailable'
@@ -118,26 +120,40 @@ async function checkUpdateRecords({ ids = null, includeChangelog = false, refres
   const releaseVersion = /^v?\d+\.\d+\.\d+(?:[-+][\da-z.+-]+)?$/i;
   const deadline = Date.now() + 16000;
   const branchRequests = new Map();
+  const manifestRequests = new Map();
   let nextRecord = 0;
   const headers = settings.githubToken ? { Authorization: `Bearer ${settings.githubToken}` } : {};
 
+  function observeQuota(quota) {
+    if (!quota) return;
+    const prev = limit.quota;
+    if (prev && (Date.parse(prev.resetAt) > Date.parse(quota.resetAt) ||
+        prev.resetAt === quota.resetAt && prev.remaining < quota.remaining)) return;
+    limit.quota = quota;
+    if (!quota.remaining && Date.parse(quota.resetAt) > Date.now() &&
+        !(Date.parse(limit.retryAt) >= Date.parse(quota.resetAt))) limit.retryAt = quota.resetAt;
+  }
+
   function branchHead(repo, branch) {
     const url = `${githubRepoApi(repo.owner, repo.name)}/commits/${encodeURIComponent(branch)}`;
-    if (!branchRequests.has(url)) {
+    const key = JSON.stringify([repo.owner.toLowerCase(), repo.name.toLowerCase(), branch]);
+    if (!branchRequests.has(key)) {
       const timeoutMs = Math.min(8000, deadline - Date.now());
       if (limit.retryAt) throw Object.assign(new Error('GitHub 请求限流'), { retryAt: limit.retryAt });
       if (timeoutMs <= 0) throw new Error('GitHub update check timed out');
-      branchRequests.set(url, fetchWithFallback(url, {
+      branchRequests.set(key, fetchWithFallback(url, {
         expect: 'json', timeoutMs, directOnly: true, maxBytes: 1024 * 1024, headers, fetchImpl
-      }).then(({ data }) => {
+      }).then(({ data, githubQuota }) => {
+        observeQuota(githubQuota);
         if (!fullSha.test(data?.sha || '')) throw new Error('GitHub did not return a full commit SHA');
         return data;
       }).catch((error) => {
+        observeQuota(error.githubQuota);
         if (error.retryAt && (!limit.retryAt || error.retryAt > limit.retryAt)) limit.retryAt = error.retryAt;
         throw error;
       }));
     }
-    return branchRequests.get(url);
+    return branchRequests.get(key);
   }
 
   async function checkRecord(rec) {
@@ -153,23 +169,44 @@ async function checkUpdateRecords({ ids = null, includeChangelog = false, refres
     const branch = rec.source?.branch || remote?.repo.defaultBranch || 'main';
     const subdir = rec.source?.subdir ?? remote?.repo.subdir ?? '';
     const currentSha = rec.source?.installedCommitSha || '';
-    const currentVersion = rec.source?.installedVersion || '';
+    const outcome = coverage.get(rec.id);
+    const missing = reason => {
+      outcome.reason = reason;
+      return null;
+    };
+    const slug = extractGitHubSlugFromUrl(repoUrl);
+    const local = !fullSha.test(currentSha) && slug ? await localManifest(rec, paths, slug) : null;
+    if (local?.reason) return missing(local.reason);
+    const currentVersion = local ? local.version : rec.source?.installedVersion || '';
     const catalogSha = remote?.latest?.commitSha || '';
     const catalogVersion = remote?.latest?.version || '';
-    const catalogDirection = updateDirection(currentVersion, catalogVersion, currentSha, catalogSha);
-    const versionSuggestsUpdate = ['upgrade', 'prerelease'].includes(catalogDirection);
-    const outcome = coverage.get(rec.id);
-    const live = fetchImpl !== null && repoUrl && (fullSha.test(currentSha) || versionSuggestsUpdate)
+    const verifiedAge = Date.now() - Date.parse(remote?.verifiedInstall?.checkedAt);
+    const recentlyVerified = scheduled && !catalogResult.isStale && verifiedAge >= 0 && verifiedAge < 15 * 60_000 &&
+      currentSha && verifiedCatalogCommit(remote) === currentSha;
+    const useManifest = local && !parseRelease(catalogVersion) && fetchImpl !== null;
+    if (local && !currentVersion) return missing('local-version');
+    if (local) outcome.currentVersion = currentVersion;
+    const manifest = useManifest ? await remoteManifest({ slug, branch, subdir, deadline, fetchImpl, requests: manifestRequests }) : null;
+    if (manifest?.reason) return missing(manifest.reason);
+    if (manifest && !manifest.declared && (!manifest.name || manifest.name !== local.name)) return missing('source-mismatch');
+    const catalogUpgrade = ['upgrade', 'prerelease'].includes(updateDirection(currentVersion, catalogVersion));
+    const live = fetchImpl !== null && repoUrl && (fullSha.test(currentSha) || catalogUpgrade) && !recentlyVerified
       ? await branchHead(parseGitHubUrl(repoUrl), branch) : null;
-    const latestSha = live?.sha || catalogSha;
-    const latestVersion = !live || latestSha === catalogSha ? catalogVersion : '';
+    const latestSha = manifest ? '' : live?.sha || catalogSha;
+    const latestVersion = manifest ? manifest.version : !live || latestSha === catalogSha ? catalogVersion : '';
     const history = live?.parents?.some(parent => parent.sha === currentSha) ? 'ahead' : undefined;
     const direction = updateDirection(currentVersion, latestVersion, currentSha, latestSha, history);
+    if (manifest) {
+      outcome.latestVersion = latestVersion;
+      outcome.manifestChanged = manifest.file !== local.file || manifest.name !== local.name;
+    }
     if (direction === 'current' || direction === 'downgrade') {
       outcome.status = direction === 'current' ? 'current' : 'local-newer';
       return null;
     }
-    if (!versionSuggestsUpdate && !(fullSha.test(latestSha) && fullSha.test(currentSha))) return null;
+    if (!catalogUpgrade && !['upgrade', 'prerelease'].includes(direction) && !(fullSha.test(latestSha) && fullSha.test(currentSha))) {
+      return missing(parseRelease(currentVersion) ? 'remote-version' : 'local-version');
+    }
     outcome.status = 'update';
 
     const prevRisk = rec.lastScanRisk || 'low';
@@ -178,7 +215,7 @@ async function checkUpdateRecords({ ids = null, includeChangelog = false, refres
     const prevCaps = Array.isArray(rec.installedCapabilities) ? rec.installedCapabilities : null;
     const addedCapabilities = prevCaps ? nextCaps.filter((capability) => !prevCaps.includes(capability)) : [];
     const elevatedByCap = addedCapabilities.some((capability) => ['hooks', 'mcp', 'sidecar', 'install-script', 'patch'].includes(capability));
-    const whatChanged = includeChangelog && repoUrl && fetchImpl !== null
+    const whatChanged = includeChangelog && repoUrl && fullSha.test(latestSha) && fetchImpl !== null
         ? await fetchWhatChanged(parseGitHubUrl(repoUrl).owner, parseGitHubUrl(repoUrl).name, {
           branch, currentCommitSha: currentSha, targetCommitSha: latestSha,
           targetTag: !subdir && latestSha === catalogSha ? remote?.latest?.tag || '' : '',
@@ -190,14 +227,15 @@ async function checkUpdateRecords({ ids = null, includeChangelog = false, refres
     return {
       id: rec.id, name: remote?.displayName?.['zh-CN'] || remote?.name || rec.installDirName,
       installationFingerprint: installationFingerprint(rec),
-      direction, directionReview: needsDirectionReview(direction),
+      direction, directionReview: Boolean(manifest) || needsDirectionReview(direction),
+      ...(outcome.manifestChanged && { manifestChanged: true }),
       currentVersion: currentVersion || currentSha.slice(0, 7),
       latestVersion: releaseVersion.test(latestVersion) ? latestVersion : latestSha.slice(0, 7),
       targetKey: updateTargetKey({ repoUrl, branch, subdir }, latestSha, latestVersion),
       riskEscalated: compareRiskLevel(nextRisk, prevRisk) > 0 || elevatedByCap,
       previousRisk: prevRisk, latestRiskHint: nextRisk, riskDelta: `${prevRisk} -> ${nextRisk}`,
       latestCapabilities: nextCaps, addedCapabilities, whatChanged, repoUrl,
-      source: live ? 'github-api' : 'catalog'
+      source: manifest ? 'github-manifest' : live ? 'github-api' : 'catalog'
     };
   }
 
@@ -226,7 +264,8 @@ async function checkUpdateRecords({ ids = null, includeChangelog = false, refres
         };
         if (last?.update) updates[index] = { ...last.update, checkFailed: true, lastConfirmedAt: last.checkedAt };
         console.warn('[agy-market:updates] Version lookup failed', record.id, {
-          reason: error.message, retainedUpdate: Boolean(last?.update), lastSuccessAt: last?.checkedAt || ''
+          reason: error.message, retryAt: error.retryAt, remaining: limit.quota?.remaining,
+          retainedUpdate: Boolean(last?.update), lastSuccessAt: last?.checkedAt || ''
         });
       }
     }
@@ -245,6 +284,7 @@ async function checkUpdateRecords({ ids = null, includeChangelog = false, refres
     checkedCount: records.filter((_, i) => stillInstalled(i)).length,
     failedCount: failedChecks.length,
     failedChecks,
+    ...(limit.quota && { githubQuota: limit.quota }),
     catalogWarning: catalogResult.staleWarning || '',
     updateCount: available.length,
     updates: available,

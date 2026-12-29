@@ -316,8 +316,23 @@ export function createInstallTaskManager({
     return locked(async (store) => {
       const tasks = await all(store);
       const recent = new Set(tasks.filter((task) => TERMINAL.has(task.status)).slice(0, 50).map((task) => task.taskId));
-      return { tasks: tasks.filter((task) => includeHistory || ACTIVE.has(task.status) || recent.has(task.taskId)).map(({ result, ...task }) =>
-        clone({ ...task, ...(result?.activationGuide ? { activationGuide: result.activationGuide } : {}) })) };
+      const seen = new Set();
+      const installedSources = new Set();
+      const historical = new Set();
+      for (const task of tasks) {
+        if (task.status === 'cancelled') continue;
+        const { source, restoreTarget, expectedUpdateTarget } = task.options;
+        const key = JSON.stringify([source, restoreTarget || null, expectedUpdateTarget || '']);
+        if (task.status === 'installed' && !restoreTarget) installedSources.add(source);
+        const superseded = seen.has(key) || (!restoreTarget && installedSources.has(source));
+        if (superseded && ['failed', 'interrupted'].includes(task.status)) historical.add(task.taskId);
+        seen.add(key);
+      }
+      return { tasks: tasks.filter((task) => includeHistory || ACTIVE.has(task.status) || recent.has(task.taskId))
+        .map(({ result, ...task }) => clone({
+          ...task, ...(historical.has(task.taskId) && { historicalFailure: true }),
+          ...(result?.activationGuide ? { activationGuide: result.activationGuide } : {})
+        })) };
     });
   }
 

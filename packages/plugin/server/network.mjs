@@ -171,6 +171,14 @@ export function isTransientNetworkError(error) {
     RETRYABLE_TRANSPORT_CODES.has(error.code || error.cause?.code);
 }
 
+export function githubQuota(headers) {
+  const values = ['limit', 'remaining', 'reset'].map(key => headers?.get?.('x-ratelimit-' + key));
+  if (!values.every(value => /^\d+$/.test(value))) return undefined;
+  const [limit, remaining, reset] = values.map(Number);
+  if (!Number.isSafeInteger(limit) || limit <= 0 || remaining > limit || reset <= 0 || reset > 8.64e12) return undefined;
+  return { limit, remaining, resetAt: new Date(reset * 1000).toISOString() };
+}
+
 async function readRoute(candidate, { expect, deadline, headers, signal, fetchImpl, allowedRedirects, maxBytes, onProgress }) {
   const controller = new AbortController();
   const requestSignal = signal ? AbortSignal.any([signal, controller.signal]) : controller.signal;
@@ -184,8 +192,10 @@ async function readRoute(candidate, { expect, deadline, headers, signal, fetchIm
       headers, signal: requestSignal, fetchImpl, redirectOrigins: allowedRedirects
     });
     requestSignal.throwIfAborted();
+    const quota = new URL(candidate.url).origin === 'https://api.github.com' ? githubQuota(response.headers) : undefined;
     if (!response.ok) {
       const error = Object.assign(new Error(`HTTP ${response.status}`), { httpStatus: response.status });
+      if (quota) error.githubQuota = quota;
       const after = response.headers?.get?.('retry-after');
       const remaining = response.headers?.get?.('x-ratelimit-remaining');
       if (response.status === 429 || response.status === 403 && (after || remaining === '0')) {
@@ -224,7 +234,7 @@ async function readRoute(candidate, { expect, deadline, headers, signal, fetchIm
         throw new Error('Invalid JSON response', { cause: error });
       }
     }
-    return { data, buffer, sourceKey: candidate.key, contentType };
+    return { data, buffer, sourceKey: candidate.key, contentType, ...(quota && { githubQuota: quota }) };
   } catch (error) {
     requestSignal.throwIfAborted();
     throw error;
