@@ -11,7 +11,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import test from 'node:test';
 import { buildHostFixture, validateHostToolNames } from '../../../scripts/acceptance/build-host-fixture.mjs';
 import { extensionFixture } from '../../../scripts/acceptance/fixture-data.mjs';
-import { createHeadingSlugger, resolveReadmeFile, resolveReadmeLink } from '../web/src/readme-links.mjs';
+import { createHeadingSlugger, documentLanguage, resolveReadmeFile, resolveReadmeLink } from '../web/src/readme-links.mjs';
 
 test('README heading IDs skip occupied suffixes and restart for each page', () => {
   const slug = createHeadingSlugger();
@@ -130,6 +130,45 @@ test('README files stay on the complete non-default ref across nested document n
   const tag = { repo: { ...repo, defaultBranch: 'release' }, readmeUrl: raw + 'refs/tags/release/v1/README.md' };
   assert.equal(resolveReadmeLink('/guide.md', tag).url, raw + 'refs/tags/release/v1/guide.md');
   assert.equal(resolveReadmeLink(blob + 'release/v1/guide.md', tag).kind, 'external');
+});
+
+test('README navigation compares catalog directories against decoded URL segments only once', () => {
+  const prefix = 'https://raw.githubusercontent.com/org/demo/refs/heads/feature/docs/';
+  for (const [subdir, path, alias] of [
+    ['packages/@org/plugin', 'packages/@org/plugin', 'packages/%40org/plugin'],
+    ['packages/a+b', 'packages/a+b', 'packages/a%2bb'],
+    ['packages/工具 +', 'packages/工具%20+', 'packages/%E5%B7%A5%E5%85%B7%20%2B'],
+    ['packages/%40org', 'packages/%2540org', 'packages/%2540org']
+  ]) {
+    const repo = { owner: 'org', name: 'demo', defaultBranch: 'main', subdir };
+    for (const dir of [path, alias]) {
+      const item = { repo, readmeUrl: prefix + dir + '/README.md' };
+      assert.equal(resolveReadmeFile('/icon.png', item).href, prefix + 'icon.png', dir);
+      assert.equal(resolveReadmeLink('../guide.md', item).url, new URL('../guide.md', item.readmeUrl).href);
+      assert.equal(resolveReadmeLink('/' + alias + '/README.zh-CN.md', item, '中文').kind, 'language');
+      assert.equal(resolveReadmeLink('/packages/other/README.zh-CN.md', item, '中文').kind, 'document');
+      assert.equal(resolveReadmeLink('https://github.com/org/demo/blob/feature/other/page.md', item).kind, 'external');
+      for (const href of ['a%2Fb.md', 'a%5Cb.md']) assert.equal(resolveReadmeLink(href, item), null);
+    }
+  }
+});
+
+test('README language detection excludes locale-like branch and tag names but keeps language folders', () => {
+  const raw = 'https://raw.githubusercontent.com/org/demo/';
+  for (const ref of ['feature/zh', 'feature/en', 'refs/heads/zh', 'refs/heads/feature/en', 'refs/tags/release/zh-CN']) {
+    const repo = { owner: 'org', name: 'demo', defaultBranch: 'main' };
+    const rootReadmeUrl = raw + ref + '/README.md';
+    const item = { repo, readmeUrl: rootReadmeUrl };
+    assert.equal(resolveReadmeLink('README.zh-CN.md', item, '简体中文').kind, 'language', ref);
+    assert.equal(documentLanguage(item), '', ref);
+    for (const [dir, label, expected] of [['zh', '中文', 'zh-CN'], ['en', 'English', 'en']]) {
+      const dest = resolveReadmeLink('docs/' + dir + '/README.md', item, label);
+      assert.equal(dest.language, expected);
+      const nested = { repo, rootReadmeUrl, readmeUrl: dest.url };
+      assert.equal(documentLanguage(nested), expected);
+      assert.equal(resolveReadmeLink('../../README.md', nested, dir === 'en' ? '中文' : 'English').kind, 'language');
+    }
+  }
 });
 
 test('host acceptance fixture uses real package hashes, isolated transport, and production lifecycle', { timeout: 120000 }, async (t) => {

@@ -19,25 +19,35 @@ function locale(value) {
   return '';
 }
 
-export function documentLanguage(url) {
-  const segments = new URL(url).pathname.split('/');
-  const stem = segments.pop().replace(/\.(?:md|markdown)$/i, '');
-  if (/^readme$/i.test(stem)) {
-    const parent = segments.length > 4 ? segments.at(-1) : '';
-    return locale(parent);
-  }
-  return locale(stem.replace(/^readme[._-]/i, ''));
-}
-
-function readmeDirectory(url) {
-  const segments = new URL(url).pathname.split('/');
-  const stem = segments.pop().replace(/\.(?:md|markdown)$/i, '');
-  if (/^readme$/i.test(stem)) {
-    if (segments.length > 4 && locale(segments.at(-1))) segments.pop();
-  } else if (!locale(stem.replace(/^readme[._-]/i, ''))) {
+function decodedSegments(path) {
+  if (/%(?:2f|5c)/i.test(path)) return null;
+  try {
+    return path.split('/').map(decodeURIComponent);
+  } catch (error) {
+    if (!(error instanceof URIError)) throw error;
+    console.warn('[agy-market:catalog] Invalid README path encoding', error);
     return null;
   }
-  return segments.join('/');
+}
+
+function readmeMetadata(url, prefix) {
+  const segments = decodedSegments(url.pathname.slice(prefix.length));
+  if (!segments) return null;
+  const stem = segments.pop().replace(/\.(?:md|markdown)$/i, '');
+  let language;
+  if (/^readme$/i.test(stem)) {
+    language = locale(segments.at(-1));
+    if (language) segments.pop();
+  } else {
+    language = locale(stem.replace(/^readme[._-]/i, ''));
+    if (!language) return null;
+  }
+  return { language, directory: segments.length ? '/' + segments.join('/') : '' };
+}
+
+export function documentLanguage(item) {
+  const context = readmeContext(item);
+  return context ? readmeMetadata(context.base, context.prefix)?.language || '' : '';
 }
 
 function labelLanguage(label) {
@@ -51,18 +61,16 @@ function labelLanguage(label) {
   return name === locale(pair[2].trim()) ? name : '';
 }
 
-function languageChoice(item, target, label) {
+function languageChoice({ root, base, prefix }, target, label) {
   const selected = labelLanguage(label);
   if (!selected) return '';
-  const declared = documentLanguage(target);
-  if (declared && declared !== selected) return '';
-  const source = readmeDirectory(item.readmeUrl);
-  const destination = readmeDirectory(target);
-  if (!source || !destination) return '';
-  const root = readmeDirectory(item.rootReadmeUrl || item.readmeUrl);
-  if (!root) return '';
-  const related = dir => dir === root || dir === root + '/docs' || root === dir + '/docs';
-  return related(source) && related(destination) ? selected : '';
+  const destination = readmeMetadata(target, prefix);
+  if (!destination || (destination.language && destination.language !== selected)) return '';
+  const source = readmeMetadata(base, prefix);
+  const entry = root === base ? source : readmeMetadata(root, prefix);
+  if (!source || !entry) return '';
+  const related = dir => dir === entry.directory || dir === entry.directory + '/docs' || entry.directory === dir + '/docs';
+  return related(source.directory) && related(destination.directory) ? selected : '';
 }
 
 function readmeRef(revision, namespace, { defaultBranch, subdir }) {
@@ -74,33 +82,48 @@ function readmeRef(revision, namespace, { defaultBranch, subdir }) {
   }
   // Only the catalog entry identifies the subdirectory boundary of a non-default ref.
   const directory = revision.slice(0, revision.lastIndexOf('/'));
-  const suffix = subdir && '/' + subdir.split('/').map(encodeURIComponent).join('/');
-  return suffix && directory.endsWith(suffix) ? directory.slice(0, -suffix.length) : directory;
+  if (!subdir) return directory;
+  const segments = decodedSegments(directory);
+  if (!segments) return '';
+  if (!segments.join('/').endsWith('/' + subdir)) return directory;
+  return directory.split('/').slice(0, -subdir.split('/').length).join('/');
 }
 
-export function resolveReadmeFile(href, item) {
+function readmeContext(item) {
   const { owner, name } = item.repo || {};
-  if (!owner || !name || !href || href.startsWith('#') || /[\\\x00-\x1f]/.test(href)) return null;
-  let root, base, target;
+  if (!owner || !name) return null;
+  let root, base;
   try {
     base = new URL(item.readmeUrl);
     root = item.rootReadmeUrl ? new URL(item.rootReadmeUrl) : base;
-    target = new URL(href, base);
   } catch {
     return null;
   }
   const repoPath = '/' + owner + '/' + name + '/';
   for (const url of [root, base]) {
-    if (url.origin !== rawOrigin || url.username || url.password ||
+    if (url.origin !== rawOrigin || url.username || url.password || /%(?:2f|5c)/i.test(url.pathname) ||
         !url.pathname.toLowerCase().startsWith(repoPath.toLowerCase())) return null;
   }
   const source = root.pathname.slice(repoPath.length);
   const namespace = source.match(/^refs\/(?:heads|tags)\//)?.[0] || '';
   const revision = source.slice(namespace.length);
   const ref = readmeRef(revision, namespace, item.repo);
-  if (!ref || target.username || target.password || /%(?:2f|5c)/i.test(target.pathname)) return null;
+  if (!ref) return null;
   const prefix = root.pathname.slice(0, repoPath.length) + namespace + ref + '/';
   if (!base.pathname.startsWith(prefix)) return null;
+  return { root, base, prefix, repoPath, namespace, ref };
+}
+
+function resolveTarget(href, context) {
+  if (!context || !href || href.startsWith('#') || /[\\\x00-\x1f]/.test(href)) return null;
+  const { base, prefix, repoPath, namespace, ref } = context;
+  let target;
+  try {
+    target = new URL(href, base);
+  } catch {
+    return null;
+  }
+  if (target.username || target.password || /%(?:2f|5c)/i.test(target.pathname)) return null;
   if (href.startsWith('/') && !href.startsWith('//')) target = new URL(rawOrigin + prefix + href.slice(1));
   if (target.origin === 'https://github.com') {
     const blob = repoPath + 'blob/';
@@ -121,9 +144,14 @@ export function resolveReadmeFile(href, item) {
   return target;
 }
 
+export function resolveReadmeFile(href, item) {
+  return resolveTarget(href, readmeContext(item));
+}
+
 export function resolveReadmeLink(href, item, label = '') {
   if (href.startsWith('#')) return { kind: 'anchor', anchor: href.slice(1) };
-  const target = resolveReadmeFile(href, item);
+  const context = readmeContext(item);
+  const target = resolveTarget(href, context);
   if (!target) {
     if (!/^https?:\/\//i.test(href) || /[\\\x00-\x1f]/.test(href)) return null;
     try {
@@ -142,6 +170,6 @@ export function resolveReadmeLink(href, item, label = '') {
   target.search = '';
   target.hash = '';
   if (target.href === item.readmeUrl) return { kind: 'anchor', anchor };
-  const language = anchor ? '' : languageChoice(item, target, label);
+  const language = anchor ? '' : languageChoice(context, target, label);
   return { kind: language ? 'language' : 'document', url: target.href, anchor, language };
 }

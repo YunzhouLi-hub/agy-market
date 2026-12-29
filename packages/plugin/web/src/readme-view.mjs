@@ -134,7 +134,7 @@ export function createReadmeView({ callAppTool, renderSafeMarkdown, hydrateReadm
           return navigate(dest, dest.kind);
         };
       }
-      let language = target.language || documentLanguage(target.url);
+      let language = target.language || documentLanguage(source);
       if (!language && languages.size === 1) {
         const intro = Array.from(page.children).slice(0, 10).map(node => node.textContent).join(' ').slice(0, 500);
         if (languages.has('zh-CN') && /\bEnglish\b/i.test(intro)) language = 'en';
