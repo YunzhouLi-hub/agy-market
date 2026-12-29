@@ -79,7 +79,7 @@ async function serve(client) {
   return { server, url: 'http://127.0.0.1:' + server.address().port + base };
 }
 
-async function openMarket(t, prepare) {
+async function openMarket(t, prepare, viewport) {
   const output = await fs.mkdtemp(path.join(os.tmpdir(), 'agy-readme-'));
   const session = 'agy-readme-' + randomUUID();
   const executable = process.env.AGENT_BROWSER_BIN || (process.platform === 'win32'
@@ -110,6 +110,7 @@ async function openMarket(t, prepare) {
   client = startFixtureClient(fixture);
   await client.rpc('initialize');
   preview = await serve(client);
+  if (viewport) await browser('set', 'viewport', ...viewport);
   await browser('open', preview.url);
   await browser('frame', '#market');
   await browser('wait', '[data-detail]');
@@ -184,11 +185,12 @@ test('clear current and earlier notifications separately from filtered installat
         createdAt, updatedAt: createdAt, error: { message: 'HTTP 422' }
       }));
     }
-  });
-  await browser('set', 'viewport', '1720', '1350');
+  }, ['1720', '1350']);
   await browser('click', '.rail-item[data-page="updates"]');
   await browser('wait', '#install-retries details summary');
-  await browser('click', '#install-retries details summary');
+  await browser('focus', '#install-retries details summary');
+  await browser('press', 'Enter');
+  await browser('wait', '#install-retries details[open] [data-dismiss-install="task_0"]');
   await browser('click', '[data-dismiss-install="task_0"]');
   await browser('wait', '#install-retries:not(:has(details)) [data-dismiss-install="all"]:enabled');
   await browser('click', '[data-dismiss-install="all"]');
