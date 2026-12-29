@@ -682,11 +682,11 @@ export function sanitizeReadmeText(markdown) {
     .replace(/\son[a-z]+\s*=\s*(['"]).*?\1/gi, '');
 }
 
-function readRepositoryReadme(readmeUrl, opts) {
+function readRepositoryReadme(readmeUrl, opts, retryFailed) {
   const key = JSON.stringify([getMarketPaths().root, readmeUrl]);
   const maxBytes = opts.maxBytes ?? 4 * 1024 * 1024;
   const existing = readmeCache.get(key);
-  if (!opts.forceRefresh && !opts.signal && existing?.expiresAt > Date.now() && existing.fetchImpl === opts.fetchImpl &&
+  if (!opts.forceRefresh && !opts.signal && existing?.expiresAt > Date.now() && !(retryFailed && existing.failed) && existing.fetchImpl === opts.fetchImpl &&
       (existing.maxBytes === maxBytes || (existing.bytes !== undefined && existing.bytes <= maxBytes))) {
     return existing.request;
   }
@@ -695,8 +695,11 @@ function readRepositoryReadme(readmeUrl, opts) {
     .then(({ data }) => {
       entry.bytes = Buffer.byteLength(data, 'utf8');
       if (entry.bytes > 512 * 1024 && readmeCache.get(key) === entry) readmeCache.delete(key);
-      return sanitizeReadmeText(data);
+      const markdown = sanitizeReadmeText(data);
+      if (!markdown.trim()) throw new Error('Empty README response');
+      return markdown;
     }).catch((error) => {
+      entry.failed = true;
       entry.expiresAt = Date.now() + 60_000;
       throw error;
     });
@@ -710,7 +713,7 @@ function readRepositoryReadme(readmeUrl, opts) {
 export async function fetchReadme(readmeUrl, opts = {}) {
   if (!readmeUrl) return { markdown: '', fallback: true };
   try {
-    return { markdown: await readRepositoryReadme(readmeUrl, opts), fallback: false };
+    return { markdown: await readRepositoryReadme(readmeUrl, opts, true), fallback: false };
   } catch (error) {
     console.warn('[agy-market:catalog] Could not load README', error.message);
     return { markdown: '', fallback: true };
@@ -754,6 +757,6 @@ export async function fetchCatalogPreviewImages(item, opts = {}) {
     timeoutMs: 7000,
     maxBytes: 512 * 1024,
     ...opts
-  });
+  }, false);
   return extractCatalogScreenshots(markdown, item, readme.href);
 }

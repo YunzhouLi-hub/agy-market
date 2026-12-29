@@ -9,6 +9,7 @@ const leases = {
   'market-release': ['AGY_MARKET_RELEASE_BUSY', '市场正式版检查'],
   'catalog-refresh': ['AGY_CATALOG_REFRESH_BUSY', '市场目录同步'],
   settings: ['AGY_SETTINGS_BUSY', '设置保存'],
+  'readme-language': ['AGY_README_LANGUAGE_BUSY', '文档语言偏好读写'],
   'backup-restore': ['AGY_BACKUP_RESTORE_BUSY', '备份恢复队列'],
   'install-task': ['AGY_INSTALL_TASK_BUSY', '扩展安装任务'],
   'extension-install': ['AGY_INSTALL_STATE_BUSY', '扩展安装'],
@@ -19,8 +20,9 @@ const leases = {
 
 // Publish a fully initialized claim atomically; a dead owner is recoverable.
 export async function withStateLease(name, operation, { root: requestedRoot } = {}) {
-  if (!Object.hasOwn(leases, name)) throw new Error('Unknown state lease');
-  const [code, label] = leases[name];
+  const type = /^readme-language-[a-f0-9]{64}$/.test(name) ? 'readme-language' : name;
+  if (!Object.hasOwn(leases, type)) throw new Error('Unknown state lease');
+  const [code, label] = leases[type];
   const configuredRoot = requestedRoot || (await ensureMarketDirs()).root;
   await fs.mkdir(configuredRoot, { recursive: true });
   const root = path.join(await fs.realpath(path.dirname(configuredRoot)), path.basename(configuredRoot));

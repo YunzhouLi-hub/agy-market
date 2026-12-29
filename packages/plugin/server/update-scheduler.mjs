@@ -2,9 +2,10 @@ import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { atomicWriteJson, DEFAULT_SETTINGS, getMarketPaths, readJsonSafe, UPDATE_CHECK_INTERVAL_HOURS } from './state.mjs';
 import { withStateLease } from './state-lease.mjs';
-import { installationFingerprint } from './update-results.mjs';
-import { checkUpdates, planBatchUpdates } from './updater.mjs';
-import { isUpdateSkipped, updateDirection } from './update-policy.mjs';
+import { installationFingerprint, quotaScope } from './update-results.mjs';
+import { localManifest, matchesManifest } from './update-manifest.mjs';
+import { checkUpdatesScoped, planBatchUpdates } from './updater.mjs';
+import { isUpdateRecord, isUpdateSkipped, updateDirection } from './update-policy.mjs';
 
 const HOUR = 60 * 60 * 1000;
 const INITIAL_DELAY = 30 * 1000;
@@ -126,18 +127,49 @@ function failureSummary(failures) {
   return failures.map((item) => `${item.id}: ${item.error}`).join('; ');
 }
 
-function pruneResults(state, records, now) {
+function reconcileQuota(state, scope) {
+  if ((state.quotaScope || 'anonymous') !== scope && state.lastResult) {
+    delete state.lastResult.githubQuota;
+    for (const failure of state.lastResult.failedChecks) {
+      if (failure.stage === 'rate-limit') delete failure.retryAt;
+    }
+  }
+  state.quotaScope = scope;
+}
+
+async function pruneResults(state, records, now, paths, log) {
   if (!state.lastResult) return;
   const previousFailures = state.lastResult.failedChecks;
-  const current = (item) => item.installationFingerprint === installationFingerprint(records[item.id]);
+  const stale = new Set();
+  const current = (item) => !stale.has(item.id) && isUpdateRecord(records[item.id], paths) &&
+    item.installationFingerprint === installationFingerprint(records[item.id]);
+  const rows = new Map([...(state.lastResult.coverage || []), ...state.lastResult.updates,
+    ...state.lastResult.skippedUpdates].map(item => [item.id, item]));
+  const invalid = [];
+  await Promise.all([...rows.values()].map(async row => {
+    if (!current(row) || row.status === 'unconfirmed') return;
+    const record = records[row.id];
+    if (!row.manifestFingerprint && (!record.source?.repoUrl || row.status === 'failed' && !row.currentVersion)) return;
+    try {
+      const local = await localManifest(record, paths);
+      if (matchesManifest(row, local, record)) return;
+      log('Discarding update after plugin manifest change', { id:row.id });
+    } catch (error) {
+      log('Cannot validate installed plugin manifest', { id:row.id, error:error.message });
+      invalid.push({ id:row.id, name:record.installDirName || row.id, installationFingerprint:row.installationFingerprint,
+        error:error.message, stage:'validation', retainedUpdate:false });
+    }
+    stale.add(row.id);
+  }));
   state.lastResult = summarizeResult({
     ...state.lastResult,
-    coverage: state.lastResult.coverage?.filter(current),
+    coverage: state.lastResult.coverage?.filter(current).concat(invalid.map(({ id, installationFingerprint }) =>
+      ({ id, installationFingerprint, status:'failed' }))),
     updates: state.lastResult.updates.filter(current),
     skippedUpdates: state.lastResult.skippedUpdates.filter(current),
-    failedChecks: previousFailures.filter(current)
+    failedChecks: previousFailures.filter(current).concat(invalid)
   });
-  if (previousFailures.length !== state.lastResult.failedCount && state.lastError === failureSummary(previousFailures)) {
+  if ((invalid.length || previousFailures.length !== state.lastResult.failedCount) && state.lastError === failureSummary(previousFailures)) {
     state.lastError = failureSummary(state.lastResult.failedChecks);
   }
   updateNotifications(state, now);
@@ -147,12 +179,12 @@ function markResultFailed(state, message, now, ids = null) {
   if (!state.lastResult) return;
   const result = state.lastResult;
   const failures = new Map(result.failedChecks.map((item) => [item.id,
-    !ids || ids.has(item.id) ? { ...item, error: message } : item
+    !ids || ids.has(item.id) ? { ...item, error: message, stage: undefined, retryAt: undefined } : item
   ]));
   for (const row of result.coverage || []) {
     if (row.status === 'unconfirmed' || failures.has(row.id) || (ids && !ids.has(row.id))) continue;
     failures.set(row.id, {
-      id: row.id, name: row.id, installationFingerprint: row.installationFingerprint,
+      id: row.id, name: row.id, installationFingerprint: row.installationFingerprint, manifestFingerprint:row.manifestFingerprint,
       error: message, lastSuccessAt: row.lastSuccessAt || '', retainedUpdate: false
     });
   }
@@ -160,7 +192,7 @@ function markResultFailed(state, message, now, ids = null) {
     if (ids && !ids.has(item.id)) return item;
     const lastConfirmedAt = item.lastConfirmedAt || result.checkedAt || state.lastSuccessAt;
     failures.set(item.id, {
-      id: item.id, name: item.name, installationFingerprint: item.installationFingerprint,
+      id: item.id, name: item.name, installationFingerprint: item.installationFingerprint, manifestFingerprint:item.manifestFingerprint,
       error: message, lastSuccessAt: lastConfirmedAt, retainedUpdate: true
     });
     return { ...item, checkFailed: true, lastConfirmedAt };
@@ -205,10 +237,11 @@ export function createUpdateScheduler(dependencies = {}) {
     return value;
   }));
   const readSkipped = dependencies.isUpdateSkipped || ((id, targetKey) => isUpdateSkipped(id, targetKey, { root: paths.root }));
-  const check = dependencies.checkUpdates || ((options) => {
+  const check = async (options, scheduled) => {
+    if (dependencies.checkUpdates) return { result:await dependencies.checkUpdates(options, scheduled) };
     if (getMarketPaths().root !== paths.root) throw new Error('更新检查配置目录发生变化，请重新创建调度器');
-    return checkUpdates(options);
-  });
+    return checkUpdatesScoped({ ...options, scheduled });
+  };
   const lease = dependencies.withStateLease || ((operation) => withStateLease('update-schedule', operation, { root: paths.root }));
   let started = false;
   let timer = null;
@@ -228,7 +261,7 @@ export function createUpdateScheduler(dependencies = {}) {
 
   async function reconcileResults(state) {
     if (!state.lastResult) return;
-    pruneResults(state, (await readInstalled()).records || {}, timestamp());
+    await pruneResults(state, (await readInstalled()).records || {}, timestamp(), paths, log);
     const known = [...state.lastResult.updates, ...state.lastResult.skippedUpdates];
     const skipped = await Promise.all(known.map((item) => readSkipped(item.id, item.targetKey)));
     state.lastResult = summarizeResult({
@@ -251,6 +284,7 @@ export function createUpdateScheduler(dependencies = {}) {
   }
 
   function synchronize(state, value) {
+    reconcileQuota(state, quotaScope(value));
     const changedInterval = state.intervalHours !== value.updateCheckIntervalHours;
     const newlyEnabled = !state.enabled && value.autoCheckUpdates;
     const interrupted = state.attempt !== null;
@@ -273,14 +307,23 @@ export function createUpdateScheduler(dependencies = {}) {
   async function status(state = null) {
     const value = state || await readState();
     await reconcileResults(value);
-    return { ...value, running: value.attempt !== null, unreadCount: value.notifications.filter((item) => !item.acknowledgedAt).length };
+    reconcileQuota(value, quotaScope(await settings()));
+    const { quotaScope: internalScope, ...visible } = value;
+    return { ...visible, running: value.attempt !== null, unreadCount: value.notifications.filter((item) => !item.acknowledgedAt).length };
+  }
+
+  function limitedChecks(state) {
+    return (state.lastResult?.failedChecks || []).filter(item =>
+      item.stage === 'rate-limit' && Number.isFinite(Date.parse(item.retryAt)));
   }
 
   function arm(value, retry = false) {
     if (timer !== null) clearTimer(timer);
     timer = null;
     if (!started) return;
-    const due = value?.enabled && value.nextCheckAt ? Math.max(0, Date.parse(value.nextCheckAt) - now()) : SETTINGS_POLL_DELAY;
+    const due = value?.enabled && value.nextCheckAt
+      ? Math.max(0, Math.min(Date.parse(value.nextCheckAt), ...limitedChecks(value).map(item => Date.parse(item.retryAt))) - now())
+      : SETTINGS_POLL_DELAY;
     timer = setTimer(() => {
       timer = null;
       return runScheduled().catch((error) => {
@@ -322,8 +365,13 @@ export function createUpdateScheduler(dependencies = {}) {
     return mutate(async () => {
       const state = await prepare();
       if (automatic && (!state.enabled || Date.parse(state.nextCheckAt) > now())) {
-        await writeState(state);
-        return { status: await status(state) };
+        const due = limitedChecks(state).filter(item => Date.parse(item.retryAt) <= now());
+        if (!state.enabled || !due.length) {
+          await writeState(state);
+          return { status: await status(state) };
+        }
+        options = { ids: due.map(item => item.id) };
+        log('Retrying rate-limited extension checks', { count: due.length, nextCheckAt: state.nextCheckAt });
       }
       state.lastAttemptAt = timestamp();
       state.attempt = { id: randomUUID(), startedAt: state.lastAttemptAt, source: automatic ? 'automatic' : 'manual',
@@ -333,7 +381,9 @@ export function createUpdateScheduler(dependencies = {}) {
       let result;
       const ids = Array.isArray(options.ids) ? new Set(options.ids) : null;
       try {
-        result = await check(options);
+        const checked = await check(options, automatic);
+        result = checked.result;
+        if (checked.scope) reconcileQuota(state, checked.scope);
         validateResult(result);
         const previous = ids ? state.lastResult : null;
         const merge = (field) => [
@@ -365,7 +415,8 @@ export function createUpdateScheduler(dependencies = {}) {
       updateNotifications(state, timestamp());
       await writeState(state);
       log('Extension update check completed', { failedCount: state.lastResult.failedCount, updateCount: state.lastResult.updateCount, nextCheckAt: state.nextCheckAt });
-      return { result, status: await status(state) };
+      const visible = await status(state);
+      return { result: ids ? result : visible.lastResult, status: visible };
     });
   }
 

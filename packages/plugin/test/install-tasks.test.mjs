@@ -302,6 +302,20 @@ test('单条和批量清除安装提醒后保留历史、重试及确认期间�
   assert.equal(retry.retryOf, one);
   await until(reopened, retry.taskId, 'awaiting-confirmation');
   assert.ok((await visible()).includes(retry.taskId));
+  const ids = [one, two, three, await add('success', 'installed'), await add('stopped', 'cancelled')];
+  const clearHistory = taskIds => handleToolCall('install_task_dismiss', { taskIds, scope: 'history' });
+  await assert.rejects(clearHistory([...ids, retry.taskId]), { code: 'AGY_INSTALL_TASK_NOT_DISMISSIBLE' });
+  await assert.rejects(handleToolCall('install_task_dismiss', { taskIds: ids, scope: 'invalid' }));
+  assert.equal((await reopened.listInstallTasks()).tasks.length, 8);
+  const newer = await add('newer', 'failed');
+  assert.equal((await clearHistory(ids)).dismissedCount, 5);
+  assert.equal((await clearHistory(ids)).dismissedCount, 0);
+  const remaining = [later, newer, pending.taskId, retry.taskId].sort();
+  const after = fixture.manager();
+  assert.deepEqual((await after.listInstallTasks()).tasks.map(task => task.taskId).sort(), remaining);
+  assert.deepEqual(await visible(), remaining);
+  assert.equal((await after.listInstallTasks({ includeHistory: true })).tasks.length, 9);
+  assert.equal((await after.getInstallTask(one)).updatedAt, ready.updatedAt);
 });
 
 test('清除最近 50 条失败提醒后不会补入更早的失败，历史记录仍可读取', async t => {
@@ -324,6 +338,9 @@ test('清除最近 50 条失败提醒后不会补入更早的失败，历史记�
   await handleToolCall('install_task_dismiss', { taskIds: shown });
   assert.deepEqual((await handleToolCall('install_task_list')).tasks, []);
   assert.equal((await manager.listInstallTasks()).tasks.length, 50);
+  assert.equal((await manager.listInstallTasks({ includeHistory: true })).tasks.length, 51);
+  await handleToolCall('install_task_dismiss', { taskIds: shown, scope: 'history' });
+  assert.deepEqual((await manager.listInstallTasks()).tasks, []);
   assert.equal((await manager.listInstallTasks({ includeHistory: true })).tasks.length, 51);
 });
 

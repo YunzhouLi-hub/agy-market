@@ -1175,6 +1175,10 @@ body.aux-sim .aux-nav-bar { display: flex; }
 }
 .settings-sections { display: flex; flex-wrap: wrap; gap: 6px; }
 .settings-sections [aria-pressed="true"] { background: var(--emerald-soft); color: var(--emerald-bright); border-color: var(--emerald-border); }
+.token-label-row { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 8px; font-size: 11.5px; color: var(--text-2); }
+.token-label-row a { color: var(--emerald-bright); font-weight: 600; white-space: nowrap; text-decoration: none; }
+.token-label-row a:hover, .token-label-row a:focus-visible { text-decoration: underline; text-underline-offset: 3px; }
+.token-label-row a:focus-visible { outline: 2px solid currentColor; outline-offset: 3px; border-radius: 3px; }
 #view-settings .panel-card, #view-updates .panel-card { min-width: 0; overflow-wrap: anywhere; }
 #view-settings .panel-row { flex-wrap: wrap; }
 #view-settings .field-input, #view-settings .field-select { min-width: 0; }
@@ -1434,6 +1438,20 @@ dialog.native-modal::backdrop { background: rgba(0,0,0,0.74); backdrop-filter: b
 }
 
 /* README Markdown Typography */
+#detail-readme-nav:not([hidden]), #detail-readme-status:not([hidden]) {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--text-2);
+  font-size: 12px;
+}
+#detail-readme-nav [hidden] { display: none; }
+#detail-readme-title {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .agy-readme {
   font-size: 13px;
   line-height: 1.72;

@@ -350,6 +350,7 @@
           <div id="updates-status" style="font-size:12px;color:var(--text-2);" role="status" data-i18n="updatesEmpty">
             点击右上角按钮检查所有已装社区扩展更新。
           </div>
+          <div id="update-scope" style="font-size:12px;color:var(--text-2);" hidden></div>
           <details id="update-sources" hidden></details>
           <div id="updates-list" style="font-size:12px;color:var(--text-2);"></div>
         </div>
@@ -379,6 +380,7 @@
               </div>
               <input type="search" class="field-input" id="history-search" />
               <label><input type="checkbox" id="history-attention" /><span data-i18n="onlyAttention">仅看异常</span></label>
+              <button type="button" class="btn" id="clear-install-history" hidden></button>
             </div>
             <p class="management-counts" id="history-description" role="status"></p>
             <div id="management-history" class="management-list management-scroll" tabindex="0"></div>
@@ -581,7 +583,10 @@
             <input id="setting-catalog-url" class="field-input" style="font-family:var(--font-mono);font-size:11.5px;" />
             <label for="setting-asset-cache" data-i18n="assetCacheLabel">图标与预览图缓存上限（50–2048 MiB）</label>
             <input id="setting-asset-cache" class="field-input" type="number" value="300" min="50" max="2048" required />
-            <label style="font-size:11.5px;color:var(--text-2);" data-i18n="settingsTokenLabel">GitHub 访问令牌（可选，提高下载限额与云同步用，永不外传）</label>
+            <div class="token-label-row">
+              <label for="setting-token" data-i18n="settingsTokenLabel">GitHub 访问令牌（可选，用于提高请求限额和同步 Gist）</label>
+              <a id="create-github-token" href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener noreferrer"><span data-i18n="settingsCreateToken">去创建</span> <span aria-hidden="true">↗</span></a>
+            </div>
             <input id="setting-token" class="field-input" type="password" autocomplete="new-password" placeholder="可选填写" />
             <button type="button" id="btn-clear-token" class="btn" data-i18n="btnClearToken" hidden>清除已保存的令牌</button>
             <div><button id="btn-reset-settings" class="btn" data-i18n="btnResetSettings">恢复默认源</button></div>
@@ -674,6 +679,13 @@
         <button id="btn-detail-install" class="btn btn-emerald" data-i18n="btnScanInstall">安全扫描并安装</button>
         <button id="btn-detail-close" class="btn" style="margin-left:auto;" data-i18n="btnClose">关闭</button>
       </div>
+      <div id="detail-readme-nav" hidden>
+        <button id="detail-readme-back" class="btn"></button>
+        <span id="detail-readme-title" dir="auto"></span>
+        <button id="detail-readme-auto" class="btn" hidden></button>
+        <button id="detail-readme-top" class="btn"></button>
+      </div>
+      <div id="detail-readme-status" role="status" hidden></div>
       <div id="detail-readme" class="agy-readme"></div>
     </div>
   </dialog>
@@ -1171,7 +1183,8 @@
           settingsMirrorsLabel: '内置回退镜像列表（每行一个 https:// 前缀）',
           assetCacheLabel: '图标与预览图缓存上限（50–2048 MiB）',
           settingsCatalogUrlLabel: '云端索引源（catalog.json URL）',
-          settingsTokenLabel: '可选 GitHub PAT（提升侧载限额 / Gist 同步，永不导出至清单）',
+          settingsTokenLabel: 'GitHub 访问令牌（可选，用于提高请求限额和同步 Gist，不导出至清单）',
+          settingsCreateToken: '去创建',
           btnClearToken: '清除已保存的令牌',
           activationLocation: '查看安装位置',
           settingsGeneral: '常用', settingsBackup: '备份恢复', settingsNetwork: '网络与高级',
@@ -1407,6 +1420,7 @@
           assetCacheLabel: 'Icon and preview cache limit (50–2048 MiB)',
           settingsCatalogUrlLabel: 'Remote Catalog URL (catalog.json)',
           settingsTokenLabel: 'Optional GitHub PAT (Higher rate limit / Gist sync, never exported)',
+          settingsCreateToken: 'Create token',
           btnClearToken: 'Clear saved token',
           activationLocation: 'View installation path',
           settingsGeneral: 'General', settingsBackup: 'Backup & restore', settingsNetwork: 'Network & advanced',
@@ -3950,6 +3964,13 @@
       function renderUpdateSources() {
         const panel = document.getElementById('update-sources');
         const en = lang === 'en';
+        const scope = document.getElementById('update-scope');
+        const linked = installedItems.filter(item => item.linked);
+        const skills = linked.filter(item => item.type === 'skill').length;
+        scope.hidden = !linked.length;
+        scope.textContent = en
+          ? `${linked.length} linked extensions, including ${skills} skills, are updated at their source.`
+          : `另有 ${linked.length} 项引用扩展（含 ${skills} 项技能），由原来源管理，不参与市场更新检查。`;
         const items = installedItems.filter(item => item.managed && item.needsSourceConfirmation && !item.linked);
         panel.hidden = !items.length;
         if (!items.length) { panel.replaceChildren(); return; }
@@ -4045,8 +4066,12 @@
 
       function invalidateChangedUpdateResults(items) {
         if (!lastUpdateResults) return;
-        const fingerprints = new Map(items.filter((item) => item.managed && item.existsOnDisk !== false).map((item) => [item.id, item.installationFingerprint]));
-        const keep = (item) => item.installationFingerprint && fingerprints.get(item.id) === item.installationFingerprint;
+        const installed = new Map(items.filter((item) => item.managed && item.existsOnDisk !== false).map((item) => [item.id, item]));
+        const keep = (item) => {
+          const current = installed.get(item.id);
+          return item.installationFingerprint && current?.installationFingerprint === item.installationFingerprint &&
+            (!item.manifestFingerprint || current.manifestFingerprint === item.manifestFingerprint);
+        };
         const updates = lastUpdateResults.updates.filter(keep);
         const ids = new Set(updates.map((item) => item.id));
         const failedChecks = (lastUpdateResults.failedChecks || []).filter(keep);
@@ -4350,26 +4375,7 @@
         const clean = String(rawUrl || '').trim();
         if (!clean || /^javascript:/i.test(clean)) return '';
         if (/^https?:\/\//i.test(clean)) return clean;
-        const owner = item?.repo?.owner;
-        const name = item?.repo?.name;
-        const branch = item?.repo?.defaultBranch || 'main';
-        if (!owner || !name) return '';
-        const subdir = item?.repo?.subdir ? `${item.repo.subdir.replace(/^\/+|\/+$/g, '')}/` : '';
-        const rel = clean.replace(/^\.?\//, '');
-        return `https://raw.githubusercontent.com/${owner}/${name}/${branch}/${subdir}${rel}`;
-      }
-
-      function resolveRepoLinkUrl(rawUrl, item) {
-        const clean = String(rawUrl || '').trim();
-        if (!clean || /^javascript:/i.test(clean)) return '';
-        if (clean.startsWith('#')) return clean;
-        if (/^https?:\/\//i.test(clean)) return clean;
-        const owner = item?.repo?.owner;
-        const name = item?.repo?.name;
-        const branch = item?.repo?.defaultBranch || 'main';
-        if (!owner || !name) return '';
-        const rel = clean.replace(/^\.?\//, '');
-        return `https://github.com/${owner}/${name}/blob/${branch}/${rel}`;
+        return Bridge.resolveReadmeFile(clean, item)?.href || '';
       }
 
       function parseHtmlAttributes(attrText) {
@@ -4380,15 +4386,6 @@
           attrs[m[1].toLowerCase()] = m[2] ?? m[3] ?? m[4] ?? '';
         }
         return attrs;
-      }
-
-      function slugifyHeading(text) {
-        return String(text || '')
-          .toLowerCase()
-          .replace(/<[^>]+>/g, '')
-          .replace(/[^\w\u4e00-\u9fa5\s-]/g, '')
-          .trim()
-          .replace(/\s+/g, '-');
       }
 
       function renderSafeMarkdown(markdown, item) {
@@ -4506,18 +4503,10 @@
         // 8. Inline renderer handling nested linked badges, reference links, images, and emphasis
         const linkTokens = [];
         const makeLinkToken = (innerHtml, rawHref, isBadgeWrap = false) => {
-          const resolvedHref = resolveRepoLinkUrl(rawHref, item);
-          if (!resolvedHref) return innerHtml;
           const idx = linkTokens.length;
-          if (resolvedHref.startsWith('#')) {
-            linkTokens.push(
-              `<a href="#" data-anchor="${escapeHtml(resolvedHref.slice(1))}"${isBadgeWrap ? ' class="readme-badge-link"' : ''}>${innerHtml}</a>`
-            );
-          } else {
-            linkTokens.push(
-              `<a href="#" data-ext-url="${escapeHtml(resolvedHref)}"${isBadgeWrap ? ' class="readme-badge-link"' : ''}>${innerHtml}</a>`
-            );
-          }
+          linkTokens.push(
+            `<a href="#" data-doc-href="${escapeHtml(rawHref)}"${isBadgeWrap ? ' class="readme-badge-link"' : ''}>${innerHtml}</a>`
+          );
           return `@@LINKTOK_${idx}@@`;
         };
 
@@ -4674,8 +4663,7 @@
             closeList();
             closeQuote();
             const level = hMatch[1].length;
-            const slug = slugifyHeading(hMatch[2]);
-            out.push(`<h${level}${slug ? ` id="readme-h-${escapeHtml(slug)}"` : ''}>${renderInline(hMatch[2])}</h${level}>`);
+            out.push(`<h${level}>${renderInline(hMatch[2])}</h${level}>`);
             continue;
           }
 
@@ -4778,21 +4766,7 @@
         return out.join('');
       }
 
-      async function hydrateReadmeContainer(container) {
-        container.querySelectorAll('a[data-ext-url]').forEach((a) => {
-          a.addEventListener('click', (e) => {
-            e.preventDefault();
-            Bridge.openExternalLink(a.getAttribute('data-ext-url'));
-          });
-        });
-        container.querySelectorAll('a[data-anchor]').forEach((a) => {
-          a.addEventListener('click', (e) => {
-            e.preventDefault();
-            const targetSlug = slugifyHeading(a.getAttribute('data-anchor'));
-            const el = targetSlug ? container.querySelector(`#readme-h-${CSS.escape(targetSlug)}`) : null;
-            if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
-          });
-        });
+      async function hydrateReadmeImages(container) {
 
         const imgs = Array.from(container.querySelectorAll('img[data-proxy-src]')).slice(0, 30);
         const replaceBrokenImg = (img) => {
@@ -4812,13 +4786,14 @@
           const batch = imgs.slice(i, i + 3);
           await Promise.allSettled(
             batch.map(async (img) => {
-              if (!img.isConnected) return;
+              if (!img.isConnected || img.hasAttribute('src') || img.dataset.loading) return;
               const src = img.getAttribute('data-proxy-src');
               if (!src) {
                 replaceBrokenImg(img);
                 return;
               }
               try {
+                img.dataset.loading = 'true';
                 const res = await callAppTool('asset_proxy', { url: src }, { background: true });
                 if (isImageDataUri(res?.dataUri)) {
                   img.onerror = () => replaceBrokenImg(img);
@@ -4829,11 +4804,17 @@
               } catch (error) {
                 console.warn('[agy-market:catalog] README image unavailable', error.message);
                 replaceBrokenImg(img);
+              } finally {
+                delete img.dataset.loading;
               }
             })
           );
         }
       }
+
+      const readmeView = Bridge.createReadmeView({
+        callAppTool, renderSafeMarkdown, hydrateReadmeImages, openExternalLink: Bridge.openExternalLink
+      });
 
       async function openDetailModal(item, updateAction = null) {
         if (!item) return;
@@ -4868,22 +4849,9 @@
         document.getElementById('detail-preview').textContent = item.readmePreview?.text || '';
         const screenshots = document.getElementById('detail-screenshots');
         screenshots.innerHTML = catalogScreenshots(item);
-        const readmeEl = document.getElementById('detail-readme');
-        readmeEl.textContent = lang === 'en' ? 'Loading README via mirrors...' : '正在通过多路镜像加载 README...';
         openModal('detail-modal');
         screenshots.querySelectorAll('img[data-catalog-image]').forEach(image => loadCatalogScreenshot(image));
-
-        try {
-          const res = await callAppTool('catalog_readme', { readmeUrl: item.readmeUrl });
-          if (res.fallback || !res.markdown) {
-            readmeEl.textContent = `${cleanText(item.summary?.[lang] || item.summary?.['zh-CN'] || '')}\n\n（离线或未拉取到远程 README：${item.repo?.url || ''}）`;
-            return;
-          }
-          readmeEl.innerHTML = renderSafeMarkdown(res.markdown, item);
-          hydrateReadmeContainer(readmeEl).catch(() => {});
-        } catch {
-          readmeEl.textContent = `无法拉取 README，仓库地址：${item.repo?.url || ''}`;
-        }
+        await readmeView.open(item, lang);
       }
 
       let prepareSeq = 0;
@@ -4892,34 +4860,41 @@
       let pendingInstallTaskStart = null;
       let installTaskListTimer = null;
       let installTaskListRequest = null;
-      let dismissingInstallFailures = false;
-
-      async function dismissInstallFailures(taskIds, clearAll) {
-        if (dismissingInstallFailures) return;
+      async function dismissInstallEntries(taskIds, scope, bulk) {
+        if (dismissingInstallEntries) return;
         const en = lang === 'en';
-        const panel = document.getElementById('install-retries');
-        const disable = value => panel.querySelectorAll('[data-dismiss-install]').forEach(button => { button.disabled = value; });
-        if (clearAll && !await showConfirm(en
-          ? `Clear these ${taskIds.length} notifications? You can still review and retry the tasks in Tasks & history.`
-          : `清除当前 ${taskIds.length} 条安装提醒？清除后仍可在“任务与历史”中查看详情和重试。`,
+        const history = scope === 'history';
+        const disable = value => document.querySelectorAll('[data-dismiss-install], [data-dismiss-history], #clear-install-history')
+          .forEach(button => { button.disabled = value; });
+        if (history) {
+          if (!await showConfirm(en
+            ? `Clear ${taskIds.length} finished installation records and their notifications? Their retry links will disappear. Installed extensions and backups will be kept.`
+            : `清除 ${taskIds.length} 条已结束的安装记录和对应提醒？清除后将移除这些记录的重试入口，已安装的扩展和备份会保留。`,
+            en ? 'Clear installation records' : '清除安装记录')) return;
+        } else if (bulk && !await showConfirm(en
+          ? `Clear all ${taskIds.length} notifications, including earlier failures? You can still review and retry the tasks in Tasks & history.`
+          : `清除全部 ${taskIds.length} 条安装提醒（含历史失败记录）？仍可在“任务与历史”中查看详情和重试。`,
           en ? 'Clear install notifications' : '清除安装提醒')) return;
-        dismissingInstallFailures = true;
+        dismissingInstallEntries = true;
         disable(true);
         try {
-          const result = await callAppTool('install_task_dismiss', { taskIds });
+          const result = await callAppTool('install_task_dismiss', { taskIds, scope });
           if (!Number.isSafeInteger(result?.dismissedCount) || result.dismissedCount < 0 || result.dismissedCount > taskIds.length) {
-            throw new Error(en ? 'Invalid dismissal receipt' : '清除提醒的回执无效');
+            throw new Error(en ? 'Invalid dismissal receipt' : '清除操作的回执无效');
           }
-          showToast(en ? 'Notifications cleared. Tasks remain in history.' : '已清除提醒，记录保留在“任务与历史”中。');
+          if (history) showToast(en ? 'Installation records cleared.' : '已清除安装记录和对应提醒。');
+          else showToast(en ? 'Notifications cleared. Tasks remain in history.' : '已清除提醒，记录保留在“任务与历史”中。');
         } catch (error) {
-          console.error('[agy-market:install-tasks] Could not dismiss notifications', taskIds, error);
-          showToast((en ? 'Could not clear notifications · ' : '清除提醒失败 · ') + humanizeError(error), 'error');
+          console.error('[agy-market:install-tasks] Could not dismiss entries', scope, taskIds, error);
+          showToast((en ? 'Could not clear entries · ' : '清除失败 · ') + humanizeError(error), 'error');
+        }
+        try {
+          if (installTaskListRequest) await installTaskListRequest;
+          await Promise.all([refreshInstallTaskList(), history && refreshManagementCenter()]);
         } finally {
-          dismissingInstallFailures = false;
+          dismissingInstallEntries = false;
           disable(false);
         }
-        if (installTaskListRequest) await installTaskListRequest;
-        await refreshInstallTaskList();
       }
 
       function renderInstallTaskState(task) {
@@ -4958,8 +4933,10 @@
             const pending = tasks.filter((task) => ['queued', 'preparing', 'awaiting-confirmation', 'installing'].includes(task.status));
             pending.sort((a, b) => Number(b.status === 'awaiting-confirmation') - Number(a.status === 'awaiting-confirmation'));
             panel.classList.toggle('hidden', pending.length === 0);
-            const failed = tasks.filter(task => ['failed', 'interrupted'].includes(task.status));
-            retries.hidden = failed.length === 0;
+            const failed = tasks.filter(task => ['failed', 'interrupted'].includes(task.status) && !task.historicalFailure);
+            const past = tasks.filter(task => task.historicalFailure);
+            const historyOpen = retries.querySelector('details')?.open;
+            retries.hidden = !failed.length && !past.length;
             document.getElementById('install-tasks-heading').textContent = lang === 'en'
               ? `Install tasks · ${pending.length} pending` : `安装任务 · ${pending.length} 项待完成`;
             document.getElementById('install-tasks-note').textContent = lang === 'en'
@@ -4970,24 +4947,30 @@
             const taskRows = (rows, canDismiss) => rows.map((task) => `<div class="scan-box management-actions">
               <div style="min-width:0;flex:1;overflow-wrap:anywhere;"><strong>${escapeHtml(task.options?.source || task.taskId)}</strong>
               <div>${escapeHtml(Bridge.installTaskProgress(task, lang).text)}</div>
+              ${task.updatedAt && task.error ? '<small>' + escapeHtml(new Date(task.updatedAt).toLocaleString(lang)) + '</small>' : ''}
               ${task.error ? `<div style="color:var(--high);">${escapeHtml(task.error.message || task.error)}</div>` : ''}
               ${task.completionWarning ? `<div style="color:var(--med);">${escapeHtml(task.completionWarning.message || task.completionWarning)}</div>` : ''}</div>
               <button class="btn" data-install-task="${escapeHtml(task.taskId)}">${task.status === 'awaiting-confirmation' ? (en ? 'Review scan' : '查看体检并确认') : canDismiss ? (en ? 'Review failure' : '查看失败详情') : (en ? 'Progress' : '查看进度')}</button>
               ${canDismiss ? `<button type="button" class="btn" data-dismiss-install="${escapeHtml(task.taskId)}" aria-label="${en ? 'Clear notification for' : '清除提醒'} ${escapeHtml(task.options?.source || task.taskId)}">${en ? 'Clear' : '清除'}</button>` : ''}
             </div>`).join('');
             list.innerHTML = taskRows(pending, false);
-            const previousScroll = retries.querySelector('.action-list')?.scrollTop || 0;
-            retries.innerHTML = failed.length ? `
+            const previousScroll = retries.querySelector(':scope > .action-list')?.scrollTop || 0;
+            const historyScroll = retries.querySelector('details .action-list')?.scrollTop || 0;
+            const allIds = [...failed, ...past].map(task => task.taskId);
+            retries.innerHTML = allIds.length ? `
               <div class="management-heading">
                 <strong>${en ? 'Failed or interrupted installs' : '安装失败或中断'} · ${failed.length}</strong>
-                <button type="button" class="btn" data-dismiss-install="all">${en ? 'Clear all' : '全部清除'}</button>
+                <button type="button" class="btn" data-dismiss-install="all">${en ? 'Clear all notifications' : '全部清除'} · ${allIds.length}</button>
               </div>
-              <div class="management-list action-list">${taskRows(failed, true)}</div>` : '';
-            if (failed.length) retries.querySelector('.action-list').scrollTop = previousScroll;
+              ${failed.length ? `<div class="management-list action-list">${taskRows(failed, true)}</div>` : ''}
+              ${past.length ? `<details${historyOpen ? ' open' : ''}><summary>${en ? 'Earlier failed attempts' : '历史失败记录'} · ${past.length}</summary>
+                <div class="management-list action-list">${taskRows(past, true)}</div></details>` : ''}` : '';
+            if (failed.length) retries.querySelector(':scope > .action-list').scrollTop = previousScroll;
+            if (past.length) retries.querySelector('details .action-list').scrollTop = historyScroll;
             retries.querySelectorAll('[data-dismiss-install]').forEach(button => {
-              button.disabled = dismissingInstallFailures;
+              button.disabled = dismissingInstallEntries;
               const id = button.dataset.dismissInstall;
-              button.addEventListener('click', () => dismissInstallFailures(id === 'all' ? failed.map(task => task.taskId) : [id], id === 'all'));
+              button.addEventListener('click', () => dismissInstallEntries(id === 'all' ? allIds : [id], 'notifications', id === 'all'));
             });
             document.querySelectorAll('[data-install-task]').forEach((button) => button.addEventListener('click', () => {
               const task = tasks.find((item) => item.taskId === button.dataset.installTask);
@@ -6100,6 +6083,7 @@
       let historyMode = '';
       let focusedBackup = '';
       let managementRefreshSequence = 0;
+      let dismissingInstallEntries = false;
 
       function historyTime(value) {
         if (!value) return lang === 'en' ? 'Unknown time' : '时间未知';
@@ -6162,6 +6146,13 @@
             .some(value => String(value || '').toLowerCase().includes(term));
         });
         const total = overview.historyTotal ?? history.length;
+        const clearable = new Set(rows.filter(entry => !backups && entry.source === 'extension-install' &&
+          ['failed', 'interrupted', 'cancelled', 'completed', 'installed'].includes(entry.status)).map(entry => entry.id));
+        const clearHistory = document.getElementById('clear-install-history');
+        clearHistory.hidden = !clearable.size;
+        clearHistory.disabled = dismissingInstallEntries;
+        clearHistory.textContent = (en ? 'Clear shown installs' : '清除当前安装记录') + ' · ' + clearable.size;
+        clearHistory.onclick = () => dismissInstallEntries([...clearable], 'history', true);
         const description = [en ? `${rows.length} shown` : `显示 ${rows.length} 条`];
         if (backups) description.push(en ? 'Opening a backup verifies its files.' : '打开备份时核验文件完整性。');
         if (total > history.length) description.push(en ? `Includes the latest ${history.length} of ${total} backups.` : `仅包含最近 ${history.length} 份备份，共 ${total} 份。`);
@@ -6183,6 +6174,7 @@
             </div>
             ${hasBackup ? `<button class="btn" data-history-extension="${escapeHtml(entry.extensionId)}" data-backup-id="${escapeHtml(entry.backupId || entry.id)}">${en ? 'Review backup' : '查看备份'}</button>` : ''}
             ${entry.source === 'extension-install' ? `<button class="btn" data-management-task="${escapeHtml(entry.id)}">${en ? 'View task' : '查看任务'}</button>` : ''}
+            ${entry.source === 'extension-install' && clearable.has(entry.id) ? `<button type="button" class="btn" data-dismiss-history="${escapeHtml(entry.id)}" aria-label="${en ? 'Clear record for' : '清除记录'} ${escapeHtml(name)}">${en ? 'Clear' : '清除'}</button>` : ''}
             ${entry.source === 'market-self-update' ? `<button class="btn" data-management-self-update>${en ? 'View update' : '查看市场更新'}</button>` : ''}
           </article>`;
         }).join('');
@@ -6191,6 +6183,10 @@
             : backups ? (en ? 'No retained version backups.' : '暂无保留的版本备份。') : (en ? 'No tasks.' : '暂无操作记录。');
           list.innerHTML = `<p class="management-empty">${failures.length ? (en ? 'Some records could not be read.' : '部分记录读取失败，请查看错误详情。') : empty}</p>`;
         }
+        list.querySelectorAll('[data-dismiss-history]').forEach(button => {
+          button.disabled = dismissingInstallEntries;
+          button.addEventListener('click', () => dismissInstallEntries([button.dataset.dismissHistory], 'history', false));
+        });
         list.querySelectorAll('[data-management-task]').forEach((button) => button.addEventListener('click', async () => {
           button.disabled = true;
           try {
@@ -6228,6 +6224,7 @@
         } catch (error) {
           if (sequence !== managementRefreshSequence) return;
           managementOverview = null;
+          document.getElementById('clear-install-history').hidden = true;
           document.getElementById('management-history').textContent = '';
           document.getElementById('history-description').textContent = '';
           showManagementError('management-error', error);
@@ -6955,7 +6952,7 @@
           : `已检查 ${res.checkedCount || 0} 项纳管扩展，${ready} 项可更新。`;
         status.textContent = [
           checked,
-          res.failedCount ? (enMode ? `${res.failedCount} checks failed.` : `${res.failedCount} 项检查失败。`) : '',
+          res.failedCount ? (enMode ? `· ${res.failedCount} checks failed` : `· 检查失败 ${res.failedCount} 项`) : '',
           res.catalogWarning ? t('installedUpdateCatalogWarning') : ''
         ].filter(Boolean).join(' ');
         const failureStage = {
@@ -6967,8 +6964,19 @@
         };
         const skippedOpen = Boolean(box.querySelector('details[data-skipped]')?.open);
         const failuresOpen = expandFailures ?? box.querySelector('details[data-check-failures]')?.open;
+        const missingReasons = {
+          'source-mismatch': ['清单来源与已确认的仓库不符，请重新核对来源', 'Manifest and recorded source differ'],
+          'unsafe-path': ['本地清单路径包含链接', 'Local manifest path contains a link'],
+          'local-version': ['本地缺少可比版本或提交', 'No comparable local version or commit'],
+          'remote-version': ['上游缺少可比版本或提交', 'No comparable upstream version or commit'],
+          'remote-manifest': ['上游分支未找到原生插件清单，请核对分支与子目录', 'No native manifest found. Check the branch and folder.']
+        };
+        const quota = res.githubQuota;
+        const retryAt = Math.min(...(res.failedChecks || []).map(item => Date.parse(item.retryAt)).filter(Number.isFinite));
+        const showQuota = Number.isSafeInteger(quota?.remaining) && Number.isSafeInteger(quota.limit) && Date.parse(quota.resetAt) > Date.now();
         box.innerHTML = `
-          ${coverage && total('unavailable') ? `<details class="scan-box"><summary>${enMode ? 'Missing comparable version or commit' : '查看缺少可比版本或提交的扩展'}</summary><ul>${coverage.filter(row => row.status === 'unavailable').map(row => '<li>' + escapeHtml(row.id) + '</li>').join('')}</ul></details>` : ''}
+          ${showQuota || Number.isFinite(retryAt) ? '<div class="scan-box" data-check-quota></div>' : ''}
+          ${coverage && total('unavailable') ? `<details class="scan-box"><summary>${enMode ? 'Missing comparable version or commit' : '查看缺少可比版本或提交的扩展'}</summary><ul>${coverage.filter(row => row.status === 'unavailable').map(row => '<li>' + escapeHtml(row.id) + ' · ' + escapeHtml(missingReasons[row.reason]?.[enMode ? 1 : 0] || (enMode ? 'Missing version data' : '缺少版本依据')) + '</li>').join('')}</ul></details>` : ''}
           ${res.updates.length ? `<div style="display:flex;align-items:center;justify-content:space-between;gap:10px;padding-bottom:10px;border-bottom:1px solid var(--border);flex-wrap:wrap;">
             <strong>${enMode ? `Available for batch: ${safeQueue.length} · Manual review: ${pausedCount}` : `可批量更新 ${safeQueue.length} 项，需单独确认 ${pausedCount} 项`}${stale ? (enMode ? ` · Recheck: ${stale}` : ` · 待重新核验 ${stale} 项`) : ''}</strong>
             ${safeQueue.length > 0 ? `<button id="btn-run-safe-updates" class="btn btn-emerald">${enMode ? `Update Safe Queue (${safeQueue.length})` : `一键更新 (${safeQueue.length})`}</button>` : ''}
@@ -6984,7 +6992,10 @@
                     ${u.previousRisk && u.latestRiskHint && u.previousRisk !== u.latestRiskHint ? `<span class="pill-tag">${enMode ? 'Risk changed' : '风险变动'}：${escapeHtml(friendlyRiskWord(u.previousRisk))} → ${escapeHtml(friendlyRiskWord(u.latestRiskHint))}</span>` : ''}
                     ${Array.isArray(u.addedCapabilities) && u.addedCapabilities.length > 0 ? `<span class="pill-tag"><span class="dot-ind dot-high"></span>${enMode ? 'New permissions' : '新增能力'}：${escapeHtml(u.addedCapabilities.map(friendlyCapLabel).join('、'))}</span>` : ''}
                     ${Array.isArray(u.latestCapabilities) && u.latestCapabilities.length > 0 ? `<span class="pill-tag">${escapeHtml(u.latestCapabilities.slice(0, 3).map(friendlyCapLabel).join(' · '))}</span>` : ''}
-                    ${u.directionReview ? '<span class="pill-tag">' + directionLabel(u.direction, enMode) + '</span>' : ''}
+                    ${u.source === 'github-manifest' ? '<span class="pill-tag">' + (u.manifestChanged
+                      ? (enMode ? 'Manifest name or path changed · Review required' : '清单名称或路径变化 · 需单独确认')
+                      : (enMode ? 'Manifest version · Review required' : '按清单版本比对 · 需单独确认')) + '</span>' : ''}
+                    ${u.directionReview && u.direction !== 'upgrade' ? '<span class="pill-tag">' + directionLabel(u.direction, enMode) + '</span>' : ''}
                     ${u.riskEscalated ? `<span class="pill-tag"><span class="dot-ind dot-high"></span>${enMode ? 'Risk Escalated · Paused' : '风险上升 · 已暂停自动更新'}</span>` : ''}
                     ${!u.riskEscalated && u.latestRiskHint === 'high' ? `<span class="pill-tag"><span class="dot-ind dot-high"></span>${enMode ? 'High Risk · Manual Review' : '高风险 · 需手动确认'}</span>` : ''}
                     ${safeIds.has(u.id) && manualReviewTargets.has(u.targetKey) ? `<span class="pill-tag">${enMode ? 'Review required after scan' : '扫描后需单独确认'}</span>` : ''}
@@ -7011,7 +7022,29 @@
             </div>`).join('')}
           </details>` : ''}
         `;
-        document.getElementById('btn-retry-update-checks')?.addEventListener('click', () => {
+        const quotaBox = box.querySelector('[data-check-quota]');
+        const retryButton = document.getElementById('btn-retry-update-checks');
+        function tickQuota() {
+          if (!quotaBox?.isConnected) return;
+          const now = Date.now();
+          const parts = [];
+          const validQuota = showQuota && Date.parse(quota.resetAt) > now;
+          if (validQuota) parts.push((enMode ? 'GitHub API remaining ' : 'GitHub API 剩余额度 ') + quota.remaining + ' / ' + quota.limit);
+          if (retryAt > now && Number.isFinite(retryAt)) {
+            const seconds = Math.ceil((retryAt - now) / 1000);
+            const time = Math.floor(seconds / 60) + ':' + String(seconds % 60).padStart(2, '0');
+            parts.push(automaticExtensionCheck
+              ? (enMode ? 'Automatic retry in ' + time : time + ' 后自动重试限流项')
+              : (enMode ? 'Retry in ' + time : time + ' 后可重试限流项'));
+          } else if (Number.isFinite(retryAt)) parts.push(enMode ? 'Retry available' : '已到可重试时间');
+          if (retryButton) retryButton.disabled = res.failedChecks.every(item => Date.parse(item.retryAt) > now);
+          quotaBox.hidden = !parts.length;
+          quotaBox.textContent = parts.join(' · ');
+          if (Number.isFinite(retryAt) && retryAt > now) setTimeout(tickQuota, 1000);
+          else if (validQuota) setTimeout(tickQuota, Math.min(60000, Date.parse(quota.resetAt) - now));
+        }
+        tickQuota();
+        retryButton?.addEventListener('click', () => {
           const ids = res.failedChecks.filter(item => !item.retryAt || Date.parse(item.retryAt) <= Date.now()).map(item => item.id);
           if (!ids.length) return showToast(enMode ? 'Wait for the GitHub rate limit to reset.' : 'GitHub 限流中，请在显示的恢复时间后重试。', 'error');
           return runUpdatesCheck({ ids });
@@ -7412,14 +7445,14 @@
         if (url) startInstallPrepare(url);
       });
 
-      document.querySelectorAll('#catalog-intake a').forEach((link) => {
+      document.querySelectorAll('#catalog-intake a, #create-github-token').forEach((link) => {
         link.addEventListener('click', async (event) => {
           if (window.parent === window) return;
           event.preventDefault();
           try {
             await Bridge.openExternalLink(link.href, { browserFallback: false });
           } catch (error) {
-            console.error('[agy-market:catalog] Unable to open intake link', { url: link.href, error });
+            console.error('[agy-market:ui] Unable to open external link', { url: link.href, error });
             showToast(`${t('catalogIntakeLinkFailed')} · ${link.href}`, 'error');
           }
         });
@@ -7907,6 +7940,7 @@
             showGitHubTokenStatus(saved.hasGitHubToken);
           }
           scheduleAutomaticUpdates(saved);
+          if (section === 'settings-network' && token && !saved.scheduleWarning) await refreshSavedUpdateSchedule();
           if (section === 'settings-network') scheduleMarketCheck(1000);
           document.getElementById('webdav-url-status').hidden = !saved.webdavUrlNeedsReview;
           showSettingsReceipt(saved, lang === 'en' ? 'Settings saved locally.' : '设置已保存至本机。');
@@ -7918,7 +7952,8 @@
         try {
           const saved = await saveFormChanges({ githubToken: '' }, true);
           showGitHubTokenStatus(saved.hasGitHubToken);
-          showToast(lang === 'en' ? 'Saved token cleared.' : '已清除保存的令牌。');
+          if (!saved.scheduleWarning) await refreshSavedUpdateSchedule();
+          showSettingsReceipt(saved, lang === 'en' ? 'Saved token cleared.' : '已清除保存的令牌。');
         } catch (err) {
           showToast(humanizeError(err), 'error');
         }
@@ -7927,6 +7962,7 @@
         try {
           const saved = await callAppTool('settings_set', { resetDefaults: true, expectedRevision: settingsFormRevision, expectedFieldRevisions: savedFields });
           await loadSettingsUI(saved);
+          if (!saved.scheduleWarning) await refreshSavedUpdateSchedule();
           showSettingsReceipt(saved, lang === 'en' ? 'Reset to default mirrors and catalog source.' : '已恢复默认镜像列表与目录源。');
         } catch (err) { showToast(humanizeError(err), 'error'); }
       });

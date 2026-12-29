@@ -12,7 +12,8 @@ import { planExtensionFiles } from './extension-files.mjs';
 import { readPackageTree, resolvePackageCommit, tryDownloadPackageFiles, verifyPackageFiles } from './github-package.mjs';
 import { marketUpdatePackageDigest as packageDigest, marketUpdatePackageInventory } from './market-update-worker.mjs';
 import { fetchWithFallback } from './network.mjs';
-import { INVALID_PLUGIN_MANIFEST, readAntigravityPluginManifest } from './plugin-manifest.mjs';
+import { INVALID_PLUGIN_MANIFEST, readAntigravityPluginManifest, readExtensionVersion } from './plugin-manifest.mjs';
+import { installedCommit, localManifest, localSourceProblem, matchesManifest } from './update-manifest.mjs';
 import { detectExtensionStructure, scanDirectory } from './scanner.mjs';
 import {
   ensureMarketDirs,
@@ -21,6 +22,7 @@ import {
   isAdoptedRecord,
   loadInstalledState,
   loadSettings,
+  readJsonSafe,
   saveInstalledState,
   UNINSTALL_STAGING_PREFIX
 } from './state.mjs';
@@ -255,28 +257,20 @@ function computeRiskDiff(scanReport, baselineReport) {
 
 async function readExtensionVersionFromDir(dirPath) {
   const native = await readAntigravityPluginManifest(dirPath);
-  if (native) {
-    const version = typeof native.manifest.version === 'string' ? native.manifest.version.trim() : '';
-    if (version || native.relativePath !== 'plugin.json') return version;
+  return (await readExtensionVersion(dirPath, native)).version;
+}
+
+async function verifyUpdateInstallation(record, paths, source, targetKey) {
+  const local = await localManifest(record, paths);
+  const saved = await readJsonSafe(paths.updateResultsFile, null);
+  const entry = saved?.entries?.[record.id];
+  const problem = localSourceProblem(local, source.repoUrl);
+  if (problem || entry && (entry.fingerprint !== installationFingerprint(record) ||
+      entry.update?.targetKey !== targetKey || !matchesManifest(entry.update, local, record))) {
+    console.error('[agy-market:install] Stale update request', { id:record.id, reason:problem || 'changed-since-check' });
+    throw new Error('AGY_UPDATE_TARGET_CHANGED: 安装版本、来源或更新目标已变更，请重新检查更新');
   }
-  for (const rel of ['.claude-plugin/plugin.json', '.cursor-plugin/plugin.json', 'gemini-extension.json', 'package.json']) {
-    try {
-      const data = JSON.parse(await fs.readFile(path.join(dirPath, rel), 'utf8'));
-      if (typeof data?.version === 'string' && data.version.trim()) {
-        return data.version.trim();
-      }
-    } catch {
-      // ignore missing/invalid manifest
-    }
-  }
-  try {
-    const skillRaw = await fs.readFile(path.join(dirPath, 'SKILL.md'), 'utf8');
-    const fm = skillRaw.match(/^---\r?\n[\s\S]*?\bversion:\s*["']?([^\r\n"']+)["']?[\s\S]*?\r?\n---/i);
-    if (fm?.[1]) return fm[1].trim();
-  } catch {
-    // ignore missing skill file
-  }
-  return '';
+  return local?.manifestFingerprint;
 }
 
 async function readInstalledVersion(targetPath, jobId) {
@@ -436,6 +430,8 @@ export async function installPrepare({
         relativeStage.startsWith(`..${path.sep}`) || path.isAbsolute(relativeStage))) {
       throw new Error('Repository subdirectory escapes installation staging');
     }
+    const manifestFingerprint = expectedUpdateTarget
+      ? await verifyUpdateInstallation(recorded, p, sourceMeta, expectedUpdateTarget) : undefined;
     const settings = await loadSettings();
     let commit = null;
     let files = null;
@@ -579,7 +575,7 @@ export async function installPrepare({
       ? await readInstalledVersion(targetPath, jobId)
       : { version: '', invalid: false };
     const currentVersion = diskVersion || existingRecord?.source?.installedVersion || '';
-    const currentCommitSha = existingRecord?.source?.installedCommitSha || '';
+    const currentCommitSha = existingRecord ? installedCommit(existingRecord, diskVersion) : '';
 
     let whatChanged = { source: 'none', title: '', summary: '' };
     if (commit && isAlreadyInstalled) {
@@ -629,7 +625,7 @@ export async function installPrepare({
       installedFingerprint: installationFingerprint(existingRecord),
       diskVersion,
       jobId,
-      ...(expectedUpdateTarget ? { expectedUpdateTarget } : {}),
+      ...(expectedUpdateTarget ? { expectedUpdateTarget, manifestFingerprint } : {}),
       jobRoot,
       stagingDir,
       stagingDigest: await packageDigest(stagingDir),
@@ -762,8 +758,10 @@ async function commitPreparedInstall({
     const preflightOwner = installedOwner(preflightState, job.sourceMeta, job.targetPath);
     const preflightExists = await targetDirectoryExists(job.targetPath);
     await reconcileExtensionUpdate(job.targetPath, preflightState.records);
-    const diskVersion = preflightExists ? (await readInstalledVersion(job.targetPath, jobId)).version : '';
-    if (job.installedFingerprint !== installationFingerprint(preflightOwner) || job.diskVersion !== diskVersion) {
+    const local = job.expectedUpdateTarget ? await localManifest(preflightOwner, getMarketPaths()) : null;
+    const diskVersion = local ? local.version : preflightExists ? (await readInstalledVersion(job.targetPath, jobId)).version : '';
+    if (job.installedFingerprint !== installationFingerprint(preflightOwner) || job.diskVersion !== diskVersion ||
+        job.manifestFingerprint !== local?.manifestFingerprint || localSourceProblem(local, job.sourceMeta.repoUrl)) {
       console.error('[agy-market:install] Stale preview', { jobId, id: job.sourceMeta.id });
       throw new Error('安装记录或本机版本已变更，请重新扫描后确认');
     }

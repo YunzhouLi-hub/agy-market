@@ -70,6 +70,9 @@ function responseFor(input, method = 'GET', headers = {}) {
       routes.set(`${api}/git/trees/${tree.sha}?recursive=1`, () => json({ sha: tree.sha, truncated: false, tree: tree.recursive }));
     }
     for (const [name, content] of Object.entries(fixture.files)) {
+      if (control.unavailableDocument === `https://raw.githubusercontent.com/${FIXTURE_REPO}/${sha}/fixture/${name}`) {
+        routes.set(`https://cdn.jsdelivr.net/gh/${FIXTURE_REPO}@${sha}/fixture/${name}`, () => ({ ...json({}), status: 404 }));
+      }
       routes.set(`https://raw.githubusercontent.com/${FIXTURE_REPO}/${sha}/fixture/${name}`, () => ({ bytes: Buffer.from(content), type: name.endsWith('.png') ? 'image/png' : 'text/plain' }));
     }
   }
@@ -106,10 +109,10 @@ function responseFor(input, method = 'GET', headers = {}) {
   }
   const route = routes.get(url);
   if (!route) throw blocked('URL', url);
-  const response = route();
+  const response = control.unavailableDocument === url ? { ...json({}), status: 404 } : route();
   const authenticated = new Headers(headers).has('authorization');
   if (authenticated && new URL(url).origin !== 'https://api.github.com') throw blocked('credential destination', url);
-  trace('fixture-request', { url, authenticated, extensionVersion: control.extensionVersion, bytes: response.bytes.length });
+  trace('fixture-request', { url, authenticated, extensionVersion: control.extensionVersion, status: response.status || 200, bytes: response.bytes.length });
   return response;
 }
 
@@ -118,7 +121,7 @@ globalThis.fetch = async (input, options = {}) => {
   const result = responseFor(input instanceof Request ? input.url : input, options.method || (input instanceof Request ? input.method : 'GET'), options.headers);
   return new Response(result.bytes, { status: result.status || 200, headers: { 'content-type': result.type, 'content-length': String(result.bytes.length), ...result.headers } });
 };
-const allowedHosts = new Set(['api.github.com', 'github.com', 'raw.githubusercontent.com', 'registry.npmjs.org', 'registry.npmmirror.com']);
+const allowedHosts = new Set(['api.github.com', 'github.com', 'raw.githubusercontent.com', 'cdn.jsdelivr.net', 'registry.npmjs.org', 'registry.npmmirror.com']);
 dns.lookup = async (host, options = {}) => {
   if (!allowedHosts.has(host)) throw blocked('DNS host', host);
   return options.all ? [{ address: '140.82.112.3', family: 4 }] : { address: '140.82.112.3', family: 4 };

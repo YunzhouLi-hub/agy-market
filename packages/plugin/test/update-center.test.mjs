@@ -235,6 +235,14 @@ test('update confirmation uses the recorded sideload source and refuses changed 
   await assert.rejects(installPrepare({ ...options, archiveBuffer: archive('1.1.0') }), /已跳过/);
   await setUpdateSkipped({ id: installed.id, targetKey, skip: false });
   await installCancel(prepared.jobId);
+  const stale = await installPrepare({ ...options, archiveBuffer: archive('1.1.0') });
+  const manifest = path.join(installed.targetPath, 'plugin.json');
+  const original = await fs.readFile(manifest);
+  await fs.writeFile(manifest, JSON.stringify({ ...JSON.parse(original), repository:'https://github.com/other/plugin' }));
+  await assert.rejects(installCommit({ jobId: stale.jobId }), /请重新扫描/);
+  assert.equal(JSON.parse(await fs.readFile(manifest)).repository, 'https://github.com/other/plugin');
+  await fs.writeFile(manifest, original);
+  await installCancel(stale.jobId);
   const retry = await installPrepare({ ...options, archiveBuffer: archive('1.1.0') });
   assert.equal((await installCommit({ jobId: retry.jobId })).success, true);
 });

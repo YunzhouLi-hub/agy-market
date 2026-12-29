@@ -42,7 +42,7 @@ import {
 import { connectLocalExtensions, listAntigravityExtensions, scanLocalExtensions } from './local-extensions.mjs';
 import {
   startInstallTask, getInstallTask, listInstallTasks, cancelInstallTask, retryInstallTask, commitInstallTask,
-  initializeInstallTasks, shutdownInstallTasks, getProtectedInstallJobIds, dismissInstallFailures, TASK_HISTORY_LIMIT
+  initializeInstallTasks, shutdownInstallTasks, getProtectedInstallJobIds, dismissInstallTasks, TASK_HISTORY_LIMIT
 } from './install-tasks.mjs';
 import { cancelMarketSelfUpdate, getMarketUpdateStatus, stageMarketSelfUpdate } from './market-self-update.mjs';
 import { installAutomaticRelease, startMarketReleaseScheduler } from './market-release-scheduler.mjs';
@@ -60,7 +60,7 @@ import {
   resolveItemIconDataUri
 } from './network.mjs';
 import { parseWebDavUrl } from './outbound.mjs';
-import { atomicWriteJson, cleanupStaleTmpDirs, DEFAULT_SETTINGS, getMarketPaths, loadSettings, publicSettings, readJsonSafe, saveSettings, UPDATE_CHECK_INTERVAL_HOURS } from './state.mjs';
+import { accessReadmePreference, atomicWriteJson, cleanupStaleTmpDirs, DEFAULT_SETTINGS, getMarketPaths, loadSettings, publicSettings, README_LANGUAGES, readJsonSafe, saveSettings, UPDATE_CHECK_INTERVAL_HOURS } from './state.mjs';
 import { checkOfficialMarketRelease, planBatchUpdates } from './updater.mjs';
 import { setUpdateSkipped } from './update-policy.mjs';
 import {
@@ -152,11 +152,19 @@ export const TOOL_DEFINITIONS = [
   },
   {
     name: 'market_view_state',
-    description: '保存或恢复本机市场页面位置（App-only）',
+    description: '保存或恢复本机市场页面位置或插件文档语言（App-only）',
     inputSchema: {
       type: 'object',
       properties: {
         restorePage: { type: 'boolean' },
+        readmePreference: {
+          type: 'object',
+          required: ['id'],
+          properties: {
+            id: { type: 'string', minLength: 1, maxLength: 512 },
+            language: { type: 'string', enum: README_LANGUAGES }
+          }
+        },
         view: {
           type: 'object',
           required: ['page', 'category', 'pageNumber'],
@@ -431,8 +439,9 @@ export const TOOL_DEFINITIONS = [
   },
   {
     name: 'install_task_dismiss',
-    description: '清除指定的失败或中断安装提醒，保留任务历史和重试入口（App-only）',
+    description: '清除失败或中断的安装提醒，或从操作记录中移除已结束的安装任务（App-only）',
     inputSchema: { type: 'object', additionalProperties: false, required: ['taskIds'], properties: {
+      scope: { type: 'string', enum: ['notifications', 'history'] },
       taskIds: { type: 'array', minItems: 1, maxItems: TASK_HISTORY_LIMIT, uniqueItems: true, items: { type: 'string' } }
     } },
     _meta: { ui: { visibility: ['app'] } }
@@ -831,6 +840,13 @@ export async function handleToolCall(name, args = {}) {
       };
     }
     case 'market_view_state': {
+      if (args.readmePreference !== undefined) {
+        const { id, language } = args.readmePreference ?? {};
+        if (args.view !== undefined || typeof id !== 'string' || !id.trim() || id.length > 512) {
+          throw new Error('Invalid README preference request');
+        }
+        return accessReadmePreference(id, language);
+      }
       const file = path.join(getMarketPaths().root, 'market-view.json');
       if (args.view === undefined) {
         await pendingViewWrite;
@@ -969,7 +985,7 @@ export async function handleToolCall(name, args = {}) {
     case 'install_task_list':
       return listInstallTasks({ hideDismissed: true });
     case 'install_task_dismiss':
-      return dismissInstallFailures(args.taskIds);
+      return dismissInstallTasks(args.taskIds, args.scope === undefined ? 'notifications' : args.scope);
     case 'install_task_cancel':
       return cancelInstallTask(args.taskId);
     case 'install_task_retry':
@@ -1118,7 +1134,7 @@ export async function handleToolCall(name, args = {}) {
       const saved = await saveSettings(patch, { favoriteChange: args.favoriteChange,
         expectedRevision: args.expectedRevision, expectedFieldRevisions: args.expectedFieldRevisions });
       if (['proxyPrefix', 'routeOrder', 'mirrors'].some((key) => Object.hasOwn(patch, key))) resetNetworkRoutes();
-      const refreshSchedule = patch.autoCheckUpdates !== undefined || patch.updateCheckIntervalHours !== undefined;
+      const refreshSchedule = patch.githubToken !== undefined || patch.autoCheckUpdates !== undefined || patch.updateCheckIntervalHours !== undefined;
       return settingsReceipt(saved, patch, refreshSchedule);
     }
     case 'backup_restore':
