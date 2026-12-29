@@ -4,7 +4,7 @@ import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { disposeResponse, fetchPublicResponse, parsePublicUrl, readResponseBuffer, unsafeOutboundUrl } from './outbound.mjs';
 import { ANTIGRAVITY_PLUGIN_MANIFESTS } from './plugin-manifest.mjs';
-import { ensureMarketDirs, loadSettings } from './state.mjs';
+import { atomicWriteJson, ensureMarketDirs, getMarketPaths, loadSettings } from './state.mjs';
 
 const FAILURE_THRESHOLD = 3;
 const COOLDOWN_MS = 10 * 60 * 1000;
@@ -17,12 +17,20 @@ const RETRYABLE_TRANSPORT_CODES = new Set([
   'AGY_RESPONSE_START_TIMEOUT', 'AGY_RESPONSE_IDLE_TIMEOUT', 'ECONNRESET', 'ECONNREFUSED', 'EPIPE', 'EAI_AGAIN',
   'ETIMEDOUT', 'ENETUNREACH', 'EHOSTUNREACH', 'UND_ERR_SOCKET', 'UND_ERR_CONNECT_TIMEOUT'
 ]);
-const ASSET_CACHE_MAX_BYTES = 50 * 1024 * 1024; // 50 MiB
+async function assetBudget() {
+  const { assetCacheMiB } = await loadSettings();
+  if (!Number.isInteger(assetCacheMiB) || assetCacheMiB < 50 || assetCacheMiB > 2048) {
+    throw new Error('Invalid assetCacheMiB setting');
+  }
+  return assetCacheMiB * MIB;
+}
 const MIB = 1024 * 1024;
 const RESPONSE_MAX_BYTES = { json: 64 * MIB, archive: 100 * MIB, text: 4 * MIB, binary: 8 * MIB, image: 8 * MIB };
 const VALID_ICON_EXT = /\.(svg|png|jpe?g|webp|ico|gif|avif)(?:[?#].*)?$/i;
 const IGNORE_ICON_PATTERN = /(shields\.io|badgen\.net|\/badge|star-history|komarev|actions\/workflows|glama\.ai|hol\.org|goreportcard|coveralls|codecov|travis-ci|sponsor|donate|wechat|alipay|paypal|buymeacoffee|ko-fi|qr[-_]?code|screenshot|preview|demo|before[-_]?after|infographic|\bhero\b)/i;
 const iconMemoryCache = new Map();
+const ICON_RETRY_MS = 30_000;
+const NO_LOGO_TTL_MS = 24 * 60 * 60 * 1000;
 const preferredRoutes = new Map();
 const MAX_ROUTE_GROUPS = 64;
 
@@ -291,6 +299,8 @@ export async function fetchWithFallback(
     ? orderRoutes(configured, group, skipCircuitBreaker)
     : { ready: configured, cooling: [] };
   const errors = cooling.map((candidate) => `${routeSource(candidate)}: skipped (cooldown)`);
+  let originMissing = false;
+  let allMissing = ready.length > 0 && cooling.length === 0;
   for (const candidate of ready) {
     signal?.throwIfAborted();
     const source = routeSource(candidate);
@@ -318,6 +328,8 @@ export async function fetchWithFallback(
     } catch (error) {
       signal?.throwIfAborted();
       const resourceMissing = [400, 404, 410].includes(error.httpStatus);
+      if (![404, 410].includes(error.httpStatus)) allMissing = false;
+      else if (candidate.key === 'direct') originMissing = true;
       if (!resourceMissing) {
         console.warn('[agy-market:network] Route failed', target.host, expect, source, error.code || error.httpStatus || error.message);
       }
@@ -330,24 +342,68 @@ export async function fetchWithFallback(
     }
   }
 
-  throw new Error(`All network sources failed for ${target.host}:\n${errors.join('\n')}`);
+  const failure = new Error(`All network sources failed for ${target.host}:\n${errors.join('\n')}`);
+  if (originMissing || allMissing) failure.resourceMissing = true;
+  throw failure;
 }
 
-export async function proxyAssetAsDataUri(url, opts = {}) {
-  parsePublicUrl(url);
-  const p = await ensureMarketDirs();
-  const hash = crypto.createHash('sha256').update(`verified-asset:${url}`).digest('hex');
-  const cachePath = path.join(p.assetsCacheDir, `${hash}.json`);
+const mediaRequests = new Map();
+const mediaWrites = new Map();
 
+export function withMediaCacheRequest(target, opts, load) {
+  const active = mediaRequests.get(target);
+  if (active && !opts.forceRefresh && !opts.signal && !active.signal && active.fetchImpl === opts.fetchImpl) {
+    return active.promise;
+  }
+
+  const request = { signal: opts.signal, fetchImpl: opts.fetchImpl };
+  const current = () => mediaRequests.get(target) === request;
+  async function save(payload) {
+    // A previous atomic rename may already be in progress. Only serialize writes, never downloads.
+    while (current() && mediaWrites.has(target)) await mediaWrites.get(target);
+    if (!current()) {
+      console.error('[agy-market:assets] Skipped superseded write', path.basename(target));
+      return;
+    }
+    let release;
+    mediaWrites.set(target, new Promise(resolve => { release = resolve; }));
+    try {
+      await atomicWriteJson(target, payload);
+    } finally {
+      mediaWrites.delete(target);
+      release();
+    }
+    await enforceAssetCacheLimit();
+  }
+
+  mediaRequests.set(target, request);
+  request.promise = load({ current, save }).finally(() => {
+    if (current()) mediaRequests.delete(target);
+  });
+  return request.promise;
+}
+
+async function readCachedImage(cachePath) {
   try {
     const cached = JSON.parse(await fs.readFile(cachePath, 'utf8'));
-    // Touch mtime for LRU
     const now = new Date();
-    await fs.utimes(cachePath, now, now).catch(() => {});
+    await fs.utimes(cachePath, now, now);
     return cached;
   } catch (err) {
     if (err.code !== 'ENOENT') throw err;
   }
+}
+
+export async function proxyAssetAsDataUri(url, opts = {}) {
+  parsePublicUrl(url);
+  const hash = crypto.createHash('sha256').update(`verified-asset:${url}`).digest('hex');
+  const cachePath = path.join(getMarketPaths().assetsCacheDir, `${hash}.json`);
+  return withMediaCacheRequest(cachePath, opts, ({ save }) => loadAsset(url, opts, cachePath, save));
+}
+
+async function loadAsset(url, opts, cachePath, save) {
+  const cached = opts.forceRefresh ? null : await readCachedImage(cachePath);
+  if (cached?.dataUri) return cached;
 
   const { buffer } = await fetchWithFallback(url, {
     timeoutMs: 10000,
@@ -362,8 +418,7 @@ export async function proxyAssetAsDataUri(url, opts = {}) {
     mimeType,
     bytes: buffer.length
   };
-  await fs.writeFile(cachePath, JSON.stringify(payload), 'utf8');
-  await enforceAssetCacheLimit(p.assetsCacheDir);
+  await save(payload);
   return payload;
 }
 
@@ -446,6 +501,10 @@ async function readLocalIconDataUri(localIconPath, p) {
   }
 }
 
+function missingIconSource(error) {
+  return error.resourceMissing || [404, 410].includes(error.httpStatus);
+}
+
 async function probeRepoLogoUrl({ owner, name, branch = 'main', subdir = '', readmeUrl = '' }, opts = {}) {
   if (!owner || !name) return '';
   const sub = subdir ? `${String(subdir).replace(/^\/+|\/+$/g, '')}/` : '';
@@ -481,9 +540,11 @@ async function probeRepoLogoUrl({ owner, name, branch = 'main', subdir = '', rea
     });
     const iconFromMd = extractIconUrlFromReadme(md, baseRaw);
     if (iconFromMd) return iconFromMd;
-  } catch {
-    // ignore readme miss
+  } catch (error) {
+    if (!missingIconSource(error)) throw error;
   }
+  const failure = results.find(r => r.status === 'rejected' && !missingIconSource(r.reason));
+  if (failure) throw failure.reason;
   return '';
 }
 
@@ -504,46 +565,77 @@ export async function resolveItemIconDataUri(
   } = {},
   opts = {}
 ) {
-  const p = await ensureMarketDirs();
-  const localResult = await readLocalIconDataUri(localIconPath, p);
-  if (localResult) return localResult;
+  const p = getMarketPaths();
+  if (localIconPath) {
+    const localResult = await readLocalIconDataUri(localIconPath, p);
+    if (localResult) return localResult;
+  }
 
   const cacheKey = JSON.stringify([id, iconUrl, repoOwner, repoName, branch, subdir, readmeUrl]);
-  if (iconMemoryCache.has(cacheKey)) {
-    return iconMemoryCache.get(cacheKey);
-  }
-
   const metaHash = crypto.createHash('sha256').update(`item-icon-v4:${cacheKey}`).digest('hex');
   const iconCachePath = path.join(p.assetsCacheDir, `icon_${metaHash}.json`);
+  return withMediaCacheRequest(iconCachePath, opts, request => loadRemoteIcon(
+    { iconUrl, repoOwner, repoName, branch, subdir, readmeUrl }, opts, iconCachePath, request
+  ));
+}
 
-  try {
-    const cached = JSON.parse(await fs.readFile(iconCachePath, 'utf8'));
-    if (cached?.dataUri) {
-      if (iconMemoryCache.size > 600) iconMemoryCache.clear();
-      iconMemoryCache.set(cacheKey, cached);
-      return cached;
+function isOwnerAvatar(url) {
+  return /^https:\/\/(?:avatars\.githubusercontent\.com\/|github\.com\/[^/?#]+\.png(?:[?#]|$))/i.test(url);
+}
+
+async function loadRemoteIcon({ iconUrl, repoOwner, repoName, branch, subdir, readmeUrl }, opts, iconCachePath, { current, save }) {
+  function rememberIcon(payload) {
+    if (!current()) return;
+    if (iconMemoryCache.size > 600) iconMemoryCache.clear();
+    iconMemoryCache.set(iconCachePath, payload);
+  }
+  let cached = iconMemoryCache.get(iconCachePath);
+  if (!cached) {
+    try {
+      cached = await readCachedImage(iconCachePath);
+    } catch (error) {
+      if (!(error instanceof SyntaxError)) throw error;
+      console.warn('[agy-market:assets] Invalid cached icon JSON', path.basename(iconCachePath), error.message);
     }
-  } catch {
-    // cache miss
+  }
+  const cachedAvatar = isOwnerAvatar(cached?.sourceUrl);
+  const temporary = cachedAvatar || cached?.retryAt !== undefined;
+  const retryPending = Number.isSafeInteger(cached?.retryAt) && cached.retryAt > Date.now();
+  if (!opts.forceRefresh && typeof cached?.dataUri === 'string' && (temporary ? retryPending : cached.dataUri)) {
+    rememberIcon(cached);
+    return cached;
   }
 
-  const saveAndReturn = async (payload) => {
-    await fs.writeFile(iconCachePath, JSON.stringify(payload), 'utf8').catch(() => {});
-    if (iconMemoryCache.size > 600) iconMemoryCache.clear();
-    iconMemoryCache.set(cacheKey, payload);
-    return payload;
-  };
+  let noLogoUntil = !opts.forceRefresh && Number.isSafeInteger(cached?.noLogoUntil) && cached.noLogoUntil > Date.now()
+    ? cached.noLogoUntil : 0;
+  async function publish(payload, retryAt) {
+    opts.signal?.throwIfAborted();
+    const result = { ...payload };
+    delete result.noLogoUntil;
+    if (retryAt) {
+      if (noLogoUntil) result.noLogoUntil = noLogoUntil;
+      result.retryAt = retryAt;
+    }
+    await save(result);
+    rememberIcon(result);
+    return result;
+  }
 
-  const isGenericAvatar = /avatars\.githubusercontent\.com/i.test(iconUrl || '');
+  const isGenericAvatar = isOwnerAvatar(iconUrl);
   const candidates = [];
   if (iconUrl && !isGenericAvatar) candidates.push(iconUrl);
 
-  if (candidates.length === 0 && repoOwner && repoName && repoOwner !== 'Local' && repoOwner !== 'AGY Market') {
-    const probed = await probeRepoLogoUrl(
-      { owner: repoOwner, name: repoName, branch: branch || 'main', subdir, readmeUrl },
-      opts
-    ).catch(() => '');
-    if (probed) candidates.push(probed);
+  if (!noLogoUntil && candidates.length === 0 && repoOwner && repoName && repoOwner !== 'Local' && repoOwner !== 'AGY Market') {
+    try {
+      const probed = await probeRepoLogoUrl(
+        { owner: repoOwner, name: repoName, branch: branch || 'main', subdir, readmeUrl }, opts
+      );
+      if (probed) candidates.push(probed);
+      if (!probed || isOwnerAvatar(probed)) noLogoUntil = Date.now() + NO_LOGO_TTL_MS;
+    } catch (error) {
+      opts.signal?.throwIfAborted();
+      console.warn('[agy-market:assets] Icon discovery failed', path.basename(iconCachePath), error.message);
+    }
   }
 
   if (iconUrl && !candidates.includes(iconUrl)) candidates.push(iconUrl);
@@ -553,41 +645,89 @@ export async function resolveItemIconDataUri(
   }
 
   for (const url of candidates) {
+    if (!current()) break;
+    const avatar = isOwnerAvatar(url);
+    if (avatar && cached?.dataUri && !cachedAvatar) return publish(cached, noLogoUntil || Date.now() + ICON_RETRY_MS);
+    let res;
     try {
-      const res = await proxyAssetAsDataUri(url, { timeoutMs: 5000, skipCircuitBreaker: true, ...opts });
-      if (res?.dataUri) {
-        return saveAndReturn({ ...res, sourceUrl: url });
-      }
-    } catch {
-      // try next fallback icon candidate
+      res = await proxyAssetAsDataUri(url, {
+        timeoutMs: 5000, skipCircuitBreaker: true, ...opts,
+        forceRefresh: opts.forceRefresh === true || (temporary && !avatar)
+      });
+    } catch (error) {
+      opts.signal?.throwIfAborted();
+      console.warn('[agy-market:assets] Icon candidate failed', path.basename(iconCachePath), error.message);
+      continue;
+    }
+    if (res?.dataUri) {
+      return publish({ ...res, sourceUrl: url }, avatar ? noLogoUntil || Date.now() + ICON_RETRY_MS : 0);
     }
   }
 
-  return { dataUri: '', mimeType: '', sourceUrl: '' };
+  const fallback = cached?.dataUri ? cached : { dataUri: '', mimeType: '', sourceUrl: '' };
+  return publish(fallback, Date.now() + ICON_RETRY_MS);
 }
 
-async function enforceAssetCacheLimit(dir) {
-  try {
-    const entries = await fs.readdir(dir, { withFileTypes: true });
-    const stats = [];
-    let total = 0;
-    for (const entry of entries) {
-      if (!entry.isFile()) continue;
-      const full = path.join(dir, entry.name);
-      const st = await fs.stat(full);
-      total += st.size;
-      stats.push({ full, size: st.size, mtimeMs: st.mtimeMs });
-    }
-    if (total <= ASSET_CACHE_MAX_BYTES) return;
-    stats.sort((a, b) => a.mtimeMs - b.mtimeMs);
-    for (const item of stats) {
-      if (total <= ASSET_CACHE_MAX_BYTES) break;
-      await fs.rm(item.full, { force: true });
-      total -= item.size;
-    }
-  } catch {
-    // non-fatal
+const pendingEvictions = new Map();
+
+export async function enforceAssetCacheLimit() {
+  const { assetsCacheDir: dir } = await ensureMarketDirs();
+  const active = pendingEvictions.get(dir);
+  if (active) {
+    active.repeat = true;
+    return active.done;
   }
+  const job = {};
+  job.done = (async () => {
+    try {
+      do {
+        job.repeat = false;
+        await evictOldAssets(dir, await assetBudget());
+      } while (job.repeat);
+    } finally {
+      pendingEvictions.delete(dir);
+    }
+  })();
+  pendingEvictions.set(dir, job);
+  return job.done;
+}
+
+async function assetStats(dir) {
+  const entries = await fs.readdir(dir, { withFileTypes: true });
+  const stats = [];
+  let total = 0;
+  const worker = async () => {
+    while (entries.length) {
+      const entry = entries.pop();
+      if (!entry.isFile() || !entry.name.endsWith('.json')) continue;
+      const full = path.join(dir, entry.name);
+      try {
+        const { size, mtimeMs } = await fs.stat(full);
+        total += size;
+        stats.push({ full, size, mtimeMs, preview: entry.name.startsWith('preview_') });
+      } catch (error) {
+        if (error.code !== 'ENOENT') throw error;
+      }
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(16, entries.length) }, worker));
+  return { stats, total };
+}
+
+async function evictOldAssets(dir, budget) {
+  const { stats, total } = await assetStats(dir);
+  let previews = stats.filter(item => item.preview).length;
+  if (total <= budget && previews <= 512) return;
+  let remaining = total;
+  stats.sort((a, b) => a.mtimeMs - b.mtimeMs);
+  for (const item of stats) {
+    if (remaining <= budget && previews <= 512) break;
+    if (remaining <= budget && !item.preview) continue;
+    await fs.rm(item.full, { force: true });
+    remaining -= item.size;
+    if (item.preview) previews--;
+  }
+  console.error('[agy-market:assets] Cache trimmed', { total, remaining, budget });
 }
 
 export async function getNetworkDiagnostics() {
@@ -606,23 +746,13 @@ export async function getNetworkDiagnostics() {
     }
   }
 
-  let assetFiles = 0;
-  let assetBytes = 0;
-  try {
-    const entries = await fs.readdir(p.assetsCacheDir, { withFileTypes: true });
-    for (const entry of entries) {
-      if (!entry.isFile()) continue;
-      const st = await fs.stat(path.join(p.assetsCacheDir, entry.name)).catch(() => null);
-      if (st) {
-        assetFiles += 1;
-        assetBytes += st.size;
-      }
-    }
-  } catch {
-    // ignore missing dir
-  }
+  const { stats, total: assetBytes } = await assetStats(p.assetsCacheDir);
+  const assetFiles = stats.length;
 
-  const catStat = await fs.stat(p.catalogCacheFile).catch(() => null);
+  const catStat = await fs.stat(p.catalogCacheFile).catch(error => {
+    if (error.code !== 'ENOENT') throw error;
+    return null;
+  });
   return {
     network: {
       cooldowns,
@@ -632,7 +762,7 @@ export async function getNetworkDiagnostics() {
     cache: {
       assetFiles,
       assetBytes,
-      maxAssetBytes: ASSET_CACHE_MAX_BYTES,
+      maxAssetBytes: await assetBudget(),
       hasCatalogCache: Boolean(catStat?.isFile()),
       catalogCacheBytes: catStat ? catStat.size : 0
     }
@@ -646,22 +776,22 @@ export async function clearMarketCaches({ assets = true, catalog = false } = {})
   let clearedCatalog = false;
 
   if (assets) {
-    try {
-      const entries = await fs.readdir(p.assetsCacheDir, { withFileTypes: true });
-      for (const entry of entries) {
-        if (entry.isFile()) {
-          await fs.rm(path.join(p.assetsCacheDir, entry.name), { force: true });
-        }
-      }
-      clearedAssets = true;
-    } catch {
-      clearedAssets = true;
+    for (const target of mediaRequests.keys()) {
+      if (path.dirname(target) === p.assetsCacheDir) mediaRequests.delete(target);
     }
+    await Promise.all([...mediaWrites].filter(([target]) => path.dirname(target) === p.assetsCacheDir).map(([, done]) => done));
+    const entries = await fs.readdir(p.assetsCacheDir, { withFileTypes: true });
+    for (const entry of entries) {
+      if (entry.isFile() && entry.name.endsWith('.json')) {
+        await fs.rm(path.join(p.assetsCacheDir, entry.name), { force: true });
+      }
+    }
+    clearedAssets = true;
   }
 
   if (catalog) {
-    await fs.rm(p.catalogCacheFile, { force: true }).catch(() => {});
-    await fs.rm(p.catalogMetaFile, { force: true }).catch(() => {});
+    await fs.rm(p.catalogCacheFile, { force: true });
+    await fs.rm(p.catalogMetaFile, { force: true });
     clearedCatalog = true;
   }
 

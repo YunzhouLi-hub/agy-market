@@ -178,6 +178,11 @@
           <button type="button" id="btn-market-install-now" class="btn btn-emerald"></button>
         </div>
 
+        <div id="snapshot-banner" class="stale-banner hidden" role="alert">
+          <span id="snapshot-error"></span>
+          <button id="btn-retry-snapshot" class="btn" data-i18n="catalogRetry">重试</button>
+        </div>
+
         <div id="stale-banner" class="stale-banner hidden">
           <span id="stale-banner-text"></span>
           <button id="btn-dismiss-stale" class="btn" style="padding:2px 8px;font-size:11px;">知道了</button>
@@ -375,6 +380,7 @@
               </div>
               <input type="search" class="field-input" id="history-search" />
               <label><input type="checkbox" id="history-attention" /><span data-i18n="onlyAttention">仅看异常</span></label>
+              <button type="button" class="btn" id="clear-install-history" hidden></button>
             </div>
             <p class="management-counts" id="history-description" role="status"></p>
             <div id="management-history" class="management-list management-scroll" tabindex="0"></div>
@@ -419,7 +425,7 @@
                 <span data-icon="RefreshCw" aria-hidden="true"></span>
                 <span data-i18n="btnRefreshCatalog">刷新市场目录</span>
               </button>
-              <button type="button" id="btn-clear-asset-cache" class="btn" style="padding:3px 10px;" data-i18n="btnClearAssets">重置网络 &amp; 清图标缓存</button>
+              <button type="button" id="btn-clear-asset-cache" class="btn" style="padding:3px 10px;" data-i18n="btnClearAssets">重置网络并清理图片缓存</button>
               <button type="button" id="btn-clear-all-cache" class="btn" style="padding:3px 10px;" data-i18n="btnClearAllCache">清全量缓存并重建</button>
             </div>
           </div>
@@ -444,7 +450,7 @@
             <span id="diag-net-cooldowns" style="font-size:11.5px;color:var(--text-2);">-</span>
           </div>
           <div class="panel-row">
-            <span data-i18n="diagCacheLabel">本地图标 / 目录缓存占用</span>
+            <span data-i18n="diagCacheLabel">图片与目录缓存占用</span>
             <span id="diag-cache-usage" style="font-size:11.5px;color:var(--text-2);">-</span>
           </div>
           <div class="panel-row">
@@ -575,7 +581,12 @@
             <textarea id="setting-mirrors" class="field-textarea" placeholder="https://ghfast.top/&#10;https://ghproxy.net/"></textarea>
             <label style="font-size:11.5px;color:var(--text-2);" data-i18n="settingsCatalogUrlLabel">云端索引地址</label>
             <input id="setting-catalog-url" class="field-input" style="font-family:var(--font-mono);font-size:11.5px;" />
-            <label style="font-size:11.5px;color:var(--text-2);" data-i18n="settingsTokenLabel">GitHub 访问令牌（可选，提高下载限额与云同步用，永不外传）</label>
+            <label for="setting-asset-cache" data-i18n="assetCacheLabel">图标与预览图缓存上限（50–2048 MiB）</label>
+            <input id="setting-asset-cache" class="field-input" type="number" value="300" min="50" max="2048" required />
+            <div class="token-label-row">
+              <label for="setting-token" data-i18n="settingsTokenLabel">GitHub 访问令牌（可选，用于提高请求限额和同步 Gist）</label>
+              <a id="create-github-token" href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener noreferrer"><span data-i18n="settingsCreateToken">去创建</span> <span aria-hidden="true">↗</span></a>
+            </div>
             <input id="setting-token" class="field-input" type="password" autocomplete="new-password" placeholder="可选填写" />
             <button type="button" id="btn-clear-token" class="btn" data-i18n="btnClearToken" hidden>清除已保存的令牌</button>
             <div><button id="btn-reset-settings" class="btn" data-i18n="btnResetSettings">恢复默认源</button></div>
@@ -1170,8 +1181,10 @@
           settingsRouteOrderLabel: '首次尝试线路的顺序',
           settingsRouteHelp: 'README、图标等公开内容优先使用同类请求最近验证成功的线路。带令牌的请求与官方安装包走直连，短暂断线时自动重试。',
           settingsMirrorsLabel: '内置回退镜像列表（每行一个 https:// 前缀）',
+          assetCacheLabel: '图标与预览图缓存上限（50–2048 MiB）',
           settingsCatalogUrlLabel: '云端索引源（catalog.json URL）',
-          settingsTokenLabel: '可选 GitHub PAT（提升侧载限额 / Gist 同步，永不导出至清单）',
+          settingsTokenLabel: 'GitHub 访问令牌（可选，用于提高请求限额和同步 Gist，不导出至清单）',
+          settingsCreateToken: '去创建',
           btnClearToken: '清除已保存的令牌',
           activationLocation: '查看安装位置',
           settingsGeneral: '常用', settingsBackup: '备份恢复', settingsNetwork: '网络与高级',
@@ -1209,14 +1222,14 @@
           catalogRetry: '重试',
           catalogRefreshSuccess: '市场目录已刷新',
           catalogRefreshFailed: '刷新市场目录失败',
-          btnClearAssets: '重置网络 & 清图标缓存',
+          btnClearAssets: '重置网络并清理图片缓存',
           btnClearAllCache: '清全量缓存并重建',
           diagBackendLabel: '扩展市场后台服务',
           diagCatalogLabel: '目录来源与更新时间',
           diagCliLabel: '本机 agy CLI 探测',
           diagWorkingRoutesLabel: '最近成功的加速线路',
           diagCooldownLabel: '线路冷却状态',
-          diagCacheLabel: '本地图标 / 目录缓存占用',
+          diagCacheLabel: '图片与目录缓存占用',
           diagConfigProtectLabel: '系统核心配置保护',
           settingBlockScriptsLabel: '默认禁用高危安装脚本（安全模式，绝不自动运行）',
           installedUpdateCheckTitle: '更新检查',
@@ -1404,8 +1417,10 @@
           settingsRouteOrderLabel: 'Initial Route Order',
           settingsRouteHelp: 'Public content such as READMEs and icons reuses the last verified route for that request type. Requests with tokens and official packages use direct connections with a retry after a temporary interruption.',
           settingsMirrorsLabel: 'Built-in Fallback Mirrors (one https:// prefix per line)',
+          assetCacheLabel: 'Icon and preview cache limit (50–2048 MiB)',
           settingsCatalogUrlLabel: 'Remote Catalog URL (catalog.json)',
           settingsTokenLabel: 'Optional GitHub PAT (Higher rate limit / Gist sync, never exported)',
+          settingsCreateToken: 'Create token',
           btnClearToken: 'Clear saved token',
           activationLocation: 'View installation path',
           settingsGeneral: 'General', settingsBackup: 'Backup & restore', settingsNetwork: 'Network & advanced',
@@ -1443,7 +1458,7 @@
           catalogRetry: 'Retry',
           catalogRefreshSuccess: 'Market catalog refreshed',
           catalogRefreshFailed: 'Catalog refresh failed',
-          btnClearAssets: 'Reset Network & Clear Icons',
+          btnClearAssets: 'Reset Network & Clear Images',
           btnClearAllCache: 'Clear All & Rebuild',
           diagBackendLabel: 'Market MCP Server',
           diagCatalogLabel: 'Catalog Source & Sync Time',
@@ -1835,7 +1850,7 @@
             const result = await Bridge.callTool(name, args, options);
             if (!isImageDataUri(result?.dataUri)) throw new Error('Invalid image data');
             return result.dataUri;
-          }).then(dataUri => ({ dataUri }));
+          }, args.forceRefresh === true).then(dataUri => ({ dataUri }));
         }
         return Bridge.callTool(name, args, options);
       }
@@ -1882,10 +1897,14 @@
       const proxiedIconCache = Bridge.createMediaCache({ maxEntries: 256, maxChars: 4 * 1024 * 1024, ...mediaLifetime });
       const readmePreviewCache = Bridge.createMediaCache({ maxEntries: 128, maxChars: 512 * 1024, ...mediaLifetime });
 
-      function clearMediaCaches() {
+      function clearMediaCaches(reloadCards = false) {
         imageCache.clear();
         proxiedIconCache.clear();
         readmePreviewCache.clear();
+        for (const card of document.querySelectorAll('#catalog-grid [data-card-id]')) {
+          if (reloadCards) card.catalogSignature = null;
+          if (card.mediaRetryAt) card.mediaRetryAt = 0;
+        }
       }
 
       function invalidateCatalogPages() {
@@ -1922,7 +1941,7 @@
         });
       }
 
-      async function hydrateVisibleIcons(items = []) {
+      async function hydrateVisibleIcons(items = [], forceRefresh = false) {
         const queue = [];
         const seen = new Set();
         for (const it of items) {
@@ -1952,14 +1971,24 @@
                   readmeUrl: it.readmeUrl || '',
                   localIconPath: it.localIconPath || ''
                 };
-                const dataUri = await proxiedIconCache.read(JSON.stringify(args), async () => {
-                  const result = await callAppTool('item_icon_proxy', args, { background: true });
-                  if (result?.dataUri === '' || isImageDataUri(result?.dataUri)) return result.dataUri;
-                  throw new Error('Invalid icon data');
-                });
-                if (dataUri) applyResolvedIconToDom(id, dataUri, targets);
+                const icon = await proxiedIconCache.read(JSON.stringify(args), async () => {
+                  const result = await callAppTool('item_icon_proxy', { ...args, forceRefresh }, { background: true });
+                  if (result?.dataUri !== '' && !isImageDataUri(result?.dataUri)) throw new Error('Invalid icon data');
+                  return { dataUri: result.dataUri, retryAt: result.retryAt };
+                }, forceRefresh);
+                if (icon.dataUri) applyResolvedIconToDom(id, icon.dataUri, targets);
+                if (icon.retryAt) {
+                  for (const target of targets) {
+                    const card = target.closest('[data-card-id]');
+                    if (card) card.mediaRetryAt = Math.min(card.mediaRetryAt ?? Infinity, icon.retryAt);
+                  }
+                }
               } catch (error) {
                 console.warn('[agy-market:catalog] Icon unavailable', id, error.message);
+                for (const target of targets) {
+                  const card = target.closest('[data-card-id]');
+                  if (card) card.mediaRetryAt = Date.now() + 30_000;
+                }
               }
             })
           );
@@ -2259,7 +2288,7 @@
         const zone = document.getElementById('rec-zone');
         const stage = document.getElementById('prism-stage');
         const q = document.getElementById('search-input').value.trim();
-        const showZone = currentPage === 'plugins' && currentSubCat === 'all' && !q && !repositoryFilter &&
+        const showZone = catalogLoadNotice?.status !== 'snapshot' && currentPage === 'plugins' && currentSubCat === 'all' && !q && !repositoryFilter &&
           !document.getElementById('verified-filter').checked && filterSelects.every(id => document.getElementById(id).value === 'all');
         document.getElementById('btn-rec-collapse').classList.toggle('hidden', !showZone);
         syncRecCollapseUi();
@@ -2458,7 +2487,7 @@
         return `${t('catalogVerifiedHint')} · ${item.verifiedCommit.slice(0, 12)}${time ? ` · ${new Date(time).toLocaleString(lang)}` : ''}`;
       }
 
-      const catalogCardLayout = new ResizeObserver((entries) => {
+      function sizeCatalogCards(entries) {
         const grid = entries[0]?.target.parentElement;
         if (!grid?.classList.contains('catalog-masonry')) return;
         const { gridAutoRows, columnGap } = getComputedStyle(grid);
@@ -2470,6 +2499,11 @@
           const span = 'span ' + Math.max(1, Math.ceil((height + gap) / rowHeight));
           if (target.style.gridRowEnd !== span) target.style.gridRowEnd = span;
         }
+      }
+
+      const catalogCardLayout = new ResizeObserver(entries => {
+        sizeCatalogCards(entries);
+        scheduleViewportSave();
       });
 
       function observeCatalogLayout(grid, enabled = true) {
@@ -2497,8 +2531,11 @@
           if (!target.isConnected || isIntersecting) observer.unobserve(target);
           const item = itemsById.get(target.dataset.cardId);
           if (target.isConnected && isIntersecting && item) {
-            void hydrateVisibleIcons([item]);
-            void hydrateCatalogCardMedia(target, item);
+            void hydrateVisibleIcons([item], target.refreshMedia);
+            void hydrateCatalogCardMedia(target, item).finally(() => {
+              target.mediaResolved = true;
+              target.querySelector('.catalog-screenshots')?.classList.remove('pending-preview');
+            });
           }
         }
       }, { rootMargin: '160px' });
@@ -2506,29 +2543,34 @@
       async function hydrateCatalogCardMedia(card, item) {
         const media = card.querySelector('.catalog-screenshots');
         if (!media) return;
+        const forceRefresh = card.refreshMedia === true;
+        const loadImage = image => loadCatalogScreenshot(image, forceRefresh);
         const known = [...media.querySelectorAll('img[data-catalog-image]')];
-        const loaded = await Promise.all(known.map(loadCatalogScreenshot));
+        const loaded = await Promise.all(known.map(loadImage));
+        if (loaded.includes(false)) card.mediaRetryAt = Date.now() + 30_000;
         if (!card.isConnected || loaded.some(Boolean) || !item.readmeUrl) return;
         const key = JSON.stringify([item.id, item.readmeUrl, item.latest?.commitSha]);
         try {
           const screenshots = await readmePreviewCache.read(key, async () => {
-            const result = await callAppTool('catalog_preview_images', { id: item.id }, { background: true });
+            const result = await callAppTool('catalog_preview_images', { id: item.id, forceRefresh }, { background: true });
             if (!Array.isArray(result?.screenshots)) throw new Error('Invalid preview list');
             return result.screenshots;
-          });
+          }, forceRefresh);
           if (!card.isConnected) return;
           const failed = new Set(known.map((image) => image.dataset.catalogImage));
           media.innerHTML = catalogScreenshotImages(screenshots.filter((url) => !failed.has(url)));
-          await Promise.all([...media.querySelectorAll('img[data-catalog-image]')].map(loadCatalogScreenshot));
+          const previews = await Promise.all([...media.querySelectorAll('img[data-catalog-image]')].map(loadImage));
+          if (previews.includes(false)) card.mediaRetryAt = Date.now() + 30_000;
         } catch (error) {
           console.warn('[agy-market:catalog] README previews unavailable', item.id, error.message);
+          card.mediaRetryAt = Date.now() + 30_000;
         }
       }
 
-      async function loadCatalogScreenshot(image) {
+      async function loadCatalogScreenshot(image, forceRefresh = false) {
         const url = image.dataset.catalogImage;
         try {
-          const result = await callAppTool('asset_proxy', { url }, { background: true });
+          const result = await callAppTool('asset_proxy', { url, forceRefresh }, { background: true });
           if (typeof result?.dataUri !== 'string' || !/^data:image\/(?:png|jpeg|gif|webp|avif);base64,/.test(result.dataUri)) throw new Error('Screenshot must be a raster image');
           if (!image.isConnected) return false;
           image.src = result.dataUri;
@@ -2663,7 +2705,6 @@
         const risk = item.riskHint || 'medium';
         const riskLabel = risk === 'low' ? t('riskLow') : risk === 'high' ? t('riskHigh') : t('riskMed');
         const stars = item.stats?.stars ?? item.stars ?? 0;
-        const isSel = selectedItem?.id === item.id;
         const isIncompatibleOs = Boolean(
           ['windows', 'macos', 'linux'].includes(hostPlatform) && Array.isArray(item.platforms) && item.platforms.length > 0 && !item.platforms.includes(hostPlatform)
         );
@@ -2678,7 +2719,7 @@
           : `<button class="btn ${isUpdatable ? 'btn-emerald' : isInstalled ? 'btn-installed' : ''}" data-install="${escapeHtml(sourceId)}">${isUpdatable ? (enMode ? '↑ Update' : '↑ 更新') : isInstalled ? (enMode ? '✓ Installed' : '✓ 已安装') : (enMode ? 'Install' : '扫描安装')}</button>`;
 
         return `
-          <article class="glass-slab ext-card ${isSel ? 'selected' : ''}" data-card-id="${escapeHtml(item.id)}">
+          <article class="glass-slab ext-card" data-card-id="${escapeHtml(item.id)}">
             <div class="card-row-1">
               <div class="card-title-grp">
                 <span class="orig-icon" data-icon-id="${escapeHtml(item.id)}">${fallbackIconSvg(item)}</span>
@@ -2723,9 +2764,11 @@
         return ids.has(item.id) || (item.catalogAliases || []).some((id) => ids.has(id));
       }
 
-      function bindCardActions(container) {
-        screenshotObserver.disconnect();
+      function bindCardActions(container, signatures, refreshMedia = false) {
         container.querySelectorAll('[data-card-id]').forEach((card) => {
+          card.refreshMedia = refreshMedia;
+          card.catalogSignature = signatures?.get(card.dataset.cardId);
+          card.classList.toggle('selected', card.dataset.cardId === selectedItem?.id);
           screenshotObserver.observe(card);
           card.addEventListener('click', (e) => {
             if (e.target.closest('button')) return;
@@ -2733,7 +2776,7 @@
             const found = catalogItems.find((x) => x.id === id);
             if (found) {
               selectItem(found, true);
-              container.querySelectorAll('[data-card-id]').forEach((el) => {
+              card.parentElement.querySelectorAll('[data-card-id]').forEach((el) => {
                 el.classList.toggle('selected', el.getAttribute('data-card-id') === id);
               });
               if (document.body.classList.contains('aux-sim') || window.innerWidth <= 1220) {
@@ -2775,7 +2818,7 @@
       }
 
       function scrollCatalogTop() {
-        const scroller = document.getElementById(currentPage === 'installed' ? 'catalog-grid' : 'center-scroll-body');
+        const scroller = currentPage === 'installed' ? document.getElementById('catalog-grid') : catalogScroller();
         if (scroller && typeof scroller.scrollTo === 'function') {
           scroller.scrollTo({ top: 0, behavior: 'smooth' });
         } else if (scroller) {
@@ -3369,16 +3412,59 @@
         showActivationModal({ ...result.activationGuide, targetPath: result.targetPath, message });
       }
 
+      function reconcileCatalogCards(grid, markup, signatures) {
+        const remaining = new Map([...grid.children].map(card => [card.dataset.cardId, card]));
+        const template = document.createElement('template');
+        for (const [index, item] of catalogItems.entries()) {
+          let card = remaining.get(item.id);
+          if (card?.catalogSignature === signatures.get(item.id) && !(card.mediaRetryAt <= Date.now())) {
+            remaining.delete(item.id);
+            card.classList.toggle('selected', selectedItem?.id === item.id);
+          } else {
+            template.innerHTML = markup[index];
+            bindCardActions(template.content, signatures);
+            const replacement = template.content.firstElementChild;
+            if (card) {
+              screenshotObserver.unobserve(card);
+              card.replaceWith(replacement);
+              remaining.delete(item.id);
+            }
+            card = replacement;
+          }
+          if (grid.children[index] !== card) grid.insertBefore(card, grid.children[index] || null);
+        }
+        for (const card of remaining.values()) {
+          screenshotObserver.unobserve(card);
+          card.remove();
+        }
+      }
+
+      function setSnapshotMode(snapshot) {
+        document.getElementById('catalog-grid').inert = Boolean(snapshot);
+        document.getElementById('snapshot-banner').classList.toggle('hidden', !snapshot?.message);
+        document.getElementById('snapshot-error').textContent = snapshot?.message
+          ? (lang === 'en' ? 'Showing a read-only copy. Catalog check failed · ' : '目录核对失败，当前仅可浏览本机快照。') + snapshot.message
+          : '';
+      }
+
+      document.getElementById('btn-retry-snapshot').addEventListener('click', () => {
+        if (catalogLoadNotice?.status === 'snapshot') void loadCatalog(false, currentCatalogPage);
+      });
+
       function renderCatalogGrid() {
         const grid = document.getElementById('catalog-grid');
-        observeCatalogLayout(grid, false);
-        screenshotObserver.disconnect();
         const notice = catalogLoadNotice?.view === currentPage ? catalogLoadNotice : null;
-        const loading = notice?.status === 'loading';
+        const snapshot = notice?.status === 'snapshot';
+        if (snapshot || grid.inert) setSnapshotMode(snapshot ? notice : null);
+        if ((notice && !snapshot) || !catalogItems.length) {
+          observeCatalogLayout(grid, false);
+          screenshotObserver.disconnect();
+        }
+        const loading = notice?.status === 'loading' || (snapshot && !notice.message);
         grid.setAttribute('aria-busy', String(loading));
         document.getElementById('catalog-list-status').textContent = loading ? t('catalogLoading') : '';
         document.getElementById('right-inspector').classList.toggle('catalog-inspector-hidden', Boolean(notice) || catalogItems.length === 0);
-        if (notice) {
+        if (notice && !snapshot) {
           document.getElementById('pagination-bar').classList.add('hidden');
           if (loading) {
             grid.innerHTML = `<div class="glass-slab" aria-hidden="true" style="grid-column:1/-1;padding:16px;">${escapeHtml(t('catalogLoading'))}</div>`;
@@ -3405,9 +3491,19 @@
           document.getElementById('pagination-bar').classList.add('hidden');
           return;
         }
-        grid.innerHTML = catalogItems.map(cardHtml).join('');
+        const markup = catalogItems.map(cardHtml);
+        const signatures = new Map(catalogItems.map((item, index) => [
+          item.id, JSON.stringify([markup[index], item.iconUrl, item.readmeUrl, item.repo, item.latest?.commitSha])
+        ]));
+        if (grid.refreshMedia || !grid.childElementCount || !grid.firstElementChild.hasAttribute('data-card-id')) {
+          screenshotObserver.disconnect();
+          grid.innerHTML = markup.join('');
+          bindCardActions(grid, signatures, grid.refreshMedia);
+          grid.refreshMedia = false;
+        } else {
+          reconcileCatalogCards(grid, markup, signatures);
+        }
         observeCatalogLayout(grid);
-        bindCardActions(grid);
 
         renderPaginationBar({
           totalCount: catalogFilteredTotal,
@@ -3418,8 +3514,9 @@
         });
       }
 
-      async function loadCatalog(forceRefresh = false, page = 1, append = false) {
+      async function loadCatalog(forceRefresh = false, page = 1, append = false, restore = {}) {
         if (forceRefresh) invalidateCatalogPages();
+        const grid = document.getElementById('catalog-grid');
         const request = ++catalogLoadSeq;
         const requestedView = currentPage;
         const requestedCategory = currentSubCat;
@@ -3491,7 +3588,7 @@
             (!syncAtRequest.generatedAt || (entry.result.generatedAt === syncAtRequest.generatedAt &&
               entry.result.syncedAt === syncAtRequest.syncedAt)));
           if (!reusable) {
-            entry = { pending: callAppTool('catalog_list', args) };
+            entry = { pending: callAppTool('catalog_list', { ...args, rememberPage: !!args.section }) };
           }
           if (cache.size >= 32) cache.delete(cache.keys().next().value);
           cache.set(key, entry);
@@ -3499,8 +3596,15 @@
           if (fromCache) {
             res = entry.result;
           } else {
-            catalogLoadNotice = { view: requestedView, status: 'loading' };
-            renderCatalogGrid();
+            if (restore.snapshot && !query && statusFilter === 'all' && args.section === restore.snapshot.context.section) {
+              displayPageSnapshot(restore.snapshot, restore.position, key);
+            } else if (catalogLoadNotice?.status === 'snapshot' && catalogLoadNotice.key === key) {
+              catalogLoadNotice.message = '';
+              renderCatalogGrid();
+            } else if (!restore.background || !catalogItems.length || catalogLoadNotice) {
+              catalogLoadNotice = { view: requestedView, status: 'loading' };
+              renderCatalogGrid();
+            }
             res = await entry.pending;
             if (!Array.isArray(res?.items)) throw new Error('Unexpected catalog response');
             if (verifiedOnly && res.verifiedOnly !== true) throw new Error(t('catalogVerifiedUnsupported'));
@@ -3515,7 +3619,15 @@
             elapsedMs: Math.round(performance.now() - startedAt), error: err
           });
           if (isCurrent()) {
-            catalogLoadNotice = { view: requestedView, status: 'failed', message: humanizeError(err), page, append, forceRefresh };
+            if (restore.background && catalogItems.length && !catalogLoadNotice) {
+              showToast(humanizeError(err), 'error');
+              return null;
+            }
+            if (catalogLoadNotice?.status === 'snapshot' && catalogLoadNotice.key === key) {
+              catalogLoadNotice.message = humanizeError(err) || t('catalogLoadFailed');
+            } else {
+              catalogLoadNotice = { view: requestedView, status: 'failed', message: humanizeError(err), page, append, forceRefresh };
+            }
             if (catalogIntakeState.status === 'loading') {
               catalogIntakeState = { status: 'failed' };
               renderCatalogIntake();
@@ -3525,6 +3637,7 @@
           return null;
         }
         if (!isCurrent()) return res;
+        const previewShown = grid.inert;
         if (!fromCache && syncAtRequest.generatedAt &&
             (syncAtRequest.generatedAt !== res.generatedAt || syncAtRequest.syncedAt !== res.syncedAt)) {
           invalidateCatalogPages();
@@ -3562,7 +3675,6 @@
         catalogFilteredTotal = res.filteredCount ?? catalogItems.length;
         catalogTotalPages = res.totalPages ?? 1;
         currentCatalogPage = res.page ?? 1;
-        rememberMarketPosition();
 
         if (currentPage === 'plugins' && currentSubCat === 'all' && !query && !verifiedOnly && !append && incoming.length > 0) {
           featuredPluginsCache = incoming.slice(0, 7);
@@ -3592,6 +3704,10 @@
         renderCatPills();
         renderPrismDeck();
         renderCatalogGrid();
+        if (!previewShown && restore.position?.snapshotId && restore.position.snapshotId === res.snapshotId) {
+          restoreViewport(restore.position);
+        }
+        rememberMarketPosition(res.snapshotId);
 
         const updatedSelection = selectedItem && catalogItems.find((item) => item.id === selectedItem.id);
         if (updatedSelection) {
@@ -3803,8 +3919,9 @@
               if (!changed) return;
             }
             invalidateCatalogPages();
+            if (announceSuccess && !res.staleWarning) document.getElementById('catalog-grid').refreshMedia = true;
             if (['plugins', 'themes', 'skills-mcp', 'saved'].includes(currentPage)) {
-              if (await loadCatalog(false, currentCatalogPage) === null) {
+              if (await loadCatalog(false, currentCatalogPage, false, { background: true }) === null) {
                 announcement.textContent = t('catalogLoadFailed');
                 return;
               }
@@ -4074,8 +4191,90 @@
         }
       }
 
-      function rememberMarketPosition() {
+      function catalogScroller() {
+        const scroller = document.getElementById('center-scroll-body');
+        return getComputedStyle(scroller).overflowY === 'visible' ? document.scrollingElement : scroller;
+      }
+
+      function catalogGridOffset(scroller) {
+        const origin = scroller === document.scrollingElement ? 0 : scroller.getBoundingClientRect().top;
+        return Math.round(document.getElementById('catalog-grid').getBoundingClientRect().top - origin + scroller.scrollTop);
+      }
+
+      function restoreViewport(position) {
+        const grid = document.getElementById('catalog-grid');
+        const cards = [...grid.children];
+        for (const [i, card] of cards.entries()) {
+          const media = card.querySelector('.catalog-screenshots:empty');
+          const previewHeight = position.layout?.[i]?.[2];
+          if (media && previewHeight && !card.mediaResolved) {
+            media.style.setProperty('--preview-height', previewHeight + 'px');
+            media.classList.add('pending-preview');
+          }
+        }
+        const entries = cards.map((target, i) => {
+          const saved = position.layout?.[i];
+          const height = saved?.[0] === target.offsetWidth && saved[1] ? saved[1] : target.offsetHeight;
+          return { target, borderBoxSize: [{ blockSize: height }] };
+        });
+        sizeCatalogCards(entries);
+        const scroller = catalogScroller();
+        const delta = position.gridOffset !== undefined && position.scrollTop > position.gridOffset
+          ? catalogGridOffset(scroller) - position.gridOffset : 0;
+        scroller.scrollTo({ top: position.scrollTop + delta, behavior: 'instant' });
+      }
+
+      function displayPageSnapshot(snapshot, position, key) {
+        catalogLoadNotice = { view: currentPage, status: 'snapshot', key };
+        catalogItems = snapshot.items;
+        catalogFilteredTotal = snapshot.filteredCount;
+        catalogTotalPages = snapshot.totalPages;
+        sectionCounts = snapshot.sectionCounts;
+        domainCounts = snapshot.domainCounts;
+        pluginCategories = snapshot.pluginDomains;
+        catalogMatches = { query: '', matchCounts: snapshot.matchCounts, verifiedCount: snapshot.verifiedCount, grouped: snapshot.context.groupByRepo };
+        updateCounters();
+        renderCatPills();
+        renderPrismDeck();
+        renderCatalogGrid();
+        restoreViewport(position);
+        console.info('[agy-market:catalog] Restored local page', currentPage, snapshot.page, snapshot.items.length);
+      }
+
+      let viewportTimer;
+      function saveViewport() {
+        clearTimeout(viewportTimer);
+        const view = catalogTabPositions.get(currentPage);
+        if (!view?.snapshotId || catalogLoadNotice || view.pageNumber !== currentCatalogPage ||
+            view.category !== currentSubCat || document.getElementById('catalog-grid').inert) return;
+        rememberMarketPosition(view.snapshotId);
+      }
+
+      function scheduleViewportSave() {
+        clearTimeout(viewportTimer);
+        viewportTimer = setTimeout(saveViewport, 200);
+      }
+
+      document.getElementById('center-scroll-body').addEventListener('scroll', scheduleViewportSave, { passive: true });
+      window.addEventListener('scroll', scheduleViewportSave, { passive: true });
+      window.addEventListener('pagehide', saveViewport);
+      document.addEventListener('visibilitychange', () => {
+        if (document.hidden) saveViewport();
+      });
+
+      function rememberMarketPosition(snapshotId) {
         const view = { page: currentPage, category: currentSubCat, pageNumber: currentCatalogPage };
+        if (snapshotId) {
+          const cards = [...document.getElementById('catalog-grid').children];
+          view.snapshotId = snapshotId;
+          view.pageSize = currentPageSize;
+          const scroller = catalogScroller();
+          view.scrollTop = Math.max(0, Math.round(scroller.scrollTop));
+          view.gridOffset = catalogGridOffset(scroller);
+          view.layout = cards.map(card => [
+            card.offsetWidth, card.offsetHeight, card.querySelector('.catalog-screenshots')?.offsetHeight || 0
+          ]);
+        }
         catalogTabPositions.set(currentPage, view);
         const key = JSON.stringify(view);
         if (!marketViewReady || document.body.classList.contains('inline-mode-body') || marketViewPosition === key) return;
@@ -4086,7 +4285,20 @@
         });
       }
 
-      async function switchPage(page, position = catalogTabPositions.get(page)) {
+      async function switchPage(page, position = catalogTabPositions.get(page), snapshot) {
+        if (marketNavigationSeq && currentPage !== page) saveViewport();
+        if (catalogLoadNotice?.status === 'snapshot') {
+          catalogLoadNotice = null;
+          setSnapshotMode(null);
+        }
+        if (snapshot) {
+          currentPageSize = snapshot.pageSize;
+          document.getElementById('risk-filter').value = snapshot.context.riskHint;
+          document.getElementById('platform-filter').value = snapshot.context.platform;
+          document.getElementById('sort-select').value = snapshot.context.sort;
+          document.getElementById('verified-filter').checked = snapshot.context.verifiedOnly;
+          document.getElementById('group-repos').checked = snapshot.context.groupByRepo;
+        }
         marketNavigationSeq += 1;
         clearTimeout(searchDebounce);
         if (currentPage !== page) {
@@ -4102,7 +4314,7 @@
         searchTerms[searchScope(page)] = input.value;
         document.getElementById('btn-search-clear').classList.toggle('hidden', !input.value);
         document.getElementById('sideload-banner').classList.add('hidden');
-        document.getElementById('center-scroll-body').scrollTop = 0;
+        catalogScroller().scrollTo({ top: 0, behavior: 'instant' });
         currentSubCat = position?.category || 'all';
         currentCatalogPage = position?.pageNumber || 1;
         if (page !== 'installed') inspectedInstalledId = null;
@@ -4111,7 +4323,7 @@
         });
         renderCatPills();
         renderCurrentView({ renderCatalog: false });
-        if (['plugins', 'themes', 'skills-mcp', 'saved'].includes(page)) return loadCatalog(false, currentCatalogPage, false);
+        if (['plugins', 'themes', 'skills-mcp', 'saved'].includes(page)) return loadCatalog(false, currentCatalogPage, false, { position, snapshot });
         rememberMarketPosition();
         if (page === 'installed') {
           await Promise.all([
@@ -4638,7 +4850,7 @@
         const screenshots = document.getElementById('detail-screenshots');
         screenshots.innerHTML = catalogScreenshots(item);
         openModal('detail-modal');
-        screenshots.querySelectorAll('img[data-catalog-image]').forEach(loadCatalogScreenshot);
+        screenshots.querySelectorAll('img[data-catalog-image]').forEach(image => loadCatalogScreenshot(image));
         await readmeView.open(item, lang);
       }
 
@@ -4648,6 +4860,42 @@
       let pendingInstallTaskStart = null;
       let installTaskListTimer = null;
       let installTaskListRequest = null;
+      async function dismissInstallEntries(taskIds, scope, bulk) {
+        if (dismissingInstallEntries) return;
+        const en = lang === 'en';
+        const history = scope === 'history';
+        const disable = value => document.querySelectorAll('[data-dismiss-install], [data-dismiss-history], #clear-install-history')
+          .forEach(button => { button.disabled = value; });
+        if (history) {
+          if (!await showConfirm(en
+            ? `Clear ${taskIds.length} finished installation records and their notifications? Their retry links will disappear. Installed extensions and backups will be kept.`
+            : `清除 ${taskIds.length} 条已结束的安装记录和对应提醒？清除后将移除这些记录的重试入口，已安装的扩展和备份会保留。`,
+            en ? 'Clear installation records' : '清除安装记录')) return;
+        } else if (bulk && !await showConfirm(en
+          ? `Clear all ${taskIds.length} notifications, including earlier failures? You can still review and retry the tasks in Tasks & history.`
+          : `清除全部 ${taskIds.length} 条安装提醒（含历史失败记录）？仍可在“任务与历史”中查看详情和重试。`,
+          en ? 'Clear install notifications' : '清除安装提醒')) return;
+        dismissingInstallEntries = true;
+        disable(true);
+        try {
+          const result = await callAppTool('install_task_dismiss', { taskIds, scope });
+          if (!Number.isSafeInteger(result?.dismissedCount) || result.dismissedCount < 0 || result.dismissedCount > taskIds.length) {
+            throw new Error(en ? 'Invalid dismissal receipt' : '清除操作的回执无效');
+          }
+          if (history) showToast(en ? 'Installation records cleared.' : '已清除安装记录和对应提醒。');
+          else showToast(en ? 'Notifications cleared. Tasks remain in history.' : '已清除提醒，记录保留在“任务与历史”中。');
+        } catch (error) {
+          console.error('[agy-market:install-tasks] Could not dismiss entries', scope, taskIds, error);
+          showToast((en ? 'Could not clear entries · ' : '清除失败 · ') + humanizeError(error), 'error');
+        }
+        try {
+          if (installTaskListRequest) await installTaskListRequest;
+          await Promise.all([refreshInstallTaskList(), history && refreshManagementCenter()]);
+        } finally {
+          dismissingInstallEntries = false;
+          disable(false);
+        }
+      }
 
       function renderInstallTaskState(task) {
         activeInstallTaskStatus = task.status;
@@ -4696,17 +4944,34 @@
               : '关闭页面后任务继续；需要安装确认的任务会等待你返回。';
             document.getElementById('btn-refresh-install-tasks').textContent = lang === 'en' ? 'Refresh tasks' : '刷新任务';
             const list = document.getElementById('install-tasks-list');
-            const taskRows = rows => rows.map((task) => `<div class="scan-box" style="display:flex;gap:8px;align-items:center;">
+            const taskRows = (rows, canDismiss) => rows.map((task) => `<div class="scan-box management-actions">
               <div style="min-width:0;flex:1;overflow-wrap:anywhere;"><strong>${escapeHtml(task.options?.source || task.taskId)}</strong>
               <div>${escapeHtml(Bridge.installTaskProgress(task, lang).text)}</div>
               ${task.updatedAt && task.error ? '<small>' + escapeHtml(new Date(task.updatedAt).toLocaleString(lang)) + '</small>' : ''}
               ${task.error ? `<div style="color:var(--high);">${escapeHtml(task.error.message || task.error)}</div>` : ''}
               ${task.completionWarning ? `<div style="color:var(--med);">${escapeHtml(task.completionWarning.message || task.completionWarning)}</div>` : ''}</div>
-              <button class="btn" data-install-task="${escapeHtml(task.taskId)}">${task.status === 'awaiting-confirmation' ? (en ? 'Review scan' : '查看体检并确认') : ['failed', 'interrupted'].includes(task.status) ? (en ? 'Review failure' : '查看失败详情') : (en ? 'Progress' : '查看进度')}</button></div>`).join('');
-            list.innerHTML = taskRows(pending);
-            retries.innerHTML = (failed.length ? '<strong>' + (en ? 'Failed or interrupted installs' : '安装失败或中断') + ' · ' + failed.length + '</strong><div class="management-list action-list">' + taskRows(failed) + '</div>' : '') +
-              (past.length ? '<details' + (historyOpen ? ' open' : '') + '><summary>' + (en ? 'Earlier failed attempts' : '历史失败记录') + ' · ' + past.length +
-                '</summary><div class="management-list action-list">' + taskRows(past) + '</div></details>' : '');
+              <button class="btn" data-install-task="${escapeHtml(task.taskId)}">${task.status === 'awaiting-confirmation' ? (en ? 'Review scan' : '查看体检并确认') : canDismiss ? (en ? 'Review failure' : '查看失败详情') : (en ? 'Progress' : '查看进度')}</button>
+              ${canDismiss ? `<button type="button" class="btn" data-dismiss-install="${escapeHtml(task.taskId)}" aria-label="${en ? 'Clear notification for' : '清除提醒'} ${escapeHtml(task.options?.source || task.taskId)}">${en ? 'Clear' : '清除'}</button>` : ''}
+            </div>`).join('');
+            list.innerHTML = taskRows(pending, false);
+            const previousScroll = retries.querySelector(':scope > .action-list')?.scrollTop || 0;
+            const historyScroll = retries.querySelector('details .action-list')?.scrollTop || 0;
+            const allIds = [...failed, ...past].map(task => task.taskId);
+            retries.innerHTML = allIds.length ? `
+              <div class="management-heading">
+                <strong>${en ? 'Failed or interrupted installs' : '安装失败或中断'} · ${failed.length}</strong>
+                <button type="button" class="btn" data-dismiss-install="all">${en ? 'Clear all notifications' : '全部清除'} · ${allIds.length}</button>
+              </div>
+              ${failed.length ? `<div class="management-list action-list">${taskRows(failed, true)}</div>` : ''}
+              ${past.length ? `<details${historyOpen ? ' open' : ''}><summary>${en ? 'Earlier failed attempts' : '历史失败记录'} · ${past.length}</summary>
+                <div class="management-list action-list">${taskRows(past, true)}</div></details>` : ''}` : '';
+            if (failed.length) retries.querySelector(':scope > .action-list').scrollTop = previousScroll;
+            if (past.length) retries.querySelector('details .action-list').scrollTop = historyScroll;
+            retries.querySelectorAll('[data-dismiss-install]').forEach(button => {
+              button.disabled = dismissingInstallEntries;
+              const id = button.dataset.dismissInstall;
+              button.addEventListener('click', () => dismissInstallEntries(id === 'all' ? allIds : [id], 'notifications', id === 'all'));
+            });
             document.querySelectorAll('[data-install-task]').forEach((button) => button.addEventListener('click', () => {
               const task = tasks.find((item) => item.taskId === button.dataset.installTask);
               startInstallPrepare(task.options.source, task.options.expectedUpdateTarget, { ...task.options, taskId: task.taskId });
@@ -5818,6 +6083,7 @@
       let historyMode = '';
       let focusedBackup = '';
       let managementRefreshSequence = 0;
+      let dismissingInstallEntries = false;
 
       function historyTime(value) {
         if (!value) return lang === 'en' ? 'Unknown time' : '时间未知';
@@ -5880,6 +6146,13 @@
             .some(value => String(value || '').toLowerCase().includes(term));
         });
         const total = overview.historyTotal ?? history.length;
+        const clearable = new Set(rows.filter(entry => !backups && entry.source === 'extension-install' &&
+          ['failed', 'interrupted', 'cancelled', 'completed', 'installed'].includes(entry.status)).map(entry => entry.id));
+        const clearHistory = document.getElementById('clear-install-history');
+        clearHistory.hidden = !clearable.size;
+        clearHistory.disabled = dismissingInstallEntries;
+        clearHistory.textContent = (en ? 'Clear shown installs' : '清除当前安装记录') + ' · ' + clearable.size;
+        clearHistory.onclick = () => dismissInstallEntries([...clearable], 'history', true);
         const description = [en ? `${rows.length} shown` : `显示 ${rows.length} 条`];
         if (backups) description.push(en ? 'Opening a backup verifies its files.' : '打开备份时核验文件完整性。');
         if (total > history.length) description.push(en ? `Includes the latest ${history.length} of ${total} backups.` : `仅包含最近 ${history.length} 份备份，共 ${total} 份。`);
@@ -5901,6 +6174,7 @@
             </div>
             ${hasBackup ? `<button class="btn" data-history-extension="${escapeHtml(entry.extensionId)}" data-backup-id="${escapeHtml(entry.backupId || entry.id)}">${en ? 'Review backup' : '查看备份'}</button>` : ''}
             ${entry.source === 'extension-install' ? `<button class="btn" data-management-task="${escapeHtml(entry.id)}">${en ? 'View task' : '查看任务'}</button>` : ''}
+            ${entry.source === 'extension-install' && clearable.has(entry.id) ? `<button type="button" class="btn" data-dismiss-history="${escapeHtml(entry.id)}" aria-label="${en ? 'Clear record for' : '清除记录'} ${escapeHtml(name)}">${en ? 'Clear' : '清除'}</button>` : ''}
             ${entry.source === 'market-self-update' ? `<button class="btn" data-management-self-update>${en ? 'View update' : '查看市场更新'}</button>` : ''}
           </article>`;
         }).join('');
@@ -5909,6 +6183,10 @@
             : backups ? (en ? 'No retained version backups.' : '暂无保留的版本备份。') : (en ? 'No tasks.' : '暂无操作记录。');
           list.innerHTML = `<p class="management-empty">${failures.length ? (en ? 'Some records could not be read.' : '部分记录读取失败，请查看错误详情。') : empty}</p>`;
         }
+        list.querySelectorAll('[data-dismiss-history]').forEach(button => {
+          button.disabled = dismissingInstallEntries;
+          button.addEventListener('click', () => dismissInstallEntries([button.dataset.dismissHistory], 'history', false));
+        });
         list.querySelectorAll('[data-management-task]').forEach((button) => button.addEventListener('click', async () => {
           button.disabled = true;
           try {
@@ -5946,6 +6224,7 @@
         } catch (error) {
           if (sequence !== managementRefreshSequence) return;
           managementOverview = null;
+          document.getElementById('clear-install-history').hidden = true;
           document.getElementById('management-history').textContent = '';
           document.getElementById('history-description').textContent = '';
           showManagementError('management-error', error);
@@ -6185,8 +6464,8 @@
             const maxMb = (d.cache.maxAssetBytes / (1024 * 1024)).toFixed(0);
             const catMb = d.cache.hasCatalogCache ? (d.cache.catalogCacheBytes / (1024 * 1024)).toFixed(1) : '0';
             cacheEl.textContent = enMode
-              ? `Icons: ${d.cache.assetFiles} files (${assetMb} / ${maxMb} MiB) · Catalog cache: ${catMb} MiB`
-              : `图标代理：${d.cache.assetFiles} 项（${assetMb} / ${maxMb} MiB）· 本地目录缓存：${catMb} MiB`;
+              ? `Icons and previews: ${d.cache.assetFiles} files (${assetMb} / ${maxMb} MiB) · Catalog cache: ${catMb} MiB`
+              : `图标与预览图：${d.cache.assetFiles} 项（${assetMb} / ${maxMb} MiB）· 本地目录缓存：${catMb} MiB`;
           }
           document.getElementById('diagnostics-error').hidden = true;
         } catch (error) {
@@ -6219,6 +6498,27 @@
       let formBaseline;
       let savedFields;
 
+      function scheduleWarningText(warning) {
+        const message = lang === 'en' ? 'Update schedule refresh failed' : '后台更新调度刷新失败';
+        const source = {
+          INVALID_UPDATE_SCHEDULE: 'update-schedule.json', UPDATE_SCHEDULE_READ_FAILED: 'update-schedule.json',
+          INVALID_INSTALLED_STATE: 'installed.json', INSTALLED_STATE_READ_FAILED: 'installed.json',
+          INVALID_SETTINGS: 'settings.json', SETTINGS_READ_FAILED: 'settings.json'
+        }[warning.code];
+        return [message, source, warning.code].filter(Boolean).join(' · ');
+      }
+
+      function showSettingsReceipt(saved, success) {
+        const warnings = [];
+        const names = lang === 'en' ? { assets: 'images', pages: 'catalog pages' } : { assets: '图片', pages: '目录快照' };
+        if (saved.cacheWarnings?.length) {
+          const details = saved.cacheWarnings.map(({ cache, code }) => names[cache] + ' (' + code + ')').join(' · ');
+          warnings.push((lang === 'en' ? 'Cache cleanup failed · ' : '缓存清理失败 · ') + details);
+        }
+        if (saved.scheduleWarning) warnings.push(scheduleWarningText(saved.scheduleWarning));
+        showToast([success, ...warnings].join(' '), warnings.length ? 'error' : 'info');
+      }
+
       async function saveFormChanges(fields, verifyUnchanged = false) {
         if (!formBaseline) throw new Error(lang === 'en' ? 'Reload settings first.' : '请先重新加载设置。');
         const patch = Object.fromEntries(Object.entries(fields).filter(([key, value]) =>
@@ -6232,10 +6532,10 @@
         }
         return saved;
       }
-      async function loadSettingsUI() {
+      async function loadSettingsUI(saved) {
         let s;
         try {
-          s = await callAppTool('settings_get', {});
+          s = saved ?? await callAppTool('settings_get', {});
           settingsFormRevision = s.settingsRevision ?? 0;
           formBaseline = { ...s };
           savedFields = {};
@@ -6255,6 +6555,7 @@
         }
         document.getElementById('setting-mirrors').value = Array.isArray(s.mirrors) ? s.mirrors.join('\n') : '';
         applyCatalogSource(s.catalogUrl);
+        document.getElementById('setting-asset-cache').value = s.assetCacheMiB ?? 300;
         document.getElementById('gist-id').value = s.gistId || '';
         document.getElementById('webdav-url').value = s.webdavUrl || '';
         document.getElementById('webdav-user').value = s.webdavUser || '';
@@ -6427,11 +6728,20 @@
         const error = document.getElementById('installed-update-check-error');
         const checkFailure = updateCheckError || updateScheduleState?.lastError || '';
         error.textContent = [
+          scheduleSaveWarning && ((lang === 'en' ? 'Settings saved. ' : '设置已保存。') + scheduleWarningText(scheduleSaveWarning)),
           updateCheckSettingsError && `${t('installedUpdateSettingsFailed')} · ${updateCheckSettingsError}`,
           checkFailure && `${t('installedUpdateCheckFailed')} · ${checkFailure}`,
           updateScheduleError && `${t('installedUpdateStatusFailed')} · ${updateScheduleError}`
         ].filter(Boolean).join(' · ');
         error.hidden = !error.textContent;
+      }
+
+      async function refreshSavedUpdateSchedule() {
+        try {
+          await refreshUpdateScheduleUI({ acknowledge: currentPage === 'updates', force: true });
+        } catch (error) {
+          showToast((lang === 'en' ? 'Settings saved. ' : '设置已保存。') + t('installedUpdateStatusFailed') + ' · ' + humanizeError(error), 'error');
+        }
       }
 
       async function saveUpdateCheckSettings(patch) {
@@ -6445,7 +6755,8 @@
             throw new Error(lang === 'en' ? 'The service did not confirm the setting' : '后台未确认设置');
           }
           scheduleAutomaticUpdates(settings);
-          await refreshUpdateScheduleUI({ acknowledge: currentPage === 'updates', force: true });
+          scheduleSaveWarning = settings.scheduleWarning;
+          if (!scheduleSaveWarning) await refreshSavedUpdateSchedule();
         } catch (error) {
           updateCheckSettingsError = humanizeError(error);
           console.error('[agy-market:updates] Could not save update check settings', error);
@@ -6459,13 +6770,16 @@
         const interval = settings.updateCheckIntervalHours === undefined ? 6 : settings.updateCheckIntervalHours;
         const options = document.getElementById('installed-update-interval').options;
         const validInterval = Number.isInteger(interval) && [...options].some((option) => option.value === String(interval));
-        const nextInterval = validInterval ? interval : null;
-        automaticExtensionCheck = settings.autoCheckUpdates === true;
-        updateCheckIntervalHours = nextInterval;
+        const revision = settings.settingsRevision ?? 0;
+        if (revision >= scheduleSettingsRevision) {
+          scheduleSettingsRevision = revision;
+          automaticExtensionCheck = settings.autoCheckUpdates === true;
+          updateCheckIntervalHours = validInterval ? interval : null;
+          updateCheckSettingsError = validInterval ? '' : (lang === 'en' ? 'Select a valid check interval' : '请选择有效的检查周期');
+        }
         const enableInstall = !automaticMarketInstall && settings.autoInstallMarketUpdates === true;
         automaticMarketInstall = settings.autoInstallMarketUpdates === true;
         updateCheckSettingsLoaded = true;
-        updateCheckSettingsError = validInterval ? '' : (lang === 'en' ? 'Select a valid check interval' : '请选择有效的检查周期');
         if (!validInterval) console.error('[agy-market:updates] Invalid updateCheckIntervalHours in settings');
         if (marketUpdateTimer === null || enableInstall) scheduleMarketCheck(1000);
         renderInstalledUpdateCheck();
@@ -6486,10 +6800,7 @@
         updateScheduleError = '';
         // Persisted results already mark failed items; successful peers remain eligible for review.
         updateCheckError = state.lastResult ? '' : state.lastError || '';
-        if (!updateCheckSettingsSaving) {
-          automaticExtensionCheck = state.enabled;
-          updateCheckIntervalHours = state.intervalHours;
-        }
+        syncScheduleControls(state);
         if (!batchUpdateRunning && !skipUpdatePending && (!state.running || !updateCheckPending) && state.lastResult) {
           const changed = JSON.stringify(lastUpdateResults) !== JSON.stringify(state.lastResult) || previousError !== updateCheckError;
           lastUpdateResults = state.lastResult;
@@ -6514,6 +6825,20 @@
         }
         document.getElementById('btn-check-updates').disabled = state.running || updateCheckPending !== null || batchUpdateRunning;
         renderInstalledUpdateCheck();
+      }
+
+      let scheduleSaveWarning = null;
+      let scheduleSettingsRevision = 0;
+      function syncScheduleControls(state) {
+        if (updateCheckSettingsSaving) return;
+        const revision = state.settingsRevision ?? 0;
+        if (revision < scheduleSettingsRevision) return;
+        if (scheduleSaveWarning && revision === scheduleSettingsRevision &&
+            (state.enabled !== automaticExtensionCheck || state.intervalHours !== updateCheckIntervalHours)) return;
+        scheduleSettingsRevision = revision;
+        scheduleSaveWarning = null;
+        automaticExtensionCheck = state.enabled;
+        updateCheckIntervalHours = state.intervalHours;
       }
 
       function refreshUpdateScheduleUI({ acknowledge = false, force = false } = {}) {
@@ -7120,14 +7445,14 @@
         if (url) startInstallPrepare(url);
       });
 
-      document.querySelectorAll('#catalog-intake a').forEach((link) => {
+      document.querySelectorAll('#catalog-intake a, #create-github-token').forEach((link) => {
         link.addEventListener('click', async (event) => {
           if (window.parent === window) return;
           event.preventDefault();
           try {
             await Bridge.openExternalLink(link.href, { browserFallback: false });
           } catch (error) {
-            console.error('[agy-market:catalog] Unable to open intake link', { url: link.href, error });
+            console.error('[agy-market:ui] Unable to open external link', { url: link.href, error });
             showToast(`${t('catalogIntakeLinkFailed')} · ${link.href}`, 'error');
           }
         });
@@ -7484,19 +7809,25 @@
       });
       document.getElementById('btn-refresh-diag').addEventListener('click', () => loadDiagnostics());
       document.getElementById('btn-refresh-catalog').addEventListener('click', () => refreshMarketCatalog({ announceSuccess: true }));
-      document.getElementById('btn-clear-asset-cache').addEventListener('click', async () => {
-        await callAppTool('cache_clear', { assets: true, catalog: false });
-        clearMediaCaches();
-        showToast(lang === 'en' ? 'Network circuit breakers reset & icon cache cleared.' : '已重置网络熔断状态并清空本机图标缓存');
+      async function clearMarketCache(catalog) {
+        try {
+          await callAppTool('cache_clear', { assets: true, catalog });
+          if (catalog) {
+            invalidateCatalogPages();
+            showToast(lang === 'en' ? 'Caches cleared, syncing catalog…' : '已清空缓存，正在同步目录…');
+            await refreshMarketCatalog({ announceSuccess: true });
+          } else {
+            clearMediaCaches(true);
+            showToast(lang === 'en' ? 'Network circuit breakers reset & image cache cleared.' : '已重置网络熔断状态并清空本机图片缓存');
+          }
+        } catch (error) {
+          console.error('[agy-market:catalog] Cache cleanup failed', { catalog, error });
+          showToast(humanizeError(error), 'error');
+        }
         await loadDiagnostics();
-      });
-      document.getElementById('btn-clear-all-cache').addEventListener('click', async () => {
-        await callAppTool('cache_clear', { assets: true, catalog: true });
-        invalidateCatalogPages();
-        showToast(lang === 'en' ? 'All caches cleared, syncing fresh catalog...' : '已清空全量缓存，正在重新拉取云端最新目录...');
-        await refreshMarketCatalog({ announceSuccess: true });
-        await loadDiagnostics();
-      });
+      }
+      document.getElementById('btn-clear-asset-cache').addEventListener('click', () => clearMarketCache(false));
+      document.getElementById('btn-clear-all-cache').addEventListener('click', () => clearMarketCache(true));
 
       document.getElementById('btn-check-updates').addEventListener('click', () => {
         runUpdatesCheck();
@@ -7583,7 +7914,10 @@
           const routeOrder = routeOrderRaw.split(',').map((s) => s.trim()).filter(Boolean);
           const token = document.getElementById('setting-token').value.trim();
           const section = settingsSection;
+          const assetLimit = document.getElementById('setting-asset-cache');
+          if (section === 'settings-network' && !assetLimit.reportValidity()) return;
           const saved = await saveFormChanges(section === 'settings-network' ? {
+            assetCacheMiB: assetLimit.valueAsNumber,
             proxyPrefix: document.getElementById('setting-proxy').value.trim(),
             routeOrder,
             mirrors,
@@ -7606,10 +7940,10 @@
             showGitHubTokenStatus(saved.hasGitHubToken);
           }
           scheduleAutomaticUpdates(saved);
-          if (section === 'settings-network' && token) await refreshUpdateScheduleUI({ force:true });
+          if (section === 'settings-network' && token && !saved.scheduleWarning) await refreshSavedUpdateSchedule();
           if (section === 'settings-network') scheduleMarketCheck(1000);
           document.getElementById('webdav-url-status').hidden = !saved.webdavUrlNeedsReview;
-          showToast(lang === 'en' ? 'Settings saved locally.' : '设置已安全保存至本机。');
+          showSettingsReceipt(saved, lang === 'en' ? 'Settings saved locally.' : '设置已保存至本机。');
         } catch (err) {
           showToast(humanizeError(err), 'error');
         }
@@ -7618,18 +7952,18 @@
         try {
           const saved = await saveFormChanges({ githubToken: '' }, true);
           showGitHubTokenStatus(saved.hasGitHubToken);
-          await refreshUpdateScheduleUI({ force:true });
-          showToast(lang === 'en' ? 'Saved token cleared.' : '已清除保存的令牌。');
+          if (!saved.scheduleWarning) await refreshSavedUpdateSchedule();
+          showSettingsReceipt(saved, lang === 'en' ? 'Saved token cleared.' : '已清除保存的令牌。');
         } catch (err) {
           showToast(humanizeError(err), 'error');
         }
       });
       document.getElementById('btn-reset-settings').addEventListener('click', async () => {
         try {
-          await callAppTool('settings_set', { resetDefaults: true, expectedRevision: settingsFormRevision, expectedFieldRevisions: savedFields });
-          await loadSettingsUI();
-          await refreshUpdateScheduleUI({ force:true });
-          showToast(lang === 'en' ? 'Reset to default mirrors and catalog source.' : '已恢复默认镜像列表与目录源');
+          const saved = await callAppTool('settings_set', { resetDefaults: true, expectedRevision: settingsFormRevision, expectedFieldRevisions: savedFields });
+          await loadSettingsUI(saved);
+          if (!saved.scheduleWarning) await refreshSavedUpdateSchedule();
+          showSettingsReceipt(saved, lang === 'en' ? 'Reset to default mirrors and catalog source.' : '已恢复默认镜像列表与目录源。');
         } catch (err) { showToast(humanizeError(err), 'error'); }
       });
       document.getElementById('btn-create-snap').addEventListener('click', async () => {
@@ -7771,7 +8105,7 @@
             if (hostPlatform !== 'browser' && !document.body.classList.contains('inline-mode-body')) void refreshMarketCatalog();
           });
           const navigationAtStart = marketNavigationSeq;
-          const positionRequest = callAppTool('market_view_state').catch((error) => {
+          const positionRequest = callAppTool('market_view_state', { restorePage: true }).catch((error) => {
             console.warn('[agy-market:catalog] Could not restore page position', error.message);
             return null;
           });
@@ -7786,7 +8120,8 @@
             loadMarketUpdateStatus(),
             loadExtensionAnnotations()
           ]);
-          const restored = (await positionRequest)?.view;
+          const navigation = await positionRequest;
+          const restored = navigation?.view;
           marketViewReady = true;
           if (restored && ['plugins', 'themes', 'skills-mcp', 'installed', 'saved', 'updates', 'settings'].includes(restored.page)) {
             catalogTabPositions.set(restored.page, restored);
@@ -7796,7 +8131,7 @@
           if (!document.body.classList.contains('inline-mode-body')) {
             if (restored?.page === 'saved') await settingsRequest;
             if (initialMarketLaunch) initialView = applyMarketLaunch(initialMarketLaunch);
-            else if (marketNavigationSeq === navigationAtStart) initialView = switchPage(restored?.page || currentPage);
+            else if (marketNavigationSeq === navigationAtStart) initialView = switchPage(restored?.page || currentPage, restored, navigation?.snapshot);
             else rememberMarketPosition();
           }
           const [env, initialCatalog] = await Promise.all([startup.then(([host]) => host), initialView]);

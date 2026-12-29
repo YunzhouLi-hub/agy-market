@@ -12,6 +12,8 @@ const TASK_ID = /^task_[a-z0-9_]+$/;
 const JOB_ID = /^job_[a-z0-9_]+$/;
 const ACTIVE = new Set(['preparing', 'awaiting-confirmation', 'installing']);
 const TERMINAL = new Set(['installed', 'completed', 'cancelled', 'failed', 'interrupted']);
+const DISMISSIBLE = new Set(['failed', 'interrupted']);
+export const TASK_HISTORY_LIMIT = 50;
 const RUNTIME_TOKEN = randomUUID();
 const HEARTBEAT_MS = 2000;
 const OWNER_STALE_MS = 60000;
@@ -312,10 +314,10 @@ export function createInstallTaskManager({
     return locked(async (store) => clone(await recover(store, await read(store, taskId))));
   }
 
-  async function listInstallTasks({ includeHistory = false } = {}) {
+  async function listInstallTasks({ includeHistory = false, hideDismissed = false } = {}) {
     return locked(async (store) => {
       const tasks = await all(store);
-      const recent = new Set(tasks.filter((task) => TERMINAL.has(task.status)).slice(0, 50).map((task) => task.taskId));
+      const recent = new Set(tasks.filter((task) => TERMINAL.has(task.status)).slice(0, TASK_HISTORY_LIMIT).map((task) => task.taskId));
       const seen = new Set();
       const installedSources = new Set();
       const historical = new Set();
@@ -325,14 +327,50 @@ export function createInstallTaskManager({
         const key = JSON.stringify([source, restoreTarget || null, expectedUpdateTarget || '']);
         if (task.status === 'installed' && !restoreTarget) installedSources.add(source);
         const superseded = seen.has(key) || (!restoreTarget && installedSources.has(source));
-        if (superseded && ['failed', 'interrupted'].includes(task.status)) historical.add(task.taskId);
+        if (superseded && DISMISSIBLE.has(task.status)) historical.add(task.taskId);
         seen.add(key);
       }
-      return { tasks: tasks.filter((task) => includeHistory || ACTIVE.has(task.status) || recent.has(task.taskId))
+      return { tasks: tasks.filter(task => {
+        if (ACTIVE.has(task.status)) return true;
+        if (!includeHistory && (!recent.has(task.taskId) || task.historyDismissedAt)) return false;
+        return !(hideDismissed && DISMISSIBLE.has(task.status) && task.failureDismissedAt);
+      })
         .map(({ result, ...task }) => clone({
           ...task, ...(historical.has(task.taskId) && { historicalFailure: true }),
           ...(result?.activationGuide ? { activationGuide: result.activationGuide } : {})
         })) };
+    });
+  }
+
+  async function dismissInstallTasks(taskIds, scope) {
+    if (!['notifications', 'history'].includes(scope)) throw new Error('无效的安装记录清除范围');
+    const history = scope === 'history';
+    const field = history ? 'historyDismissedAt' : 'failureDismissedAt';
+    if (!Array.isArray(taskIds) || !taskIds.length || taskIds.length > TASK_HISTORY_LIMIT ||
+        new Set(taskIds).size !== taskIds.length) throw new Error('请指定要清除的安装记录，每条限选一次');
+    const ids = taskIds.map(checkedId);
+    return locked(async store => {
+      const pending = [];
+      for (const id of ids) {
+        const task = await read(store, id);
+        if (!(history ? TERMINAL : DISMISSIBLE).has(task.status)) {
+          throw taskError(history ? '只能清除已结束的安装记录' : '只能清除失败或中断的安装提醒', 'AGY_INSTALL_TASK_NOT_DISMISSIBLE');
+        }
+        if (!task[field]) pending.push(task);
+      }
+      const dismissedAt = new Date().toISOString();
+      let dismissedCount = 0;
+      for (const task of pending) {
+        try {
+          await writeJson(path.join(store.dir, task.taskId + '.json'), { ...task, [field]: dismissedAt });
+          dismissedCount++;
+        } catch (error) {
+          console.error('[agy-market:install-task] Dismissal failed', { scope, taskId: task.taskId, dismissedCount, error: error.message });
+          throw taskError(`已清除 ${dismissedCount} 条，其余未能清除：${error.message}`, 'AGY_INSTALL_DISMISS_FAILED');
+        }
+      }
+      console.error('[agy-market:install-task] Dismissed install entries', { scope, ids, dismissedCount });
+      return { dismissedCount };
     });
   }
 
@@ -401,9 +439,9 @@ export function createInstallTaskManager({
     }
     await Promise.all([...running.values()].map((entry) => entry.promise));
   }
-  return { startInstallTask, getInstallTask, listInstallTasks, cancelInstallTask, retryInstallTask,
+  return { startInstallTask, getInstallTask, listInstallTasks, dismissInstallTasks, cancelInstallTask, retryInstallTask,
     commitInstallTask, initializeInstallTasks, getProtectedInstallJobIds, shutdownInstallTasks };
 }
 
-export const { startInstallTask, getInstallTask, listInstallTasks, cancelInstallTask, retryInstallTask,
+export const { startInstallTask, getInstallTask, listInstallTasks, dismissInstallTasks, cancelInstallTask, retryInstallTask,
   commitInstallTask, initializeInstallTasks, getProtectedInstallJobIds, shutdownInstallTasks } = createInstallTaskManager();

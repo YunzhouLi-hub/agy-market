@@ -18,32 +18,38 @@ export function createMediaCache({ maxEntries, maxChars, ttlMs, retryMs }) {
     total += entry.size;
   }
 
-  function read(key, load) {
+  function read(key, load, forceRefresh = false) {
     const hit = entries.get(key);
     if (hit) {
-      if (hit.until > Date.now()) {
+      if (!forceRefresh && hit.until > Date.now()) {
         entries.delete(key);
         entries.set(key, hit);
         return 'error' in hit ? Promise.reject(hit.error) : Promise.resolve(hit.value);
       }
       remove(key);
     }
-    if (pending.has(key)) return pending.get(key);
+    const active = pending.get(key);
+    if (active && (!forceRefresh || active.forceRefresh)) return active.request;
     const request = Promise.resolve().then(load).then(value => {
-      if (pending.get(key) !== request) return value;
-      if (typeof value !== 'string' && !(Array.isArray(value) && value.every(url => typeof url === 'string'))) {
-        throw new TypeError('Invalid media cache value');
-      }
-      const size = Array.isArray(value) ? value.reduce((n, url) => n + url.length, 0) : value.length;
-      store(key, { value, size, until: Date.now() + ttlMs });
+      if (pending.get(key)?.request !== request) return value;
+      let size;
+      let until = Date.now() + ttlMs;
+      if (typeof value === 'string') size = value.length;
+      else if (Array.isArray(value) && value.every(url => typeof url === 'string')) {
+        size = value.reduce((n, url) => n + url.length, 0);
+      } else if (typeof value?.dataUri === 'string' && (value.retryAt === undefined || Number.isSafeInteger(value.retryAt))) {
+        size = value.dataUri.length;
+        if (value.retryAt !== undefined) until = Math.min(until, value.retryAt);
+      } else throw new TypeError('Invalid media cache value');
+      store(key, { value, size, until });
       return value;
     }).catch(error => {
-      if (pending.get(key) === request) store(key, { error, size: 0, until: Date.now() + retryMs });
+      if (pending.get(key)?.request === request) store(key, { error, size: 0, until: Date.now() + retryMs });
       throw error;
     }).finally(() => {
-      if (pending.get(key) === request) pending.delete(key);
+      if (pending.get(key)?.request === request) pending.delete(key);
     });
-    pending.set(key, request);
+    pending.set(key, { request, forceRefresh });
     return request;
   }
 

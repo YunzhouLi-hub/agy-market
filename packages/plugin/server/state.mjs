@@ -54,6 +54,7 @@ export const DEFAULT_SETTINGS = {
   updateCheckIntervalHours: 6,
   autoInstallMarketUpdates: false,
   backupRetentionCount: 3,
+  assetCacheMiB: 300,
   routeOrder: ['proxy', 'direct', 'mirror'],
   proxyPrefix: '',
   mirrors: [

@@ -8,7 +8,7 @@
 
 Offline Catalog, Personalized Recommendations, Existing Extension Adoption, Static Security Review & Multi-Mirror Acceleration
 
-[![Version](https://img.shields.io/badge/Version-v0.2.5-3b82f6?style=flat-square)](packages/plugin/plugin.json)
+[![Version](https://img.shields.io/badge/Version-v0.2.6-3b82f6?style=flat-square)](packages/plugin/plugin.json)
 [![CI](https://github.com/YunzhouLi-hub/agy-market/actions/workflows/ci.yml/badge.svg?style=flat-square)](https://github.com/YunzhouLi-hub/agy-market/actions/workflows/ci.yml)
 [![License](https://img.shields.io/badge/License-MIT-10b981?style=flat-square)](LICENSE)
 [![Catalog](https://img.shields.io/badge/Catalog-latest-0ea5e9?style=flat-square)](https://github.com/YunzhouLi-hub/agy-market/releases/tag/catalog-latest)
@@ -52,7 +52,7 @@ Offline Catalog, Personalized Recommendations, Existing Extension Adoption, Stat
 | **Installed Adoption** | Discovers pre-existing plugins/skills & brings them under management | Covers `.gemini/config/*` & `.agents/skills` with self-uninstall guard |
 | **Static Security Review** | Shows declared capabilities, rule evidence, review steps, and scan coverage | Quarantines standalone setup scripts (`*.blocked`) and supports SHA-256 snapshot rollback |
 | **Cross-Ecosystem Bridge** | Aggregates 37+ lists, Cline, Templates, MCP Registry & Open VSX | Auto-converts Claude Code / Cursor plugins & Gemini CLI extensions cleanly |
-| **Resilient Networking** | Custom proxy / direct / mirror fallback + `50 MiB` LRU asset cache | Exports JSON manifests (Dry-Run diff), Private Gist & WebDAV sync |
+| **Resilient Networking** | Custom proxy / direct / mirror fallback + LRU image cache (300 MiB by default, adjustable from 50 to 2048 MiB) | Exports JSON manifests (Dry-Run diff), Private Gist & WebDAV sync |
 
 ---
 
@@ -81,7 +81,7 @@ For a global installation, enable **Automatically update AGY Market to the lates
 
 Each release ZIP includes the latest [public catalog](https://github.com/YunzhouLi-hub/agy-market/releases/tag/catalog-latest) available at build time. You can browse and search plugins, themes, skills and MCP servers offline on first launch. Installing extensions requires a connection. Catalog updates sync independently of application releases. The development installation below uses the repository's bundled catalog.
 
-- **Version**: `v0.2.5`
+- **Version**: `v0.2.6`
 - **Runtime**: `Node.js >= 18.18.0` (`20+` recommended, zero runtime `node_modules` dependencies inside the plugin)
 - **Platforms**: `Windows` / `macOS` / `Linux`
 

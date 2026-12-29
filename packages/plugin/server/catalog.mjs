@@ -6,7 +6,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { classifyCatalogSection, catalogAliasIds, catalogScreenshotUrls, extractCatalogScreenshots, migrateRankedCatalogTitles, PLUGIN_DOMAINS, removeCatalogAliases, validateCatalog, verifiedCatalogCommit } from '../../shared/src/index.mjs';
 import { catalogDescription, catalogPreview } from './catalog-content.mjs';
-import { fetchWithFallback } from './network.mjs';
+import { fetchWithFallback, withMediaCacheRequest } from './network.mjs';
 import { atomicWriteJson, ensureMarketDirs, getMarketPaths, loadSettings, readJsonSafe } from './state.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -41,6 +41,10 @@ export const CATALOG_STALE_MS = 6 * 60 * 60 * 1000;
 
 export function invalidateCatalogMemoryCache() {
   memoryCatalog = null;
+  clearReadmeCache();
+}
+
+export function clearReadmeCache() {
   readmeCache.clear();
 }
 
@@ -682,7 +686,7 @@ function readRepositoryReadme(readmeUrl, opts, retryFailed) {
   const key = JSON.stringify([getMarketPaths().root, readmeUrl]);
   const maxBytes = opts.maxBytes ?? 4 * 1024 * 1024;
   const existing = readmeCache.get(key);
-  if (!opts.signal && existing?.expiresAt > Date.now() && !(retryFailed && existing.failed) && existing.fetchImpl === opts.fetchImpl &&
+  if (!opts.forceRefresh && !opts.signal && existing?.expiresAt > Date.now() && !(retryFailed && existing.failed) && existing.fetchImpl === opts.fetchImpl &&
       (existing.maxBytes === maxBytes || (existing.bytes !== undefined && existing.bytes <= maxBytes))) {
     return existing.request;
   }
@@ -714,6 +718,32 @@ export async function fetchReadme(readmeUrl, opts = {}) {
     console.warn('[agy-market:catalog] Could not load README', error.message);
     return { markdown: '', fallback: true };
   }
+}
+
+export async function cachedCatalogPreviews(item, generatedAt, opts = {}) {
+  if (!item?.readmeUrl) return [];
+  const key = catalogHash([generatedAt, item.id, item.readmeUrl, verifiedCatalogCommit(item), item.latest?.commitSha]);
+  const target = path.join(getMarketPaths().assetsCacheDir, 'preview_' + key + '.json');
+  return withMediaCacheRequest(target, opts, request => loadCatalogPreviews(item, opts, target, request));
+}
+
+async function loadCatalogPreviews(item, opts, target, { current, save }) {
+  try {
+    const cached = opts.forceRefresh ? null : await readJsonSafe(target, null);
+    if (cached && Date.now() - cached.savedAt < CATALOG_STALE_MS) {
+      const urls = catalogScreenshotUrls({ ...item, screenshots: cached.urls });
+      if (JSON.stringify(urls) !== JSON.stringify(cached.urls)) throw new Error('Invalid cached preview URLs');
+      const now = new Date();
+      await fs.utimes(target, now, now);
+      return urls;
+    }
+  } catch (error) {
+    console.warn('[agy-market:catalog] Cannot reuse README previews', item.id, error.message);
+  }
+  if (!current()) return [];
+  const urls = await fetchCatalogPreviewImages(item, opts);
+  await save({ savedAt: Date.now(), urls });
+  return urls;
 }
 
 export async function fetchCatalogPreviewImages(item, opts = {}) {

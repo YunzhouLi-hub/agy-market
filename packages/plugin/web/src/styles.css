@@ -1145,9 +1145,10 @@ body.aux-sim .aux-nav-bar { display: flex; }
 #catalog-intake-attempts details { padding: 3px 0; }
 #catalog-intake-attempts summary { cursor: pointer; font-size: 12px; }
 .catalog-screenshots { display: flex; gap: 6px; overflow-x: auto; }
-.catalog-screenshots:not(:has(img.is-loaded)) { display: none; }
+.catalog-screenshots:empty { display: none; }
+.catalog-screenshots.pending-preview:empty { display: flex; height: var(--preview-height); }
 .catalog-screenshots img { flex: 0 0 min(220px, 85%); min-width: 0; height: 105px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface-2); object-fit: contain; }
-.catalog-screenshots img:not(.is-loaded) { display: none; }
+.catalog-screenshots img:not(.is-loaded) { visibility: hidden; }
 #detail-screenshots:empty { display: none; }
 #detail-screenshots img { height: 170px; flex-basis: min(320px, 90%); }
 .card-foot { flex-wrap: wrap; margin-top: auto; padding-top: 9px; border-top: 1px solid var(--border); display: flex; align-items: center; justify-content: space-between; gap: 6px; }
@@ -1174,6 +1175,10 @@ body.aux-sim .aux-nav-bar { display: flex; }
 }
 .settings-sections { display: flex; flex-wrap: wrap; gap: 6px; }
 .settings-sections [aria-pressed="true"] { background: var(--emerald-soft); color: var(--emerald-bright); border-color: var(--emerald-border); }
+.token-label-row { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 8px; font-size: 11.5px; color: var(--text-2); }
+.token-label-row a { color: var(--emerald-bright); font-weight: 600; white-space: nowrap; text-decoration: none; }
+.token-label-row a:hover, .token-label-row a:focus-visible { text-decoration: underline; text-underline-offset: 3px; }
+.token-label-row a:focus-visible { outline: 2px solid currentColor; outline-offset: 3px; border-radius: 3px; }
 #view-settings .panel-card, #view-updates .panel-card { min-width: 0; overflow-wrap: anywhere; }
 #view-settings .panel-row { flex-wrap: wrap; }
 #view-settings .field-input, #view-settings .field-select { min-width: 0; }

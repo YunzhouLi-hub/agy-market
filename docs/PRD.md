@@ -105,7 +105,7 @@ d:\antigravity\market/
 | `~/.agy-market/settings.json` | 代理前缀、镜像偏好、语言设置、可选 GitHub PAT（或指向系统安全存储） | 
 | `~/.agy-market/installed.json` | 本市场纳管的扩展安装记录（来源仓库、commit SHA、安装目标路径、安装时间、转换标记） | 
 | `~/.agy-market/cache/catalog.json` | 最近一次成功拉取的云端目录缓存及 ETag | 
-| `~/.agy-market/cache/assets/` | 本地代理缓存的插件图标与截图（带 LRU 清理，上限 50 MiB） | 
+| `~/.agy-market/cache/assets/` | 本地代理缓存的插件图标与截图（按最近使用时间清理，默认 300 MiB，可设为 50–2048 MiB） |
 | `~/.agy-market/snapshots/<id>/<ts>/` | 高危补丁安装前的增量文件快照与校验清单 | 
 | `~/.agy-market/tmp/` | 下载与静态安全扫描专用隔离临时目录（每次安装结束或启动时自动清理） | 
 

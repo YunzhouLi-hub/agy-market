@@ -40,7 +40,7 @@ const allowed = new Set([
   'market_update_check', 'host_env_info', 'installed_list', 'management_overview', 'host_management_capabilities',
   'extension_annotations', 'install_task_list', 'updates_schedule_status', 'settings_get', 'diagnostics_info',
   'snapshots_list', 'item_icon_proxy', 'asset_proxy', 'item_metadata', 'item_detail', 'extension_backups',
-  'repo_metadata', 'repository_metadata', 'settings_set'
+  'repo_metadata', 'repository_metadata', 'settings_set', 'install_task_dismiss'
 ]);
 
 async function serve(client) {
@@ -62,7 +62,11 @@ async function serve(client) {
       req.setEncoding('utf8');
       for await (const chunk of req) body += chunk;
       const { method, params } = JSON.parse(body);
-      if (method !== 'tools/call' || !allowed.has(params.name)) throw new Error('Unexpected request: ' + method + '/' + params.name);
+      const backupSummary = params.name === 'backup_export' && params.arguments?.summaryOnly === true;
+      const restoreStatus = params.name === 'backup_restore' && params.arguments?.action === 'status';
+      if (method !== 'tools/call' || !(allowed.has(params.name) || backupSummary || restoreStatus)) {
+        throw new Error('Unexpected request: ' + method + '/' + params.name);
+      }
       const result = await client.rpc(method, params);
       res.end(JSON.stringify({ result }));
     } catch (error) {
@@ -75,7 +79,7 @@ async function serve(client) {
   return { server, url: 'http://127.0.0.1:' + server.address().port + base };
 }
 
-async function openMarket(t, prepare) {
+async function openMarket(t, prepare, viewport) {
   const output = await fs.mkdtemp(path.join(os.tmpdir(), 'agy-readme-'));
   const session = 'agy-readme-' + randomUUID();
   const executable = process.env.AGENT_BROWSER_BIN || (process.platform === 'win32'
@@ -86,7 +90,8 @@ async function openMarket(t, prepare) {
       const { stdout } = await promisify(execFile)(executable, ['--session', session, ...args], { windowsHide: true, timeout: 25000 });
       return stdout.trim();
     } catch (error) {
-      throw new Error('agent-browser ' + args[0] + ' failed: ' + (error.stderr || error.stdout || error.message));
+      const action = args[0] === 'wait' || args[0] === 'click' ? args.slice(0, 2).join(' ') : args[0];
+      throw new Error('agent-browser ' + action + ' failed: ' + (error.stderr || error.stdout || error.message));
     }
   };
   let client, preview;
@@ -106,6 +111,7 @@ async function openMarket(t, prepare) {
   client = startFixtureClient(fixture);
   await client.rpc('initialize');
   preview = await serve(client);
+  if (viewport) await browser('set', 'viewport', ...viewport);
   await browser('open', preview.url);
   await browser('frame', '#market');
   await browser('wait', '[data-detail]');
@@ -169,6 +175,51 @@ test('update center shows quota, unlocks retry at reset and folds previous failu
   assert.equal(await browser('get','text','[data-check-quota]'),'已到可重试时间');
 });
 
+test('clear current and earlier notifications separately from filtered installation history', { timeout: 120000 }, async t => {
+  const browser = await openMarket(t, async ({ home }) => {
+    const dir = path.join(home, '.agy-market', 'install-tasks');
+    await fs.mkdir(dir, { recursive: true });
+    for (const [i, source] of ['demo', 'demo', 'other'].entries()) {
+      const createdAt = new Date(1000 * i).toISOString();
+      await fs.writeFile(path.join(dir, 'task_' + i + '.json'), JSON.stringify({
+        format: 1, taskId: 'task_' + i, jobId: 'job_' + i, status: 'failed', options: { source },
+        createdAt, updatedAt: createdAt, error: { message: 'HTTP 422' }
+      }));
+    }
+  }, ['1720', '1350']);
+  await browser('click', '.rail-item[data-page="updates"]');
+  const activate = async selector => {
+    await browser('wait', selector);
+    await browser('focus', selector);
+    await browser('press', 'Enter');
+  };
+  await activate('#install-retries details summary');
+  await activate('#install-retries details[open] [data-dismiss-install="task_0"]:enabled');
+  await activate('#install-retries:not(:has(details)) [data-dismiss-install="all"]:enabled');
+  await activate('#btn-confirm-cancel');
+  await browser('wait', '[data-dismiss-install="task_1"]:enabled');
+  await activate('[data-dismiss-install="all"]:enabled');
+  await activate('#btn-confirm-ok');
+  await activate('#install-retries[hidden] ~ #management-center #btn-toggle-management[aria-expanded="false"]');
+  await browser('wait', '#btn-toggle-management[aria-expanded="true"]');
+  assert.match(await browser('get', 'text', '#management-counts'), /3 项任务/);
+  await browser('wait', '#history-tasks[aria-pressed="true"]');
+  await browser('wait', '[data-dismiss-history="task_0"]:enabled');
+  assert.equal(await browser('get', 'text', '#clear-install-history'), '清除当前安装记录 · 3');
+  await browser('fill', '#history-search', 'demo');
+  await activate('#clear-install-history:enabled');
+  assert.match(await browser('get', 'text', '#confirm-message'), /2 条/);
+  await activate('#btn-confirm-ok');
+  await browser('wait', '#management-history .management-empty');
+  await activate('#btn-refresh-management');
+  await browser('fill', '#history-search', '');
+  await browser('wait', '[data-dismiss-history="task_2"]:enabled');
+  assert.equal(await browser('get', 'text', '#clear-install-history'), '清除当前安装记录 · 1');
+  await activate('[data-dismiss-history="task_2"]:enabled');
+  await activate('#btn-confirm-ok');
+  await browser('wait', '#management-content:has(#clear-install-history[hidden]) .management-empty');
+});
+
 test('changing credentials releases a pending retry in the open market', { timeout:120000 }, async t => {
   const browser = await openMarket(t, ({home}) => seedQuota(home, 300000));
   await browser('click','.rail-item[data-page="updates"]');
@@ -177,6 +228,7 @@ test('changing credentials releases a pending retry in the open market', { timeo
   assert.equal(await browser('is','enabled','#btn-retry-update-checks'),'false');
   await browser('click','.rail-item[data-page="settings"]');
   await browser('click','[aria-controls="settings-network"]');
+  assert.equal(await browser('get', 'attr', '#create-github-token', 'href'), 'https://github.com/settings/personal-access-tokens/new');
   await browser('fill','#setting-token','isolated-test-profile');
   await browser('click','#btn-save-settings');
   await browser('wait','#btn-clear-token');
