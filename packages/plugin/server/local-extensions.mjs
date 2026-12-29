@@ -7,8 +7,8 @@ import { listInstalledExtensions } from './agy-bridge.mjs';
 import { discoverExternalExtensions, parsePortableSkillHeader } from './local-extension-sources.mjs';
 import { ANTIGRAVITY_PLUGIN_MANIFESTS } from './plugin-manifest.mjs';
 import { scanDirectory } from './scanner.mjs';
-import { atomicWriteJson, getHomeDir } from './state.mjs';
-import { isMarketExtension } from './update-policy.mjs';
+import { atomicWriteJson, getHomeDir, getMarketPaths } from './state.mjs';
+import { isMarketExtension, isSharedSkill } from './update-policy.mjs';
 
 const HOST_FILES = { skill: 'skills.json', plugin: 'plugins.json', mcp: 'mcp_config.json' };
 const MAX_CONFIG_BYTES = 4 * 1024 * 1024;
@@ -222,9 +222,8 @@ async function getHostConfigs(home) {
 }
 
 function nativeOnly(items) {
-  const shared = path.join(getHomeDir(), '.agents', 'skills');
-  return items.filter((item) => item.sourceLocation !== '.agents/skills' &&
-    !(item.targetPath && pathKey(path.dirname(item.targetPath)) === pathKey(shared)));
+  const paths = getMarketPaths();
+  return items.filter(item => !isSharedSkill(item, paths));
 }
 
 function publicState(candidate, host, native) {

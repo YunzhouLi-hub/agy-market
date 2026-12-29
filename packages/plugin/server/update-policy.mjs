@@ -2,9 +2,21 @@ import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { atomicWriteJson, getMarketPaths, loadInstalledState, readJsonSafe } from './state.mjs';
+import { MARKET_UPDATE_DIR } from './market-update-worker.mjs';
 
 export const OFFICIAL_MARKET_REPOSITORY = 'YunzhouLi-hub/agy-market';
 const OFFICIAL_REPO_URL = ('https://github.com/' + OFFICIAL_MARKET_REPOSITORY).toLowerCase();
+
+export function isSharedSkill(item, paths) {
+  return item.sourceLocation === '.agents/skills' || Boolean(item.targetPath && paths.agentsSkillsDir &&
+    path.relative(paths.agentsSkillsDir, path.dirname(item.targetPath)) === '');
+}
+
+export function isUpdateRecord(item, paths) {
+  if (!item || isMarketExtension(item) || isSharedSkill(item, paths)) return false;
+  return !item.targetPath || !paths.geminiPluginsDir ||
+    path.relative(path.join(paths.geminiPluginsDir, MARKET_UPDATE_DIR), item.targetPath) !== '';
+}
 
 export function isMarketExtension(item) {
   const name = item.installDirName || item.name || '';
@@ -50,7 +62,7 @@ export async function setUpdateSkipped({ id, targetKey, skip }) {
   return { id, targetKey, skipped: await isUpdateSkipped(id, targetKey) };
 }
 
-function parseRelease(value) {
+export function parseRelease(value) {
   if (typeof value !== 'string' || value.length > 256) return null;
   const match = /^v?(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-([0-9A-Za-z.-]+))?(?:\+([0-9A-Za-z.-]+))?$/i.exec(value);
   if (!match) return null;

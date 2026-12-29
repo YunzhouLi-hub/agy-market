@@ -10,6 +10,8 @@ import test from 'node:test';
 import { promisify } from 'node:util';
 import { buildHostFixture } from './build-host-fixture.mjs';
 import { startFixtureClient } from './fixture-client.mjs';
+import { installationFingerprint } from '../../packages/plugin/server/update-results.mjs';
+import { createUpdateScheduler } from '../../packages/plugin/server/update-scheduler.mjs';
 
 const host = `<!doctype html><meta charset="utf-8">
 <iframe id="market" style="width:100%;height:95vh;border:none"></iframe>
@@ -38,7 +40,7 @@ const allowed = new Set([
   'market_update_check', 'host_env_info', 'installed_list', 'management_overview', 'host_management_capabilities',
   'extension_annotations', 'install_task_list', 'updates_schedule_status', 'settings_get', 'diagnostics_info',
   'snapshots_list', 'item_icon_proxy', 'asset_proxy', 'item_metadata', 'item_detail', 'extension_backups',
-  'repo_metadata', 'repository_metadata'
+  'repo_metadata', 'repository_metadata', 'settings_set'
 ]);
 
 async function serve(client) {
@@ -73,7 +75,7 @@ async function serve(client) {
   return { server, url: 'http://127.0.0.1:' + server.address().port + base };
 }
 
-test('README language, formatted headings, history and navigation during an active request', { timeout: 120000 }, async t => {
+async function openMarket(t, prepare) {
   const output = await fs.mkdtemp(path.join(os.tmpdir(), 'agy-readme-'));
   const session = 'agy-readme-' + randomUUID();
   const executable = process.env.AGENT_BROWSER_BIN || (process.platform === 'win32'
@@ -99,12 +101,19 @@ test('README language, formatted headings, history and navigation during an acti
     await client?.close();
   });
   t.after(() => fs.rm(output, { recursive: true, force: true }));
-  client = startFixtureClient(await buildHostFixture(output));
+  const fixture = await buildHostFixture(output);
+  if (prepare) await prepare(fixture);
+  client = startFixtureClient(fixture);
   await client.rpc('initialize');
   preview = await serve(client);
   await browser('open', preview.url);
   await browser('frame', '#market');
   await browser('wait', '[data-detail]');
+  return browser;
+}
+
+test('README language, formatted headings, history and navigation during an active request', { timeout: 120000 }, async t => {
+  const browser = await openMarket(t);
   await browser('click', '[data-detail]');
   await browser('wait', '#detail-readme a[data-doc-href="examples/README.md"]');
   assert.equal(await browser('get', 'text', '#detail-readme-title'), '简体中文 · README.zh-CN.md');
@@ -113,4 +122,65 @@ test('README language, formatted headings, history and navigation during an acti
   const script = await fs.readFile(new URL('./readme-navigation.js', import.meta.url));
   const result = await browser('eval', '-b', script.toString('base64'));
   assert.equal(JSON.parse(result), 'README navigation passed');
+});
+
+async function seedQuota(home, delay) {
+  const root = path.join(home,'.agy-market');
+  const paths = {root,installedFile:path.join(root,'installed.json'),settingsFile:path.join(root,'settings.json')};
+  const targetPath = path.join(home,'.gemini','config','plugins','demo');
+  await fs.mkdir(targetPath,{recursive:true});
+  await fs.writeFile(path.join(targetPath,'plugin.json'),JSON.stringify({name:'demo',version:'1.0.0'}));
+  const demo = {id:'demo',type:'plugin',installDirName:'demo',targetPath,source:{type:'catalog',installedVersion:'1.0.0'}};
+  await fs.writeFile(paths.installedFile,JSON.stringify({records:{demo}}));
+  const state = await createUpdateScheduler({paths}).getStatus();
+  const now = Date.now();
+  const retryAt = new Date(now+delay).toISOString();
+  const row = {id:'demo',installationFingerprint:installationFingerprint(demo),status:'failed'};
+  state.lastResult = {checkedAt:new Date(now).toISOString(),checkedCount:1,updates:[],skippedUpdates:[],
+    failedCount:1,coverage:[row],githubQuota:{remaining:0,limit:60,resetAt:retryAt},
+    failedChecks:[{...row,name:'demo',error:'HTTP 403',stage:'rate-limit',retryAt}]};
+  await fs.writeFile(path.join(root,'update-schedule.json'),JSON.stringify(state));
+}
+
+test('update center shows quota, unlocks retry at reset and folds previous failures', { timeout: 120000 }, async t => {
+  const browser = await openMarket(t, async ({home}) => {
+    await seedQuota(home, 16000);
+    const root = path.join(home, '.agy-market');
+    const now = Date.now();
+    const dir = path.join(root,'install-tasks');
+    await fs.mkdir(dir,{recursive:true});
+    for (const id of [1,2]) {
+      const createdAt = new Date(now-id*1000).toISOString();
+      await fs.writeFile(path.join(dir,'task_'+id+'.json'),JSON.stringify({
+        format:1,taskId:'task_'+id,jobId:'job_'+id,status:'failed',options:{source:'demo'},
+        createdAt,updatedAt:createdAt,error:{message:'HTTP 403'}
+      }));
+    }
+  });
+  await browser('click','.rail-item[data-page="updates"]');
+  await browser('wait','[data-check-quota]');
+  assert.match(await browser('get','text','[data-check-quota]'), /0 \/ 60.*\d+:\d\d/);
+  await browser('click','[data-check-failures] summary');
+  assert.equal(await browser('is','enabled','#btn-retry-update-checks'),'false');
+  await browser('wait','#install-retries details');
+  assert.equal(await browser('get','text','#install-retries strong'),'安装失败或中断 · 1');
+  assert.equal(await browser('get','text','#install-retries details summary'),'历史失败记录 · 1');
+  await browser('wait','#btn-retry-update-checks:enabled');
+  assert.equal(await browser('get','text','[data-check-quota]'),'已到可重试时间');
+});
+
+test('changing credentials releases a pending retry in the open market', { timeout:120000 }, async t => {
+  const browser = await openMarket(t, ({home}) => seedQuota(home, 300000));
+  await browser('click','.rail-item[data-page="updates"]');
+  await browser('wait','[data-check-quota]');
+  await browser('click','[data-check-failures] summary');
+  assert.equal(await browser('is','enabled','#btn-retry-update-checks'),'false');
+  await browser('click','.rail-item[data-page="settings"]');
+  await browser('click','[aria-controls="settings-network"]');
+  await browser('fill','#setting-token','isolated-test-profile');
+  await browser('click','#btn-save-settings');
+  await browser('wait','#btn-clear-token');
+  await browser('click','.rail-item[data-page="updates"]');
+  await browser('wait','#btn-retry-update-checks:enabled');
+  assert.equal(await browser('get','count','[data-check-quota]'),'0');
 });
