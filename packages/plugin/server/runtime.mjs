@@ -57,7 +57,7 @@ import {
   resolveItemIconDataUri
 } from './network.mjs';
 import { parseWebDavUrl } from './outbound.mjs';
-import { atomicWriteJson, cleanupStaleTmpDirs, DEFAULT_SETTINGS, getMarketPaths, loadSettings, publicSettings, readJsonSafe, saveSettings, UPDATE_CHECK_INTERVAL_HOURS } from './state.mjs';
+import { accessReadmePreference, atomicWriteJson, cleanupStaleTmpDirs, DEFAULT_SETTINGS, getMarketPaths, loadSettings, publicSettings, README_LANGUAGES, readJsonSafe, saveSettings, UPDATE_CHECK_INTERVAL_HOURS } from './state.mjs';
 import { checkOfficialMarketRelease, planBatchUpdates } from './updater.mjs';
 import { setUpdateSkipped } from './update-policy.mjs';
 import {
@@ -129,10 +129,18 @@ export const TOOL_DEFINITIONS = [
   },
   {
     name: 'market_view_state',
-    description: '保存或恢复本机市场页面位置（App-only）',
+    description: '保存或恢复本机市场页面位置或插件文档语言（App-only）',
     inputSchema: {
       type: 'object',
       properties: {
+        readmePreference: {
+          type: 'object',
+          required: ['id'],
+          properties: {
+            id: { type: 'string', minLength: 1, maxLength: 512 },
+            language: { type: 'string', enum: README_LANGUAGES }
+          }
+        },
         view: {
           type: 'object',
           required: ['page', 'category', 'pageNumber'],
@@ -760,6 +768,13 @@ export async function handleToolCall(name, args = {}) {
       };
     }
     case 'market_view_state': {
+      if (args.readmePreference !== undefined) {
+        const { id, language } = args.readmePreference ?? {};
+        if (args.view !== undefined || typeof id !== 'string' || !id.trim() || id.length > 512) {
+          throw new Error('Invalid README preference request');
+        }
+        return accessReadmePreference(id, language);
+      }
       const file = path.join(getMarketPaths().root, 'market-view.json');
       if (args.view === undefined) {
         await pendingViewWrite;

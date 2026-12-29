@@ -667,6 +667,13 @@
         <button id="btn-detail-install" class="btn btn-emerald" data-i18n="btnScanInstall">安全扫描并安装</button>
         <button id="btn-detail-close" class="btn" style="margin-left:auto;" data-i18n="btnClose">关闭</button>
       </div>
+      <div id="detail-readme-nav" hidden>
+        <button id="detail-readme-back" class="btn"></button>
+        <span id="detail-readme-title" dir="auto"></span>
+        <button id="detail-readme-auto" class="btn" hidden></button>
+        <button id="detail-readme-top" class="btn"></button>
+      </div>
+      <div id="detail-readme-status" role="status" hidden></div>
       <div id="detail-readme" class="agy-readme"></div>
     </div>
   </dialog>
@@ -4144,26 +4151,7 @@
         const clean = String(rawUrl || '').trim();
         if (!clean || /^javascript:/i.test(clean)) return '';
         if (/^https?:\/\//i.test(clean)) return clean;
-        const owner = item?.repo?.owner;
-        const name = item?.repo?.name;
-        const branch = item?.repo?.defaultBranch || 'main';
-        if (!owner || !name) return '';
-        const subdir = item?.repo?.subdir ? `${item.repo.subdir.replace(/^\/+|\/+$/g, '')}/` : '';
-        const rel = clean.replace(/^\.?\//, '');
-        return `https://raw.githubusercontent.com/${owner}/${name}/${branch}/${subdir}${rel}`;
-      }
-
-      function resolveRepoLinkUrl(rawUrl, item) {
-        const clean = String(rawUrl || '').trim();
-        if (!clean || /^javascript:/i.test(clean)) return '';
-        if (clean.startsWith('#')) return clean;
-        if (/^https?:\/\//i.test(clean)) return clean;
-        const owner = item?.repo?.owner;
-        const name = item?.repo?.name;
-        const branch = item?.repo?.defaultBranch || 'main';
-        if (!owner || !name) return '';
-        const rel = clean.replace(/^\.?\//, '');
-        return `https://github.com/${owner}/${name}/blob/${branch}/${rel}`;
+        return Bridge.resolveReadmeFile(clean, item)?.href || '';
       }
 
       function parseHtmlAttributes(attrText) {
@@ -4174,15 +4162,6 @@
           attrs[m[1].toLowerCase()] = m[2] ?? m[3] ?? m[4] ?? '';
         }
         return attrs;
-      }
-
-      function slugifyHeading(text) {
-        return String(text || '')
-          .toLowerCase()
-          .replace(/<[^>]+>/g, '')
-          .replace(/[^\w\u4e00-\u9fa5\s-]/g, '')
-          .trim()
-          .replace(/\s+/g, '-');
       }
 
       function renderSafeMarkdown(markdown, item) {
@@ -4300,18 +4279,10 @@
         // 8. Inline renderer handling nested linked badges, reference links, images, and emphasis
         const linkTokens = [];
         const makeLinkToken = (innerHtml, rawHref, isBadgeWrap = false) => {
-          const resolvedHref = resolveRepoLinkUrl(rawHref, item);
-          if (!resolvedHref) return innerHtml;
           const idx = linkTokens.length;
-          if (resolvedHref.startsWith('#')) {
-            linkTokens.push(
-              `<a href="#" data-anchor="${escapeHtml(resolvedHref.slice(1))}"${isBadgeWrap ? ' class="readme-badge-link"' : ''}>${innerHtml}</a>`
-            );
-          } else {
-            linkTokens.push(
-              `<a href="#" data-ext-url="${escapeHtml(resolvedHref)}"${isBadgeWrap ? ' class="readme-badge-link"' : ''}>${innerHtml}</a>`
-            );
-          }
+          linkTokens.push(
+            `<a href="#" data-doc-href="${escapeHtml(rawHref)}"${isBadgeWrap ? ' class="readme-badge-link"' : ''}>${innerHtml}</a>`
+          );
           return `@@LINKTOK_${idx}@@`;
         };
 
@@ -4468,8 +4439,7 @@
             closeList();
             closeQuote();
             const level = hMatch[1].length;
-            const slug = slugifyHeading(hMatch[2]);
-            out.push(`<h${level}${slug ? ` id="readme-h-${escapeHtml(slug)}"` : ''}>${renderInline(hMatch[2])}</h${level}>`);
+            out.push(`<h${level}>${renderInline(hMatch[2])}</h${level}>`);
             continue;
           }
 
@@ -4572,21 +4542,7 @@
         return out.join('');
       }
 
-      async function hydrateReadmeContainer(container) {
-        container.querySelectorAll('a[data-ext-url]').forEach((a) => {
-          a.addEventListener('click', (e) => {
-            e.preventDefault();
-            Bridge.openExternalLink(a.getAttribute('data-ext-url'));
-          });
-        });
-        container.querySelectorAll('a[data-anchor]').forEach((a) => {
-          a.addEventListener('click', (e) => {
-            e.preventDefault();
-            const targetSlug = slugifyHeading(a.getAttribute('data-anchor'));
-            const el = targetSlug ? container.querySelector(`#readme-h-${CSS.escape(targetSlug)}`) : null;
-            if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
-          });
-        });
+      async function hydrateReadmeImages(container) {
 
         const imgs = Array.from(container.querySelectorAll('img[data-proxy-src]')).slice(0, 30);
         const replaceBrokenImg = (img) => {
@@ -4606,13 +4562,14 @@
           const batch = imgs.slice(i, i + 3);
           await Promise.allSettled(
             batch.map(async (img) => {
-              if (!img.isConnected) return;
+              if (!img.isConnected || img.hasAttribute('src') || img.dataset.loading) return;
               const src = img.getAttribute('data-proxy-src');
               if (!src) {
                 replaceBrokenImg(img);
                 return;
               }
               try {
+                img.dataset.loading = 'true';
                 const res = await callAppTool('asset_proxy', { url: src }, { background: true });
                 if (isImageDataUri(res?.dataUri)) {
                   img.onerror = () => replaceBrokenImg(img);
@@ -4623,11 +4580,17 @@
               } catch (error) {
                 console.warn('[agy-market:catalog] README image unavailable', error.message);
                 replaceBrokenImg(img);
+              } finally {
+                delete img.dataset.loading;
               }
             })
           );
         }
       }
+
+      const readmeView = Bridge.createReadmeView({
+        callAppTool, renderSafeMarkdown, hydrateReadmeImages, openExternalLink: Bridge.openExternalLink
+      });
 
       async function openDetailModal(item, updateAction = null) {
         if (!item) return;
@@ -4662,22 +4625,9 @@
         document.getElementById('detail-preview').textContent = item.readmePreview?.text || '';
         const screenshots = document.getElementById('detail-screenshots');
         screenshots.innerHTML = catalogScreenshots(item);
-        const readmeEl = document.getElementById('detail-readme');
-        readmeEl.textContent = lang === 'en' ? 'Loading README via mirrors...' : '正在通过多路镜像加载 README...';
         openModal('detail-modal');
         screenshots.querySelectorAll('img[data-catalog-image]').forEach(loadCatalogScreenshot);
-
-        try {
-          const res = await callAppTool('catalog_readme', { readmeUrl: item.readmeUrl });
-          if (res.fallback || !res.markdown) {
-            readmeEl.textContent = `${cleanText(item.summary?.[lang] || item.summary?.['zh-CN'] || '')}\n\n（离线或未拉取到远程 README：${item.repo?.url || ''}）`;
-            return;
-          }
-          readmeEl.innerHTML = renderSafeMarkdown(res.markdown, item);
-          hydrateReadmeContainer(readmeEl).catch(() => {});
-        } catch {
-          readmeEl.textContent = `无法拉取 README，仓库地址：${item.repo?.url || ''}`;
-        }
+        await readmeView.open(item, lang);
       }
 
       let prepareSeq = 0;

@@ -10,6 +10,8 @@ export const UNINSTALL_STAGING_PREFIX = '.agy-uninstall-';
 export const EXTENSION_UPDATE_STORAGE_DIR = '.agy-extension-updates';
 export const UPDATE_CHECK_INTERVAL_HOURS = Object.freeze([1, 3, 6, 12, 24]);
 const pendingSettingsWrites = new Map();
+const pendingReadmePreferences = new Map();
+export const README_LANGUAGES = Object.freeze(['auto', 'zh-CN', 'en']);
 
 export function getHomeDir() {
   return process.env.AGY_MARKET_HOME_OVERRIDE || os.homedir();
@@ -104,6 +106,41 @@ export async function readJsonSafe(filePath, fallback) {
   } catch (err) {
     if (err.code === 'ENOENT') return fallback;
     throw err;
+  }
+}
+
+export async function accessReadmePreference(id, language) {
+  const root = path.join(getMarketPaths().root, 'readme-languages');
+  const key = crypto.createHash('sha256').update(id).digest('hex');
+  const file = path.join(root, key + '.json');
+  const access = async () => {
+    const value = language === undefined ? await readJsonSafe(file, 'auto') : language;
+    if (!README_LANGUAGES.includes(value)) throw new Error('Invalid README language');
+    if (language !== undefined) await atomicWriteJson(file, value);
+    return { language: value };
+  };
+  const run = async () => {
+    const start = Date.now();
+    for (let attempt = 1; ; attempt++) {
+      try {
+        return await withStateLease('readme-language-' + key, access, { root });
+      } catch (error) {
+        if (error.code !== 'AGY_README_LANGUAGE_BUSY' || Date.now() - start >= 3000) {
+          console.error('[agy-market:readme] Preference access failed', { key, attempt, error: error.message });
+          throw error;
+        }
+        if (attempt === 1) console.error('[agy-market:readme] Waiting for preference lease', { key });
+        await delay(Math.min(100, 10 * attempt));
+      }
+    }
+  };
+  const previous = pendingReadmePreferences.get(file);
+  const pending = previous ? previous.then(run, run) : run();
+  pendingReadmePreferences.set(file, pending);
+  try {
+    return await pending;
+  } finally {
+    if (pendingReadmePreferences.get(file) === pending) pendingReadmePreferences.delete(file);
   }
 }
 

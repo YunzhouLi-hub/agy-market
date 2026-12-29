@@ -1,0 +1,116 @@
+import assert from 'node:assert/strict';
+import { execFile } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
+import { once } from 'node:events';
+import fs from 'node:fs/promises';
+import { createServer } from 'node:http';
+import os from 'node:os';
+import path from 'node:path';
+import test from 'node:test';
+import { promisify } from 'node:util';
+import { buildHostFixture } from './build-host-fixture.mjs';
+import { startFixtureClient } from './fixture-client.mjs';
+
+const host = `<!doctype html><meta charset="utf-8">
+<iframe id="market" style="width:100%;height:95vh;border:none"></iframe>
+<script>
+const frame = document.querySelector('#market');
+window.addEventListener('message', async ({ source, origin, data }) => {
+  if (source !== frame.contentWindow || origin !== location.origin || data?.id == null) return;
+  const { id, method, params } = data;
+  const reply = message => source.postMessage({ jsonrpc: '2.0', id, ...message }, origin);
+  if (method === 'ui/initialize') {
+    return reply({ result: { protocolVersion: params.protocolVersion, hostInfo: { name: 'acceptance', version: '1' },
+      hostCapabilities: { serverTools: {} }, hostContext: { theme: 'light', displayMode: 'fullscreen', locale: 'zh-CN' } } });
+  }
+  try {
+    const response = await fetch('rpc', { method: 'POST', body: JSON.stringify({ method, params }) });
+    reply(await response.json());
+  } catch (error) {
+    reply({ error: { code: -32000, message: error.message } });
+  }
+});
+frame.src = 'ui';
+</script>`;
+
+const allowed = new Set([
+  'catalog_list', 'catalog_preview_images', 'catalog_readme', 'market_view_state', 'market_update_status',
+  'market_update_check', 'host_env_info', 'installed_list', 'management_overview', 'host_management_capabilities',
+  'extension_annotations', 'install_task_list', 'updates_schedule_status', 'settings_get', 'diagnostics_info',
+  'snapshots_list', 'item_icon_proxy', 'asset_proxy', 'item_metadata', 'item_detail', 'extension_backups',
+  'repo_metadata', 'repository_metadata'
+]);
+
+async function serve(client) {
+  const { resources } = await client.rpc('resources/list');
+  const { contents } = await client.rpc('resources/read', { uri: resources[0].uri });
+  const base = '/' + randomUUID() + '/';
+  const server = createServer(async (req, res) => {
+    const origin = 'http://127.0.0.1:' + server.address().port;
+    const reject = () => res.writeHead(403).end();
+    if ('http://' + req.headers.host !== origin) return reject();
+    if (req.method === 'GET' && [base, base + 'ui'].includes(req.url)) {
+      res.writeHead(200, { 'content-type': 'text/html;charset=utf-8', 'referrer-policy': 'no-referrer' });
+      return res.end(req.url === base ? host : contents[0].text);
+    }
+    if (req.url !== base + 'rpc' || req.method !== 'POST' || req.headers.origin !== origin ||
+        !(Number(req.headers['content-length']) <= 65536)) return reject();
+    try {
+      let body = '';
+      req.setEncoding('utf8');
+      for await (const chunk of req) body += chunk;
+      const { method, params } = JSON.parse(body);
+      if (method !== 'tools/call' || !allowed.has(params.name)) throw new Error('Unexpected request: ' + method + '/' + params.name);
+      const result = await client.rpc(method, params);
+      res.end(JSON.stringify({ result }));
+    } catch (error) {
+      console.error(error);
+      res.end(JSON.stringify({ error: { code: -32000, message: error.message } }));
+    }
+  });
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  return { server, url: 'http://127.0.0.1:' + server.address().port + base };
+}
+
+test('README language, formatted headings, history and navigation during an active request', { timeout: 120000 }, async t => {
+  const output = await fs.mkdtemp(path.join(os.tmpdir(), 'agy-readme-'));
+  const session = 'agy-readme-' + randomUUID();
+  const executable = process.env.AGENT_BROWSER_BIN || (process.platform === 'win32'
+    ? path.join(process.env.APPDATA, 'npm', 'node_modules', 'agent-browser', 'bin', 'agent-browser-win32-' + process.arch + '.exe')
+    : 'agent-browser');
+  const browser = async (...args) => {
+    try {
+      const { stdout } = await promisify(execFile)(executable, ['--session', session, ...args], { windowsHide: true, timeout: 25000 });
+      return stdout.trim();
+    } catch (error) {
+      throw new Error('agent-browser ' + args[0] + ' failed: ' + (error.stderr || error.stdout || error.message));
+    }
+  };
+  let client, preview;
+  t.after(async () => {
+    if (preview) await browser('close');
+  });
+  t.after(async () => {
+    if (preview) {
+      preview.server.close();
+      preview.server.closeAllConnections();
+    }
+    await client?.close();
+  });
+  t.after(() => fs.rm(output, { recursive: true, force: true }));
+  client = startFixtureClient(await buildHostFixture(output));
+  await client.rpc('initialize');
+  preview = await serve(client);
+  await browser('open', preview.url);
+  await browser('frame', '#market');
+  await browser('wait', '[data-detail]');
+  await browser('click', '[data-detail]');
+  await browser('wait', '#detail-readme a[data-doc-href="examples/README.md"]');
+  assert.equal(await browser('get', 'text', '#detail-readme-title'), '简体中文 · README.zh-CN.md');
+  await browser('click', '#detail-readme a[data-doc-href="examples/README.md"]');
+  await browser('wait', '#readme-h-示例文档');
+  const script = await fs.readFile(new URL('./readme-navigation.js', import.meta.url));
+  const result = await browser('eval', '-b', script.toString('base64'));
+  assert.equal(JSON.parse(result), 'README navigation passed');
+});
